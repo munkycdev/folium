@@ -172,7 +172,7 @@ struct Acceptance {
 
     /// Nobody uses the pointer of a test runner. On a photographer's Mac it stays where it is.
     private func movePointer(to place: NSPoint) {
-        guard CommandLine.arguments.contains("--move-pointer"), let main = NSScreen.screens.first else { return }
+        guard CommandLine.arguments.contains("--pointer"), let main = NSScreen.screens.first else { return }
         let point = window.convertPoint(toScreen: place)
         CGWarpMouseCursorPosition(CGPoint(x: point.x, y: main.frame.height - point.y))
     }

@@ -36,7 +36,8 @@ NEAR, TEXT_NEAR, SHADE = 2.0, 9.0, 6
 CALM = ["-AppleShowScrollBars", "WhenScrolling"]
 # On a runner the pointer rests on the menu bar, where no window gets it.
 if os.environ.get("CI"):
-    CALM.append("--move-pointer")
+    # AppKit reads options in pairs. One without a value would make a file name of the next.
+    CALM += ["--pointer", "moves"]
 
 
 NEEDS_FRONT = {"drag", "drag-across", "drag-by", "drag-hold", "hover"}
@@ -55,8 +56,13 @@ def in_front(options):
             plistlib.dump({"CFBundleExecutable": "FoliumApp", "CFBundleIdentifier": "folium.look",
                            "CFBundlePackageType": "APPL", "NSHighResolutionCapable": True}, f)
         said = os.path.join(work, "said")
-        subprocess.run(["open", "-n", "-W", "--stdout", said, os.path.dirname(contents), "--args"] + options,
-                       check=True, timeout=90)
+        try:
+            subprocess.run(["open", "-n", "-W", "--stdout", said, os.path.dirname(contents), "--args"] + options,
+                           check=True, timeout=90)
+        except subprocess.TimeoutExpired:
+            # `open` ends, but the app that it started does not.
+            subprocess.run(["pkill", "-f", os.path.join(contents, "MacOS", "FoliumApp")])
+            return "FOLIUM-PROBLEM the app did not finish within 90 seconds"
         with open(said) as f:
             return f.read()
 
@@ -73,9 +79,11 @@ def ask(screen, steps):
     if is_front:
         said = in_front(options)
     else:
-        shown = subprocess.run([APP] + options, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                               timeout=90)
-        said = shown.stdout
+        try:
+            said = subprocess.run([APP] + options, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  timeout=90).stdout
+        except subprocess.TimeoutExpired:
+            said = "FOLIUM-PROBLEM the app did not finish within 90 seconds"
     tagged = [line.split(" ", 1) for line in said.splitlines()
               if line.startswith("FOLIUM-") and " " in line]
     reports = [json.loads(text) for tag, text in tagged if tag == "FOLIUM-REPORT"]
