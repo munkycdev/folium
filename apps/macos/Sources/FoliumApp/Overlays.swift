@@ -11,13 +11,13 @@ struct QuickLook: View {
         VStack(spacing: 14) {
             LargePicture(library: library, capture: library.selection, isVideo: item?.hasVideo == true)
             HStack(spacing: 12) {
-                IconButton(name: "Previous photo", symbol: "chevron.left") { move(-1) }
+                IconButton(name: "Previous photo", sign: .back) { move(-1) }
                 Text(item?.name ?? "").font(.ui(13, .medium))
                 Stars(rating: Int(library.details?.rating ?? 0), size: 13, width: 19) { stars in
                     Task { await library.rate(stars) }
                 }
-                IconButton(name: "Next photo", symbol: "chevron.right") { move(1) }
-                IconButton(name: "Close · Space", symbol: "xmark") { models.navigator.toggleQuickLook() }
+                IconButton(name: "Next photo", sign: .forward) { move(1) }
+                IconButton(name: "Close · Space", sign: .close) { models.navigator.toggleQuickLook() }
             }
         }
         .padding(24)

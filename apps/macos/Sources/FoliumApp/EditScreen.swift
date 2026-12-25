@@ -10,7 +10,7 @@ struct EditScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                IconButton(name: "Back to the Catalog", symbol: "chevron.left") { models.navigator.open(.catalog) }
+                IconButton(name: "Back to the Catalog", sign: .back) { models.navigator.open(.catalog) }
                 Text(library.details?.files.first?.name ?? "No photo selected").font(.ui(14, .semibold))
                 Text("Preview").font(.ui(12.5)).foregroundStyle(Palette.quiet)
                 Spacer()

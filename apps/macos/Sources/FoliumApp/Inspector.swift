@@ -118,7 +118,7 @@ private struct DetailsTab: View {
                 Spacer(minLength: 0)
                 Button { models.navigator.tab = .files } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "square.stack.3d.up").font(.ui(11))
+                        Icon(.files, 13)
                         Text(counted(details.files.count, "file")).font(.ui(12))
                     }
                     .foregroundStyle(Palette.quiet)
@@ -128,14 +128,14 @@ private struct DetailsTab: View {
             }
             .frame(height: 22)
             HStack(spacing: 0) {
-                Stars(rating: Int(details.rating), size: 17, width: 23, height: 26, part: "star") { stars in
+                Stars(rating: Int(details.rating), size: 19, width: 23, height: 26, part: "star") { stars in
                     Task { await library.rate(stars) }
                 }
                 .part("stars")
                 Spacer()
                 Button { Task { await library.toggleFlag() } } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: details.flagged ? "flag.fill" : "flag").font(.ui(12))
+                        Icon(.flag, 14, isFilled: details.flagged)
                         Text(details.flagged ? "Flagged" : "Flag").font(.ui(13, .medium))
                     }
                     .foregroundStyle(details.flagged ? Palette.soft : Palette.quiet)
@@ -151,7 +151,7 @@ private struct DetailsTab: View {
             .padding(.top, 7)
             Button { models.navigator.open(.edit) } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "slider.horizontal.3").font(.ui(13))
+                    Icon(.adjust)
                     Text("Edit photo").font(.ui(13, .medium))
                 }
                 .frame(maxWidth: .infinity)
@@ -176,7 +176,7 @@ private struct DetailsTab: View {
         VStack(alignment: .leading, spacing: 0) {
             SectionTitle("Capture").frame(height: 15)
             HStack(spacing: 10) {
-                Image(systemName: "camera").font(.ui(13)).foregroundStyle(Palette.quiet).accessibilityHidden(true)
+                Icon(.camera, 17)
                 Text(known.camera ?? "Camera not recorded")
                     .font(.ui(13, .medium))
                     .foregroundStyle(known.camera == nil ? Palette.quiet : Palette.ivory)
@@ -210,13 +210,18 @@ private struct DetailsTab: View {
                 Text("Exposure not recorded").foregroundStyle(Palette.quiet).frame(maxWidth: .infinity)
             }
             ForEach(parts, id: \.self) { part in
-                if part != parts.first { Color.white.opacity(0.12).frame(width: 1, height: 16) }
-                Text(part).monospacedDigit().frame(maxWidth: .infinity)
+                if part != parts.first {
+                    Spacer(minLength: 0)
+                    Color.white.opacity(0.12).frame(width: 1, height: 16)
+                }
+                Spacer(minLength: 0)
+                Text(part).monospacedDigit().fixedSize()
+                if part == parts.last { Spacer(minLength: 0) }
             }
         }
         .font(.ui(12.5))
         .foregroundStyle(Palette.calm)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 3)
         .frame(height: 35)
         .background(Palette.sunken, in: .rect(cornerRadius: 6))
         .part("exposure")
@@ -238,7 +243,7 @@ private struct DetailsTab: View {
             HStack {
                 SectionTitle("Keywords")
                 Spacer()
-                IconButton(name: "Add keyword", symbol: "plus", width: 32, height: 32, size: 13) { asking = .keyword }
+                IconButton(name: "Add keyword", sign: .plus) { asking = .keyword }
                     .part("add-keyword")
             }
             .frame(height: 32)
@@ -295,8 +300,7 @@ private struct DetailsTab: View {
             SectionTitle("File locations").frame(height: 15).padding(.bottom, 10)
             ForEach(places, id: \.name) { place in
                 HStack(spacing: 10) {
-                    Image(systemName: place.isArchive ? "externaldrive" : Sidebar.symbol(for: place.name))
-                        .font(.ui(13)).foregroundStyle(Palette.quiet).frame(width: 16).accessibilityHidden(true)
+                    Icon(place.isArchive ? .drive : Sidebar.sign(for: place.name), 15).foregroundStyle(Palette.quiet)
                     Text(place.name).font(.ui(12.5)).foregroundStyle(Palette.calm).lineLimit(1)
                     Spacer()
                     Text(place.state).font(.ui(12)).foregroundStyle(place.isGood ? Palette.sage : Palette.copper)
@@ -306,7 +310,7 @@ private struct DetailsTab: View {
             }
             Button { models.navigator.tab = .files } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "chevron.right").font(.ui(10))
+                    Icon(.forward, 13)
                     Text(details.files.count == 1 ? "Inspect the file"
                         : details.files.count == 2 ? "Inspect both files" : "Inspect all files").font(.ui(13))
                 }
@@ -364,7 +368,7 @@ private struct VersionsTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
-                Image(systemName: "camera").foregroundStyle(Palette.soft).accessibilityHidden(true)
+                Icon(.camera).foregroundStyle(Palette.soft)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Original").font(.ui(13, .medium)).foregroundStyle(Palette.soft)
                     Text(first.name).font(.ui(12)).foregroundStyle(Palette.quiet)

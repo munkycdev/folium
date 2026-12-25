@@ -206,22 +206,28 @@ struct Acceptance {
     }
 
     /// Counts the buttons that VoiceOver finds, and lists those without a name.
+    ///
+    /// The elements that SwiftUI makes answer the calls of NSAccessibility without
+    /// adopting the protocol, so they are asked by the names of the calls.
     private static func buttons(in window: NSWindow) -> (named: Int, unnamed: [String]) {
-        var (named, unnamed): (Int, [String]) = (0, [])
-        var waiting: [Any] = window.contentView.map { [$0] } ?? []
-        var seen = 0
-        while let next = waiting.popLast(), seen < 20_000 {
-            seen += 1
-            guard let element = next as? NSAccessibilityProtocol else { continue }
-            waiting += element.accessibilityChildren() ?? []
-            guard element.accessibilityRole() == .button else { continue }
-            let names = [element.accessibilityLabel(), element.accessibilityTitle()]
-            if names.contains(where: { !($0 ?? "").isEmpty }) {
-                named += 1
-            } else {
-                unnamed.append("\(element.accessibilityFrame())")
-            }
+        func ask(_ element: NSObject, _ call: String) -> Any? {
+            let call = Selector(call)
+            return element.responds(to: call) ? element.perform(call)?.takeUnretainedValue() : nil
         }
+        var (named, unnamed): (Int, [String]) = (0, [])
+        var waiting: [(element: NSObject, path: String)] = window.contentView.map { [($0, "window")] } ?? []
+        var kinds: [String: Int] = [:]
+        while let (element, path) = waiting.popLast(), kinds.values.reduce(0, +) < 20_000 {
+            let label = ask(element, "accessibilityLabel") as? String ?? ""
+            let role = ask(element, "accessibilityRole") as? String ?? "none"
+            kinds["\(type(of: element)) \(role)", default: 0] += 1
+            let inner = label.isEmpty ? path : "\(path) > \(label)"
+            waiting += (ask(element, "accessibilityChildren") as? [NSObject] ?? []).map { ($0, inner) }
+            guard role == NSAccessibility.Role.button.rawValue else { continue }
+            let title = ask(element, "accessibilityTitle") as? String ?? ""
+            if label.isEmpty && title.isEmpty { unnamed.append(path) } else { named += 1 }
+        }
+        if named == 0 { print("elements: \(kinds)") }
         return (named, unnamed)
     }
 }

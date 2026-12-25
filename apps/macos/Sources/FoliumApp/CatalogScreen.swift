@@ -92,7 +92,7 @@ struct FilterBar: View {
                 $0.archive = $1
             }
             Spacer(minLength: 0)
-            IconButton(name: "Hide filters", symbol: "xmark", width: 27, height: 27, size: 11) {
+            IconButton(name: "Hide filters", sign: .close, width: 27, height: 27, size: 14) {
                 models.navigator.showsFilters = false
             }
             .part("filters-close")
@@ -116,7 +116,7 @@ struct FilterBar: View {
         } label: {
             HStack(spacing: 6) {
                 Text(name).font(.ui(12, .medium))
-                Image(systemName: "chevron.down").font(.ui(8.5, .medium)).foregroundStyle(Palette.quiet)
+                Icon(.open, 12).foregroundStyle(Palette.quiet)
             }
             .foregroundStyle(chosen == nil ? Palette.calm : Palette.soft)
             .padding(.horizontal, 11)
@@ -156,7 +156,11 @@ struct FilterChips: View {
             .part("clear-filters")
             if let rule = library.view.rule {
                 Button { models.albums.startEditing(rule: rule, name: "") } label: {
-                    Label("Smart album", systemImage: "sparkles").foregroundStyle(Palette.soft)
+                    HStack(spacing: 6) {
+                        Icon(.sparkle, 14)
+                        Text("Smart album")
+                    }
+                    .foregroundStyle(Palette.soft)
                 }
                 .padding(.leading, 14)
                 .help("Save these filters as a Smart Album")
@@ -174,7 +178,7 @@ struct FilterChips: View {
     private func chip(_ name: String, _ off: @escaping () -> Void) -> some View {
         Button(action: off) {
             HStack(spacing: 9) {
-                Image(systemName: "xmark").font(.ui(10, .medium))
+                Icon(.close, 12)
                 Text(name).font(.ui(12.5))
             }
             .foregroundStyle(Palette.soft)
@@ -204,11 +208,11 @@ struct SortRow: View {
                 .lineLimit(1)
             aside
             Spacer(minLength: 4)
-            IconButton(name: "Pin this view", symbol: "bookmark", width: 26, height: 26, size: 12) { asking = .pinName }
+            IconButton(name: "Pin this view", sign: .bookmark, width: 26, height: 26, size: 15) { asking = .pinName }
                 .part("bookmark")
             Button { Task { await navigator.toggleTimeline() } } label: {
                 HStack(spacing: 7) {
-                    Image(systemName: "calendar.day.timeline.left").font(.ui(12))
+                    Icon(.calendar, 14)
                     Text("Timeline").font(.ui(12, .medium))
                 }
                 .foregroundStyle(navigator.hasTimeline ? Palette.soft : Palette.quiet)
@@ -229,6 +233,24 @@ struct SortRow: View {
 
     /// The way to related photos, or back.
     @ViewBuilder private var aside: some View {
+        // RAW and JPEG files whose match is not clear stay apart until the photographer
+        // says otherwise (ADR 013).
+        if library.waitingPairs > 0 && library.view == LibraryView() {
+            Menu {
+                Button("Show as One Photo") { Task { await library.confirmPairs() } }
+            } label: {
+                Text("·  \(counted(library.waitingPairs, "possible pair"))")
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .font(.ui(12.5))
+            .foregroundStyle(Palette.soft)
+            .lineLimit(1)
+            .help("RAW and JPEG files that may belong together. You can separate them later. No file is changed.")
+            .part("pairs")
+        }
         if case .album(let id, let undecided) = library.scope {
             if undecided {
                 Text("cannot be decided").foregroundStyle(Palette.quiet)
@@ -255,9 +277,9 @@ struct OrderMenu: View {
             }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "arrow.up.arrow.down").font(.ui(10.5))
+                Icon(.order, 14)
                 Text(library.view.order.title).font(.ui(12, .medium))
-                Image(systemName: "chevron.down").font(.ui(8.5, .medium))
+                Icon(.open, 12)
             }
             .foregroundStyle(Palette.quiet)
             .padding(.leading, 9)
@@ -288,7 +310,7 @@ struct ResultsTitle: View {
             Spacer()
             Button { models.navigator.showInCatalog() } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "square.grid.2x2").font(.ui(13))
+                    Icon(.uniform)
                     Text("View in Catalog").font(.ui(12.5, .medium))
                 }
                 .foregroundStyle(Palette.calm)
@@ -335,7 +357,6 @@ struct PhotoGrid<Head: View>: View {
                 } else {
                     SortRow(models: models, asking: $asking)
                 }
-                if library.waitingPairs > 0 && library.view == LibraryView() { PairBanner(model: library) }
                 if library.total == 0 { empty } else { photos }
             }
             .padding(.leading, 18)
@@ -501,8 +522,8 @@ struct PhotoTile: View {
         .overlay(alignment: .topLeading) { badge }
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 4) {
-                if item?.inLightbox == true { Image(systemName: "rectangle.inset.filled").font(.ui(10)) }
-                if item?.flagged == true { Image(systemName: "flag.fill").font(.ui(12)) }
+                if item?.inLightbox == true { Icon(.lightbox, 14) }
+                if item?.flagged == true { Icon(.flag, isFilled: true) }
             }
             .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
             .padding(8)
@@ -514,7 +535,7 @@ struct PhotoTile: View {
     @ViewBuilder private var badge: some View {
         if let badge = item?.badge {
             HStack(spacing: 3) {
-                if item?.hasVideo == true && item?.hasImage == false { Image(systemName: "video").font(.ui(8.5)) }
+                if item?.hasVideo == true && item?.hasImage == false { Icon(.video, 12) }
                 Text(badge).font(.ui(10, .medium)).kerning(0.35)
             }
             .padding(.horizontal, 5)
@@ -528,8 +549,8 @@ struct PhotoTile: View {
     @ViewBuilder private var check: some View {
         if isHovered || library.selected.count > 1 && isSelected {
             Button { library.toggle(index) } label: {
-                Image(systemName: isSelected ? "checkmark" : "")
-                    .font(.ui(10, .bold))
+                Icon(.check, 14)
+                    .opacity(isSelected ? 1 : 0)
                     .foregroundStyle(isSelected ? Palette.ink : .white)
                     .frame(width: 19, height: 19)
                     .background(isSelected ? Palette.sage : Color(0x121815).opacity(0.72), in: .rect(cornerRadius: 4))
@@ -639,28 +660,6 @@ struct ListRow: View {
     }
 }
 
-/// RAW and JPEG files whose match is not clear stay apart until the photographer
-/// says otherwise (ADR 013).
-struct PairBanner: View {
-    let model: LibraryModel
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "square.on.square").foregroundStyle(Palette.soft).accessibilityHidden(true)
-            Text("\(counted(model.waitingPairs, "file may", "files may")) belong to another photo.")
-            Spacer()
-            Button("Show as One Photo") { Task { await model.confirmPairs() } }
-                .buttonStyle(.plain)
-                .foregroundStyle(Palette.soft)
-                .help("You can separate any pair later. No file is changed.")
-        }
-        .font(.ui(12.5))
-        .padding(.horizontal, 12)
-        .frame(height: 34)
-        .background(Palette.chip.opacity(0.6), in: .rect(cornerRadius: 7))
-    }
-}
-
 // MARK: Actions
 
 /// What can be done with the selected photos.
@@ -679,8 +678,8 @@ struct ActionBar: View {
                 RoundedRectangle(cornerRadius: 3)
                     .strokeBorder(Palette.faint)
                     .overlay {
-                        if count > 0 {
-                            Image(systemName: count == library.total ? "checkmark" : "minus").font(.ui(9, .bold))
+                        if count > 0 && count == library.total {
+                            Icon(.check, 11)
                         }
                     }
                     .frame(width: 14, height: 14)
@@ -693,12 +692,12 @@ struct ActionBar: View {
             .part("select-all")
             Text("\(count.formatted()) selected").font(.ui(12, .medium)).monospacedDigit().frame(minWidth: 60, alignment: .leading)
             Palette.line.frame(width: 1, height: 16)
-            action("Flag", library.details?.flagged == true ? "flag.fill" : "flag", "action-flag", 63) {
+            action("Flag", .flag, "action-flag", 63) {
                 Task { await library.toggleFlag() }
             }
-            action("Tag", "tag", "action-tag", 60) { asking = .keyword }
+            action("Tag", .tag, "action-tag", 60) { asking = .keyword }
             album
-            action("Lightbox", library.isInLightbox ? "rectangle.inset.filled" : "rectangle", "action-lightbox", 91) {
+            action("Lightbox", .lightbox, "action-lightbox", 91) {
                 Task { await library.toggleLightbox() }
             }
             Spacer(minLength: 8)
@@ -709,9 +708,9 @@ struct ActionBar: View {
                     .foregroundStyle(Palette.soft)
             }
             if navigator.layout != .list {
-                Image(systemName: "square.grid.2x2").font(.ui(10)).foregroundStyle(Palette.quiet).accessibilityHidden(true)
+                Icon(.uniform, 13).foregroundStyle(Palette.quiet)
                 SizeSlider(value: $navigator.tileWidth)
-                Image(systemName: "square.grid.2x2").font(.ui(15)).foregroundStyle(Palette.quiet).accessibilityHidden(true)
+                Icon(.uniform, 18).foregroundStyle(Palette.quiet)
             }
         }
         .padding(.leading, 15)
@@ -731,9 +730,9 @@ struct ActionBar: View {
         }
     }
 
-    private func label(_ name: String, _ symbol: String) -> some View {
+    private func label(_ name: String, _ sign: Glyph) -> some View {
         HStack(spacing: 7) {
-            Image(systemName: symbol).font(.ui(13)).frame(width: 15)
+            Icon(sign)
             Text(name).font(.ui(13))
         }
         .foregroundStyle(Palette.quiet)
@@ -741,9 +740,9 @@ struct ActionBar: View {
         .contentShape(.rect)
     }
 
-    private func action(_ name: String, _ symbol: String, _ part: String, _ width: CGFloat,
+    private func action(_ name: String, _ sign: Glyph, _ part: String, _ width: CGFloat,
                         _ run: @escaping () -> Void) -> some View {
-        Button(action: run) { label(name, symbol).frame(width: width) }
+        Button(action: run) { label(name, sign).frame(width: width) }
             .buttonStyle(.plain)
             .disabled(library.selected.isEmpty)
             .opacity(library.selected.isEmpty ? 0.5 : 1)
@@ -759,7 +758,7 @@ struct ActionBar: View {
                     Task { await models.albums.choose(.include, for: library.selected.sorted(), in: album) }
                 }
             }
-        } label: { label("Add to album", "plus").frame(width: 119) }
+        } label: { label("Add to album", .plus).frame(width: 119) }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
@@ -779,7 +778,7 @@ struct SizeSlider: View {
         let range = Navigator.tileWidths
         let share = (value - range.lowerBound) / (range.upperBound - range.lowerBound)
         ZStack(alignment: .leading) {
-            Capsule().fill(Color(0x465149)).frame(height: 3)
+            Capsule(style: .circular).fill(Color(0x465149)).frame(height: 3)
             Circle().fill(Palette.ivory).frame(width: 11, height: 11).offset(x: share * (Self.width - 11))
         }
         .frame(width: Self.width, height: 30)

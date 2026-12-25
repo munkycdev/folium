@@ -31,7 +31,7 @@ def shoot(folder):
     os.makedirs(folder)
     app = os.path.join(PACKAGE, ".build", "debug", "FoliumApp")
     for state in SHOTS:
-        shown = run([app, "--show", state, "--snapshot"], cwd=PACKAGE, stdout=subprocess.PIPE,
+        shown = run([app, "--show", state, "--snapshot", "-AppleShowScrollBars", "WhenScrolling"], cwd=PACKAGE, stdout=subprocess.PIPE,
                     text=True, timeout=60).stdout.splitlines()
         images = [line.split(" ", 1)[1] for line in shown if line.startswith("FOLIUM-SNAPSHOT ")]
         if not images:

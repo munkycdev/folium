@@ -9,7 +9,7 @@ struct SharedScreen: View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Shared albums").font(.display(34)).accessibilityAddTraits(.isHeader)
             ContentUnavailableView {
-                Label("Nothing is shared", systemImage: "person.2")
+                Label { Text("Nothing is shared") } icon: { Icon(.people, 44) }
             } description: {
                 Text("Sharing is not built yet, and this build has no way to upload anything. Later, guests with a code will see only the pictures that you have approved, without names, places or originals.")
             } actions: {

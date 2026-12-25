@@ -23,11 +23,13 @@ TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(TREE, "apps", "macos", ".build", "debug", "FoliumApp")
 SPECS = os.path.join(TREE, "docs", "acceptance", "*.json")
 NEAR, TEXT_NEAR, SHADE = 2.0, 9.0, 6
+# With a mouse attached, scroll bars take room from the photos. The mockup has none.
+CALM = ["-AppleShowScrollBars", "WhenScrolling"]
 
 
 def ask(screen, steps):
     """Runs the app once and returns its reports, its picture and its problems."""
-    shown = subprocess.run([APP, "--show", screen, "--accept", json.dumps(steps)], text=True,
+    shown = subprocess.run([APP, "--show", screen, "--accept", json.dumps(steps)] + CALM, text=True,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
     tagged = [line.split(" ", 1) for line in shown.stdout.splitlines()
               if line.startswith("FOLIUM-") and " " in line]
@@ -91,8 +93,11 @@ def misplaced(spec, report):
 
 
 def miscoloured(spec, picture):
-    width, _, colour = pixels(picture)
+    width, height, colour = pixels(picture)
     scale = width / spec["window"][0]
+    if height < spec["window"][1] * scale:
+        yield "the picture is cut off at %d of %d" % (height / scale, spec["window"][1])
+        return
     for name, (x, y, wanted) in spec["colours"].items():
         found = colour(int(x * scale), int(y * scale))
         if any(abs(a - int(wanted[i:i + 2], 16)) > SHADE for a, i in zip(found, (1, 3, 5))):

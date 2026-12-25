@@ -24,6 +24,8 @@ enum Palette {
     static let heading = Color(0x99A69D)
     static let faint = Color(0x778278)
     static let soft = Color(0xB3D5BC)
+    /// The sign of a button that is on.
+    static let lit = Color(0xBCD3C1)
     static let tint = Color(0x324138)
     static let button = Color(0x36493D)
     static let chip = Color(0x2A3930)
@@ -46,69 +48,22 @@ extension Font {
     static func display(_ size: CGFloat) -> Font { .custom("Georgia", fixedSize: size) }
 }
 
-/// The parts of Folium in its mark: six blades, one of them copper.
-struct ApertureMark: View {
-    var body: some View {
-        Canvas { context, size in
-            let centre = CGPoint(x: size.width / 2, y: size.height / 2)
-            let radius = min(size.width, size.height) / 2 - 0.8
-            func point(_ sixth: Double, _ distance: Double) -> CGPoint {
-                let angle = sixth * .pi / 3 - .pi / 2
-                return CGPoint(x: centre.x + cos(angle) * distance, y: centre.y + sin(angle) * distance)
-            }
-            var blade = Path()
-            blade.move(to: point(-0.42, radius))
-            blade.addArc(center: centre, radius: radius, startAngle: .radians(-0.42 * .pi / 3 - .pi / 2),
-                         endAngle: .radians(0.72 * .pi / 3 - .pi / 2), clockwise: false)
-            blade.addLine(to: point(0.5, radius * 0.5))
-            blade.addLine(to: point(-0.5, radius * 0.5))
-            blade.closeSubpath()
-            context.fill(blade, with: .color(Palette.copper))
-            var lines = Path(ellipseIn: CGRect(x: centre.x - radius, y: centre.y - radius,
-                                               width: radius * 2, height: radius * 2))
-            for sixth in 0..<6 {
-                lines.move(to: point(Double(sixth) - 0.42, radius))
-                lines.addLine(to: point(Double(sixth) + 0.5, radius * 0.5))
-                lines.addLine(to: point(Double(sixth) + 1.5, radius * 0.5))
-            }
-            context.stroke(lines, with: .color(Color(0xBCD3C1)), lineWidth: 1.4)
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-/// The sign of the Edit module.
-struct OverlappingCircles: View {
-    var body: some View {
-        Canvas { context, size in
-            let radius = size.width * 0.29
-            for (x, y) in [(0.5, 0.33), (0.33, 0.62), (0.67, 0.62)] {
-                let centre = CGPoint(x: size.width * x, y: size.height * y)
-                let circle = Path(ellipseIn: CGRect(x: centre.x - radius, y: centre.y - radius,
-                                                    width: radius * 2, height: radius * 2))
-                context.stroke(circle, with: .foreground, lineWidth: 1.4)
-            }
-        }
-    }
-}
-
-/// A button that is only a symbol. It always has a name.
+/// A button that is only a sign. It always has a name.
 struct IconButton: View {
     let name: String
-    let symbol: String
+    let sign: Glyph
     var isOn = false
     var width: CGFloat = 32
     var height: CGFloat = 32
-    var size: CGFloat = 14
+    var size: CGFloat = 16
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.ui(size))
-                .foregroundStyle(isOn ? Palette.soft : Palette.quiet)
+            Icon(sign, size)
+                .foregroundStyle(isOn ? Palette.lit : Palette.quiet)
                 .frame(width: width, height: height)
-                .background(isOn ? .white.opacity(0.05) : .clear, in: .capsule)
+                .background(isOn ? .white.opacity(0.05) : .clear, in: .capsule(style: .circular))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -118,10 +73,22 @@ struct IconButton: View {
     }
 }
 
+extension View {
+    /// What an empty text field asks for. The system's own prompt does not keep its colour.
+    func hint(_ text: String, isShown: Bool, _ colour: Color, _ size: CGFloat) -> some View {
+        overlay(alignment: .leading) {
+            if isShown {
+                Text(text).font(.ui(size)).foregroundStyle(colour).lineLimit(1)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+    }
+}
+
 /// Five stars. A click rates, and the same star again takes the rating off.
 struct Stars: View {
     let rating: Int
-    var size: CGFloat = 10
+    var size: CGFloat = 11
     var width: CGFloat = 13
     var height: CGFloat = 23
     /// The name of its parts for the acceptance checks, if it has any.
@@ -132,8 +99,7 @@ struct Stars: View {
         HStack(spacing: 0) {
             ForEach(1...5, id: \.self) { star in
                 Button { rate(star) } label: {
-                    Image(systemName: star <= rating ? "star.fill" : "star")
-                        .font(.ui(size))
+                    Icon(.star, size, isFilled: star <= rating)
                         .foregroundStyle(star <= rating ? Palette.copper : Color(0x646E67))
                         .frame(width: width, height: height)
                         .contentShape(.rect)
@@ -215,7 +181,7 @@ struct Picture: View {
                     Image(nsImage: image).resizable().scaledToFill()
                 } else {
                     // Videos have no poster frame yet. Other gaps fill when the archive returns.
-                    Image(systemName: isVideo ? "video" : "photo").font(.title2).foregroundStyle(Palette.faint)
+                    Icon(isVideo ? .video : .photo, 24).foregroundStyle(Palette.faint)
                 }
             }
             .clipped()

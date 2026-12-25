@@ -130,11 +130,22 @@ private struct Upkeep: ViewModifier {
 private struct WindowSetup: NSViewRepresentable {
     final class Probe: NSView {
         private var watch: (any NSObjectProtocol)?
+        private var firstKey: (any NSObjectProtocol)?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard let window else { return }
             place(in: window)
+            // AppKit gives the search field the focus, and then the keys of the Catalog are text.
+            firstKey = NotificationCenter.default.addObserver(
+                forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
+            ) { [weak self, weak window] _ in
+                MainActor.assumeIsolated {
+                    if let seen = self?.firstKey { NotificationCenter.default.removeObserver(seen) }
+                    self?.firstKey = nil
+                    DispatchQueue.main.async { window?.makeFirstResponder(nil) }
+                }
+            }
             watch = NotificationCenter.default.addObserver(
                 forName: NSWindow.didResizeNotification, object: window, queue: .main
             ) { [weak self, weak window] _ in
@@ -211,7 +222,7 @@ struct HeaderBar: View {
                 .part("wordmark")
                 .padding(.leading, 89)
             Spacer()
-            IconButton(name: navigator.showsSidebar ? "Hide sidebar" : "Show sidebar", symbol: "sidebar.left") {
+            IconButton(name: navigator.showsSidebar ? "Hide sidebar" : "Show sidebar", sign: .sidebar, size: 18) {
                 navigator.showsSidebar.toggle()
             }
             .part("sidebar-toggle")
@@ -224,11 +235,11 @@ struct HeaderBar: View {
 
     private var ways: some View {
         HStack(spacing: 3) {
-            IconButton(name: "Back · ⌘[", symbol: "chevron.left", width: 26) { Task { await navigator.goBack() } }
+            IconButton(name: "Back · ⌘[", sign: .back, width: 26) { Task { await navigator.goBack() } }
                 .disabled(!navigator.canGoBack)
                 .opacity(navigator.canGoBack ? 1 : 0.4)
                 .part("back")
-            IconButton(name: "Forward · ⌘]", symbol: "chevron.right", width: 26) {
+            IconButton(name: "Forward · ⌘]", sign: .forward, width: 26) {
                 Task { await navigator.goForward() }
             }
             .disabled(!navigator.canGoForward)
@@ -241,11 +252,11 @@ struct HeaderBar: View {
     private var search: some View {
         @Bindable var library = library
         return HStack(spacing: 9) {
-            Image(systemName: "magnifyingglass").font(.ui(14)).foregroundStyle(Palette.quiet).accessibilityHidden(true)
-            TextField("Search photos and tags", text: $library.searchText,
-                      prompt: Text("Search photos, tags").foregroundStyle(Palette.quiet))
+            Icon(.search).foregroundStyle(Palette.quiet)
+            TextField("Search photos and tags", text: $library.searchText, prompt: Text(verbatim: ""))
                 .textFieldStyle(.plain)
                 .font(.ui(13))
+                .hint("Search photos, tags", isShown: library.searchText.isEmpty, Color(0x929E95), 13)
                 .focused(searching)
                 .onSubmit {
                     searching.wrappedValue = false
@@ -254,7 +265,7 @@ struct HeaderBar: View {
             if library.searchText.isEmpty {
                 Text("⌘ K").font(.ui(12)).foregroundStyle(Palette.quiet).accessibilityHidden(true)
             } else {
-                IconButton(name: "Clear the search", symbol: "xmark", width: 20, height: 20, size: 10) {
+                IconButton(name: "Clear the search", sign: .close, width: 20, height: 20, size: 13) {
                     library.searchText = ""
                 }
             }
@@ -262,9 +273,9 @@ struct HeaderBar: View {
         .padding(.horizontal, 11)
         .frame(minWidth: 130, maxWidth: 364)
         .frame(height: 35)
-        .background(.white.opacity(0.04), in: .capsule)
-        .overlay { Capsule().strokeBorder(.white.opacity(searching.wrappedValue ? 0.25 : 0.047)) }
-        .contentShape(.capsule)
+        .background(.white.opacity(0.04), in: .capsule(style: .circular))
+        .overlay { Capsule(style: .circular).strokeBorder(.white.opacity(searching.wrappedValue ? 0.25 : 0.047)) }
+        .contentShape(.capsule(style: .circular))
         .onTapGesture { searching.wrappedValue = true }
         .part("search")
     }
@@ -274,27 +285,28 @@ struct HeaderBar: View {
         return HStack(spacing: 5) {
             HStack(spacing: 0) {
                 ForEach(PhotoLayout.allCases) { layout in
-                    IconButton(name: layout.title, symbol: layout.symbol, isOn: navigator.layout == layout,
-                               width: 34, height: 28, size: 13) { navigator.layout = layout }
+                    IconButton(name: layout.title, sign: layout.sign, isOn: navigator.layout == layout,
+                               width: 34, height: 28) { navigator.layout = layout }
                         .part("layout-\(layout.rawValue)")
                 }
             }
             .padding(3)
-            .background(.white.opacity(0.024), in: .capsule)
-            .overlay { Capsule().strokeBorder(.white.opacity(0.063)) }
+            .background(.white.opacity(0.024), in: .capsule(style: .circular))
+            .overlay { Capsule(style: .circular).strokeBorder(.white.opacity(0.063)) }
             .padding(.trailing, 6)
-            IconButton(name: "Filters · F", symbol: "line.3.horizontal.decrease", isOn: navigator.showsFilters,
-                       width: 31) { navigator.showsFilters.toggle() }
+            IconButton(name: "Filters · F", sign: .filter, isOn: navigator.showsFilters,
+                       width: 31, size: 17) { navigator.showsFilters.toggle() }
                 .part("filters-toggle")
-            IconButton(name: "Compare two photos · C", symbol: "rectangle.split.2x1",
-                       isOn: navigator.overlay == .compare, width: 31) { navigator.toggleCompare() }
+            IconButton(name: "Compare two photos · C", sign: .compare,
+                       isOn: navigator.overlay == .compare, width: 31, size: 17) { navigator.toggleCompare() }
                 .disabled(!navigator.canCompare)
                 .part("compare")
-            IconButton(name: "Focus mode · Shift F", symbol: "viewfinder", isOn: navigator.isFocused, width: 31) {
+            IconButton(name: "Focus mode · Shift F", sign: .focus, isOn: navigator.isFocused, width: 31, size: 17) {
                 navigator.toggleFocus()
             }
             .part("focus-mode")
-            IconButton(name: "Inspector · I", symbol: "sidebar.right", isOn: navigator.showsInspector, width: 31) {
+            IconButton(name: "Inspector · I", sign: .inspector, isOn: navigator.showsInspector, width: 31,
+                       size: 18) {
                 navigator.showsInspector.toggle()
             }
             .part("inspector-toggle")
@@ -310,7 +322,7 @@ struct HeaderBar: View {
                     Button(undo.title) { Task { await library.undoLast() } }
                 }
             } label: {
-                Image(systemName: "ellipsis").font(.ui(14)).foregroundStyle(Palette.quiet)
+                Icon(.more, 17).foregroundStyle(Palette.quiet)
                     .frame(width: 31, height: 32).contentShape(.rect)
             }
             .menuStyle(.button)
@@ -324,13 +336,15 @@ struct HeaderBar: View {
 
     private var share: some View {
         Button { navigator.open(.shared) } label: {
-            Label("Share", systemImage: "square.and.arrow.up")
-                .labelStyle(HeaderLabelStyle())
+            HStack(spacing: 8) {
+                Icon(.share)
+                Text("Share").font(.ui(13, .medium))
+            }
                 .foregroundStyle(Palette.ink)
                 .frame(width: 93, height: 33)
-                .background(Palette.sage, in: .capsule)
-                .overlay { Capsule().strokeBorder(Color(0xA1C3AB)) }
-                .contentShape(.capsule)
+                .background(Palette.sage, in: .capsule(style: .circular))
+                .overlay { Capsule(style: .circular).strokeBorder(Color(0xA1C3AB)) }
+                .contentShape(.capsule(style: .circular))
         }
         .buttonStyle(.plain)
         .help("Shared albums")
@@ -338,21 +352,12 @@ struct HeaderBar: View {
     }
 }
 
-private struct HeaderLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 8) {
-            configuration.icon.font(.ui(14))
-            configuration.title.font(.ui(13, .medium))
-        }
-    }
-}
-
 extension PhotoLayout {
-    var symbol: String {
+    var sign: Glyph {
         switch self {
-        case .adaptive: "rectangle.3.group"
-        case .uniform: "square.grid.2x2"
-        case .list: "list.bullet"
+        case .adaptive: .adaptive
+        case .uniform: .uniform
+        case .list: .list
         }
     }
 }
@@ -365,24 +370,24 @@ struct Rail: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ApertureMark()
-                .frame(width: 26, height: 26)
+            ApertureMark(module: navigator.module)
+                .frame(width: 27, height: 27)
                 .frame(width: 37, height: 57)
                 .overlay(alignment: .bottom) { Palette.line.frame(height: 1).offset(y: 1) }
                 .padding(.bottom, 12)
             VStack(spacing: 6) {
                 ForEach(Module.allCases) { module in
                     RailButton(name: module.title, part: "rail-\(module.rawValue)",
-                               isOn: navigator.module == module) { navigator.open(module) } icon: { icon(module) }
+                               isOn: navigator.module == module) { navigator.open(module) } icon: { Icon(module.sign, 20) }
                 }
             }
             Spacer()
             VStack(spacing: 6) {
                 RailButton(name: "Lightbox", part: "rail-lightbox", isOn: false) {
                     Task { await navigator.show(.section(.lightbox)) }
-                } icon: { Image(systemName: "rectangle.inset.filled").font(.ui(15)) }
+                } icon: { Icon(.lightbox, 19) }
                 RailButton(name: "Guide and shortcuts", part: "rail-help", isOn: false) { asking = .help } icon: {
-                    Image(systemName: "questionmark.circle").font(.ui(17))
+                    Icon(.help, 18)
                 }
             }
             .padding(.bottom, 13)
@@ -394,28 +399,30 @@ struct Rail: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Modules")
     }
+}
 
-    @ViewBuilder private func icon(_ module: Module) -> some View {
-        switch module {
-        case .catalog: Image(systemName: "square.grid.2x2").font(.ui(17))
-        case .explore: Image(systemName: "map").font(.ui(16))
-        case .edit: OverlappingCircles().frame(width: 20, height: 20)
-        case .shared: Image(systemName: "person.2").font(.ui(15))
+extension Module {
+    var sign: Glyph {
+        switch self {
+        case .catalog: .uniform
+        case .explore: .map
+        case .edit: .edit
+        case .shared: .people
         }
     }
 }
 
-struct RailButton<Icon: View>: View {
+struct RailButton<Sign: View>: View {
     let name: String
     let part: String
     let isOn: Bool
     let action: () -> Void
-    @ViewBuilder let icon: Icon
+    @ViewBuilder let icon: Sign
 
     var body: some View {
         Button(action: action) {
             icon
-                .foregroundStyle(isOn ? Color(0xEFA66B) : Color(0xBCC7BF))
+                .foregroundStyle(isOn ? Color(0xEDAA71) : Color(0xB1BCB4))
                 .frame(width: 38, height: 38)
                 .background(isOn ? Palette.copper.opacity(0.11) : .clear, in: .rect(cornerRadius: 11))
                 .contentShape(.rect)
@@ -451,14 +458,25 @@ private struct Keys: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onAppear {
-                monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                    MainActor.assumeIsolated { handle(event) } ? nil : event
+                monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { event in
+                    MainActor.assumeIsolated { take(event) } ? nil : event
                 }
             }
             .onDisappear {
                 if let monitor { NSEvent.removeMonitor(monitor) }
                 monitor = nil
             }
+    }
+
+    /// Whether the event ends here.
+    private func take(_ event: NSEvent) -> Bool {
+        if event.type == .keyDown { return handle(event) }
+        // A click beside a text field ends the typing. The keys then belong to the photos.
+        if let window = event.window, window.firstResponder is NSText {
+            let target = window.contentView?.hitTest(event.locationInWindow)
+            if !(target is NSText || target is NSTextField) { window.makeFirstResponder(nil) }
+        }
+        return false
     }
 
     private func handle(_ event: NSEvent) -> Bool {

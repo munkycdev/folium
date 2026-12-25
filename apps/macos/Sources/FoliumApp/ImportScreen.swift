@@ -124,7 +124,7 @@ struct ItemPicker: View {
             Headline("Choose items to import", "Only what you select is read and copied.")
             List(model.picker ?? [], id: \.name, selection: $model.selection) { item in
                 HStack {
-                    Image(systemName: item.isVideo ? "video" : "photo").accessibilityHidden(true)
+                    Icon(item.isVideo ? .video : .photo, 14)
                     Text(item.name).monospaced()
                     Spacer()
                     Text(Int64(item.size).formatted(.byteCount(style: .file))).foregroundStyle(Palette.quiet)

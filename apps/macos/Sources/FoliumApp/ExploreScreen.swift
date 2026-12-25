@@ -70,7 +70,7 @@ private struct ExploreHead: View {
                         Button { models.navigator.open(ExplorePage.subjects) } label: {
                             HStack(spacing: 9) {
                                 Text("All subjects").font(.ui(12.5, .medium))
-                                Image(systemName: "chevron.right").font(.ui(10))
+                                Icon(.forward, 13)
                             }
                             .foregroundStyle(Palette.calm)
                             .contentShape(.rect)
@@ -113,8 +113,7 @@ private struct ExploreHead: View {
             Divider()
             Button("Dismiss") { Task { await albums.dismiss(discovery) } }
         } label: {
-            Image(systemName: "ellipsis")
-                .font(.ui(13, .semibold))
+            Icon(.more)
                 .foregroundStyle(.white)
                 .frame(width: 28, height: 24)
                 .background(Color(0x121815).opacity(0.72), in: .rect(cornerRadius: 5))
@@ -138,13 +137,13 @@ private struct ExploreHead: View {
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 7) {
                         HStack(spacing: 12) {
-                            Image(systemName: "sparkles").font(.ui(13))
+                            Icon(.sparkle)
                             Text("SUGGESTED").font(.ui(10.5, .bold)).kerning(1.35)
                         }
                         Text(discovery.title).font(.display(46)).kerning(-1.1).lineLimit(1).minimumScaleFactor(0.5)
                         HStack(spacing: 14) {
                             Text(discovery.reason).font(.ui(13))
-                            Image(systemName: "chevron.right").font(.ui(11))
+                            Icon(.forward, 14)
                         }
                     }
                     .foregroundStyle(Color(0xFFF4E4))
@@ -160,18 +159,17 @@ private struct ExploreHead: View {
         .overlay(alignment: .bottomTrailing) {
             if count > 1 {
                 HStack(spacing: 6) {
-                    turn("Previous suggestion", "chevron.left", count - 1)
-                    turn("Next suggestion", "chevron.right", 1)
+                    turn("Previous suggestion", .back, count - 1)
+                    turn("Next suggestion", .forward, 1)
                 }
                 .padding(22)
             }
         }
     }
 
-    private func turn(_ name: String, _ symbol: String, _ step: Int) -> some View {
+    private func turn(_ name: String, _ sign: Glyph, _ step: Int) -> some View {
         Button { featured += step } label: {
-            Image(systemName: symbol)
-                .font(.ui(13))
+            Icon(sign)
                 .foregroundStyle(.white)
                 .frame(width: 32, height: 32)
                 .background(.black.opacity(0.3), in: .circle)

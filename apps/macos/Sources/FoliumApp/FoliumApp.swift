@@ -27,6 +27,7 @@ struct FoliumApp: App {
             MainWindow(models: models)
                 .frame(minWidth: 1080, minHeight: 640)
                 .preferredColorScheme(.dark)
+                .defaultAppStorage(Snapshot.settings)
                 .task {
                     if Acceptance.requested != nil || Snapshot.isRequested { Snapshot.fix() }
                     await (Showcase.requested ?? .library).play(on: models)
@@ -210,9 +211,23 @@ enum Snapshot {
     static let size = CGSize(width: 1400, height: 860)
     static let isRequested = CommandLine.arguments.contains("--snapshot")
 
+    /// A check starts with fresh settings, and leaves those of the user alone.
+    static let settings: UserDefaults = {
+        let name = "folium.checks"
+        guard isRequested || Acceptance.requested != nil, let own = UserDefaults(suiteName: name) else { return .standard }
+        own.removePersistentDomain(forName: name)
+        return own
+    }()
+
     /// Gives the window its size, whatever it had before.
     static func fix() {
         for window in NSApp.windows where window.isVisible {
+            // AppKit makes a window fit its screen, and the screens of build machines are small.
+            let keep: @convention(block) (NSWindow, NSRect, NSScreen?) -> NSRect = { _, frame, _ in frame }
+            let fit = #selector(NSWindow.constrainFrameRect(_:to:))
+            if let kind = object_getClass(window), let method = class_getInstanceMethod(kind, fit) {
+                class_replaceMethod(kind, fit, imp_implementationWithBlock(keep), method_getTypeEncoding(method))
+            }
             window.setFrame(CGRect(origin: window.frame.origin, size: size), display: true)
         }
     }
@@ -222,7 +237,9 @@ enum Snapshot {
         guard let view = window.contentView?.superview ?? window.contentView,
               let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: image)
-        if let png = image.representation(using: .png, properties: [:]) {
+        // The display has colours of its own. Those of the design are sRGB.
+        let plain = image.converting(to: .sRGB, renderingIntent: .default) ?? image
+        if let png = plain.representation(using: .png, properties: [:]) {
             print("FOLIUM-SNAPSHOT " + png.base64EncodedString())
         }
     }

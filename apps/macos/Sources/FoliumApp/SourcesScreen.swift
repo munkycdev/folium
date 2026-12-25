@@ -98,7 +98,7 @@ struct SourceCard: View {
     var body: some View {
         Card {
             HStack(alignment: .firstTextBaseline) {
-                Label(source.label, systemImage: Sidebar.symbol(for: source.label))
+                Label { Text(source.label) } icon: { Icon(Sidebar.sign(for: source.label)) }
                     .font(.ui(15, .semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()

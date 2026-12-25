@@ -42,8 +42,7 @@ struct Sidebar: View {
     private var lightbox: some View {
         Button { Task { await navigator.show(.section(.lightbox)) } } label: {
             HStack(spacing: 11) {
-                Image(systemName: "rectangle.inset.filled").font(.ui(14)).foregroundStyle(Palette.quiet)
-                    .accessibilityHidden(true)
+                Icon(.lightbox).foregroundStyle(Palette.quiet)
                 Text("Lightbox").font(.ui(13, .medium))
                 Spacer()
                 if let count = library.tally?.lightbox, count > 0 {
@@ -66,11 +65,11 @@ struct Sidebar: View {
 
     private var field: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.ui(12)).foregroundStyle(Palette.quiet).accessibilityHidden(true)
-            TextField("Filter sidebar", text: $wanted,
-                      prompt: Text("Filter sidebar").foregroundStyle(Palette.quiet))
+            Icon(.search, 14).foregroundStyle(Palette.quiet)
+            TextField("Filter sidebar", text: $wanted, prompt: Text(verbatim: ""))
                 .textFieldStyle(.plain)
-                .font(.ui(12.5))
+                .font(.ui(12))
+                .hint("Filter sidebar", isShown: wanted.isEmpty, Color(0x95A49A), 12)
         }
         .padding(.horizontal, 9)
         .frame(width: 189, height: 30)
@@ -101,10 +100,8 @@ struct Sidebar: View {
                     folded = (isOpen ? rest + [title] : rest).joined(separator: "|")
                 } label: {
                     HStack(spacing: 6) {
-                        Image(systemName: "chevron.down")
-                            .font(.ui(8, .semibold))
+                        Icon(.open, 12)
                             .rotationEffect(.degrees(isOpen ? 0 : -90))
-                            .frame(width: 11)
                         Text(title).font(.ui(11, .semibold)).kerning(0.2)
                         Spacer(minLength: 0)
                     }
@@ -128,7 +125,7 @@ struct Sidebar: View {
     private var pinned: some View {
         section("Pinned") {
             ForEach(Array(library.pins.filter { fits($0.name) }.enumerated()), id: \.element.id) { index, pin in
-                SidebarRow(title: pin.name, symbol: "bookmark.fill", isSelected: false) {
+                SidebarRow(title: pin.name, sign: .bookmark, isSelected: false) {
                     Task { await navigator.open(pin) }
                 }
                 .part("pin-\(index)")
@@ -137,7 +134,7 @@ struct Sidebar: View {
             if wanted.isEmpty {
                 Button { asking = .pinName } label: {
                     HStack(spacing: 8) {
-                        Image(systemName: "bookmark").font(.ui(12)).accessibilityHidden(true)
+                        Icon(.bookmark, 14)
                         Text("Pin current view").font(.ui(12.5))
                         Spacer(minLength: 0)
                     }
@@ -158,17 +155,17 @@ struct Sidebar: View {
         pinned
         section("Library") {
             ForEach(LibrarySection.listed.filter { fits($0.title) }) { section in
-                place(section.title, section.symbol, .section(section),
+                place(section.title, section.sign, .section(section),
                       library.tally.flatMap { section.count(in: $0) })
                     .part("sidebar-\(section.rawValue)")
             }
         }
         section("Sources") {
             ForEach((library.tally?.sources ?? []).filter { fits($0.label) }, id: \.id) { source in
-                place(source.label, Self.symbol(for: source.label), .source(source.id, source.label), source.photos)
+                place(source.label, Self.sign(for: source.label), .source(source.id, source.label), source.photos)
             }
             if let archive = library.archive, fits(archive.name) {
-                place(archive.name, "externaldrive", .archive(archive.name), library.tally?.archived)
+                place(archive.name, .drive, .archive(archive.name), library.tally?.archived)
             }
             folders
         } accessory: {
@@ -195,10 +192,10 @@ struct Sidebar: View {
             .part("add-album")
         }
         section("Archive") {
-            SidebarRow(title: "Archive status", symbol: "checkmark.shield",
+            SidebarRow(title: "Archive status", sign: .shield,
                        isSelected: navigator.desk == .archive) { navigator.open(.archive) }
                 .part("sidebar-archive")
-            SidebarRow(title: "Import", symbol: "sdcard", isSelected: navigator.desk == .importing) {
+            SidebarRow(title: "Import", sign: .card, isSelected: navigator.desk == .importing) {
                 navigator.open(.importing)
             }
             .part("sidebar-import")
@@ -207,7 +204,7 @@ struct Sidebar: View {
     }
 
     private var plus: some View {
-        Image(systemName: "plus").font(.ui(13)).foregroundStyle(Palette.quiet)
+        Icon(.plus, 17).foregroundStyle(Palette.quiet)
             .frame(width: 24, height: 22).contentShape(.rect)
     }
 
@@ -219,8 +216,8 @@ struct Sidebar: View {
             .part(part)
     }
 
-    private func place(_ title: String, _ symbol: String, _ scope: LibraryScope, _ count: UInt32?) -> some View {
-        SidebarRow(title: title, symbol: symbol, count: count,
+    private func place(_ title: String, _ sign: Glyph, _ scope: LibraryScope, _ count: UInt32?) -> some View {
+        SidebarRow(title: title, sign: sign, count: count,
                    isSelected: navigator.desk == nil && library.scope == scope) {
             Task { await navigator.show(scope) }
         }
@@ -231,12 +228,12 @@ struct Sidebar: View {
 
     @ViewBuilder private var folders: some View {
         if fits("Capture folders") && !library.years.isEmpty {
-            SidebarRow(title: "Capture folders", symbol: "folder", isSelected: false, opens: showsFolders) {
+            SidebarRow(title: "Capture folders", sign: .folder, isSelected: false, opens: showsFolders) {
                 showsFolders.toggle()
             }
             if showsFolders {
                 ForEach(library.years, id: \.day) { year in
-                    place(year.day, "calendar", .folder(year.day), year.captures).padding(.leading, 12)
+                    place(year.day, .calendar, .folder(year.day), year.captures).padding(.leading, 12)
                 }
             }
         }
@@ -256,12 +253,12 @@ struct Sidebar: View {
         .padding(.top, 4)
     }
 
-    static func symbol(for source: String) -> String {
+    static func sign(for source: String) -> Glyph {
         switch source {
-        case "OneDrive": "cloud"
-        case "Apple Photos": "camera.macro"
-        case "Google Photos": "square.grid.2x2"
-        default: "sdcard"
+        case "OneDrive": .cloud
+        case "Apple Photos": .apple
+        case "Google Photos": .google
+        default: .card
         }
     }
 
@@ -272,7 +269,7 @@ struct Sidebar: View {
         ForEach(ExplorePage.sections, id: \.title) { group in
             section(group.title) {
                 ForEach(group.pages.filter { fits($0.title) }) { page in
-                    SidebarRow(title: page.title, symbol: page.symbol, isSelected: navigator.page == page) {
+                    SidebarRow(title: page.title, sign: page.sign, isSelected: navigator.page == page) {
                         navigator.open(page)
                     }
                     .part("explore-\(page.rawValue)")
@@ -283,41 +280,41 @@ struct Sidebar: View {
 }
 
 extension LibrarySection {
-    var symbol: String {
+    var sign: Glyph {
         switch self {
-        case .all: "photo"
-        case .flagged: "flag"
-        case .unrated: "star"
-        case .videos: "video"
-        case .raw: "camera"
-        case .lightbox: "rectangle.inset.filled"
-        case .notArchived: "externaldrive.badge.questionmark"
+        case .all: .photo
+        case .flagged: .flag
+        case .unrated: .star
+        case .videos: .video
+        case .raw: .camera
+        case .lightbox: .lightbox
+        case .notArchived: .drive
         }
     }
 }
 
 extension ExplorePage {
-    var symbol: String {
+    var sign: Glyph {
         switch self {
-        case .home: "sparkles"
-        case .anniversary: "calendar"
-        case .recent: "clock.arrow.circlepath"
-        case .places: "map"
-        case .timeline: "chart.bar.xaxis"
-        case .people: "person.2"
-        case .trips: "suitcase"
-        case .subjects: "tag"
-        case .gear: "camera"
-        case .seasons: "leaf"
-        case .hours: "sun.horizon"
-        case .colours: "paintpalette"
+        case .home: .sparkle
+        case .anniversary: .calendar
+        case .recent: .again
+        case .places: .place
+        case .timeline: .clock
+        case .people: .person
+        case .trips: .trip
+        case .subjects: .tag
+        case .gear: .camera
+        case .seasons: .leaf
+        case .hours: .sun
+        case .colours: .colours
         }
     }
 }
 
 struct SidebarRow: View {
     let title: String
-    let symbol: String
+    let sign: Glyph
     var count: UInt32?
     let isSelected: Bool
     /// Whether the rows below it are shown, for a row that has some.
@@ -332,12 +329,7 @@ struct SidebarRow: View {
                 if let picture {
                     Picture(data: picture).frame(width: 24, height: 24).clipShape(.rect(cornerRadius: 4))
                 } else {
-                    // Symbols differ in width, and the titles should still line up.
-                    Image(systemName: symbol)
-                        .font(.ui(13))
-                        .foregroundStyle(isSelected ? Palette.soft : Color(0xB2BDB5))
-                        .frame(width: 16)
-                        .accessibilityHidden(true)
+                    Icon(sign).foregroundStyle(isSelected ? Palette.soft : Palette.quiet)
                 }
                 Text(title)
                     .font(.ui(13, isSelected ? .medium : .regular))
@@ -351,8 +343,7 @@ struct SidebarRow: View {
                         .monospacedDigit()
                 }
                 if let opens {
-                    Image(systemName: "chevron.right")
-                        .font(.ui(10))
+                    Icon(.forward, 13)
                         .foregroundStyle(Palette.quiet)
                         .rotationEffect(.degrees(opens ? 90 : 0))
                 }
@@ -377,7 +368,7 @@ private struct AlbumRow: View {
     @Binding var asking: Asking?
 
     var body: some View {
-        SidebarRow(title: album.name, symbol: "sparkles", count: models.albums.counts[album.id]?.photos,
+        SidebarRow(title: album.name, sign: .sparkle, count: models.albums.counts[album.id]?.photos,
                    isSelected: isShown, picture: album.smart ? nil : models.albums.albumCovers[album.id]) {
             Task { await models.navigator.show(.album(album.id)) }
         }
@@ -412,8 +403,8 @@ struct DrivePanel: View {
                 }
                 .frame(height: 18)
                 GeometryReader { space in
-                    Capsule().fill(Color(0x405047))
-                    Capsule().fill(Palette.sage).frame(width: space.size.width * share(archive))
+                    Capsule(style: .circular).fill(Color(0x405047))
+                    Capsule(style: .circular).fill(Palette.sage).frame(width: space.size.width * share(archive))
                 }
                 .frame(height: 4)
                 .padding(.top, 11)
