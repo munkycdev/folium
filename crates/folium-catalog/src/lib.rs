@@ -1,15 +1,24 @@
 //! The local SQLite catalog.
 #![forbid(unsafe_code)]
 
+mod browse;
+#[cfg(feature = "synthetic")]
+mod synthetic;
 mod text;
 
-use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, VolumeId};
+pub use browse::{
+    Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Suggestion, Unit,
+};
+
+use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MediaKind, VolumeId};
 use folium_engine::ports::*;
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 use std::path::Path;
 use text::{copy_state, item_state, parse_item_state};
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_import.sql")];
+const MIGRATIONS: &[&str] =
+    &[include_str!("../migrations/001_import.sql"), include_str!("../migrations/002_browse.sql")];
 
 type Notify = Box<dyn FnMut(&ItemId) + Send>;
 
@@ -57,6 +66,24 @@ impl SqliteCatalog {
              PRAGMA trusted_schema = OFF;",
         )
         .map_err(failed)?;
+        // For migrations: the same classification the engine uses.
+        db.create_scalar_function(
+            "folium_kind",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |call| Ok(browse::kind_bit(MediaKind::of(&call.get::<String>(0)?))),
+        )
+        .map_err(failed)?;
+        db.create_scalar_function(
+            "folium_stem",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |call| {
+                let path = call.get::<String>(0)?;
+                Ok(path.rsplit_once('.').map_or(path.clone(), |(stem, _)| stem.to_owned()))
+            },
+        )
+        .map_err(failed)?;
         let version: usize =
             db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(failed)?;
         if version > MIGRATIONS.len() {
@@ -77,7 +104,7 @@ impl SqliteCatalog {
     pub fn record_verified(&mut self, volume: &VolumeId, copies: &[KnownCopy]) -> Result<()> {
         let tx = self.db.transaction().map_err(failed)?;
         for copy in copies {
-            let asset = upsert_asset(&tx, copy.digest, copy.size)?;
+            let asset = upsert_asset(&tx, copy.digest, copy.size, copy.path.as_str(), None)?;
             tx.execute(
                 "INSERT INTO archive_copies (volume, path, asset_id, state, created, verified_at)
                  SELECT ?1, ?2, ?3, 'verified', 1, unixepoch()
@@ -117,12 +144,69 @@ impl SqliteCatalog {
     }
 }
 
-fn upsert_asset(db: &Connection, digest: ContentDigest, size: u64) -> Result<i64> {
+/// Finds or adds the asset with this content. A new asset gets a capture of its
+/// own, named after where it was first seen.
+fn upsert_asset(
+    db: &Connection,
+    digest: ContentDigest,
+    size: u64,
+    name: &str,
+    captured: Option<&str>,
+) -> Result<i64> {
+    let known = db
+        .prepare_cached("SELECT id FROM assets WHERE sha256 = ?1 AND size = ?2")
+        .and_then(|mut s| s.query_row(params![digest.to_string(), size], |r| r.get(0)).optional())
+        .map_err(failed)?;
+    if let Some(id) = known {
+        // A date may arrive with a later copy. A date already known stays.
+        if let Some(captured) = captured {
+            db.prepare_cached(
+                "UPDATE captures SET captured = ?2 WHERE captured = ''
+                 AND id = (SELECT capture_id FROM assets WHERE id = ?1)",
+            )
+            .and_then(|mut s| s.execute(params![id, captured]))
+            .map_err(failed)?;
+        }
+        return Ok(id);
+    }
+    let kind = browse::kind_bit(MediaKind::of(name));
+    let add = || -> rusqlite::Result<i64> {
+        db.prepare_cached("INSERT INTO captures (captured, kinds) VALUES (?1, ?2)")?
+            .execute(params![captured.unwrap_or(""), kind])?;
+        let capture = db.last_insert_rowid();
+        db.prepare_cached(
+            "INSERT INTO assets (sha256, size, capture_id, name, kind) VALUES (?1, ?2, ?3, ?4, ?5)",
+        )?
+        .execute(params![digest.to_string(), size, capture, name, kind])?;
+        let asset = db.last_insert_rowid();
+        db.prepare_cached("INSERT INTO asset_names (rowid, name) VALUES (?1, ?2)")?
+            .execute(params![asset, name])?;
+        Ok(asset)
+    };
+    add().map_err(failed)
+}
+
+/// Suggests that a RAW and an image belong to one shutter release when they came
+/// from one source with the same name and capture time (ADR 002). The
+/// photographer decides, and an existing answer is left alone.
+fn suggest_pair(db: &Connection, item: i64, asset: i64) -> Result<()> {
     db.prepare_cached(
-        "INSERT INTO assets (sha256, size) VALUES (?1, ?2)
-         ON CONFLICT DO UPDATE SET size = size RETURNING id",
+        "INSERT INTO pairings (lead_id, other_id, basis, decision)
+         SELECT CASE a.kind WHEN 1 THEN a.capture_id ELSE b.capture_id END,
+                CASE a.kind WHEN 1 THEN b.capture_id ELSE a.capture_id END,
+                'same source, name and capture time', 'suggested'
+         FROM batch_items i
+         JOIN batches t ON t.id = i.batch_id
+         JOIN assets a ON a.id = ?2
+         JOIN source_copies s ON s.source_id = t.source_id AND s.captured = i.captured
+              AND s.path > folium_stem(i.path) AND s.path < folium_stem(i.path) || '~'
+              AND folium_stem(s.path) = folium_stem(i.path)
+         JOIN assets b ON b.id = s.asset_id
+         WHERE i.id = ?1 AND a.kind + b.kind = 3
+         ON CONFLICT DO NOTHING",
     )
-    .and_then(|mut s| s.query_row(params![digest.to_string(), size], |r| r.get(0)))
+    .and_then(|mut s| s.execute([item, asset]))
+    .map(drop)
     .map_err(failed)
 }
 
@@ -269,8 +353,9 @@ impl Catalog for SqliteCatalog {
             return Err(CatalogError("an unopened item has no content".into()));
         };
         let tx = self.db.transaction().map_err(failed)?;
-        let id = upsert_asset(&tx, digest, revision.size)?;
         let captured = item.captured.map(|t| t.to_string());
+        let name = item.item.as_str();
+        let id = upsert_asset(&tx, digest, revision.size, name, captured.as_deref())?;
         tx.execute(
             "INSERT INTO source_copies (source_id, path, size, modified, captured, asset_id)
              SELECT b.source_id, i.path, ?2, ?3, ?4, ?5
@@ -284,6 +369,7 @@ impl Catalog for SqliteCatalog {
             params![item.id, id, captured],
         )
         .map_err(failed)?;
+        suggest_pair(&tx, item.id, id)?;
         tx.commit().map_err(failed)?;
         Ok(Asset { id, digest })
     }

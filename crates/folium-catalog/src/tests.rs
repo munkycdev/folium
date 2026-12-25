@@ -78,15 +78,21 @@ fn an_open_attempt_survives_reopening_and_blocks_its_name() {
 #[test]
 fn history_cannot_be_deleted() {
     let mut catalog = SqliteCatalog::in_memory().unwrap();
-    let id = batch(&mut catalog, "a", &["1.RAF"]);
-    let item = catalog.next_pending(id).unwrap().unwrap();
-    let asset = catalog.observe(&item, ContentDigest::of(b"one")).unwrap();
+    let id = batch(&mut catalog, "a", &["1.JPG", "1.RAF"]);
+    let items = catalog.items(id).unwrap();
+    catalog.observe(&items[0], ContentDigest::of(b"two")).unwrap();
+    let item = &items[1];
+    let asset = catalog.observe(item, ContentDigest::of(b"one")).unwrap();
     let path = ArchivePath::new("Undated/1.RAF").unwrap();
-    catalog.plan_copy(&item, &asset, &volume(), &path).unwrap();
+    catalog.plan_copy(item, &asset, &volume(), &path).unwrap();
     let tables = catalog
-        .all("SELECT name FROM sqlite_schema WHERE type = 'table'", [], |r| r.get::<_, String>(0))
+        .all(
+            "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'asset_names%'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
         .unwrap();
-    assert_eq!(tables.len(), 6);
+    assert_eq!(tables.len(), 8);
     for table in tables {
         // Spelled in two parts because the guard rejects destructive SQL in source.
         let statement = format!("{} FROM {table}", "DELETE");
@@ -105,4 +111,175 @@ fn an_inventory_is_final_and_a_newer_schema_is_refused() {
     catalog.db.pragma_update(None, "user_version", 99).unwrap();
     drop(catalog);
     assert!(SqliteCatalog::open(&file).is_err());
+}
+
+mod browse {
+    use super::*;
+
+    /// Imports files the way the engine does: (name, content, captured, archived).
+    fn import(catalog: &mut SqliteCatalog, card: &str, files: &[(&str, &str, &str, bool)]) {
+        let batch =
+            catalog.create_batch(&CardId::new(card), "Card", BatchScope::Everything).unwrap();
+        let items: Vec<_> = files
+            .iter()
+            .map(|(name, content, captured, _)| NewItem {
+                item: ItemId::new(*name),
+                revision: Some(Revision { size: content.len() as u64, modified: 1 }),
+                captured: captured.parse().ok(),
+                kind: MediaKind::of(name),
+                state: ItemState::Pending,
+            })
+            .collect();
+        catalog.set_inventory(batch, &items).unwrap();
+        for (item, (name, content, _, archived)) in catalog.items(batch).unwrap().iter().zip(files)
+        {
+            let asset = catalog.observe(item, ContentDigest::of(content.as_bytes())).unwrap();
+            if *archived {
+                let path = ArchivePath::new(format!("2026/{name}")).unwrap();
+                let copy = catalog.plan_copy(item, &asset, &volume(), &path).unwrap();
+                catalog.settle(copy, CopyState::Verified, item, ItemState::Verified).unwrap();
+            }
+        }
+    }
+
+    const DAY1: &str = "2026-12-20T09:30:00";
+    const DAY2: &str = "2026-12-21T18:05:00";
+
+    fn library() -> SqliteCatalog {
+        let mut catalog = SqliteCatalog::in_memory().unwrap();
+        import(
+            &mut catalog,
+            "a",
+            &[
+                ("1/DSCF0001.RAF", "raw one", DAY1, false),
+                ("1/DSCF0001.JPG", "jpeg one", DAY1, true),
+                ("1/DSCF0002.JPG", "jpeg two", DAY2, true),
+                ("1/CLIP0001.MOV", "video", DAY2, true),
+                ("1/SCAN.JPG", "undated", "", true),
+            ],
+        );
+        catalog
+    }
+
+    fn names(catalog: &SqliteCatalog, filter: &Filter) -> Vec<String> {
+        catalog.page(filter, None, 100).unwrap().into_iter().map(|e| e.name).collect()
+    }
+
+    #[test]
+    fn pages_run_newest_first_with_undated_last_and_no_gaps() {
+        let catalog = library();
+        let whole = names(&catalog, &Filter::default());
+        assert_eq!(
+            whole,
+            ["1/CLIP0001.MOV", "1/DSCF0002.JPG", "1/DSCF0001.JPG", "1/DSCF0001.RAF", "1/SCAN.JPG"]
+        );
+        let (mut paged, mut after) = (Vec::new(), None);
+        loop {
+            let page = catalog.page(&Filter::default(), after.as_ref(), 2).unwrap();
+            let Some(last) = page.last() else { break };
+            after = Some(last.cursor.clone());
+            paged.extend(page.into_iter().map(|e| e.name));
+        }
+        assert_eq!(paged, whole);
+        let jump = Cursor::before("2026-12-21");
+        let landed = catalog.page(&Filter::default(), Some(&jump), 1).unwrap();
+        assert_eq!(landed[0].name, "1/DSCF0001.JPG");
+    }
+
+    #[test]
+    fn a_pair_is_suggested_counted_once_when_confirmed_and_can_be_undone() {
+        let mut catalog = library();
+        let before = names(&catalog, &Filter::default());
+        let [pair] = catalog.suggestions(10).unwrap()[..] else { panic!("one suggestion") };
+        assert_eq!(before.len(), 5, "a suggestion changes nothing");
+
+        catalog.answer_pairing(pair.id, true).unwrap();
+        assert_eq!(names(&catalog, &Filter::default()).len(), 4);
+        assert_eq!(catalog.evidence(pair.lead).unwrap().len(), 2);
+        let days = catalog.timeline(&Filter::default(), Unit::Day).unwrap();
+        let counts: Vec<_> =
+            days.iter().map(|b| (b.period.as_str(), b.captures, b.videos)).collect();
+        assert_eq!(counts, [("2026-12-21", 2, 1), ("2026-12-20", 1, 0), ("", 1, 0)]);
+
+        catalog.answer_pairing(pair.id, false).unwrap();
+        assert_eq!(names(&catalog, &Filter::default()), before);
+        let again = [
+            ("1/DSCF0001.RAF", "raw one", DAY1, false),
+            ("1/DSCF0001.JPG", "jpeg one", DAY1, false),
+        ];
+        import(&mut catalog, "a", &again);
+        assert_eq!(names(&catalog, &Filter::default()), before, "a rescan keeps the answer");
+        assert!(catalog.suggestions(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_unarchived_raw_is_found_even_when_its_jpeg_is_safe() {
+        let mut catalog = library();
+        let gap = |kind| Filter { kind, unarchived_on: Some(volume()), ..Filter::default() };
+        assert_eq!(names(&catalog, &gap(None)), ["1/DSCF0001.RAF"]);
+        let pair = catalog.suggestions(1).unwrap()[0];
+        catalog.answer_pairing(pair.id, true).unwrap();
+        assert_eq!(names(&catalog, &gap(Some(MediaKind::Raw))).len(), 1);
+        assert!(names(&catalog, &gap(Some(MediaKind::Image))).is_empty(), "the JPEG is archived");
+        let coverage = catalog.coverage(&volume()).unwrap();
+        assert_eq!(coverage, Coverage { files: 5, verified: 4 });
+        for other in ["a drive sorted before", "z drive sorted after"] {
+            let other = VolumeId::new(other);
+            assert_eq!(catalog.coverage(&other).unwrap(), Coverage { files: 5, verified: 0 });
+            let filter = Filter { unarchived_on: Some(other), ..Filter::default() };
+            assert_eq!(names(&catalog, &filter), names(&catalog, &Filter::default()));
+        }
+        assert_eq!(catalog.single_locations().unwrap(), 1);
+        assert_eq!(catalog.coverage(&VolumeId::new("other")).unwrap().verified, 0);
+        // Only a later check can take back a verification, and then the gap returns.
+        catalog.db.execute("UPDATE archive_copies SET state = 'mismatch'", []).unwrap();
+        assert_eq!(catalog.coverage(&volume()).unwrap().verified, 0);
+    }
+
+    #[test]
+    fn search_treats_text_as_text() {
+        let catalog = library();
+        let find = |t: &str| names(&catalog, &Filter { name: Some(t.into()), ..Filter::default() });
+        assert_eq!(find("dscf0001").len(), 2);
+        assert_eq!(find("02"), ["1/DSCF0002.JPG"]);
+        for odd in ["\"", "name:x", "a OR b", "*", "'; --", "%"] {
+            assert!(find(odd).is_empty(), "{odd}");
+        }
+        let videos = Filter { kind: Some(MediaKind::Video), ..Filter::default() };
+        assert_eq!(names(&catalog, &videos), ["1/CLIP0001.MOV"]);
+        let day = Filter {
+            from: Some("2026-12-20".into()),
+            before: Some("2026-12-21".into()),
+            ..Filter::default()
+        };
+        assert_eq!(names(&catalog, &day).len(), 2);
+    }
+
+    #[test]
+    fn a_catalog_from_the_first_schema_keeps_everything() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("catalog.db");
+        let old = Connection::open(&file).unwrap();
+        old.execute_batch(MIGRATIONS[0]).unwrap();
+        old.pragma_update(None, "user_version", 1).unwrap();
+        old.execute_batch(&format!(
+            "INSERT INTO sources (id, identity, label) VALUES (1, 'a', 'Card');
+             INSERT INTO assets (id, sha256, size) VALUES (7, '{}', 3), (8, '{}', 4);
+             INSERT INTO source_copies (source_id, path, size, modified, captured, asset_id)
+                 VALUES (1, 'X.RAF', 3, 1, '{DAY1}', 7);
+             INSERT INTO archive_copies (volume, path, asset_id, state)
+                 VALUES ('field', '2026/OLD.MOV', 8, 'verified');",
+            ContentDigest::of(b"x"),
+            ContentDigest::of(b"y"),
+        ))
+        .unwrap();
+        drop(old);
+        let catalog = SqliteCatalog::open(&file).unwrap();
+        let page = catalog.page(&Filter::default(), None, 10).unwrap();
+        assert_eq!((page[0].name.as_str(), page[0].has_raw), ("X.RAF", true));
+        assert_eq!((page[1].name.as_str(), page[1].has_video), ("2026/OLD.MOV", true));
+        let old = Filter { name: Some("old.mov".into()), ..Filter::default() };
+        assert_eq!(names(&catalog, &old), ["2026/OLD.MOV"]);
+        assert_eq!(catalog.coverage(&volume()).unwrap().verified, 1);
+    }
 }
