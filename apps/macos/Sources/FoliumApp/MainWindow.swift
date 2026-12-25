@@ -195,6 +195,8 @@ private struct WindowSetup: NSViewRepresentable {
             guard let window else { return }
             place(in: window)
             // AppKit gives the search field the focus, and then the keys of the Catalog are text.
+            // It does so when the window opens, which can be long before it is in front.
+            DispatchQueue.main.async { [weak window] in window?.makeFirstResponder(nil) }
             firstKey = NotificationCenter.default.addObserver(
                 forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
             ) { [weak self, weak window] _ in
