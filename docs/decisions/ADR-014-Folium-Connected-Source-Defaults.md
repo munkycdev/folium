@@ -21,3 +21,5 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 ## Known cost
 
 Each file is read twice, once to learn what it is and once to copy it. For a cloud file that is two downloads. OneDrive publishes content hashes that could avoid the first one. That needs checking against the real service, and the copy would still be verified against the bytes that Folium received.
+
+A connection that drops during a copy leaves a partial file on the archive drive, because nothing is ever deleted. Network sources will do this far more often than cards. That raises the importance of ADR 012 item 1, where Dave decides where partial files live.
