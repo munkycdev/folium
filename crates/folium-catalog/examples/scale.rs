@@ -50,6 +50,18 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut writer = catalog;
     // Nothing can be read from this volume, so every capture is looked at.
     let nowhere = VolumeId::new("nowhere");
+    let mut each = vec![];
+    for _ in 0..500 {
+        let step = Instant::now();
+        let next = writer.next_preview(&field, room)?;
+        each.push(step.elapsed());
+        match next {
+            NextPreview::Make(job) => writer.store_preview(job.asset, Some(b"picture"))?,
+            NextPreview::Look => {}
+            NextPreview::Nothing => break,
+        }
+    }
+    report("find a preview to make", &each);
     let (mut steps, started) = (vec![], Instant::now());
     loop {
         let step = Instant::now();

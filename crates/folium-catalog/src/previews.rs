@@ -41,20 +41,28 @@ pub enum NextPreview {
 }
 
 /// The file whose picture a capture shows, if it is a photo that can be read from
-/// the volume `?1`. `c` is the capture.
-const SHOWN: &str = "JOIN assets a ON a.id =
-         (SELECT b.id FROM captures m JOIN assets b ON b.capture_id = m.id
-              JOIN archive_copies h ON h.asset_id = b.id AND h.volume = ?1
+/// the volume `?1`. `c` is the capture. `CROSS JOIN` keeps SQLite from starting with all
+/// the copies on the volume, which takes hundreds of times as long.
+const SHOWN: &str = "CROSS JOIN assets a ON a.id =
+         (SELECT b.id FROM assets b
+              CROSS JOIN archive_copies h ON h.asset_id = b.id AND h.volume = ?1
                    AND h.state IN ('verified', 'found-identical')
-          WHERE (m.id = c.id OR m.lead_id = c.id) AND b.kind IN (1, 2)
+          WHERE b.photo_id = c.id AND b.kind IN (1, 2)
           ORDER BY b.kind DESC LIMIT 1)
-     JOIN archive_copies k ON k.asset_id = a.id AND k.volume = ?1
+     CROSS JOIN archive_copies k ON k.asset_id = a.id AND k.volume = ?1
           AND k.state IN ('verified', 'found-identical')
      WHERE NOT EXISTS (SELECT 1 FROM thumbnails.previews p
                        WHERE p.asset_id = a.id AND p.sha256 = a.sha256)
           AND a.id NOT IN (SELECT asset_id FROM temp.set_aside)";
 const JOB: &str = "SELECT a.id, k.path, coalesce(a.embedded_at, 0),
      coalesce(a.embedded_size, a.size), c.id FROM captures c";
+
+fn next_question() -> String {
+    format!(
+        "{JOB} {SHOWN} AND c.id < ?2 AND c.id >= ?2 - {STEP} AND c.lead_id IS NULL
+         ORDER BY c.id DESC LIMIT 1"
+    )
+}
 
 fn job(r: &Row<'_>) -> rusqlite::Result<(ThumbnailJob, i64)> {
     let start: u64 = r.get(2)?;
@@ -92,10 +100,7 @@ impl SqliteCatalog {
         };
         let found = self
             .db
-            .prepare_cached(&format!(
-                "{JOB} {SHOWN} AND c.id < ?2 AND c.id >= ?2 - {STEP} AND c.lead_id IS NULL
-                 ORDER BY c.id DESC LIMIT 1"
-            ))
+            .prepare_cached(&next_question())
             .and_then(|mut s| s.query_row(params![volume.as_str(), below], job).optional())
             .map_err(failed)?;
         let (below, next) = match found {
@@ -136,12 +141,35 @@ impl SqliteCatalog {
     pub fn preview(&self, capture: i64) -> Result<Option<Vec<u8>>> {
         self.db
             .prepare_cached(
-                "SELECT p.jpeg FROM captures m JOIN assets a ON a.capture_id = m.id
-                 JOIN thumbnails.previews p ON p.asset_id = a.id AND p.sha256 = a.sha256
-                 WHERE (m.id = ?1 OR m.lead_id = ?1) AND p.jpeg IS NOT NULL
+                "SELECT p.jpeg FROM assets a CROSS JOIN thumbnails.previews p
+                      ON p.asset_id = a.id AND p.sha256 = a.sha256
+                 WHERE a.photo_id = ?1 AND p.jpeg IS NOT NULL
                  ORDER BY a.kind DESC LIMIT 1",
             )
             .and_then(|mut s| s.query_row([capture], |r| r.get(0)).optional())
             .map_err(failed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A new catalog has no statistics, and SQLite then guesses. With 93 photos a wrong
+    /// guess took half a second for each picture.
+    #[test]
+    fn a_new_catalog_looks_at_its_captures_and_not_at_every_copy() {
+        let catalog = SqliteCatalog::in_memory().unwrap();
+        let mut plan =
+            catalog.db.prepare(&format!("EXPLAIN QUERY PLAN {}", next_question())).unwrap();
+        let steps: Vec<String> = plan
+            .query_map(params!["field", 9], |r| r.get(3))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert!(steps[0].starts_with("SEARCH c USING INTEGER PRIMARY KEY"), "{steps:#?}");
+        for step in steps.iter().filter(|s| s.contains("archive_copies") || s.contains(" h ")) {
+            assert!(step.contains("asset_id=?"), "{steps:#?}");
+        }
     }
 }
