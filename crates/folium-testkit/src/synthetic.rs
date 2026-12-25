@@ -46,6 +46,7 @@ struct World {
     hidden: Vec<(String, Vec<u8>)>,
     mounted: Option<String>,
     corrupt_read_back: bool,
+    leave_at_read_back: bool,
     events: Vec<Vec<String>>,
 }
 
@@ -99,6 +100,11 @@ impl SyntheticMac {
     /// Makes read-back return a digest that cannot be right.
     pub fn corrupt_read_back(&self, corrupt: bool) {
         self.world().corrupt_read_back = corrupt;
+    }
+
+    /// Pulls the drive at the next read-back, once.
+    pub fn leave_at_read_back(&self) {
+        self.world().leave_at_read_back = true;
     }
 
     /// Records an event, such as a verification reported by the catalog.
@@ -221,7 +227,10 @@ impl ArchiveVolume for SyntheticMac {
         path: &ArchivePath,
     ) -> Result<ContentDigest, ArchiveError> {
         let digest = {
-            let world = self.world();
+            let mut world = self.world();
+            if std::mem::take(&mut world.leave_at_read_back) {
+                world.mounted = None;
+            }
             let volume = world.designated(volume)?;
             let files = world.volumes.get(volume).ok_or(ArchiveError::NotFound)?;
             let bytes = files.get(path.as_str()).ok_or(ArchiveError::NotFound)?;

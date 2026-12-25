@@ -25,7 +25,7 @@ TRACE = ("%file,%network,%process,ftruncate,fallocate,copy_file_range,sendfile,s
 READ_ONLY = {"stat", "lstat", "newfstatat", "statx", "access", "faccessat", "faccessat2",
              "readlink", "readlinkat", "getcwd", "statfs", "fstatfs"}
 OPENS = {"open", "openat", "openat2", "creat"}
-LIFECYCLE = {"exit", "exit_group", "wait4", "waitid", "rt_sigreturn", "vfork"}
+LIFECYCLE = {"exit", "exit_group", "wait4", "waitid", "rt_sigreturn"}
 WRITE_FLAGS = re.compile(r"O_(WRONLY|RDWR|CREAT|TRUNC|APPEND|TMPFILE)")
 RUNTIME = re.compile(r"^(/$|/lib|/usr/lib|/etc/ld\.so|/proc/(self|sys/vm)/|/proc/stat|/sys/fs/cgroup|"
                      r"/sys/devices/system/cpu|/dev/(null|urandom|random)$|/candidate$)")

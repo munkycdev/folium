@@ -157,7 +157,9 @@ pub struct Engine<S: CardSource, A: ArchiveVolume, C: Catalog> {
     picked: Option<(MountId, Vec<SourceEntry>)>,
     /// Set whenever attempts may be open that this run is not writing.
     reconcile: bool,
-    full: bool,
+    /// The archive refused a file for lack of room. Try again once this many
+    /// bytes are free.
+    full: Option<u64>,
     /// The archive refused work it should accept. Wait for it to change rather
     /// than ask again and again.
     lost: bool,
@@ -176,7 +178,7 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
             transfer: None,
             picked: None,
             reconcile: true,
-            full: false,
+            full: None,
             lost: false,
             buffer: alloc::vec![0; chunk.max(1)],
         }
@@ -206,7 +208,7 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
 
     /// The archive path changed. The engine checks what is really mounted.
     pub fn archive_changed(&mut self) {
-        self.full = false;
+        self.full = None;
         self.lost = false;
         self.reconcile = true;
     }
@@ -229,6 +231,7 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
         let (card, label) = self.desk.card(mount)?;
         let (card, label) = (card.clone(), label.to_owned());
         let latest = self.catalog.latest_batch(&card)?;
+        self.full = None;
         match decision {
             Decision::NotNow => self.cancel(mount)?,
             Decision::ImportNew => {
@@ -248,16 +251,14 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
                 self.desk.approve_items(mount, batch, items.into_iter().map(|i| i.item))?;
             }
             Decision::Resume => {
-                let batch = latest.ok_or(EngineError::NothingToResume)?;
-                if self.already_running(mount, latest, batch.scope)? {
+                let unfinished = self.catalog.unfinished_batch(&card)?;
+                let batch = unfinished.ok_or(EngineError::NothingToResume)?;
+                if self.already_running(mount, unfinished, batch.scope)? {
                     return Ok(());
                 }
                 // A batch that was never inventoried has no list to hold the card
                 // to, so it is empty here and needs a fresh Import new.
                 let left = self.outstanding(batch.id)?;
-                if left.is_empty() {
-                    return Err(EngineError::NothingToResume);
-                }
                 self.desk.approve_items(mount, batch.id, left.into_iter().map(|i| i.item))?;
             }
         }
@@ -269,15 +270,14 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
     fn already_running(
         &self,
         mount: &MountId,
-        latest: Option<Batch>,
+        same: Option<Batch>,
         scope: BatchScope,
     ) -> Result<bool, EngineError> {
         let running = self.desk.cards().find(|c| c.0 == mount).map(|c| c.3);
-        match (running, latest) {
-            (Some(Standing::Approved(id)), Some(batch)) if batch.id == id => {
-                if batch.scope == scope { Ok(true) } else { Err(Denied::Busy.into()) }
-            }
-            _ => Ok(false),
+        let Some(Standing::Approved(id)) = running else { return Ok(false) };
+        match same {
+            Some(batch) if batch.id == id && batch.scope == scope => Ok(true),
+            _ => Err(Denied::Busy.into()),
         }
     }
 
@@ -330,7 +330,9 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
                 count += 1;
             }
         }
-        self.full = false;
+        self.full = None;
+        // A copy that could not be read back may only need another reading.
+        self.reconcile = true;
         Ok(count)
     }
 
@@ -386,7 +388,7 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
                 self.desk.close(&mount);
                 return Ok(Step::Worked);
             };
-            if ready && !self.full {
+            if ready && self.has_room() {
                 self.begin(&mount, item)?;
                 return Ok(Step::Worked);
             }
@@ -396,7 +398,34 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
                 _ => Waiting::Archive,
             };
         }
+        if waiting == Waiting::Nothing && !ready && self.reconcile {
+            // A file that was written just before the archive left.
+            if !self.catalog.open_copies(&self.designated)?.is_empty() {
+                waiting = if mounted.is_some() && !designated {
+                    Waiting::WrongVolume
+                } else {
+                    Waiting::Archive
+                };
+            }
+        }
         Ok(Step::Idle(waiting))
+    }
+
+    /// Whether the archive may take another file, looking again if it was full.
+    fn has_room(&mut self) -> bool {
+        if let Some(needed) = self.full
+            && self.archive.free_space().is_ok_and(|free| free >= needed)
+        {
+            self.full = None;
+        }
+        self.full.is_none()
+    }
+
+    /// Notes that a file of this size did not fit. Asking again makes sense only
+    /// once there is more room than now.
+    fn filled_up(&mut self, size: u64) {
+        let free = self.archive.free_space().unwrap_or(u64::MAX);
+        self.full = Some(size.max(free.saturating_add(1)));
     }
 
     fn take_inventory(
@@ -443,7 +472,7 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
         self.desk
             .cards()
             .map(|(mount, card, label, standing)| {
-                let resumable = match (standing, self.catalog.latest_batch(card)?) {
+                let resumable = match (standing, self.catalog.unfinished_batch(card)?) {
                     (Standing::Asking | Standing::LeftAlone, Some(b)) => {
                         let left = self.outstanding(b.id)?;
                         left.iter().filter(|i| i.state != ItemState::AwaitingVerification).count()
@@ -474,6 +503,7 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
                 ItemState::Verified => summary.copied += 1,
                 ItemState::AlreadyArchived => summary.already_archived += 1,
                 ItemState::NeedsAttention(why) => summary.attention.push((item.item.clone(), why)),
+                ItemState::Superseded => continue,
                 ItemState::Unrecognised => {
                     summary.unrecognised.push(item.item.clone());
                     continue;
@@ -483,7 +513,10 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
             summary.undated += usize::from(item.captured.is_none());
         }
         summary.shoot = count_shoot(
-            items.iter().filter(|i| i.state != ItemState::Unrecognised).map(|i| i.item.as_str()),
+            items
+                .iter()
+                .filter(|i| !matches!(i.state, ItemState::Unrecognised | ItemState::Superseded))
+                .map(|i| i.item.as_str()),
         );
         Ok(Some(summary))
     }

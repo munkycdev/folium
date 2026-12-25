@@ -2,13 +2,14 @@
 
 use folium_engine::ports::{Attention, CopyState, ItemState};
 
-const ITEMS: [(ItemState, &str); 13] = [
+const ITEMS: [(ItemState, &str); 14] = [
     (ItemState::Pending, "pending"),
     (ItemState::Copying, "copying"),
     (ItemState::AwaitingVerification, "awaiting-verification"),
     (ItemState::Verified, "verified"),
     (ItemState::AlreadyArchived, "already-archived"),
     (ItemState::Unrecognised, "unrecognised"),
+    (ItemState::Superseded, "superseded"),
     (ItemState::NeedsAttention(Attention::ChecksumMismatch), "attention:checksum-mismatch"),
     (ItemState::NeedsAttention(Attention::SourceChanged), "attention:source-changed"),
     (ItemState::NeedsAttention(Attention::SourceMissing), "attention:source-missing"),
