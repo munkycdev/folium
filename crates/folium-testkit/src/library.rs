@@ -66,7 +66,7 @@ pub fn sample_library() -> Vec<DriveFile> {
     files
 }
 
-fn clip(time: &str) -> Vec<u8> {
+pub(crate) fn clip(time: &str) -> Vec<u8> {
     let mut bytes = CLIP.to_vec();
     let at = bytes.windows(CLIP_TIME.len()).position(|w| w == CLIP_TIME).expect("fixture date");
     bytes[at..at + CLIP_TIME.len()].copy_from_slice(time.as_bytes());
@@ -75,7 +75,7 @@ fn clip(time: &str) -> Vec<u8> {
 
 /// A JPEG with camera data. The number picks the scene and settings, and makes
 /// the content unique.
-fn photo(number: u32, time: Option<&str>) -> Vec<u8> {
+pub(crate) fn photo(number: u32, time: Option<&str>) -> Vec<u8> {
     let scene = SCENES[number as usize % SCENES.len()];
     let mut out = scene[..2].to_vec();
     if let Some(time) = time {

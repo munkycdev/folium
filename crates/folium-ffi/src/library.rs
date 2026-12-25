@@ -117,6 +117,8 @@ pub enum PlaceState {
     Unusable,
     /// It was not there at the last complete scan.
     Missing,
+    /// The source no longer has it.
+    Gone,
 }
 
 /// One file of a photo.
@@ -168,6 +170,8 @@ pub struct LibraryDetails {
     pub files: Vec<LibraryFile>,
     /// RAW and image files that look like the same shutter release.
     pub pairs: Vec<PossiblePair>,
+    /// Whether it is a Live Photo whose motion has not been found anywhere.
+    pub lacks_motion: bool,
 }
 
 /// The state of the archive, as far as Folium knows.
@@ -247,6 +251,7 @@ fn file(evidence: FileEvidence) -> LibraryFile {
             state: match copy.state.as_str() {
                 "seen" => PlaceState::Seen,
                 "verified" | "found-identical" => PlaceState::Verified,
+                "gone" => PlaceState::Gone,
                 "missing" | "replaced" => PlaceState::Missing,
                 "planned" | "copying" | "written" => PlaceState::InProgress,
                 _ => PlaceState::Unusable,
@@ -343,7 +348,8 @@ impl Folium {
             let name = catalog.name(other).map_err(refused)?;
             pairs.push(PossiblePair { pairing: pair.id, other_name: file_name(&name), together });
         }
-        Ok(LibraryDetails { files: files.into_iter().map(file).collect(), pairs })
+        let lacks_motion = catalog.lacks_motion(capture).map_err(refused)?;
+        Ok(LibraryDetails { files: files.into_iter().map(file).collect(), pairs, lacks_motion })
     }
 
     /// Says whether two files are one photo. The answer can be changed.

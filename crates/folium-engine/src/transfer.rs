@@ -1,6 +1,7 @@
-//! One file on its way from a card to the archive.
+//! One file on its way from a card or a connected source to the archive.
 
-use crate::{Engine, EngineError, Step, ports::*};
+use crate::feeds::{FeedId, FeedItem, FeedSource, FeedStore};
+use crate::{Engine, EngineError, Moving, Step, ports::*};
 use folium_domain::{
     ArchivePath, ContentDigest, ContentHasher, MountId, archive_candidate, read_facts,
 };
@@ -8,8 +9,30 @@ use folium_domain::{
 /// Give up looking for a free name after this many tries.
 const NAMES: u32 = 10_000;
 
+/// Where a file comes from, which decides what its failure means.
+#[derive(Clone)]
+pub(crate) enum Origin {
+    Card(MountId),
+    Feed(FeedId),
+}
+
+/// An open file from either kind of source.
+pub(crate) enum Opened<S, F> {
+    Card(S),
+    Feed(F),
+}
+
+impl<S: SourceStream, F: SourceStream> SourceStream for Opened<S, F> {
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<usize, SourceError> {
+        match self {
+            Self::Card(stream) => stream.read_at(offset, buffer),
+            Self::Feed(stream) => stream.read_at(offset, buffer),
+        }
+    }
+}
+
 pub(crate) struct Transfer<R, F> {
-    mount: MountId,
+    origin: Origin,
     item: BatchItem,
     size: u64,
     stream: R,
@@ -25,13 +48,37 @@ enum Phase<F> {
     Copying { copy: i64, digest: ContentDigest, path: ArchivePath, file: F },
 }
 
-impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
+impl<S, A, C, F> Engine<S, A, C, F>
+where
+    S: CardSource,
+    A: ArchiveVolume,
+    C: Catalog + FeedStore,
+    F: FeedSource,
+{
     pub(crate) fn begin(&mut self, mount: &MountId, item: BatchItem) -> Result<(), EngineError> {
         let pass = self.desk.read(mount, &item.item)?;
-        let (entry, stream) = match self.source.open(pass) {
-            Ok(opened) => opened,
-            Err(error) => return self.source_failed(mount, &item, error),
-        };
+        let origin = Origin::Card(mount.clone());
+        match self.source.open(pass) {
+            Ok((entry, stream)) => self.examine(origin, item, entry, Opened::Card(stream)),
+            Err(error) => self.source_failed(&origin, &item, error),
+        }
+    }
+
+    pub(crate) fn begin_feed(&mut self, next: FeedItem) -> Result<(), EngineError> {
+        let origin = Origin::Feed(next.feed.clone());
+        match self.feeds.open(&next.feed, &next.remote) {
+            Ok((entry, stream)) => self.examine(origin, next.item, entry, Opened::Feed(stream)),
+            Err(error) => self.source_failed(&origin, &next.item, error),
+        }
+    }
+
+    fn examine(
+        &mut self,
+        origin: Origin,
+        item: BatchItem,
+        entry: SourceEntry,
+        stream: Opened<S::Stream, F::Stream>,
+    ) -> Result<(), EngineError> {
         if item.revision.is_some_and(|approved| approved != entry.revision) {
             let changed = ItemState::NeedsAttention(Attention::SourceChanged);
             return Ok(self.catalog.set_item(&item, changed)?);
@@ -43,7 +90,7 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
         }
         item.captured = item.captured.or(entry.captured);
         self.transfer = Some(Transfer {
-            mount: mount.clone(),
+            origin,
             size: entry.revision.size,
             item,
             stream,
@@ -56,15 +103,19 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
 
     fn source_failed(
         &mut self,
-        mount: &MountId,
+        origin: &Origin,
         item: &BatchItem,
         error: SourceError,
     ) -> Result<(), EngineError> {
-        let why = match error {
+        let why = match (error, origin) {
             // The card left before its notification arrived. Ask again later.
-            SourceError::Gone => return self.card_removed(mount),
-            SourceError::NotFound => Attention::SourceMissing,
-            SourceError::Unreadable(_) => Attention::SourceUnreadable,
+            (SourceError::Gone, Origin::Card(mount)) => return self.card_removed(mount),
+            // The file keeps its place in the queue until the source is back.
+            (SourceError::Gone, Origin::Feed(feed)) => {
+                return Ok(self.catalog.feed_failed(feed, "it cannot be reached")?);
+            }
+            (SourceError::NotFound, _) => Attention::SourceMissing,
+            (SourceError::Unreadable(_), _) => Attention::SourceUnreadable,
         };
         Ok(self.catalog.set_item(item, ItemState::NeedsAttention(why))?)
     }
@@ -76,9 +127,9 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
             Ok(count) => count,
             Err(error) => {
                 let item = t.item.clone();
-                let mount = t.mount.clone();
+                let origin = t.origin.clone();
                 self.interrupt(t)?;
-                self.source_failed(&mount, &item, error)?;
+                self.source_failed(&origin, &item, error)?;
                 return Ok(Step::Worked);
             }
         };
@@ -106,8 +157,8 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
         Ok(Step::Worked)
     }
 
-    fn end_of_file(&mut self, t: Transfer<S::Stream, A::File>) -> Result<(), EngineError> {
-        let Transfer { mount, mut item, size, mut stream, offset, hasher, phase } = t;
+    fn end_of_file(&mut self, t: Moving<S, A, F>) -> Result<(), EngineError> {
+        let Transfer { origin, mut item, size, mut stream, offset, hasher, phase } = t;
         let seen = hasher.finish();
         let changed = ItemState::NeedsAttention(Attention::SourceChanged);
         match phase {
@@ -115,7 +166,7 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
             Phase::Comparing => {
                 let facts = match read_facts(size, |at, buffer| stream.read_at(at, buffer)) {
                     Ok(facts) => facts,
-                    Err(error) => return self.source_failed(&mount, &item, error),
+                    Err(error) => return self.source_failed(&origin, &item, error),
                 };
                 item.captured = item.captured.or(facts.captured);
                 let asset = self.catalog.observe(&item, seen, &facts)?;
@@ -129,7 +180,7 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
                     return Ok(());
                 };
                 self.transfer = Some(Transfer {
-                    mount,
+                    origin,
                     item,
                     size,
                     stream,
@@ -257,7 +308,7 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
     }
 
     /// Stops a transfer between chunks and keeps the partial file.
-    fn interrupt(&mut self, t: Transfer<S::Stream, A::File>) -> Result<(), EngineError> {
+    fn interrupt(&mut self, t: Moving<S, A, F>) -> Result<(), EngineError> {
         if let Phase::Copying { copy, .. } = t.phase {
             self.catalog.settle(copy, CopyState::Interrupted, &t.item, ItemState::Pending)?;
         }
@@ -266,7 +317,12 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
 
     pub(crate) fn drop_transfer_without_permission(&mut self) -> Result<(), EngineError> {
         match self.transfer.take() {
-            Some(t) if self.desk.read(&t.mount, &t.item.item).is_err() => self.interrupt(t),
+            Some(t)
+                if matches!(&t.origin, Origin::Card(mount)
+                    if self.desk.read(mount, &t.item.item).is_err()) =>
+            {
+                self.interrupt(t)
+            }
             kept => {
                 self.transfer = kept;
                 Ok(())

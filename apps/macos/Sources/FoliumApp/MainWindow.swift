@@ -7,11 +7,13 @@ import UniformTypeIdentifiers
 enum Place: Hashable {
     case library(LibrarySection)
     case importing
+    case sources
 }
 
 struct MainWindow: View {
     @Bindable var library: LibraryModel
     let importer: ImportModel
+    let sources: SourcesModel
     @Binding var place: Place
     @State private var showsInspector = true
 
@@ -30,6 +32,8 @@ struct MainWindow: View {
                     }
                 case .importing:
                     ImportScreen(model: importer).frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .sources:
+                    SourcesScreen(model: sources)
                 }
             }
         }
@@ -45,6 +49,12 @@ struct MainWindow: View {
             if !Task.isCancelled { await library.find(library.searchText) }
         }
         .task { await library.follow() }
+        .task {
+            while !Task.isCancelled {
+                sources.refresh()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
         .onChange(of: importer.card?.standing) { _, standing in
             // A new card has a question for the photographer.
             if standing == .asking { place = .importing }
@@ -82,8 +92,11 @@ struct MainWindow: View {
                 place = .importing
             }
             .padding(.top, 10)
+            SidebarRow(title: "Sources", symbol: "tray.2", isSelected: place == .sources) {
+                place = .sources
+            }
             Spacer()
-            SyntheticMacPanel(library: library, importer: importer)
+            SyntheticMacPanel(library: library, importer: importer, sources: sources)
             Divider()
             ArchiveStatus(model: library).padding(10)
         }
@@ -161,6 +174,7 @@ struct ArchiveStatus: View {
 struct SyntheticMacPanel: View {
     let library: LibraryModel
     let importer: ImportModel
+    let sources: SourcesModel
 
     var body: some View {
         DisclosureGroup("Synthetic Mac") {
@@ -171,6 +185,10 @@ struct SyntheticMacPanel: View {
                 Button("Connect Archive") { connect("field") }
                 Button("Connect Another Drive") { connect("other") }
                 Button("Disconnect Drive") { connect(nil) }
+                Button("Connect Sources") { Task { await sources.simulateSources() } }
+                    .disabled(!sources.sources.isEmpty)
+                Button("Deliver Missing Files") { Task { await sources.simulateGapsFilled() } }
+                    .disabled(sources.sources.isEmpty)
             }
             .buttonStyle(.link)
             .frame(maxWidth: .infinity, alignment: .leading)

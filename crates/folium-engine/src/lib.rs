@@ -7,18 +7,20 @@
 
 extern crate alloc;
 
+pub mod feeds;
 pub mod inventory;
 pub mod ports;
 mod transfer;
 
 use alloc::{borrow::ToOwned, string::String, vec::Vec};
 use core::fmt;
+use feeds::{FeedError, FeedSource, FeedState, FeedStore, NoFeeds};
 use folium_domain::{
     CardDesk, CardId, Denied, ItemId, MediaKind, MountId, ShootCount, Standing, VolumeId,
     count_shoot,
 };
 use ports::*;
-use transfer::Transfer;
+use transfer::{Opened, Transfer};
 
 /// Why a command could not be carried out.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -145,14 +147,20 @@ impl Summary {
     }
 }
 
+type Moving<S, A, F> = Transfer<
+    Opened<<S as CardSource>::Stream, <F as FeedSource>::Stream>,
+    <A as ArchiveVolume>::File,
+>;
+
 /// Owns the rules, the consent desk and the current transfer.
-pub struct Engine<S: CardSource, A: ArchiveVolume, C: Catalog> {
+pub struct Engine<S: CardSource, A: ArchiveVolume, C, F: FeedSource = NoFeeds> {
     source: S,
+    feeds: F,
     archive: A,
     catalog: C,
     desk: CardDesk,
     designated: VolumeId,
-    transfer: Option<Transfer<S::Stream, A::File>>,
+    transfer: Option<Moving<S, A, F>>,
     /// The picker's transient listing. Never written to the catalog.
     picked: Option<(MountId, Vec<SourceEntry>)>,
     /// Set whenever attempts may be open that this run is not writing.
@@ -166,11 +174,32 @@ pub struct Engine<S: CardSource, A: ArchiveVolume, C: Catalog> {
     buffer: Vec<u8>,
 }
 
-impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
+impl<S: CardSource, A: ArchiveVolume, C: Catalog + FeedStore> Engine<S, A, C> {
     /// Starts with no permission to read anything. `chunk` bounds memory use.
     pub fn new(source: S, archive: A, catalog: C, designated: VolumeId, chunk: usize) -> Self {
+        Self::with_feeds(source, NoFeeds, archive, catalog, designated, chunk)
+    }
+}
+
+impl<S, A, C, F> Engine<S, A, C, F>
+where
+    S: CardSource,
+    A: ArchiveVolume,
+    C: Catalog + FeedStore,
+    F: FeedSource,
+{
+    /// Like `new`, with sources that were connected earlier.
+    pub fn with_feeds(
+        source: S,
+        feeds: F,
+        archive: A,
+        catalog: C,
+        designated: VolumeId,
+        chunk: usize,
+    ) -> Self {
         Self {
             source,
+            feeds,
             archive,
             catalog,
             desk: CardDesk::default(),
@@ -398,6 +427,24 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
                 _ => Waiting::Archive,
             };
         }
+        // An approved card goes first, so that a shoot is not kept waiting by a
+        // large backlog. Listing needs no archive, and it tells the photographer
+        // what exists, so it goes before fetching.
+        if let Some(feed) = self.catalog.feeds_to_list()?.into_iter().next() {
+            self.list_feed(&feed)?;
+            return Ok(Step::Worked);
+        }
+        if let Some(next) = self.catalog.next_feed_item()? {
+            if ready && self.has_room() {
+                self.begin_feed(next)?;
+                return Ok(Step::Worked);
+            }
+            waiting = match mounted {
+                _ if ready => Waiting::Space,
+                Some(_) if !designated => Waiting::WrongVolume,
+                _ => Waiting::Archive,
+            };
+        }
         if waiting == Waiting::Nothing && !ready && self.reconcile {
             // A file that was written just before the archive left.
             if !self.catalog.open_copies(&self.designated)?.is_empty() {
@@ -409,6 +456,22 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
             }
         }
         Ok(Step::Idle(waiting))
+    }
+
+    /// Reads one page of a source's listing.
+    fn list_feed(&mut self, state: &FeedState) -> Result<(), EngineError> {
+        match self.feeds.page(&state.feed, state.cursor.as_deref()) {
+            Ok(page) => self.catalog.record_page(&state.feed, &page)?,
+            // Refusing the top of the listing too is a failure, not a loop.
+            Err(FeedError::CursorExpired) if state.cursor.is_some() => {
+                self.catalog.restart_feed(&state.feed)?;
+            }
+            Err(FeedError::CursorExpired) => {
+                self.catalog.feed_failed(&state.feed, "its listing could not be started")?;
+            }
+            Err(FeedError::Unavailable(why)) => self.catalog.feed_failed(&state.feed, &why)?,
+        }
+        Ok(())
     }
 
     /// Whether the archive may take another file, looking again if it was full.
