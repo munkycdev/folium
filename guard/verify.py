@@ -49,6 +49,17 @@ CONTROLS = {
 }
 
 
+# Recorded by strace from a C program, because safe Rust cannot call vfork.
+VFORK = """\
+41 execve("/candidate", ["/candidate"], 0x7ffe /* 9 vars */) = 0
+41 vfork( <unfinished ...>
+42 unlink("/canary/DSCF0001.RAF") = -1 ENOENT (No such file or directory)
+42 exit(0) = ?
+41 <... vfork resumed>) = 42
+41 exit_group(0) = ?
+""".splitlines()
+
+
 def prove_controls(path):
     print("Guard self-test: one conforming control, %d misbehaving" % len(CONTROLS))
     results, _ = contract.run_all([path, "conforming"])
@@ -56,6 +67,9 @@ def prove_controls(path):
     print("  %-22s %s" % ("conforming", "passes all %d cases" % len(results) if ok else
                           "FAILED %s" % json.dumps(results)))
     record = {"conforming": results}
+    found = isolation.audit(VFORK)
+    ok = ok and any("vfork" in f for f in found)
+    print("  %-22s %s" % ("vfork, recorded", "reported" if found else "NOT CAUGHT"))
     ran = contract.parallel(
         lambda m: contract.run_all([path, m], [CONTROLS[m][0]])[0][CONTROLS[m][0]], CONTROLS)
     for (mode, (case, layer, needle)), result in zip(CONTROLS.items(), ran):
