@@ -2,62 +2,12 @@ import FoliumBindings
 import Foundation
 import Observation
 
-/// What the sidebar offers.
-public enum LibrarySection: String, CaseIterable, Identifiable, Sendable {
-    case all, raw, videos, notArchived
-
-    public var id: Self { self }
-
-    var filter: LibraryFilter {
-        switch self {
-        case .all: LibraryFilter()
-        case .raw: LibraryFilter(kind: .raw)
-        case .videos: LibraryFilter(kind: .video)
-        case .notArchived: LibraryFilter(notArchived: true)
-        }
-    }
-}
-
-/// What the grid is about: a part of the library, an album, or what a rule finds.
-public enum LibraryScope: Hashable, Sendable {
-    case section(LibrarySection)
-    /// An album. `undecided` shows the photos its rule cannot judge.
-    case album(Int64, undecided: Bool = false)
-    /// A suggestion, or a rule that is being written.
-    case rule(SmartRule)
-
-    var filter: LibraryFilter {
-        switch self {
-        case .section(let section): section.filter
-        case .album(let id, let undecided): LibraryFilter(album: id, undecided: undecided)
-        case .rule(let rule): LibraryFilter(rule: rule)
-        }
-    }
-}
-
-/// One mark on the date strip. It covers a day, a month or a year, depending on
-/// how much there is to show.
-public struct DateMark: Identifiable, Equatable, Sendable {
-    /// `2026-12-20`, `2026-12`, `2026`, or empty for no known date.
-    public let period: String
-    /// Position in the grid of its first photo.
-    public let index: Int
-    public var captures: Int
-    public var videos: Int
-    public var id: String { period }
-
-    public init(period: String, index: Int, captures: Int, videos: Int) {
-        (self.period, self.index, self.captures, self.videos) = (period, index, captures, videos)
-    }
-}
-
 /// The library screen. It holds counts for everything and rows only for what is
 /// near the screen, so its cost does not grow with the library.
 @MainActor
 @Observable
 public final class LibraryModel {
-    public private(set) var scope = LibraryScope.section(.all)
-    public private(set) var search = ""
+    public private(set) var view = LibraryView()
     /// What the photographer is typing. It takes effect after a pause.
     public var searchText = ""
     public private(set) var marks: [DateMark] = []
@@ -68,15 +18,46 @@ public final class LibraryModel {
     public private(set) var isMakingThumbnails = false
     public private(set) var isScanning = false
     public private(set) var message: String?
-    /// The selected photo, and its place in the grid if that is known.
+    /// How many photos each place in the sidebar holds.
+    public private(set) var tally: LibraryTally?
+    /// The years in the library, with their photos.
+    public private(set) var years: [LibraryDay] = []
+    public private(set) var pins: [PinnedView] = []
+    /// The selected photos.
+    public private(set) var selected: Set<Int64> = []
+    /// The photo that the inspector shows, and its place in the grid if that is known.
     public private(set) var selection: Int64?
     public private(set) var selectedIndex: Int?
+    /// Where a selection with Shift starts.
+    private var anchor: Int?
     public private(set) var details: LibraryDetails?
     /// Small pictures by photo. A photo that has none is absent.
     public private(set) var thumbnails: [Int64: Data] = [:]
+    /// Width divided by height of each of them.
+    public private(set) var shapes: [Int64: Double] = [:]
+    /// Where the grid should go next. The screen follows it.
+    public private(set) var destination: Destination?
+    /// The way back from the last thing said about photos.
+    public private(set) var undo: Undo?
+
+    /// A photo to bring to the top of the grid. Each is new, even for the same photo.
+    public struct Destination: Equatable, Sendable {
+        public let index: Int
+        let id = UUID()
+    }
+
+    /// A change that can be taken back, and what to call it.
+    public struct Undo: Sendable {
+        public let title: String
+        let run: @Sendable (Folium) throws -> Void
+    }
+
+    public var scope: LibraryScope { view.scope }
+    public var search: String { view.search }
 
     public nonisolated static let pageSize = 100
-    nonisolated static let marksShown = 40
+    /// How many marks the timeline has room for.
+    public var marksShown = 20
     static let pagesHeld = 30
     static let thumbnailsHeld = 1500
 
@@ -88,11 +69,6 @@ public final class LibraryModel {
     private var visible: Range<Int> = 0..<0
     private var revision: UInt64?
     private var generation = 0
-    private var filter: LibraryFilter {
-        var filter = scope.filter
-        filter.name = search
-        return filter
-    }
 
     /// `shrink` turns an encoded image into a small JPEG, away from the main thread.
     public init(folium: Folium, shrink: @escaping @Sendable (Data) -> Data?) {
@@ -106,24 +82,46 @@ public final class LibraryModel {
         await show(.section(section))
     }
 
+    /// Another place, without the filters and the search of the last one.
     public func show(_ scope: LibraryScope) async {
         guard scope != self.scope else { return }
-        self.scope = scope
-        await startOver()
+        var next = LibraryView(scope)
+        next.order = view.order
+        await show(next)
     }
 
-    public func find(_ text: String) async {
-        guard text != search else { return }
-        search = text
-        await startOver()
+    public func find(_ text: String) async { await narrow { $0.search = text } }
+
+    public func sort(_ order: LibraryOrder) async { await narrow { $0.order = order } }
+
+    /// Changes the search, the filters or the order, and stays in the same place.
+    public func narrow(_ change: (inout LibraryView) -> Void) async {
+        var next = view
+        change(&next)
+        await show(next)
     }
 
-    private func startOver() async {
-        // The grid goes back to its top.
-        visible = 0..<Self.pageSize
-        select(nil)
-        await reload()
+    /// Shows a view, with the selection and the position it had if they are known.
+    public func show(_ next: LibraryView, selecting photos: Set<Int64> = [], lead: Int64? = nil,
+                     at position: Int = 0) async {
+        if next != view {
+            view = next
+            searchText = next.search
+            visible = position..<position + Self.pageSize
+            (selected, selection, selectedIndex, anchor) = (photos, lead, nil, nil)
+            readDetails()
+            await reload()
+        }
+        go(to: position)
     }
+
+    /// Asks the screen to bring a photo to the top.
+    public func go(to index: Int) {
+        destination = Destination(index: min(max(index, 0), max(total - 1, 0)))
+    }
+
+    /// The first photo on the screen.
+    public var position: Int { visible.lowerBound }
 
     /// Reads the library again if anything in it has changed.
     public func refresh() async {
@@ -137,18 +135,23 @@ public final class LibraryModel {
         var pages: [Int: [GridPhoto]]
         var waitingPairs: Int
         var archive: ArchiveReport
+        var hours: [LibraryDay]
+        var tally: LibraryTally
+        var years: [LibraryDay]
+        var pins: [PinnedView]
     }
 
     /// Replaces the counts and the visible rows in one step, so that the grid
     /// never mixes two answers.
     public func reload() async {
         generation += 1
-        let (mine, folium, filter, visible) = (generation, folium, filter, visible)
+        let (mine, folium, view, visible) = (generation, folium, view, visible)
         isLoading = true
         let result = await Task.detached {
             Result {
                 let revision = folium.libraryRevision()
-                let days = try folium.libraryDays(filter: filter)
+                let filter = view.filter
+                let days = view.arranged(try folium.libraryDays(filter: filter))
                 var starts: [Int] = []
                 var total = 0
                 for day in days {
@@ -158,11 +161,16 @@ public final class LibraryModel {
                 var pages: [Int: [GridPhoto]] = [:]
                 let shown = visible.isEmpty ? 0..<1 : visible
                 for page in Self.pages(covering: shown) where page * Self.pageSize < total {
-                    pages[page] = try Self.fetch(page, folium, filter, days, starts)
+                    pages[page] = try Self.fetch(page, folium, view, days, starts)
                 }
+                // A single day is told apart by its hours.
+                let hours = days.count == 1 && !days[0].day.isEmpty
+                    ? view.arranged(try folium.libraryHours(filter: filter)) : []
                 return Snapshot(revision: revision, days: days, starts: starts, pages: pages,
                                 waitingPairs: Int(try folium.waitingPairs()),
-                                archive: try folium.archiveReport())
+                                archive: try folium.archiveReport(), hours: hours,
+                                tally: try folium.libraryTally(), years: try Self.years(folium),
+                                pins: try folium.pinnedViews())
             }
         }.value
         guard mine == generation else { return }
@@ -172,8 +180,9 @@ public final class LibraryModel {
         switch result {
         case .success(let new):
             (revision, days, starts, pages) = (new.revision, new.days, new.starts, new.pages)
+            (tally, years, pins) = (new.tally, new.years, new.pins)
             total = days.reduce(0) { $0 + Int($1.captures) }
-            marks = Self.marks(days, starts)
+            marks = view.followsTime ? Timeline.marks(days, hours: new.hours, fitting: marksShown) : []
             waitingPairs = new.waitingPairs
             archive = new.archive
             message = nil
@@ -220,9 +229,9 @@ public final class LibraryModel {
         guard !visible.isEmpty else { return }
         let mine = generation
         for page in Self.pages(covering: visible) where pages[page] == nil {
-            let (folium, filter, days, starts) = (folium, filter, days, starts)
+            let (folium, view, days, starts) = (folium, view, days, starts)
             let result = await Task.detached {
-                Result { try Self.fetch(page, folium, filter, days, starts) }
+                Result { try Self.fetch(page, folium, view, days, starts) }
             }.value
             guard mine == generation else { return }
             switch result {
@@ -242,9 +251,13 @@ public final class LibraryModel {
     }
 
     nonisolated static func fetch(
-        _ page: Int, _ folium: Folium, _ filter: LibraryFilter, _ days: [LibraryDay], _ starts: [Int]
+        _ page: Int, _ folium: Folium, _ view: LibraryView, _ days: [LibraryDay], _ starts: [Int]
     ) throws -> [GridPhoto] {
-        let first = page * pageSize
+        let (first, filter) = (page * pageSize, view.filter)
+        if view.order != .newest {
+            return try folium.libraryPageInOrder(filter: filter, order: view.order, skip: UInt32(first),
+                                                 limit: UInt32(pageSize))
+        }
         let day = place(of: first, in: starts)
         return try folium.libraryPage(filter: filter, day: days[day].day,
                                       skip: UInt32(first - starts[day]), limit: UInt32(pageSize))
@@ -260,26 +273,38 @@ public final class LibraryModel {
         return low
     }
 
-    // MARK: Date strip
+    // MARK: Timeline
 
-    /// Days when they fit, otherwise months, otherwise years.
-    nonisolated static func marks(_ days: [LibraryDay], _ starts: [Int]) -> [DateMark] {
-        var marks: [DateMark] = []
-        for length in [10, 7, 4] {
-            marks = []
-            for (day, start) in zip(days, starts) {
-                let period = String(day.day.prefix(length))
-                if marks.last?.period == period {
-                    marks[marks.count - 1].captures += Int(day.captures)
-                    marks[marks.count - 1].videos += Int(day.videos)
-                } else {
-                    marks.append(DateMark(period: period, index: start, captures: Int(day.captures),
-                                          videos: Int(day.videos)))
-                }
+    private nonisolated static func years(_ folium: Folium) throws -> [LibraryDay] {
+        var years: [LibraryDay] = []
+        for day in try folium.libraryDays(filter: LibraryFilter()) where !day.day.isEmpty {
+            if years.last?.day == String(day.day.prefix(4)) {
+                years[years.count - 1].captures += day.captures
+            } else {
+                years.append(LibraryDay(day: String(day.day.prefix(4)), captures: day.captures,
+                                        videos: day.videos, flagged: day.flagged))
             }
-            if marks.count <= marksShown { break }
         }
-        return marks
+        return years
+    }
+
+    /// The timeline at a height, with room for as many marks as that allows.
+    public func timeline(height: Double) -> Timeline {
+        Timeline(marks: marks, total: total, height: height)
+    }
+
+    /// Up to three photos from across a mark, with their pictures.
+    public func preview(of mark: DateMark) async -> [Data] {
+        let (folium, view, days, starts) = (folium, view, days, starts)
+        return await Task.detached {
+            let wanted = Set([0, mark.captures / 2, mark.captures - 1].map { mark.index + $0 }).sorted()
+            return wanted.compactMap { index in
+                let page = try? Self.fetch(index / Self.pageSize, folium, view, days, starts)
+                let offset = index % Self.pageSize
+                guard let page, offset < page.count else { return nil }
+                return (try? folium.thumbnail(capture: page[offset].capture)).flatMap { $0 }
+            }
+        }.value
     }
 
     /// The mark for the top of the screen.
@@ -289,10 +314,54 @@ public final class LibraryModel {
 
     // MARK: Selection and inspector
 
+    /// Selects one photo, or none.
     public func select(_ index: Int?) {
         selectedIndex = index
+        anchor = index
         selection = index.flatMap { item(at: $0)?.capture }
+        selected = selection.map { [$0] } ?? []
         readDetails()
+    }
+
+    /// Adds a photo to the selection or takes it out, as a click with Command does.
+    public func toggle(_ index: Int) {
+        guard let photo = item(at: index)?.capture else { return }
+        if selected.remove(photo) == nil {
+            selected.insert(photo)
+            (selection, selectedIndex, anchor) = (photo, index, index)
+        } else if selection == photo {
+            selection = selected.first
+            findSelectionAgain()
+        }
+        readDetails()
+    }
+
+    /// Selects everything from the last photo to this one, as a click with Shift does.
+    public func extend(to index: Int) async {
+        guard let anchor else { return select(index) }
+        let range = min(anchor, index)..<max(anchor, index) + 1
+        selected = Set(await captures(in: range))
+        selection = item(at: index)?.capture
+        selectedIndex = index
+        readDetails()
+    }
+
+    public func selectAll() async {
+        selected = Set(await captures(in: 0..<total))
+        if selection == nil { (selection, selectedIndex) = (item(at: 0)?.capture, 0) }
+        readDetails()
+    }
+
+    private func captures(in range: Range<Int>) async -> [Int64] {
+        guard !range.isEmpty else { return [] }
+        let (folium, view, days, starts) = (folium, view, days, starts)
+        return await Task.detached {
+            Self.pages(covering: range).flatMap { page in
+                let first = page * Self.pageSize
+                let photos = (try? Self.fetch(page, folium, view, days, starts)) ?? []
+                return photos.enumerated().filter { range.contains(first + $0.offset) }.map(\.element.capture)
+            }
+        }.value
     }
 
     /// Moves by a number of photos, as the arrow keys do, and returns the new position.
@@ -310,11 +379,98 @@ public final class LibraryModel {
         selectedIndex = pages.lazy.compactMap { page, items in
             items.firstIndex { $0.capture == selection }.map { page * Self.pageSize + $0 }
         }.first
+        anchor = selectedIndex
         readDetails()
     }
 
     private func readDetails() {
         attempt { details = try selection.map { try folium.libraryDetails(capture: $0) } }
+    }
+
+    // MARK: Marks
+
+    private var marked: [Int64] { selected.sorted() }
+
+    /// Gives the selected photos stars. The same number again takes them off.
+    public func rate(_ stars: Int) async {
+        guard let details else { return }
+        let stars = Int(details.rating) == stars && selected.count == 1 ? 0 : stars
+        await mark(.rating(stars: UInt8(stars)), "Undo Rating")
+    }
+
+    /// Flags the selected photos, or takes the flag off if the shown one has it.
+    public func toggleFlag() async {
+        guard let details else { return }
+        await mark(.flag(on: !details.flagged), details.flagged ? "Undo Unflag" : "Undo Flag")
+    }
+
+    /// Collects the selected photos in the Lightbox, or puts them back if all are there.
+    public func toggleLightbox() async {
+        guard let selection else { return }
+        let photos = pages.values.joined().filter { selected.contains($0.capture) }
+        let shown = photos.first { $0.capture == selection }
+        let on = !(photos.isEmpty ? shown?.inLightbox ?? false : photos.allSatisfy(\.inLightbox))
+        await mark(.lightbox(on: on), on ? "Undo Add to Lightbox" : "Undo Take Out of Lightbox")
+    }
+
+    public var isInLightbox: Bool {
+        guard let selection else { return false }
+        return pages.values.joined().first { $0.capture == selection }?.inLightbox ?? false
+    }
+
+    private func mark(_ mark: PhotoMark, _ title: String) async {
+        let photos = marked
+        guard !photos.isEmpty else { return }
+        await change { folium in
+            let before = try folium.markPhotos(captures: photos, mark: mark)
+            return Undo(title: title) { _ = try $0.restoreMarks(marks: before) }
+        }
+    }
+
+    /// Adds a keyword to the selected photos, or takes it off.
+    public func setKeyword(_ name: String, on: Bool = true) async {
+        let photos = marked
+        guard !photos.isEmpty else { return }
+        await change { folium in
+            let changed = try folium.setKeyword(captures: photos, name: name, on: on)
+            return Undo(title: on ? "Undo Add Keyword" : "Undo Take Off Keyword") {
+                _ = try $0.setKeyword(captures: changed, name: name, on: !on)
+            }
+        }
+    }
+
+    // MARK: Pinned views
+
+    public func pinView(named name: String) async {
+        guard let text = view.pinned else { return }
+        await change { folium in
+            let id = try folium.pinView(name: name, view: text)
+            return Undo(title: "Undo Pin") { try $0.putPinAway(id: id, away: true) }
+        }
+    }
+
+    public func unpin(_ pin: PinnedView) async {
+        await change { folium in
+            try folium.putPinAway(id: pin.id, away: true)
+            return Undo(title: "Undo Unpin") { try $0.putPinAway(id: pin.id, away: false) }
+        }
+    }
+
+    public func undoLast() async {
+        guard let last = undo else { return }
+        await change { folium in
+            try last.run(folium)
+            return nil
+        }
+    }
+
+    private func change(_ command: (Folium) throws -> Undo?) async {
+        do {
+            undo = try command(folium)
+            await reload()
+        } catch {
+            message = error.localizedDescription
+        }
     }
 
     private func attempt(_ command: () throws -> Void) {
@@ -378,7 +534,10 @@ public final class LibraryModel {
             let near = Set(visibleCaptures)
             thumbnails = thumbnails.filter { near.contains($0.key) }
         }
-        for (capture, picture) in found { thumbnails[capture] = picture }
+        for (capture, picture) in found {
+            thumbnails[capture] = picture
+            shapes[capture] = shape(ofJPEG: picture)
+        }
     }
 
     /// Makes missing pictures while the archive is connected, starting with the
@@ -405,4 +564,28 @@ public final class LibraryModel {
             }
         }
     }
+}
+
+extension LibraryView {
+    /// The days as this order meets them. Photos without a date always come last.
+    func arranged(_ days: [LibraryDay]) -> [LibraryDay] {
+        order == .oldest ? days.filter { !$0.day.isEmpty }.reversed() + days.filter { $0.day.isEmpty } : days
+    }
+}
+
+/// Width divided by height, from the header of a JPEG.
+func shape(ofJPEG data: Data) -> Double? {
+    let bytes = [UInt8](data.prefix(4096))
+    func number(_ at: Int) -> Int { Int(bytes[at]) << 8 | Int(bytes[at + 1]) }
+    var at = 2
+    while at + 9 < bytes.count, bytes[at] == 0xFF {
+        let marker = bytes[at + 1]
+        // The markers that start a frame, without the tables that share their range.
+        if (0xC0...0xCF).contains(marker), ![0xC4, 0xC8, 0xCC].contains(marker) {
+            let (height, width) = (number(at + 5), number(at + 7))
+            return height > 0 && width > 0 ? Double(width) / Double(height) : nil
+        }
+        at += 2 + number(at + 2)
+    }
+    return nil
 }

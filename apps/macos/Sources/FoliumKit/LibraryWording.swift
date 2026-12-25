@@ -4,28 +4,36 @@ import Foundation
 extension LibrarySection {
     public var title: String {
         switch self {
-        case .all: "All Photos"
-        case .raw: "RAW Files"
+        case .all: "All photos"
+        case .flagged: "Flagged"
+        case .unrated: "Unrated"
         case .videos: "Videos"
-        case .notArchived: "Not Archived"
+        case .raw: "RAW files"
+        case .lightbox: "Lightbox"
+        case .notArchived: "Not archived"
         }
     }
 }
 
 extension GridPhoto {
-    /// "RAW", "RAW + JPG", "HEIC" or "Video".
+    /// "RAW", "RAW + JPG", "HEIC", or the length of a video.
     public var badge: String {
-        let type = (name as NSString).pathExtension.uppercased()
-        if hasVideo && !hasRaw && !hasImage { return "Video" }
-        if hasRaw && hasImage { return "RAW + JPG" }
-        return hasRaw ? "RAW" : type == "JPEG" ? "JPG" : type
+        if hasVideo && !hasRaw && !hasImage {
+            guard let duration else { return "Video" }
+            let seconds = Int(duration.rounded())
+            return "\(seconds / 60):" + String(format: "%02d", seconds % 60)
+        }
+        return [hasRaw ? "RAW" : nil, imageFormat].compactMap { $0 }.joined(separator: " + ")
     }
+
+    /// The name without its ending, as the tile shows it.
+    public var stem: String { (name as NSString).deletingPathExtension }
 }
 
 extension DateMark {
     /// "Oct 8, 2025", "October 2025", "2025" or "No date".
     public func title(locale: Locale = .current) -> String {
-        let parts = period.split(separator: "-").compactMap { Int($0) }
+        let parts = period.prefix(10).split(separator: "-").compactMap { Int($0) }
         guard let year = parts.first else { return "No date" }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
@@ -35,7 +43,21 @@ extension DateMark {
         var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: .gmt).year()
         if parts.count == 2 { style = style.month(.wide) }
         if parts.count == 3 { style = style.month(.abbreviated).day() }
-        return date.formatted(style)
+        let day = date.formatted(style)
+        return period.count > 10 ? "\(day), \(period.suffix(2)):00" : day
+    }
+
+    /// "Oct 11", "Oct", "2025" or "14:00", for the timeline.
+    public func stamp(locale: Locale = .current) -> String {
+        let parts = period.prefix(10).split(separator: "-").compactMap { Int($0) }
+        if period.count > 10 { return "\(period.suffix(2)):00" }
+        guard let year = parts.first else { return "No date" }
+        guard parts.count > 1 else { return period }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let date = calendar.date(from: DateComponents(year: year, month: parts[1], day: parts.count > 2 ? parts[2] : 1))
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: .gmt).month(.abbreviated)
+        return date?.formatted(parts.count > 2 ? style.day() : style) ?? period
     }
 
     /// "6 photos · 1 video".
@@ -118,4 +140,60 @@ extension ArchiveReport {
 
 public func counted(_ count: Int, _ one: String, _ many: String) -> String {
     "\(count) \(count == 1 ? one : many)"
+}
+
+extension LibraryScope {
+    /// What the header calls it. An album's name is not known here.
+    public var title: String? {
+        switch self {
+        case .section(let section): section.title
+        case .source(_, let label): label
+        case .archive(let name): name
+        case .folder(let period): DateMark(period: period, index: 0, captures: 0, videos: 0).title()
+        case .rule(_, let name): name
+        case .album: nil
+        }
+    }
+}
+
+extension LibraryOrder {
+    public static let all: [LibraryOrder] = [.added, .newest, .oldest, .rating, .name]
+
+    public var title: String {
+        switch self {
+        case .added: "Date added"
+        case .newest: "Newest first"
+        case .oldest: "Oldest first"
+        case .rating: "Highest rated"
+        case .name: "File name"
+        }
+    }
+}
+
+extension GridFilters {
+    /// What each filter in effect is called.
+    public var chips: [(name: String, off: @Sendable (inout GridFilters) -> Void)] {
+        var chips: [(String, @Sendable (inout GridFilters) -> Void)] = []
+        if let format { chips.append((format.rawValue, { $0.format = nil })) }
+        if let camera { chips.append((camera, { $0.camera = nil })) }
+        if let stars { chips.append((stars == 5 ? "5★" : "\(stars)★ & up", { $0.stars = nil })) }
+        if let archive { chips.append((archive.rawValue, { $0.archive = nil })) }
+        if let period {
+            let title = DateMark(period: period, index: 0, captures: 0, videos: 0).title()
+            chips.append((title, { $0.period = nil }))
+        }
+        return chips
+    }
+}
+
+extension LibraryModel {
+    /// "Aug 17 – Oct 11, 2025", from the first to the last photo with a date.
+    public var span: String? {
+        let dated = marks.filter { !$0.period.isEmpty }
+        guard let one = dated.first, let other = dated.last else { return nil }
+        let (last, first) = one.period >= other.period ? (one, other) : (other, one)
+        if first == last { return first.title() }
+        let sameYear = first.period.prefix(4) == last.period.prefix(4) && first.period.count == 10
+        return "\(sameYear ? first.stamp() : first.title()) – \(last.title())"
+    }
 }

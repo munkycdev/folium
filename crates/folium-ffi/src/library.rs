@@ -2,7 +2,7 @@
 //! thumbnails.
 
 use crate::collections::SmartRule;
-use crate::{ARCHIVE, Folium, FoliumError, count, refused};
+use crate::{ARCHIVE, ARCHIVE_NAME, Folium, FoliumError, count, refused};
 use folium_catalog::{
     Bucket, FileEvidence, GridEntry, Order, Pairing, Set, SqliteCatalog, Unit, Within,
 };
@@ -159,6 +159,10 @@ pub struct GridPhoto {
     pub flagged: bool,
     /// Whether it is in the Lightbox.
     pub in_lightbox: bool,
+    /// Where it can be found: a source that has it, or the archive.
+    pub source: String,
+    /// Whether the archive holds a verified copy of every file.
+    pub archived: bool,
 }
 
 /// Somewhere a file is known to be, or to have been.
@@ -166,6 +170,8 @@ pub struct GridPhoto {
 pub struct FilePlace {
     /// The card or drive.
     pub storage: String,
+    /// Whether that is the archive.
+    pub on_archive: bool,
     /// Path there.
     pub path: String,
     /// What is known about the copy there.
@@ -263,6 +269,8 @@ pub struct ArchiveReport {
     pub files: u64,
     /// Files with a verified copy on the archive.
     pub verified: u64,
+    /// What the drive is called.
+    pub name: String,
     /// Whether the archive drive is connected now.
     pub connected: bool,
     /// The latest scan, if there was one.
@@ -312,6 +320,11 @@ pub(crate) fn file_name(path: &str) -> String {
     path.rsplit('/').next().unwrap_or(path).to_owned()
 }
 
+/// What a drive is called. A real one brings its own name.
+fn storage(name: String) -> String {
+    if name == ARCHIVE { ARCHIVE_NAME.into() } else { name }
+}
+
 fn item(entry: GridEntry) -> GridPhoto {
     GridPhoto {
         capture: entry.capture,
@@ -328,6 +341,8 @@ fn item(entry: GridEntry) -> GridPhoto {
         rating: entry.rating,
         flagged: entry.flagged,
         in_lightbox: entry.gathered,
+        archived: entry.archived_on.as_deref() == Some(ARCHIVE),
+        source: entry.source.or(entry.archived_on.map(storage)).unwrap_or_default(),
     }
 }
 
@@ -336,7 +351,8 @@ fn file(evidence: FileEvidence) -> LibraryFile {
         .copies
         .into_iter()
         .map(|copy| FilePlace {
-            storage: copy.storage,
+            on_archive: copy.storage == ARCHIVE,
+            storage: storage(copy.storage),
             path: copy.path,
             state: match copy.state.as_str() {
                 "seen" => PlaceState::Seen,
@@ -349,7 +365,7 @@ fn file(evidence: FileEvidence) -> LibraryFile {
             at: copy.at,
         })
         .collect();
-    let archived = places.iter().any(|p| p.storage == ARCHIVE && p.state == PlaceState::Verified);
+    let archived = places.iter().any(|p| p.on_archive && p.state == PlaceState::Verified);
     LibraryFile {
         kind: MediaKind::of(&evidence.name).into(),
         name: file_name(&evidence.name),
@@ -516,7 +532,13 @@ impl Folium {
                 .collect(),
             missing: report.missing,
         });
-        Ok(ArchiveReport { files: coverage.files, verified: coverage.verified, connected, scan })
+        Ok(ArchiveReport {
+            files: coverage.files,
+            verified: coverage.verified,
+            name: ARCHIVE_NAME.into(),
+            connected,
+            scan,
+        })
     }
 
     /// Reads what the archive drive holds, without changing it. Call it away

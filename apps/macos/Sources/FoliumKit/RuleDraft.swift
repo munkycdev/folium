@@ -12,6 +12,7 @@ public enum RuleGroup: String, CaseIterable, Identifiable, Sendable {
 public enum CriterionKind: String, CaseIterable, Identifiable, Sendable {
     case camera, lens, iso, aperture, focalLength, exposure
     case taken, timeOfYear, timeOfDay
+    case rating, flagged, keyword
     case kind, name, source, archived
 
     public var id: Self { self }
@@ -86,6 +87,9 @@ extension RuleCriterion {
         case .taken: .taken
         case .timeOfYear: .timeOfYear
         case .timeOfDay: .timeOfDay
+        case .rating: .rating
+        case .flagged: .flagged
+        case .keyword: .keyword
         }
     }
 
@@ -105,6 +109,9 @@ extension RuleCriterion {
         case .taken: .taken(from: "", before: "")
         case .timeOfYear: .timeOfYear(from: DayOfYear(month: 6, day: 1), to: DayOfYear(month: 8, day: 31))
         case .timeOfDay: .timeOfDay(from: 21, to: 5)
+        case .rating: .rating(range: ValueRange(low: 4, high: nil))
+        case .flagged: .flagged(wanted: true)
+        case .keyword: .keyword(name: choices.keywords.first ?? "")
         }
     }
 
@@ -112,7 +119,8 @@ extension RuleCriterion {
     public var range: ValueRange? {
         get {
             switch self {
-            case .iso(let range), .aperture(let range), .focalLength(let range), .exposure(let range): range
+            case .iso(let range), .aperture(let range), .focalLength(let range), .exposure(let range),
+                 .rating(let range): range
             default: nil
             }
         }
@@ -123,6 +131,7 @@ extension RuleCriterion {
             case .aperture: self = .aperture(range: newValue)
             case .focalLength: self = .focalLength(range: newValue)
             case .exposure: self = .exposure(range: newValue)
+            case .rating: self = .rating(range: newValue)
             default: break
             }
         }

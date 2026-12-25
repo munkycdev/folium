@@ -34,7 +34,7 @@ public final class AlbumsModel {
     public private(set) var discoveries: [DiscoveryInfo]?
     /// The first few pictures of each suggestion.
     public private(set) var covers: [String: [Data]] = [:]
-    public private(set) var choices = RuleChoices(cameras: [], lenses: [], sources: [])
+    public private(set) var choices = RuleChoices(cameras: [], lenses: [], keywords: [], sources: [])
     public private(set) var undo: Undo?
     public private(set) var message: String?
     public var editing: Editing?

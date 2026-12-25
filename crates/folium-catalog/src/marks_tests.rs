@@ -188,6 +188,11 @@ fn the_sidebar_counts_photos_and_not_files() {
     assert_eq!(found(&catalog, &gathered), [clip]);
     let only = Filter { only_on: Some(archive()), ..Filter::default() };
     assert_eq!(found(&catalog, &only), [clip], "the RAW is in the cloud as well");
+
+    let page = catalog.page(&Filter::default(), None, 9).unwrap();
+    assert_eq!((page[0].source.as_deref(), page[0].archived_on.as_deref()), (None, Some("field")));
+    let places = (page[1].source.as_deref(), page[1].archived_on.is_some());
+    assert_eq!(places, (Some("Cloud"), true), "each of its files is on some drive");
 }
 
 #[test]

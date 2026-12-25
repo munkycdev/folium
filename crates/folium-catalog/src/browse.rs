@@ -104,6 +104,10 @@ pub struct GridEntry {
     pub flagged: bool,
     /// Whether it is in the Lightbox.
     pub gathered: bool,
+    /// The first source that has it now.
+    pub source: Option<String>,
+    /// A volume with verified copies, if every one of its files has one.
+    pub archived_on: Option<String>,
 }
 
 /// How finely the date strip divides time.
@@ -455,7 +459,12 @@ impl SqliteCatalog {
                  (SELECT name FROM assets WHERE capture_id = c.id ORDER BY id LIMIT 1),
                  (SELECT name FROM assets WHERE photo_id = c.id AND kind = 2 ORDER BY id LIMIT 1),
                  (SELECT max(duration) FROM assets WHERE photo_id = c.id AND kind = 4),
-                 c.rating, c.flagged, c.gathered
+                 c.rating, c.flagged, c.gathered,
+                 (SELECT o.label FROM assets a JOIN source_copies s ON s.asset_id = a.id
+                  JOIN sources o ON o.id = s.source_id
+                  WHERE a.photo_id = c.id AND s.available ORDER BY o.id LIMIT 1),
+                 (SELECT CASE count(*) WHEN count(archived_on) THEN min(archived_on) END
+                  FROM assets WHERE photo_id = c.id)
              FROM captures c WHERE {} ORDER BY {order} LIMIT :limit OFFSET :skip",
             conditions.sql
         );
@@ -474,6 +483,8 @@ impl SqliteCatalog {
                 rating: row.get(6)?,
                 flagged: row.get(7)?,
                 gathered: row.get(8)?,
+                source: row.get(9)?,
+                archived_on: row.get(10)?,
                 cursor: Cursor { captured, id: capture },
             })
         })
