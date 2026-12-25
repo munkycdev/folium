@@ -12,7 +12,7 @@ extension LibrarySection {
     }
 }
 
-extension LibraryItem {
+extension GridPhoto {
     /// "RAW", "RAW + JPG", "HEIC" or "Video".
     public var badge: String {
         let type = (name as NSString).pathExtension.uppercased()

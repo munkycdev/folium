@@ -76,7 +76,7 @@ pub struct LibraryDay {
 
 /// One tile of the grid.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct LibraryItem {
+pub struct GridPhoto {
     /// Identifies the photo.
     pub capture: i64,
     /// File name without its folder.
@@ -226,8 +226,8 @@ fn file_name(path: &str) -> String {
     path.rsplit('/').next().unwrap_or(path).to_owned()
 }
 
-fn item(entry: GridEntry) -> LibraryItem {
-    LibraryItem {
+fn item(entry: GridEntry) -> GridPhoto {
+    GridPhoto {
         capture: entry.capture,
         name: file_name(&entry.name),
         captured: entry.captured.map(|t| t.to_string()),
@@ -326,7 +326,7 @@ impl Folium {
         day: String,
         skip: u32,
         limit: u32,
-    ) -> Result<Vec<LibraryItem>, FoliumError> {
+    ) -> Result<Vec<GridPhoto>, FoliumError> {
         let mut engine = self.engine();
         let page = engine.catalog_mut().page_from_day(&filter.into(), &day, skip, limit);
         Ok(page.map_err(refused)?.into_iter().map(item).collect())

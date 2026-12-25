@@ -101,27 +101,13 @@ struct LibraryScreen: View {
 }
 
 struct PhotoTile: View {
-    let item: LibraryItem?
+    let item: GridPhoto?
     let picture: Data?
     let isSelected: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Rectangle()
-                .fill(.white.opacity(0.05))
-                .aspectRatio(3 / 2, contentMode: .fit)
-                .overlay { image }
-                .clipped()
-                .overlay(alignment: .topLeading) {
-                    if let badge = item?.badge {
-                        Text(badge)
-                            .font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(.black.opacity(0.65), in: .rect(cornerRadius: 4))
-                            .padding(6)
-                    }
-                }
+            frame
             Text(item?.name ?? " ")
                 .font(.caption)
                 .lineLimit(1)
@@ -130,14 +116,40 @@ struct PhotoTile: View {
         }
         .background(Palette.sidebar)
         .clipShape(.rect(cornerRadius: 6))
-        .overlay {
-            RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(isSelected ? Palette.copper : .white.opacity(0.06), lineWidth: isSelected ? 2 : 1)
-        }
+        .overlay { border }
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(item.map { "\($0.name), \($0.badge)" } ?? "Loading")
+        .accessibilityLabel(spokenName)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var spokenName: String {
+        item.map { "\($0.name), \($0.badge)" } ?? "Loading"
+    }
+
+    private var border: some View {
+        let color: Color = isSelected ? Palette.copper : .white.opacity(0.06)
+        return RoundedRectangle(cornerRadius: 6).strokeBorder(color, lineWidth: isSelected ? 2 : 1)
+    }
+
+    private var frame: some View {
+        Rectangle()
+            .fill(.white.opacity(0.05))
+            .aspectRatio(3 / 2, contentMode: .fit)
+            .overlay { image }
+            .clipped()
+            .overlay(alignment: .topLeading) { badge }
+    }
+
+    @ViewBuilder private var badge: some View {
+        if let badge = item?.badge {
+            Text(badge)
+                .font(.caption2.weight(.semibold))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(.black.opacity(0.65), in: .rect(cornerRadius: 4))
+                .padding(6)
+        }
     }
 
     @ViewBuilder private var image: some View {

@@ -66,7 +66,7 @@ public final class LibraryModel {
     private let shrink: @Sendable (Data) -> Data?
     private var days: [LibraryDay] = []
     private var starts: [Int] = []
-    private var pages: [Int: [LibraryItem]] = [:]
+    private var pages: [Int: [GridPhoto]] = [:]
     private var visible: Range<Int> = 0..<0
     private var revision: UInt64?
     private var generation = 0
@@ -112,7 +112,7 @@ public final class LibraryModel {
         var revision: UInt64
         var days: [LibraryDay]
         var starts: [Int]
-        var pages: [Int: [LibraryItem]]
+        var pages: [Int: [GridPhoto]]
         var waitingPairs: Int
         var archive: ArchiveReport
     }
@@ -133,7 +133,7 @@ public final class LibraryModel {
                     starts.append(total)
                     total += Int(day.captures)
                 }
-                var pages: [Int: [LibraryItem]] = [:]
+                var pages: [Int: [GridPhoto]] = [:]
                 let shown = visible.isEmpty ? 0..<1 : visible
                 for page in Self.pages(covering: shown) where page * Self.pageSize < total {
                     pages[page] = try Self.fetch(page, folium, filter, days, starts)
@@ -162,7 +162,7 @@ public final class LibraryModel {
     // MARK: Rows
 
     /// The photo at a position, once its page has arrived.
-    public func item(at index: Int) -> LibraryItem? {
+    public func item(at index: Int) -> GridPhoto? {
         guard let page = pages[index / Self.pageSize] else { return nil }
         let offset = index % Self.pageSize
         return offset < page.count ? page[offset] : nil
@@ -198,7 +198,7 @@ public final class LibraryModel {
 
     nonisolated static func fetch(
         _ page: Int, _ folium: Folium, _ filter: LibraryFilter, _ days: [LibraryDay], _ starts: [Int]
-    ) throws -> [LibraryItem] {
+    ) throws -> [GridPhoto] {
         let first = page * pageSize
         let day = place(of: first, in: starts)
         return try folium.libraryPage(filter: filter, day: days[day].day,
