@@ -410,8 +410,11 @@ private struct DateDialog: View {
             .part("date-picker")
             .padding(.top, 15)
             .onAppear {
-                // A mark can be a year, a month, a day or an hour.
-                let period = models.library.currentMark?.period.prefix(10) ?? ""
+                // A mark can be a year, a month, a day or an hour. From the photos without a
+                // date, it starts at the last one that has a date, or else today.
+                let (now, marks) = (models.library.currentMark, models.library.marks)
+                let mark = now?.period.isEmpty == false ? now : marks.last { !$0.period.isEmpty }
+                guard let period = mark?.period.prefix(10) else { return }
                 if let shown = try? Date(String(period + "2026-01-01".dropFirst(period.count)), strategy: Self.day) { date = shown }
             }
         Finish(title: "Go to date", sign: .calendar, action: go).padding(.top, 20)
