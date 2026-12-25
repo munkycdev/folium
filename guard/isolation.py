@@ -129,6 +129,11 @@ class Sandbox:
     def mac(self):
         kill = "(with send-signal SIGKILL)"
         state = os.path.realpath(self.state)
+        # A missing path fails before the sandbox is consulted, so the canary must exist.
+        canary = os.path.join(os.path.realpath(self.work.name), "canary")
+        os.mkdir(canary)
+        with open(os.path.join(canary, os.path.basename(CANARY)), "wb") as f:
+            f.write(b"synthetic canary")
         profile = "\n".join([
             "(version 1)", "(deny default)",
             "(deny file-write* %s)" % kill, "(deny network* %s)" % kill,
@@ -141,9 +146,13 @@ class Sandbox:
             ' (literal "/dev/autofs_nowait") (literal "%s"))' % os.path.realpath(self.command[0]),
             '(allow file-read* file-write* (subpath "%s"))' % state,
             '(allow file-write-data (literal "/dev/null") (literal "/dev/dtracehelper"))',
+            # libSystem and dyld probe these before main. Still denied, but not fatal.
+            '(deny network-outbound (literal "/private/var/run/syslog"))',
+            '(deny file-read-data (literal "/dev/dtracehelper") (literal "%s"))'
+            % os.path.dirname(os.path.realpath(self.command[0])),
         ])
         return (["/usr/bin/sandbox-exec", "-p", profile] + self.command,
-                {"FOLIUM_STATE_DIR": state, "FOLIUM_SANDBOX": "1"})
+                {"FOLIUM_STATE_DIR": state, "FOLIUM_SANDBOX": "1", "FOLIUM_CANARY_DIR": canary})
 
     def kill(self):
         try:
