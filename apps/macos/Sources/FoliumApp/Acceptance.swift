@@ -219,6 +219,17 @@ struct Acceptance {
         ([window, window.attachedSheet] + (window.childWindows ?? [])).contains { $0?.isKeyWindow == true }
     }
 
+    /// Everything that could keep typing and hovering from the window.
+    private var surroundings: String {
+        let options: CGWindowListOption = [.optionOnScreenAboveWindow, .excludeDesktopElements]
+        let above = CGWindowListCopyWindowInfo(options, CGWindowID(window.windowNumber)) as? [[String: Any]] ?? []
+        let names = above.map { "\($0[kCGWindowOwnerName as String] ?? "?") \($0[kCGWindowBounds as String] ?? "")" }
+        return "key \(window.isKeyWindow) of \(NSApp.windows.filter(\.isVisible).count), "
+            + "responder \(window.firstResponder.map { "\(type(of: $0))" } ?? "none"), "
+            + "pointer \(NSEvent.mouseLocation) in \(window.frame), front \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "?"), "
+            + "above \(names)"
+    }
+
     private func report() {
         let (navigator, library, importer) = (models.navigator, models.library, models.importer)
         let tally = library.tally
@@ -245,6 +256,7 @@ struct Acceptance {
             // Without both, macOS passes on no drags, no hovering and no typing.
             "front": NSApp.isActive && hasKeys,
             "in-front": "app \(NSApp.isActive), keys go to \(NSApp.keyWindow.map { "\(type(of: $0)) \($0.title)" } ?? "no window")",
+            "surroundings": surroundings,
             "date": library.currentMark?.period ?? "",
             "landed": library.landed != nil,
             "first-position": library.position,

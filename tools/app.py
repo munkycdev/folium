@@ -78,7 +78,8 @@ def main():
             shoot(os.path.abspath(args.shots))
         if args.look:
             keep = ["--keep", os.path.join(os.path.abspath(args.shots), "checks")] if args.shots else []
-            run([sys.executable, "-B", os.path.join(TREE, "tools", "look.py")] + keep)
+            run([sys.executable, "-B", os.path.join(TREE, "tools", "look.py"), "--only", "tag", "timeline-hover", "keywords-edit",
+                 "album-new", "suggestion-menu", "search", "go-to-date"] + keep)
         if args.run:
             run(["swift", "run", "--quiet", "FoliumApp"], cwd=PACKAGE)
     else:

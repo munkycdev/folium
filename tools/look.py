@@ -78,6 +78,8 @@ def ask(screen, steps):
     reports = [json.loads(text) for tag, text in tagged if tag == "FOLIUM-REPORT"]
     pictures = [base64.b64decode(text) for tag, text in tagged if tag == "FOLIUM-SNAPSHOT"]
     problems = [text for tag, text in tagged if tag == "FOLIUM-PROBLEM"]
+    for report in reports:
+        print("      # " + report["surroundings"].replace("\n", " "))
     if not reports:
         problems.append("the app did not report")
     if is_front and not all(report["front"] for report in reports):
