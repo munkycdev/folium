@@ -1,0 +1,83 @@
+# What the window must look like and do
+
+Each screen has a file here that says where its parts belong, which colours they have and
+what clicks and keys must do. `tools/look.py` uses the running app and compares. It runs on
+GitHub's Mac for each pull request. Numbers come from the mockup at 1400 × 860.
+
+A screen is finished when its checks pass **and** every row below that belongs to it has a
+check. Without a run the result is `UI NOT VERIFIED`, never a pass.
+
+| Screen | Checks |
+| --- | --- |
+| Catalog | `catalog.json`: 64 positions, 17 colours, 29 behaviours |
+| Explore, Import, Archive status, albums, rule editor | None yet |
+| Edit, Shared | Not built. Each page says so |
+
+## PRODUCT.md, line by line
+
+**Checked** names the check in `catalog.json` that proves it, or the engine's own test.
+**Built** means that it exists and nothing proves it in the running app. **Missing** means
+that it does not exist.
+
+### Window and Catalog
+
+| PRODUCT.md asks for | State |
+| --- | --- |
+| Rail for Catalog, Explore, Edit and Shared, with an indicator | Checked: `places`, `module` |
+| Aperture with one copper blade | Built. The blade does not follow the active module |
+| Sidebar beside the rail, which can be filtered, folded and hidden | Checked: `sidebar`, `sidebar-filter`, `section` |
+| Keeps selection, filters and position across navigation | Checked: `module`, `history` |
+| History | Checked: `history` |
+| Uniform grid, adaptive grid and list | Checked: `layouts` |
+| Size of the tiles | Checked: `size` |
+| One entry for each capture, files apart in the inspector | Checked: engine tests, `tabs` |
+| Inspector that can be hidden | Checked: `inspector` |
+| Inspector that can be resized | Missing |
+| Selecting several photos | Checked: `select` |
+| Ratings and flags, by key and click | Checked: `rate-key`, `rate-click`, `flag-key`, `flag-click` |
+| Keywords | Checked: `tag` |
+| Lightbox across screens | Checked: `lightbox` |
+| Compare | Checked: `compare` |
+| Quick Look | Checked: `quick-look`. It shows the small preview, not the original |
+| Pinned views | Checked: `pin` |
+| Search for names and keywords | Checked: `search`, `tag` |
+| Search for places | Missing. Folium reads no positions |
+| Filters for format, camera, rating and archive | Built |
+| Filters by colour label | Missing. The mockup's swatches are left out |
+| Keyboard for everything in the grid | Checked: `arrows`, and the keys above |
+| Names for VoiceOver | Checked: `names`. Nobody has listened to VoiceOver |
+| Reduced motion | Built. The window does not animate |
+
+### Capture timeline
+
+| PRODUCT.md asks for | State |
+| --- | --- |
+| Follows capture time, hides for other orders, comes back on request | Checked: `sort` |
+| Groups by day, month or year, and by hour for one day | Checked: Swift tests |
+| A preview with pictures, date, videos and flags | Checked in part: `timeline-hover` proves that it appears |
+| Dragging moves the grid and keeps the selection | Checked: `timeline-drag` |
+| Home and End | Checked: `timeline-keys` |
+| Arrow keys on the timeline | Missing. The arrows move through the grid |
+| Escape cancels a drag | Missing |
+| Marks the destination for a moment | Missing |
+| Expanding a period, and going to an exact date | Missing |
+| Fast at a million photos | Checked for the engine's queries only |
+
+### Explore
+
+| PRODUCT.md asks for | State |
+| --- | --- |
+| Suggestions that wait for a decision | Built |
+| Time, seasons, time of day, cameras, lenses, keywords | Built |
+| Places and the map, people and pets, trips, colours | Missing. Each page says why |
+| Combining filters, and saving them as a rule | Built |
+
+### Other parts
+
+| PRODUCT.md asks for | State |
+| --- | --- |
+| A card always asks, and nothing is read before the answer | Checked: engine contract. The window's part is built |
+| Archive coverage apart from source coverage | Built |
+| Start a catalog, or restore one | Missing in the window |
+| Edit: RAW, masks, versions, exports | Missing |
+| Shared: editions, invitations, preview | Missing |
