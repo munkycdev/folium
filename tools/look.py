@@ -3,13 +3,14 @@ and what real clicks and key presses do.
 
   python3 -B tools/look.py               every screen
   python3 -B tools/look.py --only sort   some checks, by their names
+  python3 -B tools/look.py --behind      leave the front to somebody who is working
 
 The app reports what is on its screen and never judges itself. This file judges.
 Nothing here passes unless the app ran, so on another system it says UI NOT VERIFIED.
 
-macOS passes on drags and hovering only to the app in front, on a screen that is not
-locked. Checks that need them bring the app to the front for a few seconds. The others
-run behind what is open. A check that could not be done counts as NOT VERIFIED.
+Folium comes to the front for each check, as it does for a person. With --behind only
+those with drags and hovering do, which macOS passes on to nobody else. A locked screen
+has no front. A check that could not be done there counts as NOT VERIFIED.
 """
 from __future__ import annotations
 
@@ -36,6 +37,7 @@ CALM = ["-AppleShowScrollBars", "WhenScrolling"]
 
 NEEDS_FRONT = {"drag", "drag-across", "drag-by", "drag-hold", "hover"}
 NOT_DONE = "NOT VERIFIED: "
+BEHIND = False
 
 
 def in_front(options):
@@ -57,9 +59,13 @@ def in_front(options):
 def ask(screen, steps):
     """Runs the app once and returns its reports, its picture and its problems."""
     options = CALM + ["--show", screen, "--accept", json.dumps(steps)]
-    if any(step[0] in NEEDS_FRONT for step in steps):
-        if is_locked():
+    needs_front = any(step[0] in NEEDS_FRONT for step in steps)
+    is_front = needs_front or not BEHIND
+    if is_front and is_locked():
+        if needs_front:
             return [], [], [NOT_DONE + "the screen is locked"]
+        is_front = False
+    if is_front:
         said = in_front(options)
     else:
         shown = subprocess.run([APP] + options, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -72,7 +78,7 @@ def ask(screen, steps):
     problems = [text for tag, text in tagged if tag == "FOLIUM-PROBLEM"]
     if not reports:
         problems.append("the app did not report")
-    if any(step[0] in NEEDS_FRONT for step in steps) and not all(report["front"] for report in reports[1:] or reports):
+    if is_front and not all(report["front"] for report in reports):
         problems = [NOT_DONE + "another app was in front"]
     return reports, pictures, problems
 
@@ -239,7 +245,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--only", metavar="CHECK", nargs="+")
+    parser.add_argument("--behind", action="store_true")
     args = parser.parse_args()
+    global BEHIND
+    BEHIND = args.behind
     if sys.platform != "darwin":
         print("UI NOT VERIFIED. This needs macOS.")
         return

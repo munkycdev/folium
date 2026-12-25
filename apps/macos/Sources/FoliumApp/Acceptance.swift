@@ -74,6 +74,10 @@ struct Acceptance {
         }
         window.acceptsMouseMovedEvents = true
         window.makeKeyAndOrderFront(nil)
+        // tools/look.py starts it as a bundle where it should come to the front.
+        for _ in 0..<50 where Bundle.main.bundleIdentifier != nil && !(NSApp.isActive && window.isKeyWindow) {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
         await Acceptance(models: models, window: window).play(steps)
         exit(0)
     }
