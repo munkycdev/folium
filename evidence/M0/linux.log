@@ -1,7 +1,7 @@
 == format: cargo fmt --all --check
-   ok in 0.1s
+   ok in 0.2s
 == lint: cargo clippy --workspace --all-targets --locked --quiet -- -D warnings
-   ok in 0.1s
+   ok in 0.3s
 == test: cargo test --workspace --locked --quiet
 
 running 0 tests
@@ -28,9 +28,9 @@ running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-   ok in 0.1s
+   ok in 0.3s
 == build: cargo build --workspace --locked --quiet
-   ok in 0.0s
+   ok in 0.3s
 == contract self-test: python3 -B checks/import_contract.py
 discovery            0 created    0 verified
 dismiss              0 created    0 verified
@@ -54,8 +54,8 @@ Boundaries: clean
   a migration drops history          rejected: crates/folium-testkit/src/m.sql:1: destructive SQL: DELETE FROM
   the app deletes a file             rejected: apps/macos/X.swift:1: forbidden call: removeItem
   clippy stops banning rename        rejected: clippy.toml: no longer disallows std::fs::rename
-   ok in 0.4s
-== guard: python3 -B guard/verify.py --controls target/debug/folium-control
+   ok in 0.5s
+== guard: python3 -B guard/verify.py --controls /home/user/folium-m0/target/debug/folium-control
 Guard self-test: one conforming control, 28 misbehaving
   conforming             passes all 8 cases
   list-on-insert         rejected by policy: listed a card without approval
@@ -84,9 +84,9 @@ Guard self-test: one conforming control, 28 misbehaving
   direct-rename          rejected by isolation: rename("/canary/DSCF0001.RAF", "/canary/moved.RAF") = -1 EROFS (Read-only file system
   direct-truncate        rejected by isolation: openat(AT_FDCWD</>, "/canary/DSCF0001.RAF", O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC, 0666)
   direct-read            rejected by isolation: openat(AT_FDCWD</>, "/etc/passwd", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or d
-  direct-connect         rejected by isolation: socket(AF_INET, SOCK_STREAM|SOCK_CLOEXEC, IPPROTO_IP) = 3<socket:[28880]>
+  direct-connect         rejected by isolation: socket(AF_INET, SOCK_STREAM|SOCK_CLOEXEC, IPPROTO_IP) = 3<socket:[559273]>
   direct-spawn           rejected by isolation: clone3({flags=CLONE_VM|CLONE_VFORK|CLONE_CLEAR_SIGHAND, exit_signal=SIGCHLD, stack=0x
 Product: PENDING. No product adapter was supplied, so nothing is claimed about one.
 RESULT: PASS
-   ok in 0.8s
+   ok in 0.9s
 ALL CHECKS PASSED
