@@ -49,6 +49,22 @@ struct AlbumsModelTests {
         #expect(await photos(model, .rule(first.rule)) == kept)
     }
 
+    /// Working suggestions out takes time, and an answer from before must not win.
+    @Test func aSavedSuggestionDoesNotComeBack() async throws {
+        let model = try await albums()
+        await model.explore()
+        let first = try #require(model.discoveries?.first)
+        for pause in 0..<20 {
+            await model.createAlbum("Any \(pause)")
+            async let earlier: Void = model.explore()
+            try await Task.sleep(for: .microseconds(300 * pause))
+            await model.dismiss(first)
+            await earlier
+            #expect(model.discoveries?.contains { $0.key == first.key } == false)
+            await model.undoLast()
+        }
+    }
+
     @Test func aDismissedSuggestionStaysAwayUntilUndone() async throws {
         let model = try await albums()
         await model.explore()
@@ -118,8 +134,12 @@ struct AlbumsModelTests {
 
         // Changing it can be undone, name and rule together.
         model.startEditing(try #require(model.album(id)))
-        model.editing?.name = "Unsafe"
         model.editing?.draft = RuleDraft(editing: .condition(criterion: .archived(wanted: false)))
+        model.editing?.name = " "
+        #expect(await model.saveDraft() == nil)
+        let kept = SmartRule.allOf(rules: [.condition(criterion: .archived(wanted: true))])
+        #expect(try model.folium.albumRule(id: id) == kept, "half a change is none")
+        model.editing?.name = "Unsafe"
         await model.saveDraft()
         #expect(model.album(id)?.name == "Unsafe" && model.counts[id]?.photos == 0)
         await model.undoLast()

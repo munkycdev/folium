@@ -175,12 +175,19 @@ impl SqliteCatalog {
         rules::load(&self.db, collection).map(Some)
     }
 
-    /// Changes what a Smart Album looks for. The photographer's choices stay.
-    pub fn change_rule(&mut self, collection: i64, rule: &Rule) -> Result<()> {
+    /// Changes what a Smart Album looks for, and its name if one is given. Either
+    /// all of it changes or nothing. The photographer's choices stay.
+    pub fn change_rule(&mut self, collection: i64, name: Option<&str>, rule: &Rule) -> Result<()> {
+        let name = name.map(usable).transpose()?;
         if self.kind(collection)? != "smart" {
             return Err(CatalogError("an album has no rule".into()));
         }
         let tx = self.db.transaction().map_err(failed)?;
+        tx.execute(
+            "UPDATE collections SET name = coalesce(?2, name) WHERE id = ?1",
+            params![collection, name],
+        )
+        .map_err(failed)?;
         rules::store(&tx, collection, rule)?;
         tx.commit().map_err(failed)
     }

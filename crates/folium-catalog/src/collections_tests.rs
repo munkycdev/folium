@@ -273,12 +273,12 @@ fn the_photographers_word_outlives_the_rule() {
     assert!(members(&catalog, &set, true).is_empty(), "the photographer decided");
     assert_eq!(catalog.judge(id, a, &archive()).unwrap(), Answer::Yes, "the rule itself is kept");
 
-    catalog.change_rule(id, &camera(CAMERAS[1])).unwrap();
+    catalog.change_rule(id, None, &camera(CAMERAS[1])).unwrap();
     drop(catalog);
     let mut catalog = open();
     assert_eq!(catalog.rule(id).unwrap(), Some(camera(CAMERAS[1])));
     assert_eq!(members(&catalog, &set, false), [c, d]);
-    catalog.change_rule(id, &camera(CAMERAS[0])).unwrap();
+    catalog.change_rule(id, None, &camera(CAMERAS[0])).unwrap();
     assert_eq!(members(&catalog, &set, false), [b, c, d, e]);
 
     catalog.choose_each(id, &excluded).unwrap();
@@ -392,11 +392,17 @@ fn an_album_holds_what_was_put_there() {
     assert_eq!(members(&catalog, &set, false), [raw, other]);
 
     assert!(catalog.choose(id, &[raw], Choice::Exclude).is_err());
-    assert!(catalog.change_rule(id, &camera("x")).is_err());
+    assert!(catalog.change_rule(id, None, &camera("x")).is_err());
     assert!(catalog.create_album("  ", &[]).is_err());
     assert!(catalog.create_smart_album("Empty", &Rule::All(vec![]), None).is_err());
     assert!(catalog.rename_collection(99, "Nowhere").is_err());
     assert_eq!(catalog.collections().unwrap().len(), 1, "a refused album leaves nothing");
+    let smart = catalog.create_smart_album("Fuji", &camera("x"), None).unwrap();
+    for (name, rule) in [("  ", camera("y")), ("Canon", Rule::Any(vec![]))] {
+        assert!(catalog.change_rule(smart, Some(name), &rule).is_err());
+        assert_eq!(catalog.collections().unwrap()[1].name, "Fuji");
+        assert_eq!(catalog.rule(smart).unwrap(), Some(camera("x")), "half a change is none");
+    }
     catalog.put_collection_away(id, true).unwrap();
     assert!(catalog.collections().unwrap()[0].put_away);
     catalog.put_collection_away(id, false).unwrap();

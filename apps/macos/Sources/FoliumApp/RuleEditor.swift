@@ -9,6 +9,12 @@ struct RuleEditor: View {
     /// Called with the album that was saved.
     let saved: (Int64) -> Void
 
+    /// Counted again when any of it changes.
+    private struct Written: Equatable {
+        let name: String
+        let rule: SmartRule
+    }
+
     private var editing: Binding<AlbumsModel.Editing> {
         Binding { model.editing ?? last } set: { if model.editing != nil { model.editing = $0 } }
     }
@@ -40,7 +46,7 @@ struct RuleEditor: View {
         .background(Palette.canvas)
         .foregroundStyle(Palette.ivory)
         .tint(Palette.copper)
-        .task(id: editing.wrappedValue.draft.rule) {
+        .task(id: Written(name: editing.wrappedValue.name, rule: editing.wrappedValue.draft.rule)) {
             // Waits for a pause in typing.
             try? await Task.sleep(for: .milliseconds(200))
             if !Task.isCancelled { await model.countDraft() }

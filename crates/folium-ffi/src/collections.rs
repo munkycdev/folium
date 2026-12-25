@@ -456,9 +456,15 @@ impl Folium {
         Ok(rule.as_ref().map(SmartRule::from))
     }
 
-    /// Changes what a Smart Album looks for. The photographer's choices stay.
-    pub fn change_album_rule(&self, id: i64, rule: SmartRule) -> Result<(), FoliumError> {
-        self.engine().catalog_mut().change_rule(id, &rule.into()).map_err(refused)
+    /// Changes the name of a Smart Album and what it looks for, or neither. The
+    /// photographer's choices stay.
+    pub fn change_smart_album(
+        &self,
+        id: i64,
+        name: String,
+        rule: SmartRule,
+    ) -> Result<(), FoliumError> {
+        self.engine().catalog_mut().change_rule(id, Some(&name), &rule.into()).map_err(refused)
     }
 
     /// Records choices and returns the ones they replace. Giving those back

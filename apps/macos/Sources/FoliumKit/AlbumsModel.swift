@@ -77,6 +77,8 @@ public final class AlbumsModel {
                 return (albums, counts)
             }
         }.value
+        // A later question may have been answered first.
+        guard now == revision else { return }
         switch result {
         case .success((let all, let counts)):
             (albums, putAway) = (all.filter { !$0.putAway }, all.filter(\.putAway))
@@ -110,6 +112,7 @@ public final class AlbumsModel {
                 return (found, covers)
             }
         }.value
+        guard now == explored else { return }
         switch result {
         case .success((let found, let covers)): (discoveries, self.covers) = (found, covers)
         case .failure(let error): message = error.localizedDescription
@@ -261,13 +264,11 @@ public final class AlbumsModel {
             var album = draft.album
             if let id = album {
                 let before = try folium.albumRule(id: id)
-                try folium.changeAlbumRule(id: id, rule: rule)
-                try folium.renameAlbum(id: id, name: draft.name)
-                let name = self.album(id)?.name ?? draft.name
+                let name = try folium.albums().first { $0.id == id }?.name ?? draft.name
+                try folium.changeSmartAlbum(id: id, name: draft.name, rule: rule)
                 undo = before.map { before in
                     Undo(title: "Undo Change to “\(name)”") {
-                        try $0.changeAlbumRule(id: id, rule: before)
-                        try $0.renameAlbum(id: id, name: name)
+                        try $0.changeSmartAlbum(id: id, name: name, rule: before)
                     }
                 }
             } else {
