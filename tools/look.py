@@ -34,6 +34,9 @@ SPECS = os.path.join(TREE, "docs", "acceptance", "*.json")
 NEAR, TEXT_NEAR, SHADE = 2.0, 9.0, 6
 # With a mouse attached, scroll bars take room from the photos. The mockup has none.
 CALM = ["-AppleShowScrollBars", "WhenScrolling"]
+# On a runner the pointer rests on the menu bar, where no window gets it.
+if os.environ.get("CI"):
+    CALM.append("--move-pointer")
 
 
 NEEDS_FRONT = {"drag", "drag-across", "drag-by", "drag-hold", "hover"}

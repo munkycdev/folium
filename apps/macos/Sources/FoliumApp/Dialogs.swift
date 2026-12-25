@@ -125,7 +125,13 @@ struct Field: View {
                 }
                 .part(part)
         }
-        .task { isTyping = true }
+        .task {
+            // SwiftUI turns the first requests down while a slow Mac still puts up the dialog.
+            for _ in 1...40 where !isTyping {
+                isTyping = true
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
     }
 }
 

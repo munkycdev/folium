@@ -170,8 +170,16 @@ struct Acceptance {
                                       y: max(screen.minY, min(pointer.y - size.height / 2, screen.maxY - size.height))))
     }
 
+    /// Nobody uses the pointer of a test runner. On a photographer's Mac it stays where it is.
+    private func movePointer(to place: NSPoint) {
+        guard CommandLine.arguments.contains("--move-pointer"), let main = NSScreen.screens.first else { return }
+        let point = window.convertPoint(toScreen: place)
+        CGWarpMouseCursorPosition(CGPoint(x: point.x, y: main.frame.height - point.y))
+    }
+
     private func hover(_ part: String, _ height: Double) async {
         bringUnderPointer()
+        if let place = point(part, 0.5, height) { movePointer(to: place) }
         for nudge in [0.0, 0.01, 0.0] {
             if let place = point(part, 0.5, height + nudge) { await mouse(.mouseMoved, place) }
         }
