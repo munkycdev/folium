@@ -5,13 +5,14 @@ import Testing
 @MainActor
 struct LibraryModelTests {
     /// A scanned sample library. The drive is disconnected again unless asked.
-    func library(connected: Bool = false, shrink: @escaping @Sendable (Data) -> Data? = { $0 }) async throws
+    func library(connected: Bool = false, shrink: @escaping @Sendable (Data) -> Data? = { $0 },
+                 of folium: Folium? = nil, poster: @escaping Poster = { _, _ in nil }) async throws
         -> LibraryModel
     {
-        let folium = try Folium.synthetic(catalogPath: nil)
+        let folium = try folium ?? Folium.synthetic(catalogPath: nil)
         folium.simulateSampleLibrary()
         folium.simulateArchive(volume: "field")
-        let model = LibraryModel(folium: folium, shrink: shrink)
+        let model = LibraryModel(folium: folium, shrink: shrink, poster: poster)
         await model.scanArchive()
         if !connected { folium.simulateArchive(volume: nil) }
         await model.reload()
@@ -136,6 +137,34 @@ struct LibraryModelTests {
         #expect(model.thumbnails.isEmpty)
         await model.makeThumbnails()
         #expect(try model.folium.nextThumbnail(visible: []) == nil)
+    }
+
+    @Test func aVideoGetsItsPictureFromPartsOfTheFile() async throws {
+        let model = try await library(connected: true, shrink: { _ in nil }) { movie, content in
+            #expect(movie.path.hasSuffix(".MOV"))
+            // The kind of the file stands at its start, and nothing follows its end.
+            #expect(content.read(at: 4, count: 4) == Data("ftyp".utf8))
+            #expect(content.read(at: movie.size - 3, count: 99)?.count == 3)
+            #expect(content.read(at: movie.size, count: 1) == nil && !content.hasFailed)
+            return Data("poster".utf8)
+        }
+        await model.show(.section(.videos))
+        await model.look(at: 0..<model.total)
+        await model.makeThumbnails()
+        #expect(model.total > 3 && model.thumbnails.count == model.total)
+        #expect(model.item(at: 0)?.badge == "0:12")
+    }
+
+    @Test func aVideoIsTriedAgainAfterTheDriveLeft() async throws {
+        let folium = try Folium.synthetic(catalogPath: nil)
+        let model = try await library(connected: true, of: folium) { _, content in
+            folium.simulateArchive(volume: nil)
+            #expect(content.read(at: 0, count: 9) == nil && content.hasFailed)
+            return nil
+        }
+        await model.makeThumbnails()
+        folium.simulateArchive(volume: "field")
+        #expect(try folium.nextThumbnail(visible: [])?.movie != nil)
     }
 
     @Test func aSlowAnswerNeverMixesWithANewerOne() async throws {

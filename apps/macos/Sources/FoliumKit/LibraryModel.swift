@@ -1,6 +1,7 @@
 import FoliumBindings
 import Foundation
 import Observation
+import Synchronization
 
 /// The library screen. It holds counts for everything and rows only for what is
 /// near the screen, so its cost does not grow with the library.
@@ -65,6 +66,7 @@ public final class LibraryModel {
 
     public let folium: Folium
     private let shrink: @Sendable (Data) -> Data?
+    private let poster: Poster
     private var days: [LibraryDay] = []
     private var starts: [Int] = []
     private var pages: [Int: [GridPhoto]] = [:]
@@ -73,9 +75,12 @@ public final class LibraryModel {
     private var generation = 0
 
     /// `shrink` turns an encoded image into a small JPEG, away from the main thread.
-    public init(folium: Folium, shrink: @escaping @Sendable (Data) -> Data?) {
+    /// `poster` does the same with a video, whose content it asks for in parts.
+    public init(folium: Folium, shrink: @escaping @Sendable (Data) -> Data?,
+                poster: @escaping Poster = { _, _ in nil }) {
         self.folium = folium
         self.shrink = shrink
+        self.poster = poster
     }
 
     // MARK: What to show
@@ -532,7 +537,8 @@ public final class LibraryModel {
 
     // MARK: Thumbnails
 
-    private var visibleCaptures: [Int64] { visible.compactMap { item(at: $0)?.capture } }
+    /// The photos near the screen.
+    public var visibleCaptures: [Int64] { visible.compactMap { item(at: $0)?.capture } }
 
     private func showThumbnails() async {
         let wanted = visibleCaptures.filter { thumbnails[$0] == nil }
@@ -560,12 +566,25 @@ public final class LibraryModel {
         isMakingThumbnails = true
         defer { isMakingThumbnails = false }
         while !Task.isCancelled {
-            let (folium, shrink, visible) = (folium, shrink, visibleCaptures)
-            let made = await Task.detached {
-                Result {
-                    guard let request = try folium.nextThumbnail(visible: visible) else { return false }
-                    try folium.storeThumbnail(asset: request.asset, jpeg: shrink(request.image))
-                    return true
+            let (folium, shrink, poster, visible) = (folium, shrink, poster, visibleCaptures)
+            let made: Result<Bool, any Error> = await Task.detached {
+                do {
+                    guard let request = try folium.nextThumbnail(visible: visible) else { return .success(false) }
+                    guard let movie = request.movie else {
+                        try folium.storeThumbnail(asset: request.asset, jpeg: shrink(request.image))
+                        return .success(true)
+                    }
+                    let content = MovieContent(folium: folium, movie: movie)
+                    let picture = await poster(movie, content)
+                    if picture == nil && content.hasFailed {
+                        // The drive was at fault, not the video.
+                        try folium.passOverThumbnail(asset: request.asset)
+                    } else {
+                        try folium.storeThumbnail(asset: request.asset, jpeg: picture)
+                    }
+                    return .success(true)
+                } catch {
+                    return .failure(error)
                 }
             }.value
             switch made {
@@ -583,6 +602,32 @@ extension LibraryView {
     /// The days as this order meets them. Photos without a date always come last.
     func arranged(_ days: [LibraryDay]) -> [LibraryDay] {
         order == .oldest ? days.filter { !$0.day.isEmpty }.reversed() + days.filter { $0.day.isEmpty } : days
+    }
+}
+
+/// Makes a small JPEG from a video.
+public typealias Poster = @Sendable (Movie, MovieContent) async -> Data?
+
+/// The content of a video on the archive. Nothing here can write.
+public final class MovieContent: Sendable {
+    private let folium: Folium
+    private let movie: Movie
+    private let failed = Mutex(false)
+
+    public init(folium: Folium, movie: Movie) { (self.folium, self.movie) = (folium, movie) }
+
+    /// Whether the drive refused to give a part.
+    public var hasFailed: Bool { failed.withLock { $0 } }
+
+    /// The bytes at a place, or `nil` if there are none. There may be fewer than asked for.
+    public func read(at place: UInt64, count: Int) -> Data? {
+        do {
+            let part = try folium.readMovie(movie: movie, at: place, length: UInt32(clamping: count))
+            return part.isEmpty ? nil : part
+        } catch {
+            failed.withLock { $0 = true }
+            return nil
+        }
     }
 }
 

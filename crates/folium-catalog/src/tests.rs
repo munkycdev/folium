@@ -429,6 +429,23 @@ mod browse {
     }
 
     #[test]
+    fn a_video_gets_its_picture_after_the_photos() {
+        let mut catalog = SqliteCatalog::in_memory().unwrap();
+        import(&mut catalog, "a", &[("1.JPG", "one", DAY1, true), ("2.MOV", "film", DAY2, true)]);
+        let page = catalog.page(&Filter::default(), None, 9).unwrap();
+        let film = page.iter().find(|e| e.name == "2.MOV").unwrap().capture;
+        assert!(!catalog.next_thumbnail(&volume(), &[]).unwrap().unwrap().is_video);
+        let job = catalog.next_thumbnail(&volume(), &[film]).unwrap().unwrap();
+        assert_eq!((job.path.as_str(), job.is_video, job.part.end), ("2026/2.MOV", true, 4));
+        let photo = catalog.next_thumbnail(&volume(), &[]).unwrap().unwrap();
+        catalog.store_thumbnail(photo.asset, Some(b"photo")).unwrap();
+        assert_eq!(catalog.next_thumbnail(&volume(), &[]).unwrap(), Some(job.clone()));
+        catalog.store_thumbnail(job.asset, Some(b"poster")).unwrap();
+        assert_eq!(catalog.next_thumbnail(&volume(), &[]).unwrap(), None);
+        assert_eq!(catalog.thumbnail(film).unwrap().as_deref(), Some(&b"poster"[..]));
+    }
+
+    #[test]
     fn an_older_thumbnail_file_has_only_its_gaps_filled() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("catalog.db");

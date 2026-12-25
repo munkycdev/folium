@@ -190,6 +190,9 @@
     {"id": "return-place", "says": "The Catalog keeps its place while another module is open",
       "do": [["click", "cell-0"], ["drag", "timeline", 0.15, 0.9], ["wait"], ["click", "rail-explore"], ["wait"], ["click", "rail-catalog"], ["wait"]],
       "expect": {"first-position": {"at-least": 20}, "selected": 1}},
+    {"id": "pictures", "says": "Every photo and every video on the screen shows a picture",
+      "do": [["wait"], ["expect", {"without-picture": 0}], ["click", "sidebar-videos"], ["wait"]],
+      "expect": {"without-picture": 0, "total": {"at-least": 4}}},
     {"id": "names", "says": "Every part that can be clicked has a name for VoiceOver",
       "do": [],
       "expect": {"unnamed-buttons": 0, "named-buttons": {"at-least": 40}}}

@@ -13,7 +13,7 @@ struct FoliumApp: App {
             // The engine has no other constructor. This build cannot open real media.
             let importer = ImportModel(folium: try Folium.synthetic(catalogPath: nil), paceMilliseconds: 4)
             importer.folium.simulateArchive(volume: "field")
-            let library = LibraryModel(folium: importer.folium, shrink: shrink)
+            let library = LibraryModel(folium: importer.folium, shrink: shrink, poster: poster)
             _models = State(initialValue: Models(navigator: Navigator(library: library), importer: importer,
                                                  sources: SourcesModel(folium: importer.folium),
                                                  albums: AlbumsModel(folium: importer.folium)))
@@ -262,6 +262,10 @@ enum Snapshot {
     guard let source = CGImageSourceCreateWithData(image as CFData, nil),
           let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     else { return nil }
+    return jpeg(small)
+}
+
+func jpeg(_ small: CGImage) -> Data? {
     let data = NSMutableData()
     let type = UTType.jpeg.identifier as CFString
     guard let output = CGImageDestinationCreateWithData(data, type, 1, nil) else { return nil }

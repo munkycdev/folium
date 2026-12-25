@@ -210,6 +210,7 @@ struct Acceptance {
             "chosen": library.view.filters.chips.count,
             "selected": library.selected.count,
             "first-position": library.position,
+            "without-picture": library.visibleCaptures.count { library.thumbnails[$0] == nil },
             "named-buttons": buttons.named,
             "unnamed-buttons": buttons.unnamed.count,
         ]

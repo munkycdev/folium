@@ -17,6 +17,8 @@ pub struct ThumbnailJob {
     pub asset: i64,
     /// Where it is on the volume.
     pub path: String,
+    /// Whether it is a video.
+    pub is_video: bool,
     /// The part of it to decode.
     pub part: Range<u64>,
 }
@@ -66,19 +68,21 @@ impl SqliteCatalog {
             Ok(ThumbnailJob {
                 asset: r.get(0)?,
                 path: r.get(1)?,
+                is_video: r.get(4)?,
                 part: start..start + r.get::<_, u64>(3)?,
             })
         };
         let select =
-            "SELECT a.id, k.path, coalesce(a.embedded_at, 0), coalesce(a.embedded_size, a.size)
+            "SELECT a.id, k.path, coalesce(a.embedded_at, 0), coalesce(a.embedded_size, a.size),
+                    a.kind = 4
              FROM assets a JOIN archive_copies k ON k.asset_id = a.id AND k.volume = ?1
                   AND k.state IN ('verified', 'found-identical')
-             WHERE a.thumbnail IS NULL AND a.kind IN (1, 2)
+             WHERE a.thumbnail IS NULL
                   AND a.id NOT IN (SELECT asset_id FROM temp.set_aside)";
         let mut first = self
             .db
             .prepare_cached(&format!(
-                "{select} AND a.capture_id IN
+                "{select} AND a.kind IN (1, 2, 4) AND a.capture_id IN
                      (SELECT id FROM captures WHERE id = ?2 OR lead_id = ?2) LIMIT 1"
             ))
             .map_err(failed)?;
@@ -91,10 +95,20 @@ impl SqliteCatalog {
                 return Ok(found);
             }
         }
-        self.db
-            .prepare_cached(&format!("{select} AND a.archived_on = ?1 ORDER BY a.id DESC LIMIT 1"))
-            .and_then(|mut s| s.query_row([volume.as_str()], job).optional())
-            .map_err(failed)
+        // Each condition has an index. Photos come before videos, which take longer.
+        for kind in ["a.kind IN (1, 2)", "a.kind = 4"] {
+            let found = self
+                .db
+                .prepare_cached(&format!(
+                    "{select} AND {kind} AND a.archived_on = ?1 ORDER BY a.id DESC LIMIT 1"
+                ))
+                .and_then(|mut s| s.query_row([volume.as_str()], job).optional())
+                .map_err(failed)?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        Ok(None)
     }
 
     /// Passes over a file that could not be read. It is tried again when the
@@ -129,7 +143,8 @@ impl SqliteCatalog {
         Ok(())
     }
 
-    /// The picture for a capture, preferably from the camera's own rendering.
+    /// The picture for a capture, preferably from the camera's own rendering. A Live
+    /// Photo shows its photo.
     pub fn thumbnail(&self, capture: i64) -> Result<Option<Vec<u8>>> {
         self.db
             .prepare_cached(
@@ -137,7 +152,7 @@ impl SqliteCatalog {
                 // catalog's picture.
                 "SELECT p.jpeg FROM captures m JOIN assets a ON a.capture_id = m.id
                  JOIN thumbnails.pictures p ON p.asset_id = a.id AND p.sha256 = a.sha256
-                 WHERE m.id = ?1 OR m.lead_id = ?1 ORDER BY a.kind DESC LIMIT 1",
+                 WHERE m.id = ?1 OR m.lead_id = ?1 ORDER BY a.kind = 4, a.kind DESC LIMIT 1",
             )
             .and_then(|mut s| s.query_row([capture], |r| r.get(0)).optional())
             .map_err(failed)

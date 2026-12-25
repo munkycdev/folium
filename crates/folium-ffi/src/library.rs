@@ -312,8 +312,19 @@ pub enum ScanOutcome {
 pub struct ThumbnailRequest {
     /// The file it stands for.
     pub asset: i64,
-    /// An encoded image.
+    /// An encoded image. Empty for a video, which is read in parts instead.
     pub image: Vec<u8>,
+    /// The video, if it is one.
+    pub movie: Option<Movie>,
+}
+
+/// A video on the archive. `read_movie` gives its content.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Movie {
+    /// Where it is on the archive.
+    pub path: String,
+    /// Its size in bytes.
+    pub size: u64,
 }
 
 pub(crate) fn file_name(path: &str) -> String {
@@ -573,6 +584,14 @@ impl Folium {
         loop {
             let job = self.engine().catalog_mut().next_thumbnail(&volume, &visible);
             let Some(job) = job.map_err(refused)? else { return Ok(None) };
+            if job.is_video {
+                let movie = Movie { path: job.path, size: job.part.end };
+                return Ok(Some(ThumbnailRequest {
+                    asset: job.asset,
+                    image: vec![],
+                    movie: Some(movie),
+                }));
+            }
             // The drive is read without holding the catalog.
             let length = usize::try_from(job.part.end - job.part.start).unwrap_or(usize::MAX);
             if length > MAX_IMAGE {
@@ -591,12 +610,33 @@ impl Folium {
                 }
             };
             match read {
-                Ok(true) => return Ok(Some(ThumbnailRequest { asset: job.asset, image })),
+                Ok(true) => {
+                    return Ok(Some(ThumbnailRequest { asset: job.asset, image, movie: None }));
+                }
                 Err(ArchiveError::Unavailable | ArchiveError::WrongVolume) => return Ok(None),
                 // Moved, changed or unreadable now. That may not last.
                 _ => self.engine().catalog_mut().set_thumbnail_aside(job.asset).map_err(refused)?,
             }
         }
+    }
+
+    /// Part of a video on the archive, at most 4 MB. A video can be larger than the memory.
+    pub fn read_movie(&self, movie: Movie, at: u64, length: u32) -> Result<Vec<u8>, FoliumError> {
+        let mut part = vec![0; usize::try_from(length).unwrap_or(MAX_PART).min(MAX_PART)];
+        // The drive is read without holding the catalog.
+        let mut drive = self.mac.clone();
+        let read = drive.read_at(&VolumeId::new(ARCHIVE), &movie.path, at, &mut part);
+        part.truncate(read.map_err(|error| refused(format!("{error:?}")))?);
+        Ok(part)
+    }
+
+    /// Passes over a file that could not be read. It is tried again when the catalog is
+    /// next opened, or when a drive that left has come back.
+    pub fn pass_over_thumbnail(&self, asset: i64) -> Result<(), FoliumError> {
+        if !self.mac.is_mounted(ARCHIVE) {
+            return Ok(());
+        }
+        self.engine().catalog_mut().set_thumbnail_aside(asset).map_err(refused)
     }
 
     /// Keeps a picture made by the app, or notes that none can be made.
@@ -619,3 +659,4 @@ impl Folium {
 
 /// Larger images are left without a thumbnail for now.
 const MAX_IMAGE: usize = 256 << 20;
+const MAX_PART: usize = 4 << 20;

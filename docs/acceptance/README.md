@@ -26,7 +26,7 @@ that it does not exist.
 | PRODUCT.md asks for | State |
 | --- | --- |
 | Rail for Catalog, Explore, Edit and Shared, with an indicator | Checked: `places`, `module` |
-| Aperture with one copper blade | Built. The blade does not follow the active module |
+| Aperture with one copper blade | Built. The blade follows the active module. Compared by eye, no check |
 | Sidebar beside the rail, which can be filtered, folded and hidden | Checked: `sidebar`, `sidebar-filter`, `section` |
 | Keeps selection, filters and position across navigation | Checked: `module`, `history` |
 | History | Checked: `history` |
