@@ -1,7 +1,7 @@
 //! Stars, flags, keywords, the Lightbox, pinned views and orders.
 
 use crate::browse::kind_bit;
-use crate::{Filter, Mark, Order, SqliteCatalog};
+use crate::{Filter, Mark, Order, SqliteCatalog, Together};
 use folium_domain::{MediaKind, VolumeId};
 use rusqlite::params;
 
@@ -183,6 +183,16 @@ fn the_sidebar_counts_photos_and_not_files() {
     assert_eq!((tally.flagged, tally.unrated, tally.gathered), (1, 1, 1));
     assert_eq!(tally.archived, 2);
     assert_eq!(tally.sources, [("s".into(), "Cloud".into(), 1)]);
+
+    catalog.set_keyword(&[jpeg], "Lake", true).unwrap();
+    catalog.set_keyword(&[clip], "Boats", true).unwrap();
+    let both = catalog.together(&[raw, clip], &archive()).unwrap();
+    assert_eq!((both.photos, both.videos, both.files, both.verified), (2, 1, 3, 2));
+    assert_eq!((both.flagged, both.gathered, both.rating), (false, false, None));
+    assert_eq!(both.keywords, ["Boats", "Lake"]);
+    let one = catalog.together(&[clip], &archive()).unwrap();
+    assert_eq!((one.flagged, one.gathered, one.rating), (true, true, Some(0)));
+    assert_eq!(catalog.together(&[], &archive()).unwrap(), Together::default());
 
     let gathered = Filter { gathered: true, ..Filter::default() };
     assert_eq!(found(&catalog, &gathered), [clip]);

@@ -23,7 +23,7 @@ pub use browse::{
 };
 pub use collections::{Choice, Collection, Discovery, Found, Theme};
 pub use feeds::{FeedReport, MissingParts, Provider};
-pub use marks::{Mark, Pin, Tally};
+pub use marks::{Mark, Pin, Tally, Together};
 pub use pairing::{Pairing, Suggestion};
 pub use recovery::RecoveryPoint;
 pub use scans::ScanReport;

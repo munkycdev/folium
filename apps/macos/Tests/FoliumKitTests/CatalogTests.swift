@@ -67,6 +67,37 @@ struct CatalogTests {
         #expect(again.total == 1)
     }
 
+    @Test func severalPhotosAddUpAndOneCanBeKept() async throws {
+        let model = try await library()
+        let all = await captures(model)
+        model.select(4)
+        await model.toggleFlag()
+        #expect(model.notice?.text == "Flagged 1 item" && model.sum == nil)
+        model.toggle(1)
+        model.toggle(2)
+        await settled { model.sum?.photos == 3 }
+        #expect(model.sum?.flagged == false && model.sum.map { $0.files == $0.verified && $0.files >= 3 } == true)
+        await model.toggleFlag()
+        #expect(model.details?.flagged == true, "a flag for all, because two had none")
+        await settled { model.sum?.flagged == true }
+        await model.toggleFlag()
+        #expect(model.tally?.flagged == 0 && model.notice?.text == "Flag cleared")
+
+        model.include(2)
+        #expect(model.selected.count == 3, "a menu on one of several is about all of them")
+        #expect(model.firstSelected(2) == [all[1], all[2]])
+        model.keepFirst()
+        #expect(model.selected == [all[1]] && model.selectedIndex == 1)
+        model.include(7)
+        #expect(model.selected == [all[7]])
+    }
+
+    /// Waits for something that is worked out beside the main thread.
+    func settled(_ isDone: () -> Bool) async {
+        for _ in 0..<200 where !isDone() { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(isDone())
+    }
+
     @Test func theLightboxCollectsAcrossPlaces() async throws {
         let model = try await library()
         // The latest photo is a video, and this one is not.
@@ -89,12 +120,17 @@ struct CatalogTests {
     @Test func aKeywordIsFoundBySearchAndCanBeTakenOff() async throws {
         let model = try await library()
         model.select(3)
-        await model.setKeyword("Seashell")
-        #expect(model.details?.keywords == ["Seashell"])
+        #expect(LibraryModel.keywords(in: " Seashell, , tide pool,seashell ") == ["Seashell", "tide pool"])
+        await model.addKeywords(["Seashell", "tide pool"])
+        #expect(model.details?.keywords == ["Seashell", "tide pool"] && model.notice?.text == "Tagged 1 item")
+        await model.replaceKeywords(with: ["seashell", "Dusk"])
+        #expect(model.details?.keywords == ["Dusk", "Seashell"])
+        await model.undoLast()
+        #expect(model.details?.keywords == ["Seashell", "tide pool"])
         await model.find("seash")
         #expect(model.total == 1)
         model.select(0)
-        await model.setKeyword("seashell", on: false)
+        await model.takeOffKeyword("seashell")
         #expect(model.total == 0)
         await model.undoLast()
         #expect(model.total == 1)
@@ -278,19 +314,112 @@ struct CatalogTests {
     @Test func escapeLeavesOneThingAtATime() async throws {
         let model = try await library()
         let navigator = Navigator(library: model)
-        navigator.toggleCompare()
-        #expect(navigator.overlay == nil, "there is nothing to compare")
+        let all = await captures(model)
         model.select(0)
         model.toggle(1)
         navigator.toggleFocus()
-        navigator.toggleCompare()
-        #expect(navigator.overlay == .compare)
+        await navigator.toggleCompare()
+        #expect(navigator.overlay == .compare && navigator.compared == Array(all[0...1]))
         #expect(navigator.escape() && navigator.isFocused && navigator.overlay == nil)
-        #expect(navigator.escape() && !navigator.isFocused && !navigator.escape())
+        #expect(navigator.escape() && !navigator.isFocused && model.selected.count == 2)
+        #expect(navigator.escape() && model.selected == [all[0]] && !navigator.escape())
         await model.sort(.name)
         #expect(!navigator.hasTimeline)
         await navigator.toggleTimeline()
         #expect(navigator.hasTimeline && model.view.order == .newest)
+    }
+
+    @Test func compareFindsTwoPhotos() async throws {
+        let model = try await library()
+        let navigator = Navigator(library: model)
+        let all = await captures(model)
+        model.select(3)
+        await navigator.toggleCompare()
+        #expect(navigator.compared == Array(all[3...4]), "one photo and the next")
+        navigator.close()
+        model.select(all.count - 1)
+        await navigator.toggleCompare()
+        #expect(navigator.compared == [all.last, all.first])
+        navigator.close()
+        model.select(5)
+        model.toggle(2)
+        model.toggle(8)
+        await navigator.toggleCompare()
+        #expect(navigator.compared == [all[2], all[5]], "the first two of several")
+        navigator.close()
+        await model.find("no such name")
+        await navigator.toggleCompare()
+        #expect(navigator.overlay == nil && model.notice?.text.contains("two photos") == true)
+    }
+
+    @Test func quickLookIsAboutOnePhoto() async throws {
+        let model = try await library()
+        let navigator = Navigator(library: model)
+        navigator.toggleQuickLook()
+        #expect(navigator.overlay == nil)
+        model.select(0)
+        model.toggle(1)
+        navigator.toggleQuickLook()
+        #expect(navigator.overlay == .quickLook && model.selected.count == 1 && model.selectedIndex == 1)
+        navigator.toggleDark()
+        #expect(navigator.isDark && navigator.escape() && navigator.overlay == nil && !navigator.isDark)
+        navigator.toggleDark()
+        #expect(navigator.isDark && navigator.overlay == .quickLook, "L opens it as well")
+        navigator.toggleDark()
+        #expect(navigator.overlay == nil)
+    }
+
+    @Test func thePlaceIsKeptWhenThePanelsChange() async throws {
+        let model = try await library()
+        let navigator = Navigator(library: model)
+        let start = model.destination
+        navigator.showsInspector.toggle()
+        #expect(model.destination == start, "nothing moves at the start, and the page stays at its top")
+        await model.look(at: 40..<60)
+        let changes: [@MainActor (Navigator) async -> Void] = [
+            { $0.showsInspector.toggle() }, { $0.showsFilters.toggle() }, { $0.showsSidebar.toggle() },
+            { $0.toggleFocus() }, { await $0.toggleTimeline() }, { $0.layout = .list }, { $0.tileWidth = 200 },
+        ]
+        for change in changes {
+            let before = model.destination
+            await change(navigator)
+            #expect(model.destination != before && model.destination?.index == 40)
+        }
+    }
+
+    // MARK: The adaptive grid
+
+    @Test func rowsFollowTheShapesAndFillTheWidth() {
+        let shapes = [0: [1.5, 0.66, 1.5, 2, 1.5, 1.5, 1.5, 0.66], 1: [1.5, 1.5, 1.5]]
+        let rows = Arrangement(total: 11, page: 8, width: 778, target: 160, shapes: shapes).rows
+        #expect(rows.map(\.count).reduce(0, +) == 11)
+        for (row, next) in zip(rows, rows.dropFirst()) { #expect(row.first + row.count == next.first) }
+        for row in rows.dropLast() {
+            let sum = (row.first..<row.first + row.count).reduce(0) { $0 + shapes[$1 / 8]![$1 % 8] }
+            #expect(abs(sum * row.height + 4 * Double(row.count - 1) - 778) < 0.01 && row.height < 330)
+        }
+        #expect(rows.last.map { $0.height <= 180 } == true)
+
+        let many = Arrangement(total: 250, page: 100, width: 778, target: 160, shapes: [1: shapes[0]!])
+        #expect(many.rows.reduce(0) { $0 + $1.count } == 250, "a page that does not fit is not used")
+        for index in stride(from: 0, to: 250, by: 7) {
+            let row = many.rows[many.row(of: index)]
+            #expect((row.first..<row.first + row.count).contains(index))
+            let below = many.neighbour(of: index, down: true)
+            #expect(below >= index && many.neighbour(of: below, down: false) <= below)
+        }
+        #expect(many.neighbour(of: 0, down: false) == 0 && many.neighbour(of: 249, down: true) == 249)
+        #expect(Arrangement(total: 0, page: 100, width: 778, target: 160, shapes: [:]).rows.isEmpty)
+    }
+
+    @Test func thePicturesOnTheScreenShapeTheirRows() async throws {
+        let model = try await library()
+        await model.look(at: 0..<50)
+        let shapes = try #require(model.pageShapes[0])
+        #expect(shapes.count == min(model.total, LibraryModel.pageSize))
+        #expect(shapes.contains { $0 < 1 } && shapes.contains { $0 > 1.9 }, "some are upright and some are wide")
+        await model.show(.videos)
+        #expect(model.pageShapes[0]?.count == model.total)
     }
 
     // MARK: Explore

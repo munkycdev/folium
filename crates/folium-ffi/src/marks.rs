@@ -86,6 +86,27 @@ pub struct SourceTally {
     pub photos: u32,
 }
 
+/// What several photos have in common, and what they add up to.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PhotoSum {
+    /// How many there are.
+    pub photos: u32,
+    /// Those with a video.
+    pub videos: u32,
+    /// Their files.
+    pub files: u32,
+    /// The files with a verified copy on the archive.
+    pub verified: u32,
+    /// Whether each has a flag.
+    pub flagged: bool,
+    /// Whether each is in the Lightbox.
+    pub in_lightbox: bool,
+    /// Their stars, if all have the same.
+    pub rating: Option<u8>,
+    /// The keywords that any of them has, in alphabetical order.
+    pub keywords: Vec<String>,
+}
+
 /// A saved view.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct PinnedView {
@@ -126,6 +147,23 @@ impl Folium {
         on: bool,
     ) -> Result<Vec<i64>, FoliumError> {
         self.engine().catalog_mut().set_keyword(&captures, &name, on).map_err(refused)
+    }
+
+    /// What these photos add up to.
+    pub fn sum_of(&self, captures: Vec<i64>) -> Result<PhotoSum, FoliumError> {
+        let sum = self.engine().catalog().together(&captures, &VolumeId::new(ARCHIVE));
+        let sum = sum.map_err(refused)?;
+        let number = |number: u64| count(number as usize);
+        Ok(PhotoSum {
+            photos: number(sum.photos),
+            videos: number(sum.videos),
+            files: number(sum.files),
+            verified: number(sum.verified),
+            flagged: sum.flagged,
+            in_lightbox: sum.gathered,
+            rating: sum.rating,
+            keywords: sum.keywords,
+        })
     }
 
     /// The counts of the sidebar.

@@ -38,6 +38,27 @@ pub struct Tally {
     pub sources: Vec<(String, String, u64)>,
 }
 
+/// What several photos have in common, and what they add up to.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Together {
+    /// How many there are.
+    pub photos: u64,
+    /// Those with a video.
+    pub videos: u64,
+    /// Their files.
+    pub files: u64,
+    /// The files with a verified copy on the archive.
+    pub verified: u64,
+    /// Whether each has a flag.
+    pub flagged: bool,
+    /// Whether each is in the Lightbox.
+    pub gathered: bool,
+    /// Their stars, if all have the same.
+    pub rating: Option<u8>,
+    /// The keywords that any of them has, in alphabetical order.
+    pub keywords: Vec<String>,
+}
+
 /// A saved view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pin {
@@ -162,6 +183,56 @@ impl SqliteCatalog {
             [capture],
             |r| r.get(0),
         )
+    }
+
+    /// What these photos add up to. The grid can have all of them selected, so this
+    /// asks once for them together.
+    pub fn together(&self, captures: &[i64], archive: &VolumeId) -> Result<Together> {
+        let list = captures.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+        let these = format!("[{list}]");
+        let mut sum = self
+            .db
+            .prepare_cached(
+                "SELECT count(*), coalesce(sum(kinds & 4 <> 0), 0), coalesce(min(flagged), 0),
+                     coalesce(min(gathered), 0),
+                     CASE WHEN min(rating) = max(rating) THEN min(rating) END
+                 FROM captures WHERE id IN (SELECT value FROM json_each(?1))",
+            )
+            .and_then(|mut s| {
+                s.query_row([&these], |r| {
+                    Ok(Together {
+                        photos: r.get(0)?,
+                        videos: r.get(1)?,
+                        flagged: r.get(2)?,
+                        gathered: r.get(3)?,
+                        rating: r.get(4)?,
+                        ..Together::default()
+                    })
+                })
+            })
+            .map_err(failed)?;
+        (sum.files, sum.verified) = self
+            .db
+            .prepare_cached(
+                "SELECT count(*), coalesce(sum(EXISTS (SELECT 1 FROM archive_copies v
+                     WHERE v.asset_id = a.id AND v.volume = ?2
+                         AND v.state IN ('verified', 'found-identical'))), 0)
+                 FROM assets a WHERE a.photo_id IN (SELECT value FROM json_each(?1))",
+            )
+            .and_then(|mut s| {
+                s.query_row([these.as_str(), archive.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))
+            })
+            .map_err(failed)?;
+        sum.keywords = self.all(
+            "SELECT DISTINCT k.name FROM captures m
+             JOIN capture_keywords h ON h.capture_id = m.id AND h.present
+             JOIN keywords k ON k.id = h.keyword_id
+             WHERE coalesce(m.lead_id, m.id) IN (SELECT value FROM json_each(?1))
+             ORDER BY k.name",
+            [&these],
+            |r| r.get(0),
+        )?;
+        Ok(sum)
     }
 
     /// Every keyword in use, the most used first.

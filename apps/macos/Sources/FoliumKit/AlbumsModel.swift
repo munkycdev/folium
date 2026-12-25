@@ -39,6 +39,8 @@ public final class AlbumsModel {
     public private(set) var choices = RuleChoices(cameras: [], lenses: [], keywords: [], sources: [])
     public private(set) var undo: Undo?
     public private(set) var message: String?
+    /// What was done last.
+    public private(set) var notice: Notice?
     public var editing: Editing?
 
     public let folium: Folium
@@ -140,6 +142,16 @@ public final class AlbumsModel {
     public func createAlbum(_ name: String, with captures: [Int64] = []) async -> Int64? {
         var made: Int64?
         await change { made = try $0.createAlbum(name: name, captures: captures) }
+        if made != nil { notice = Notice("Album saved") }
+        return made
+    }
+
+    /// Makes a Smart Album that holds what a rule finds, and returns it.
+    @discardableResult
+    public func createSmartAlbum(_ name: String, rule: SmartRule) async -> Int64? {
+        var made: Int64?
+        await change { made = try $0.createSmartAlbum(name: name, rule: rule, discovery: nil) }
+        if made != nil { notice = Notice("Smart Album saved") }
         return made
     }
 
@@ -172,6 +184,7 @@ public final class AlbumsModel {
             }
             undo = Undo(title: title) { _ = try $0.chooseForAlbum(id: album.id, choices: before) }
             message = nil
+            notice = Notice(choice == .include ? "Added to \(album.name)" : "Changed “\(album.name)”. The photos stay in the library.")
         } catch {
             message = error.localizedDescription
         }
@@ -182,6 +195,7 @@ public final class AlbumsModel {
     public func undoLast() async {
         guard let last = undo else { return }
         await change { try last.run($0) }
+        if message == nil { notice = Notice("Taken back") }
     }
 
     private func change(undo: Undo? = nil, _ command: (Folium) throws -> Void) async {

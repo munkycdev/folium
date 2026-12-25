@@ -75,28 +75,45 @@ public final class Navigator {
 
     public var layout: PhotoLayout {
         get { frame.layout }
-        set { frame.layout = newValue }
+        set {
+            frame.layout = newValue
+            library.keepPlace()
+        }
     }
     public var showsFilters: Bool {
         get { frame.showsFilters }
-        set { frame.showsFilters = newValue }
+        set {
+            frame.showsFilters = newValue
+            library.keepPlace()
+        }
     }
     public var showsInspector: Bool {
         get { frame.showsInspector }
-        set { frame.showsInspector = newValue }
+        set {
+            frame.showsInspector = newValue
+            library.keepPlace()
+        }
     }
     public var tab = InspectorTab.details
-    public var showsSidebar = true
+    public var showsSidebar = true { didSet { library.keepPlace() } }
     public private(set) var showsTimeline = true
     /// Leaves only the photos on the screen.
     public private(set) var isFocused = false
     public private(set) var overlay: Overlay?
+    /// Leaves only the picture of Quick Look on the screen.
+    public private(set) var isDark = false
+    /// The photos that Compare shows.
+    public private(set) var compared: [Int64] = []
     /// How many photos the grid shows side by side, for the arrow keys.
     public var columns = 1
+    /// The rows of the adaptive grid, while it is on the screen.
+    public var arrangement: Arrangement?
     /// The width that a tile of the grid should have.
-    public var tileWidth = Navigator.tileWidths.lowerBound + 60
+    public var tileWidth = 180.0 { didSet { library.keepPlace() } }
 
-    public static let tileWidths = 120.0...300.0
+    public static let tileWidths = 120.0...240.0
+    /// The height that a row of the adaptive grid should have.
+    public var rowHeight: Double { 160 + (tileWidth - 180) * 1.1 }
 
     public let library: LibraryModel
 
@@ -193,7 +210,7 @@ public final class Navigator {
     }
 
     private func leave() {
-        overlay = nil
+        close()
         if module == .catalog { catalogPlace = (library.view, library.position) }
         before.append(here)
         if before.count > 100 { before.removeFirst() }
@@ -213,7 +230,8 @@ public final class Navigator {
     }
 
     private func arrive(at stop: Stop) async {
-        (module, page, desk, overlay) = (stop.module, stop.page, stop.desk, nil)
+        close()
+        (module, page, desk) = (stop.module, stop.page, stop.desk)
         await library.show(stop.view, selecting: stop.selected, lead: stop.lead, at: stop.position)
     }
 
@@ -223,6 +241,7 @@ public final class Navigator {
     public func toggleTimeline() async {
         if library.view.followsTime {
             showsTimeline.toggle()
+            library.keepPlace()
         } else {
             showsTimeline = true
             await library.sort(.newest)
@@ -233,27 +252,56 @@ public final class Navigator {
         module == .catalog && desk == nil && showsTimeline && library.view.followsTime && !library.marks.isEmpty
     }
 
-    public func toggleFocus() { isFocused.toggle() }
-
-    /// Shows the selected photo large, or puts it back.
-    public func toggleQuickLook() {
-        overlay = overlay == .quickLook ? nil : library.selection == nil ? nil : .quickLook
+    public func toggleFocus() {
+        isFocused.toggle()
+        library.keepPlace()
     }
 
-    /// Two photos can be compared.
-    public var canCompare: Bool { library.selected.count == 2 }
+    /// From the uniform grid to the one that follows the shapes of the photos, and back.
+    public func toggleGrid() { layout = layout == .uniform ? .adaptive : .uniform }
 
-    public func toggleCompare() {
-        overlay = overlay == .compare ? nil : canCompare ? .compare : overlay
+    /// How far it is to the photo above or below.
+    public func offset(down: Bool) -> Int {
+        if layout == .adaptive, let arrangement, let index = library.selectedIndex {
+            return arrangement.neighbour(of: index, down: down) - index
+        }
+        return down ? columns : -columns
+    }
+
+    public func close() { (overlay, isDark) = (nil, false) }
+
+    /// Shows the selected photo large, or puts it back. What is done there is done to this
+    /// photo alone.
+    public func toggleQuickLook() {
+        guard overlay != .quickLook, let photo = library.selection else { return close() }
+        if library.selected.count > 1 { library.select(capture: photo) }
+        overlay = .quickLook
+    }
+
+    /// Leaves only the picture, or puts it back.
+    public func toggleDark() {
+        guard !isDark else { return close() }
+        if overlay != .quickLook { toggleQuickLook() }
+        isDark = overlay == .quickLook
+    }
+
+    /// Shows two photos beside each other: the first two that are selected, or one and the next.
+    public func toggleCompare() async {
+        guard overlay != .compare else { return close() }
+        let pair = await library.pair()
+        guard pair.count == 2 else { return library.say("Widen your filters to compare two photos.") }
+        (compared, overlay, isDark) = (pair, .compare, false)
     }
 
     /// What Escape does. Returns whether there was anything to leave.
     @discardableResult
     public func escape() -> Bool {
         if overlay != nil {
-            overlay = nil
+            close()
         } else if isFocused {
-            isFocused = false
+            toggleFocus()
+        } else if library.selected.count > 1 {
+            library.keepFirst()
         } else {
             return false
         }

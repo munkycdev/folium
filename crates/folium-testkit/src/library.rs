@@ -6,6 +6,7 @@
 /// A file on the drive: its path and its bytes.
 pub type DriveFile = (String, Vec<u8>);
 
+/// Number 3 is upright and number 8 is wide.
 const SCENES: [&[u8]; 12] = [
     include_bytes!("scenes/00.jpg"),
     include_bytes!("scenes/01.jpg"),

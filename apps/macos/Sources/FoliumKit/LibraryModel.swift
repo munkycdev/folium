@@ -32,14 +32,20 @@ public final class LibraryModel {
     /// Where a selection with Shift starts.
     private var anchor: Int?
     public private(set) var details: LibraryDetails?
+    /// What the selected photos add up to, if there are several.
+    public private(set) var sum: PhotoSum?
     /// Small pictures by photo. A photo that has none is absent.
     public private(set) var thumbnails: [Int64: Data] = [:]
     /// Width divided by height of each of them.
     public private(set) var shapes: [Int64: Double] = [:]
+    /// The shapes on each page that was on the screen, for the rows of the adaptive grid.
+    public private(set) var pageShapes: [Int: [Double]] = [:]
     /// Where the grid should go next. The screen follows it.
     public private(set) var destination: Destination?
     /// The way back from the last thing said about photos.
     public private(set) var undo: Undo?
+    /// What was done last.
+    public private(set) var notice: Notice?
 
     /// A photo to bring to the screen. Each is new, even for the same photo.
     public struct Destination: Equatable, Sendable {
@@ -112,7 +118,7 @@ public final class LibraryModel {
     public func show(_ next: LibraryView, selecting photos: Set<Int64> = [], lead: Int64? = nil,
                      at position: Int = 0) async {
         if next != view {
-            view = next
+            (view, pageShapes) = (next, [:])
             searchText = next.search
             visible = position..<position + Self.pageSize
             (selected, selection, selectedIndex, anchor) = (photos, lead, nil, nil)
@@ -132,6 +138,10 @@ public final class LibraryModel {
 
     /// The first photo on the screen.
     public var position: Int { visible.lowerBound }
+
+    /// Keeps the first photo at the top while the space around the photos changes. At the
+    /// start there is nothing to keep, and the page stays at its own top.
+    func keepPlace() { if position > 0 { go(to: position) } }
 
     /// Reads the library again if anything in it has changed.
     public func refresh() async {
@@ -191,7 +201,9 @@ public final class LibraryModel {
         case .success(let new):
             (revision, days, starts, pages) = (new.revision, new.days, new.starts, new.pages)
             (tally, years, pins) = (new.tally, new.years, new.pins)
+            let before = total
             total = days.reduce(0) { $0 + Int($1.captures) }
+            if total != before { pageShapes = [:] }
             marks = view.followsTime ? Timeline.marks(days, hours: new.hours, fitting: marksShown) : []
             waitingPairs = new.waitingPairs
             archive = new.archive
@@ -333,6 +345,44 @@ public final class LibraryModel {
         readDetails()
     }
 
+    /// Selects one photo, wherever it is.
+    public func select(capture: Int64) {
+        (selected, selection) = ([capture], capture)
+        findSelectionAgain()
+    }
+
+    /// Selects a photo that is asked about, unless it is one of several that are selected.
+    public func include(_ index: Int) {
+        guard let photo = item(at: index)?.capture, !selected.contains(photo) else { return }
+        select(index)
+    }
+
+    /// The selected photos that come first in the grid.
+    public func firstSelected(_ count: Int) -> [Int64] {
+        var found: [Int64] = []
+        for page in pages.keys.sorted() {
+            for photo in pages[page] ?? [] where selected.contains(photo.capture) {
+                found.append(photo.capture)
+                if found.count == count { return found }
+            }
+        }
+        // The rest is far from the screen.
+        return found + selected.subtracting(found).sorted().prefix(count - found.count)
+    }
+
+    /// Leaves only the first of several selected photos.
+    public func keepFirst() { if let first = firstSelected(1).first { select(capture: first) } }
+
+    /// Two photos to look at together: the first two that are selected, or one and the next.
+    func pair() async -> [Int64] {
+        guard selected.count < 2 else { return firstSelected(2) }
+        guard total > 1 else { return [] }
+        let index = selectedIndex ?? 0
+        guard let first = await captures(in: index..<index + 1).first,
+              let other = await captures(in: (index + 1) % total..<(index + 1) % total + 1).first else { return [] }
+        return [first, other]
+    }
+
     /// Adds a photo to the selection or takes it out, as a click with Command does.
     public func toggle(_ index: Int) {
         guard let photo = item(at: index)?.capture else { return }
@@ -395,56 +445,109 @@ public final class LibraryModel {
 
     private func readDetails() {
         attempt { details = try selection.map { try folium.libraryDetails(capture: $0) } }
+        guard selected.count > 1 else { return sum = nil }
+        let photos = selected
+        Task {
+            let found = await self.added(photos)
+            if selected == photos { sum = found }
+        }
     }
 
     // MARK: Marks
 
     private var marked: [Int64] { selected.sorted() }
 
+    private func added(_ photos: Set<Int64>) async -> PhotoSum? {
+        let folium = folium
+        return await Task.detached { try? folium.sumOf(captures: Array(photos)) }.value
+    }
+
+    func say(_ text: String) { notice = Notice(text) }
+
     /// Gives the selected photos stars. The same number again takes them off.
     public func rate(_ stars: Int) async {
         guard let details else { return }
         let stars = Int(details.rating) == stars && selected.count == 1 ? 0 : stars
-        await mark(.rating(stars: UInt8(stars)), "Undo Rating")
+        let text = stars == 0 ? "Rating cleared" : "\(counted(selected.count, "item")) rated \(stars) / 5"
+        await mark(.rating(stars: UInt8(stars)), "Undo Rating", text)
     }
 
-    /// Flags the selected photos, or takes the flag off if the shown one has it.
+    /// Flags the selected photos, or takes the flag off if all have one.
     public func toggleFlag() async {
-        guard let details else { return }
-        await mark(.flag(on: !details.flagged), details.flagged ? "Undo Unflag" : "Undo Flag")
+        guard let sum = await added(selected), sum.photos > 0 else { return }
+        await mark(.flag(on: !sum.flagged), sum.flagged ? "Undo Unflag" : "Undo Flag",
+                   sum.flagged ? "Flag cleared" : "Flagged \(counted(selected.count, "item"))")
     }
 
     /// Collects the selected photos in the Lightbox, or puts them back if all are there.
     public func toggleLightbox() async {
-        guard let selection else { return }
-        let photos = pages.values.joined().filter { selected.contains($0.capture) }
-        let shown = photos.first { $0.capture == selection }
-        let on = !(photos.isEmpty ? shown?.inLightbox ?? false : photos.allSatisfy(\.inLightbox))
-        await mark(.lightbox(on: on), on ? "Undo Add to Lightbox" : "Undo Take Out of Lightbox")
+        guard let sum = await added(selected), sum.photos > 0 else { return }
+        let on = !sum.inLightbox
+        let text = on ? "Collected in Lightbox" : "Removed from Lightbox"
+        await mark(.lightbox(on: on), on ? "Undo Add to Lightbox" : "Undo Take Out of Lightbox",
+                   "\(text) · \(counted(Int(tally?.lightbox ?? 0), "item"))")
     }
 
+    /// Whether all selected photos are in the Lightbox.
     public var isInLightbox: Bool {
+        if selected.count > 1 { return sum?.inLightbox ?? false }
         guard let selection else { return false }
         return pages.values.joined().first { $0.capture == selection }?.inLightbox ?? false
     }
 
-    private func mark(_ mark: PhotoMark, _ title: String) async {
+    private func mark(_ mark: PhotoMark, _ title: String, _ text: @autoclosure () -> String) async {
         let photos = marked
         guard !photos.isEmpty else { return }
-        await change { folium in
+        await change(text()) { folium in
             let before = try folium.markPhotos(captures: photos, mark: mark)
             return Undo(title: title) { _ = try $0.restoreMarks(marks: before) }
         }
     }
 
-    /// Adds a keyword to the selected photos, or takes it off.
-    public func setKeyword(_ name: String, on: Bool = true) async {
+    /// The keywords in a text that has commas between them.
+    public nonisolated static func keywords(in text: String) -> [String] {
+        var words: [String] = []
+        for part in text.split(separator: ",") {
+            let word = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            let isNew = !words.contains { $0.caseInsensitiveCompare(word) == .orderedSame }
+            if !word.isEmpty && isNew { words.append(word) }
+        }
+        return words
+    }
+
+    /// Adds keywords to the selected photos.
+    public func addKeywords(_ names: [String]) async {
+        await changeKeywords(names.map { ($0, true) }, "Undo Add Keywords",
+                             "Tagged \(counted(selected.count, "item"))")
+    }
+
+    /// Takes a keyword off the selected photos.
+    public func takeOffKeyword(_ name: String) async {
+        await changeKeywords([(name, false)], "Undo Take Off Keyword", "Took off “\(name)”")
+    }
+
+    /// Gives the shown photo exactly these keywords.
+    public func replaceKeywords(with names: [String]) async {
+        guard let details, selected.count == 1 else { return }
+        func isIn(_ word: String, _ words: [String]) -> Bool {
+            words.contains { $0.caseInsensitiveCompare(word) == .orderedSame }
+        }
+        let changes = details.keywords.filter { !isIn($0, names) }.map { ($0, false) }
+            + names.filter { !isIn($0, details.keywords) }.map { ($0, true) }
+        await changeKeywords(changes, "Undo Change of Keywords", "Keywords updated in the catalog")
+    }
+
+    private func changeKeywords(_ changes: [(name: String, on: Bool)], _ title: String, _ text: String) async {
         let photos = marked
-        guard !photos.isEmpty else { return }
-        await change { folium in
-            let changed = try folium.setKeyword(captures: photos, name: name, on: on)
-            return Undo(title: on ? "Undo Add Keyword" : "Undo Take Off Keyword") {
-                _ = try $0.setKeyword(captures: changed, name: name, on: !on)
+        guard !photos.isEmpty, !changes.isEmpty else { return }
+        await change(text) { folium in
+            let done = try changes.map { change in
+                (change, try folium.setKeyword(captures: photos, name: change.name, on: change.on))
+            }
+            return Undo(title: title) { folium in
+                for (change, changed) in done where !changed.isEmpty {
+                    _ = try folium.setKeyword(captures: changed, name: change.name, on: !change.on)
+                }
             }
         }
     }
@@ -453,7 +556,7 @@ public final class LibraryModel {
 
     public func pinView(named name: String) async {
         guard let text = view.pinned else { return }
-        await change { folium in
+        await change("Pinned to the sidebar") { folium in
             let id = try folium.pinView(name: name, view: text)
             return Undo(title: "Undo Pin") { try $0.putPinAway(id: id, away: true) }
         }
@@ -468,7 +571,7 @@ public final class LibraryModel {
     }
 
     public func unpin(_ pin: PinnedView) async {
-        await change { folium in
+        await change("Unpinned from the sidebar") { folium in
             try folium.putPinAway(id: pin.id, away: true)
             return Undo(title: "Undo Unpin") { try $0.putPinAway(id: pin.id, away: false) }
         }
@@ -476,16 +579,17 @@ public final class LibraryModel {
 
     public func undoLast() async {
         guard let last = undo else { return }
-        await change { folium in
+        await change("Taken back") { folium in
             try last.run(folium)
             return nil
         }
     }
 
-    private func change(_ command: (Folium) throws -> Undo?) async {
+    private func change(_ text: @autoclosure () -> String, _ command: (Folium) throws -> Undo?) async {
         do {
             undo = try command(folium)
             await reload()
+            say(text())
         } catch {
             message = error.localizedDescription
         }
@@ -542,7 +646,7 @@ public final class LibraryModel {
 
     private func showThumbnails() async {
         let wanted = visibleCaptures.filter { thumbnails[$0] == nil }
-        guard !wanted.isEmpty else { return }
+        guard !wanted.isEmpty else { return noteShapes() }
         let folium = folium
         let found = await Task.detached {
             wanted.compactMap { capture in
@@ -556,6 +660,14 @@ public final class LibraryModel {
         for (capture, picture) in found {
             thumbnails[capture] = picture
             shapes[capture] = shape(ofJPEG: picture)
+        }
+        noteShapes()
+    }
+
+    private func noteShapes() {
+        for (page, items) in pages {
+            let known = items.map { shapes[$0.capture] ?? Arrangement.usual }
+            if pageShapes[page] != known { pageShapes[page] = known }
         }
     }
 
