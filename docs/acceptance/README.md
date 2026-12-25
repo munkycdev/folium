@@ -8,6 +8,9 @@ A screen is finished when its checks pass **and** every row below that belongs t
 check. Without a run the result is `UI NOT VERIFIED`, never a pass. The same goes for a check
 that could not be done, because the screen was locked or another app was in front.
 
+Numbers can all be right while a page looks wrong. `--shots` with `--look` therefore keeps a
+picture of what each check ends with, to be compared with the mockup before a screen is shown.
+
 | Screen | Checks |
 | --- | --- |
 | Catalog | `catalog.json`: 65 positions, 18 colours, 72 checks of what clicks and keys do |

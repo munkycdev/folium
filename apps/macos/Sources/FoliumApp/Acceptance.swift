@@ -76,8 +76,12 @@ struct Acceptance {
         window.makeKeyAndOrderFront(nil)
         // tools/look.py starts it as a bundle where it should come to the front.
         for _ in 0..<50 where Bundle.main.bundleIdentifier != nil && !(NSApp.isActive && window.isKeyWindow) {
+            // An app that is in front can still have no window that takes the keys.
+            if NSApp.isActive { window.makeKeyAndOrderFront(nil) }
             try? await Task.sleep(for: .milliseconds(100))
         }
+        // So that nothing that belongs to coming to the front happens during the first step.
+        try? await Task.sleep(for: .milliseconds(200))
         await Acceptance(models: models, window: window).play(steps)
         exit(0)
     }
@@ -210,6 +214,11 @@ struct Acceptance {
 
     // MARK: Report
 
+    /// Whether typing goes to the main window, or to a sheet or a popover of it.
+    private var hasKeys: Bool {
+        ([window, window.attachedSheet] + (window.childWindows ?? [])).contains { $0?.isKeyWindow == true }
+    }
+
     private func report() {
         let (navigator, library, importer) = (models.navigator, models.library, models.importer)
         let tally = library.tally
@@ -233,8 +242,9 @@ struct Acceptance {
             "total": library.total,
             "chosen": library.view.filters.chips.count,
             "selected": library.selected.count,
-            // Without it, macOS passes on no drags and no hovering.
-            "front": NSApp.isActive,
+            // Without both, macOS passes on no drags, no hovering and no typing.
+            "front": NSApp.isActive && hasKeys,
+            "in-front": "app \(NSApp.isActive), keys go to \(NSApp.keyWindow.map { "\(type(of: $0)) \($0.title)" } ?? "no window")",
             "date": library.currentMark?.period ?? "",
             "landed": library.landed != nil,
             "first-position": library.position,

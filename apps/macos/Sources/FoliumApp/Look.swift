@@ -246,7 +246,7 @@ struct Picture: View {
             .fill(Color(0x202020))
             .overlay {
                 if let data, let image = NSImage(data: data) {
-                    Image(nsImage: image).resizable().scaledToFill()
+                    Image(nsImage: image).resizable().interpolation(.high).scaledToFill()
                 } else {
                     // Videos have no poster frame yet. Other gaps fill when the archive returns.
                     Icon(isVideo ? .video : .photo, 24).foregroundStyle(Palette.faint)

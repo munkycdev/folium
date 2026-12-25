@@ -4,6 +4,7 @@ and what real clicks and key presses do.
   python3 -B tools/look.py               every screen
   python3 -B tools/look.py --only sort   some checks, by their names
   python3 -B tools/look.py --behind      leave the front to somebody who is working
+  python3 -B tools/look.py --keep D      keep what each check ends with in the new folder D
 
 The app reports what is on its screen and never judges itself. This file judges.
 Nothing here passes unless the app ran, so on another system it says UI NOT VERIFIED.
@@ -38,6 +39,7 @@ CALM = ["-AppleShowScrollBars", "WhenScrolling"]
 NEEDS_FRONT = {"drag", "drag-across", "drag-by", "drag-hold", "hover"}
 NOT_DONE = "NOT VERIFIED: "
 BEHIND = False
+KEEP = None
 
 
 def in_front(options):
@@ -79,7 +81,8 @@ def ask(screen, steps):
     if not reports:
         problems.append("the app did not report")
     if is_front and not all(report["front"] for report in reports):
-        problems = [NOT_DONE + "another app was in front"]
+        problems = [NOT_DONE + "Folium was not in front (%s)" % "; ".join(
+            sorted({report["in-front"] for report in reports if not report["front"]}))]
     return reports, pictures, problems
 
 
@@ -184,7 +187,14 @@ def surprises(expected, state, start):
             yield "%s is %s, not %s" % (name, json.dumps(found), json.dumps(wanted))
 
 
-def behaviour(spec, check):
+def keep(name, pictures):
+    """Numbers can all be right while a page looks wrong, so somebody has to see it too."""
+    if KEEP and pictures:
+        with open(os.path.join(KEEP, name + ".png"), "xb") as f:
+            f.write(pictures[-1])
+
+
+def behaviour(name, spec, check):
     steps = [step for step in check["do"] if step[0] != "expect"]
     # One report before the first step, and one wherever something is expected.
     plan, wanted = [["report"]], []
@@ -192,9 +202,10 @@ def behaviour(spec, check):
         plan.append(["report"] if step[0] == "expect" else step)
         if step[0] == "expect":
             wanted.append(step[1])
-    if "colours" in check:
+    if "colours" in check or KEEP:
         plan.append(["picture"])
     reports, pictures, problems = ask(check.get("screen", spec["screen"]), plan)
+    keep(name + "-" + check["id"], pictures)
     if "colours" in check:
         problems += (list(miscoloured({"window": spec["window"], "colours": check["colours"]}, pictures[0]))
                      if pictures else ["nothing was drawn"])
@@ -213,6 +224,7 @@ def judge(path, only):
     results = {}
     if only is None or {"places", "colours"} & set(only):
         reports, pictures, problems = ask(spec["screen"], [["report"], ["picture"]])
+        keep(name, pictures)
         report = reports[0] if reports else {}
         window = report.get("window")
         if window != spec["window"]:
@@ -222,7 +234,7 @@ def judge(path, only):
                               else ["nothing was drawn"])
     for check in spec["checks"]:
         if only is None or check["id"] in only:
-            results[check["id"]] = behaviour(spec, check)
+            results[check["id"]] = behaviour(name, spec, check)
     for title, problems in results.items():
         said = "pass" if not problems else "NOT VERIFIED" if undone(problems) else "FAIL"
         print("  %-28s %s" % (name + "/" + title, said), flush=True)
@@ -246,9 +258,12 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--only", metavar="CHECK", nargs="+")
     parser.add_argument("--behind", action="store_true")
+    parser.add_argument("--keep", metavar="FOLDER")
     args = parser.parse_args()
-    global BEHIND
-    BEHIND = args.behind
+    global BEHIND, KEEP
+    BEHIND, KEEP = args.behind, args.keep
+    if KEEP and sys.platform == "darwin":
+        os.makedirs(KEEP)
     if sys.platform != "darwin":
         print("UI NOT VERIFIED. This needs macOS.")
         return

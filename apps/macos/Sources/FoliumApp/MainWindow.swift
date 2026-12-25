@@ -83,7 +83,7 @@ struct MainWindow: View {
             .font(.ui(13))
             .tint(Palette.sage)
             .ignoresSafeArea()
-            .background { WindowSetup(isFocused: navigator.isFocused || navigator.isDark) }
+            .background { WindowSetup(isFocused: navigator.isFocused || navigator.isDark, isAsking: asking != nil) }
             .modifier(Keys(models: models, asking: $asking, searching: $searching))
             .modifier(Upkeep(models: models))
             .sheet(isPresented: ruleShown) {
@@ -191,10 +191,13 @@ private struct Upkeep: ViewModifier {
 private struct WindowSetup: NSViewRepresentable {
     /// Nothing but the photos is on the screen then.
     let isFocused: Bool
+    let isAsking: Bool
 
     final class Probe: NSView {
         private var watch: (any NSObjectProtocol)?
         private var firstKey: (any NSObjectProtocol)?
+        /// A dialog has the focus then, and keeps it.
+        var isAsking = false
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -209,7 +212,7 @@ private struct WindowSetup: NSViewRepresentable {
                 MainActor.assumeIsolated {
                     if let seen = self?.firstKey { NotificationCenter.default.removeObserver(seen) }
                     self?.firstKey = nil
-                    DispatchQueue.main.async { window?.makeFirstResponder(nil) }
+                    DispatchQueue.main.async { if self?.isAsking != true { window?.makeFirstResponder(nil) } }
                 }
             }
             watch = NotificationCenter.default.addObserver(
@@ -242,7 +245,10 @@ private struct WindowSetup: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> Probe { Probe() }
-    func updateNSView(_ view: Probe, context: Context) { view.hideButtons(isFocused) }
+    func updateNSView(_ view: Probe, context: Context) {
+        view.hideButtons(isFocused)
+        view.isAsking = isAsking
+    }
 }
 
 // MARK: Header
