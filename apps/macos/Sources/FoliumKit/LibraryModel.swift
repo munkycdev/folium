@@ -48,6 +48,7 @@ public final class LibraryModel {
     public private(set) var isLoading = false
     public private(set) var waitingPairs = 0
     public private(set) var archive: ArchiveReport?
+    public private(set) var isMakingThumbnails = false
     public private(set) var isScanning = false
     public private(set) var message: String?
     /// The selected photo, and its place in the grid if that is known.
@@ -70,7 +71,6 @@ public final class LibraryModel {
     private var visible: Range<Int> = 0..<0
     private var revision: UInt64?
     private var generation = 0
-    private var making = false
     private var filter: LibraryFilter {
         var filter = section.filter
         filter.name = search
@@ -339,9 +339,9 @@ public final class LibraryModel {
     /// Makes missing pictures while the archive is connected, starting with the
     /// ones on screen. Returns when there is nothing left to make.
     public func makeThumbnails() async {
-        guard !making else { return }
-        making = true
-        defer { making = false }
+        guard !isMakingThumbnails else { return }
+        isMakingThumbnails = true
+        defer { isMakingThumbnails = false }
         while !Task.isCancelled {
             let (folium, shrink, visible) = (folium, shrink, visibleCaptures)
             let made = await Task.detached {

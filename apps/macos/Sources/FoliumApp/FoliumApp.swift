@@ -109,24 +109,24 @@ enum Showcase: String {
         guard self != .empty else { return }
         library.folium.simulateSampleLibrary()
         await library.scanArchive()
-        await library.look(at: 0..<library.total)
-        guard let photo = (0..<library.total).first(where: { library.item(at: $0)?.hasRaw == true }) else { return }
-        if self == .paired { await library.confirmPairs() }
+        repeat {
+            await library.makeThumbnails()
+            try? await Task.sleep(for: .milliseconds(20))
+        } while library.isMakingThumbnails
         if self == .gap {
-            library.select(photo)
-            if let path = library.details?.files.first?.places.first?.path {
-                library.folium.simulateFileVanished(path: path)
-            }
+            library.folium.simulateFileVanished(path: "2026/2026-12-20/DSCF6069.RAF")
             await library.scanArchive()
-            library.select(0)
         }
+        if self == .paired { await library.confirmPairs() }
         library.folium.simulateArchive(volume: nil)
         if self == .search {
             library.searchText = "harbour"
             await library.find(library.searchText)
         }
         await library.reload()
-        if self == .inspector || self == .paired { library.select(photo) }
+        if self == .library { return }
+        await library.look(at: 0..<min(library.total, 100))
+        library.select((0..<library.total).first { library.item(at: $0)?.hasRaw == true })
     }
 
     @MainActor
