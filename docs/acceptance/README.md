@@ -9,7 +9,7 @@ check. Without a run the result is `UI NOT VERIFIED`, never a pass.
 
 | Screen | Checks |
 | --- | --- |
-| Catalog | `catalog.json`: 64 positions, 17 colours, 29 behaviours |
+| Catalog | `catalog.json`: 65 positions, 18 colours, 72 checks of what clicks and keys do |
 | Explore | `explore.json`: 56 positions, 11 colours, 9 behaviours |
 | Import | `import.json`: 5 positions, 2 colours, 8 behaviours. The mockup has no such page |
 | Archive status, albums, rule editor | None yet, apart from the way to each |
@@ -34,13 +34,13 @@ that it does not exist.
 | Size of the tiles | Checked: `size` |
 | One entry for each capture, files apart in the inspector | Checked: engine tests, `tabs` |
 | Inspector that can be hidden | Checked: `inspector` |
-| Inspector that can be resized | Missing |
-| Selecting several photos | Checked: `select` |
+| Inspector that can be resized | Checked: `resize-panels` |
+| Selecting several photos | Checked: `select`, `several-look`, `keep-first`, `select-all-key` |
 | Ratings and flags, by key and click | Checked: `rate-key`, `rate-click`, `flag-key`, `flag-click` |
-| Keywords | Checked: `tag` |
-| Lightbox across screens | Checked: `lightbox` |
-| Compare | Checked: `compare` |
-| Quick Look | Checked: `quick-look`. It shows the small preview, not the original |
+| Keywords | Checked: `tag`, `keywords-dialog`, `keywords-edit` |
+| Lightbox across screens | Checked: `lightbox`, `lightbox-look`, `lightbox-empty` |
+| Compare | Checked: `compare`, `compare-look`, `compare-many`. It shows the small previews |
+| Quick Look | Checked: `quick-look`, `quick-look-place`, `quick-look-keys`. It shows the small preview, not the original |
 | Pinned views | Checked: `pin` |
 | Search for names and keywords | Checked: `search`, `tag` |
 | Search for places | Missing. Folium reads no positions |
@@ -59,10 +59,11 @@ that it does not exist.
 | A preview with pictures, date, videos and flags | Checked in part: `timeline-hover` proves that it appears |
 | Dragging moves the grid and keeps the selection | Checked: `timeline-drag` |
 | Home and End | Checked: `timeline-keys` |
-| Arrow keys on the timeline | Missing. The arrows move through the grid |
-| Escape cancels a drag | Missing |
-| Marks the destination for a moment | Missing |
-| Expanding a period, and going to an exact date | Missing |
+| Arrow keys on the timeline | Checked: `timeline-steps` |
+| Escape cancels a drag | Checked: `timeline-escape` |
+| Marks the destination for a moment | Checked: `timeline-steps` |
+| Going to an exact date | Checked: `go-to-date`, and Swift tests for the nearest day |
+| Expanding a period | Missing |
 | Fast at a million photos | Checked for the engine's queries only |
 
 ### Explore
