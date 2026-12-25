@@ -124,12 +124,16 @@ struct SidebarRow: View {
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: symbol)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(isSelected ? .white.opacity(0.1) : .clear, in: .rect(cornerRadius: 6))
-                .contentShape(.rect)
+            // Symbols differ in width, and the titles should still line up.
+            HStack(spacing: 8) {
+                Image(systemName: symbol).frame(width: 22).accessibilityHidden(true)
+                Text(title)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(isSelected ? .white.opacity(0.1) : .clear, in: .rect(cornerRadius: 6))
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])

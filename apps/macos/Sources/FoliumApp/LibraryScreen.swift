@@ -13,7 +13,9 @@ struct LibraryScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if model.waitingPairs > 0 { PairBanner(model: model) }
+            if model.waitingPairs > 0 && model.section == .all && model.search.isEmpty {
+                PairBanner(model: model)
+            }
             if let message = model.message {
                 Label(message, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(Palette.copper)
@@ -72,7 +74,9 @@ struct LibraryScreen: View {
             }
             .scrollTargetLayout()
             .padding(16)
+            .frame(maxWidth: .infinity)
         }
+        .frame(maxWidth: .infinity)
         .scrollPosition($position)
         .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.05) { shown in
             guard let first = shown.min(), let last = shown.max() else { return }
@@ -258,7 +262,7 @@ struct Inspector: View {
         let sized = details.files.first { $0.width != nil }
         let index = model.selectedIndex
         return VStack(alignment: .leading, spacing: 8) {
-            Text(first.name).font(.title3).fontWeight(.semibold).accessibilityAddTraits(.isHeader)
+            Text(index.flatMap { model.item(at: $0)?.name } ?? first.name).font(.title3).fontWeight(.semibold).accessibilityAddTraits(.isHeader)
             if let captured = index.flatMap({ model.item(at: $0)?.captured }) {
                 Text(Self.time(captured)).foregroundStyle(.secondary)
             } else {
