@@ -406,15 +406,13 @@ private struct DateDialog: View {
         DialogHead(eyebrow: "Capture date", title: "Go to a date", close: close)
         Words("A day without photos leads to the nearest one that has some. Your selection and filters stay.")
             .padding(.top, 11)
-        DatePicker("Date", selection: $date, in: ...Date.now, displayedComponents: .date)
-            .datePickerStyle(.graphical)
-            .labelsHidden()
-            .frame(maxWidth: .infinity)
-            .padding(.top, 15)
+        MonthPicker(library: models.library, date: $date, done: go)
             .part("date-picker")
+            .padding(.top, 15)
             .onAppear {
-                if let day = models.library.currentMark?.period.prefix(10), day.count == 10,
-                   let shown = try? Date(String(day), strategy: Self.day) { date = shown }
+                // A mark can be a year, a month, a day or an hour.
+                let period = models.library.currentMark?.period.prefix(10) ?? ""
+                if let shown = try? Date(String(period + "2026-01-01".dropFirst(period.count)), strategy: Self.day) { date = shown }
             }
         Finish(title: "Go to date", sign: .calendar, action: go).padding(.top, 20)
     }

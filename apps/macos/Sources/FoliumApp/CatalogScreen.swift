@@ -403,6 +403,8 @@ struct PhotoGrid<Head: View>: View {
             .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.05) { shown in
                 guard let first = shown.min(), let last = shown.max() else { return }
                 let more = arrangement.map { $0.rows.isEmpty ? 1 : $0.rows[$0.row(of: last)].count } ?? 1
+                let row = arrangement.map { $0.rows.isEmpty ? 1 : $0.rows[$0.row(of: first)].count } ?? columns
+                if library.firstRow != row { library.firstRow = row }
                 Task { await library.look(at: first..<last + more) }
             }
             .onChange(of: columns, initial: true) { navigator.columns = columns }
@@ -418,6 +420,8 @@ struct PhotoGrid<Head: View>: View {
         guard let destination = library.destination else { return }
         if destination.index == 0 {
             scroller.scrollTo("page", anchor: .top)
+            // The end of a long way there can swallow the first request.
+            Task { if library.destination == destination { scroller.scrollTo("page", anchor: .top) } }
         } else {
             let row = arrangement.flatMap { $0.rows.isEmpty ? nil : $0.rows[$0.row(of: destination.index)].first }
             scroller.scrollTo(row ?? destination.index, anchor: destination.onTop ? .top : nil)

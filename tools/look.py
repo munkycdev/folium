@@ -6,6 +6,10 @@ and what real clicks and key presses do.
 
 The app reports what is on its screen and never judges itself. This file judges.
 Nothing here passes unless the app ran, so on another system it says UI NOT VERIFIED.
+
+macOS passes on drags and hovering only to the app in front, on a screen that is not
+locked. Checks that need them bring the app to the front for a few seconds. The others
+run behind what is open. A check that could not be done counts as NOT VERIFIED.
 """
 from __future__ import annotations
 
@@ -14,9 +18,12 @@ import base64
 import glob
 import json
 import os
+import plistlib
+import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import zlib
 
 TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -27,17 +34,46 @@ NEAR, TEXT_NEAR, SHADE = 2.0, 9.0, 6
 CALM = ["-AppleShowScrollBars", "WhenScrolling"]
 
 
+NEEDS_FRONT = {"drag", "drag-across", "drag-by", "drag-hold", "hover"}
+NOT_DONE = "NOT VERIFIED: "
+
+
+def in_front(options):
+    """Runs the app as a person starts it. Only a bundle that `open` starts comes to the front."""
+    with tempfile.TemporaryDirectory(prefix="folium-look-") as work:
+        contents = os.path.join(work, "Folium.app", "Contents")
+        os.makedirs(os.path.join(contents, "MacOS"))
+        shutil.copy2(APP, os.path.join(contents, "MacOS", "FoliumApp"))
+        with open(os.path.join(contents, "Info.plist"), "wb") as f:
+            plistlib.dump({"CFBundleExecutable": "FoliumApp", "CFBundleIdentifier": "folium.look",
+                           "CFBundlePackageType": "APPL", "NSHighResolutionCapable": True}, f)
+        said = os.path.join(work, "said")
+        subprocess.run(["open", "-n", "-W", "--stdout", said, os.path.dirname(contents), "--args"] + options,
+                       check=True, timeout=90)
+        with open(said) as f:
+            return f.read()
+
+
 def ask(screen, steps):
     """Runs the app once and returns its reports, its picture and its problems."""
-    shown = subprocess.run([APP] + CALM + ["--show", screen, "--accept", json.dumps(steps)], text=True,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
-    tagged = [line.split(" ", 1) for line in shown.stdout.splitlines()
+    options = CALM + ["--show", screen, "--accept", json.dumps(steps)]
+    if any(step[0] in NEEDS_FRONT for step in steps):
+        if is_locked():
+            return [], [], [NOT_DONE + "the screen is locked"]
+        said = in_front(options)
+    else:
+        shown = subprocess.run([APP] + options, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               timeout=90)
+        said = shown.stdout
+    tagged = [line.split(" ", 1) for line in said.splitlines()
               if line.startswith("FOLIUM-") and " " in line]
     reports = [json.loads(text) for tag, text in tagged if tag == "FOLIUM-REPORT"]
     pictures = [base64.b64decode(text) for tag, text in tagged if tag == "FOLIUM-SNAPSHOT"]
     problems = [text for tag, text in tagged if tag == "FOLIUM-PROBLEM"]
-    if shown.returncode or not reports:
-        problems.append("the app did not report (exit %d)" % shown.returncode)
+    if not reports:
+        problems.append("the app did not report")
+    if any(step[0] in NEEDS_FRONT for step in steps) and not all(report["front"] for report in reports[1:] or reports):
+        problems = [NOT_DONE + "another app was in front"]
     return reports, pictures, problems
 
 
@@ -182,10 +218,15 @@ def judge(path, only):
         if only is None or check["id"] in only:
             results[check["id"]] = behaviour(spec, check)
     for title, problems in results.items():
-        print("  %-28s %s" % (name + "/" + title, "pass" if not problems else "FAIL"), flush=True)
+        said = "pass" if not problems else "NOT VERIFIED" if undone(problems) else "FAIL"
+        print("  %-28s %s" % (name + "/" + title, said), flush=True)
         for problem in problems:
             print("      " + problem)
     return results
+
+
+def undone(problems):
+    return any(problem.startswith(NOT_DONE) for problem in problems)
 
 
 def is_locked():
@@ -202,15 +243,17 @@ def main():
     if sys.platform != "darwin":
         print("UI NOT VERIFIED. This needs macOS.")
         return
-    if is_locked():
-        sys.exit("UI NOT VERIFIED. The screen is locked, and drags do not work then.")
     results = [problems for path in sorted(glob.glob(SPECS))
                for problems in judge(path, args.only).values()]
-    failed = sum(1 for problems in results if problems)
+    missed = sum(1 for problems in results if undone(problems))
+    failed = sum(1 for problems in results if problems) - missed
     if not results:
         sys.exit("UI NOT VERIFIED. No such check.")
     if failed:
-        sys.exit("UI DOES NOT MATCH: %d of %d checks fail" % (failed, len(results)))
+        sys.exit("UI DOES NOT MATCH: %d of %d checks fail, and %d could not be done"
+                 % (failed, len(results), missed))
+    if missed:
+        sys.exit("UI NOT VERIFIED: %d of %d checks could not be done" % (missed, len(results)))
     print("UI VERIFIED: %d checks pass" % len(results))
 
 

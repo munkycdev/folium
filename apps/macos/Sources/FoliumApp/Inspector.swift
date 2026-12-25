@@ -95,8 +95,11 @@ private struct Block<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        Palette.line.frame(height: 1)
-        content.padding(.vertical, 16).frame(maxWidth: .infinity, alignment: .leading)
+        // One view, so that a name or a frame around it adds no space between its parts.
+        VStack(spacing: 0) {
+            Palette.line.frame(height: 1)
+            content.padding(.vertical, 16).frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -120,7 +123,7 @@ private struct InspectorHead: View {
                 Text(name).font(.ui(16, .semibold)).lineLimit(1).truncationMode(.middle)
                     .accessibilityAddTraits(.isHeader)
                     .part("photo-name")
-                Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if files > 1 {
                     Button { models.navigator.tab = .files } label: {
                         HStack(spacing: 7) {
@@ -580,8 +583,8 @@ struct FileRow: View {
                 HStack(spacing: 10) {
                     Icon(place.onArchive ? .drive : Sidebar.sign(for: place.storage), 15).foregroundStyle(Palette.quiet)
                     Text(place.storage).foregroundStyle(Palette.ivory).lineLimit(1)
-                    Spacer()
-                    Text(state(place)).foregroundStyle(isGood(place) ? Palette.sage : Palette.copper)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(state(place)).fixedSize().foregroundStyle(isGood(place) ? Palette.sage : Palette.copper)
                 }
                 .font(.ui(12))
                 .frame(height: 26.8)

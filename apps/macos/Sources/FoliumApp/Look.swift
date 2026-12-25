@@ -74,10 +74,17 @@ struct IconButton: View {
                 .background(isOn ? .white.opacity(0.05) : .clear, in: .capsule(style: .circular))
                 .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Undimmed())
         .help(name)
         .accessibilityLabel(name)
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// The plain style dims a button that is off, on top of what the view asks for.
+struct Undimmed: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.75 : 1)
     }
 }
 

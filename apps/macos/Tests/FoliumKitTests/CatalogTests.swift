@@ -449,6 +449,32 @@ struct CatalogTests {
         #expect(model.landed == nil)
     }
 
+    @Test func theTimelineGoesOnFromADateThatBeginsInsideARow() async throws {
+        let model = try await library()
+        let marks = model.marks
+        let columns = 4
+        let inside = try #require(marks.dropFirst().dropLast(2).firstIndex { $0.index % columns != 0 })
+        model.firstRow = columns
+        let row = marks[inside].index / columns * columns
+        model.go(to: marks[inside])
+        await model.look(at: row..<row + 12)
+        #expect(model.currentMark == marks[inside])
+        model.step(dates: 1)
+        #expect(model.destination?.index == marks[inside + 1].index)
+        // Scrolled away from it, the photos at the top decide again.
+        await model.look(at: 0..<2 * columns)
+        #expect(model.currentMark == marks[0])
+    }
+
+    @Test func aMonthKnowsItsDaysWithPhotos() async throws {
+        let model = try await library()
+        let day = try #require(model.marks.first?.period)
+        try #require(day.count == 10)
+        let found = model.captures(inMonth: String(day.prefix(7)))
+        #expect(found[Int(day.suffix(2)) ?? 0] == model.marks[0].captures)
+        #expect(model.captures(inMonth: "1900-01").isEmpty)
+    }
+
     @Test func escapeTakesADragBack() async throws {
         let model = try await library()
         let navigator = Navigator(library: model)

@@ -229,6 +229,8 @@ struct Acceptance {
             "total": library.total,
             "chosen": library.view.filters.chips.count,
             "selected": library.selected.count,
+            // Without it, macOS passes on no drags and no hovering.
+            "front": NSApp.isActive,
             "date": library.currentMark?.period ?? "",
             "landed": library.landed != nil,
             "first-position": library.position,

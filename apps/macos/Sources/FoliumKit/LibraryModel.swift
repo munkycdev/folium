@@ -77,6 +77,8 @@ public final class LibraryModel {
     private var starts: [Int] = []
     private var pages: [Int: [GridPhoto]] = [:]
     private var visible: Range<Int> = 0..<0
+    /// How many photos the first row on the screen holds. A date can begin anywhere in it.
+    public var firstRow = 1
     /// The date that a jump along the timeline is marking for a moment.
     public private(set) var landed: DateMark?
     /// The date that the last jump asked for.
@@ -353,12 +355,14 @@ public final class LibraryModel {
     }
 
     /// The mark for the top of the screen. The last photos never get there, so at the end
-    /// it is the one that was asked for, or else the last.
+    /// it is the one that was asked for, or else the last. A date that was asked for also
+    /// counts when it begins further along the first row.
     public var currentMark: DateMark? {
         if visible.lowerBound > 0, visible.upperBound >= total {
             if let aimed, visible.contains(aimed.index) { return aimed }
             return marks.last
         }
+        if let aimed, (visible.lowerBound..<visible.lowerBound + firstRow).contains(aimed.index) { return aimed }
         return marks.last { $0.index <= visible.lowerBound }
     }
 
@@ -402,6 +406,15 @@ public final class LibraryModel {
         drag?.isCancelled = true
         go(to: start)
         return true
+    }
+
+    /// How many photos each day of a month has, for a month such as `2026-12`.
+    public func captures(inMonth month: String) -> [Int: Int] {
+        var found: [Int: Int] = [:]
+        for day in days where day.day.hasPrefix(month) {
+            if let number = Int(day.day.suffix(2)) { found[number, default: 0] += Int(day.captures) }
+        }
+        return found
     }
 
     /// Goes to a day, or to the nearest one with photos, and returns the one it found.
@@ -560,7 +573,7 @@ public final class LibraryModel {
         return await Task.detached { try? folium.sumOf(captures: Array(photos)) }.value
     }
 
-    func say(_ text: String) { notice = Notice(text) }
+    public func say(_ text: String) { notice = Notice(text) }
 
     /// Gives the selected photos stars. The same number again takes them off.
     public func rate(_ stars: Int) async {

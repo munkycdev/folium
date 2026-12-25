@@ -5,7 +5,8 @@ what clicks and keys must do. `tools/look.py` uses the running app and compares.
 GitHub's Mac for each pull request. Numbers come from the mockup at 1400 × 860.
 
 A screen is finished when its checks pass **and** every row below that belongs to it has a
-check. Without a run the result is `UI NOT VERIFIED`, never a pass.
+check. Without a run the result is `UI NOT VERIFIED`, never a pass. The same goes for a check
+that could not be done, because the screen was locked or another app was in front.
 
 | Screen | Checks |
 | --- | --- |
@@ -62,7 +63,7 @@ that it does not exist.
 | Arrow keys on the timeline | Checked: `timeline-steps` |
 | Escape cancels a drag | Checked: `timeline-escape` |
 | Marks the destination for a moment | Checked: `timeline-steps` |
-| Going to an exact date | Checked: `go-to-date`, and Swift tests for the nearest day |
+| Going to an exact date | Checked: `go-to-date`, and Swift tests for the nearest day. The mockup has no such dialog |
 | Expanding a period | Missing |
 | Fast at a million photos | Checked for the engine's queries only |
 

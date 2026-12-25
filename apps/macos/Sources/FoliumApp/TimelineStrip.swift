@@ -36,17 +36,17 @@ struct TimelineStrip: View {
                 track(timeline)
                     .frame(height: timeline.height)
                     .contentShape(.rect)
-                    .gesture(DragGesture(minimumDistance: 0)
-                        .onChanged { drag in
+                    .overlay {
+                        DragArea { height in
                             isDragged = true
                             models.navigator.steersTimeline = true
-                            point(at: drag.location.y, timeline)
-                            library.drag(to: drag.location.y, on: timeline)
-                        }
-                        .onEnded { _ in
+                            point(at: height, timeline)
+                            library.drag(to: height, on: timeline)
+                        } ended: {
                             isDragged = false
                             library.endDrag()
-                        })
+                        }
+                    }
                     .onContinuousHover { phase in
                         switch phase {
                         case .active(let place): point(at: place.y, timeline)
@@ -161,5 +161,28 @@ struct TimelineStrip: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
+    }
+}
+
+/// Follows a drag up and down. While SwiftUI's own gesture runs, the app gets no keys, and
+/// Escape has to take the drag back.
+private struct DragArea: NSViewRepresentable {
+    let moved: (CGFloat) -> Void
+    let ended: () -> Void
+
+    func makeNSView(context: Context) -> Area { Area() }
+    func updateNSView(_ view: Area, context: Context) { (view.moved, view.ended) = (moved, ended) }
+
+    final class Area: NSView {
+        var moved: (CGFloat) -> Void = { _ in }
+        var ended: () -> Void = {}
+
+        override var isFlipped: Bool { true }
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func mouseDown(with event: NSEvent) { moved(height(event)) }
+        override func mouseDragged(with event: NSEvent) { moved(height(event)) }
+        override func mouseUp(with event: NSEvent) { ended() }
+
+        private func height(_ event: NSEvent) -> CGFloat { convert(event.locationInWindow, from: nil).y }
     }
 }

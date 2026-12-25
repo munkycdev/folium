@@ -243,6 +243,8 @@ struct HeaderBar: View {
     let models: Models
     @Binding var asking: Asking?
     var searching: FocusState<Bool>.Binding
+    @AppStorage("sidebar width") private var sidebar = 216.0
+    @Environment(\.windowWidth) private var window
 
     static let height: CGFloat = 60
 
@@ -296,7 +298,8 @@ struct HeaderBar: View {
             .part("sidebar-toggle")
             .padding(.trailing, 11)
         }
-        .frame(width: 271, height: Self.height)
+        // It ends where the sidebar does.
+        .frame(width: 55 + Navigator.width(sidebar, in: Navigator.sidebarWidths, window: window), height: Self.height)
         .background(Palette.headerSide)
         .overlay(alignment: .trailing) { Palette.line.frame(width: 1) }
     }
@@ -305,13 +308,13 @@ struct HeaderBar: View {
         HStack(spacing: 3) {
             IconButton(name: "Back · ⌘[", sign: .back, width: 26) { Task { await navigator.goBack() } }
                 .disabled(!navigator.canGoBack)
-                .opacity(navigator.canGoBack ? 1 : 0.4)
+                .opacity(navigator.canGoBack ? 1 : 0.28)
                 .part("back")
             IconButton(name: "Forward · ⌘]", sign: .forward, width: 26) {
                 Task { await navigator.goForward() }
             }
             .disabled(!navigator.canGoForward)
-            .opacity(navigator.canGoForward ? 1 : 0.4)
+            .opacity(navigator.canGoForward ? 1 : 0.28)
             .part("forward")
         }
         .padding(.leading, 10)
@@ -420,9 +423,10 @@ struct HeaderBar: View {
                 .overlay { Capsule(style: .circular).strokeBorder(Color(0xA1C3AB)) }
                 .contentShape(.capsule(style: .circular))
         }
-        .buttonStyle(.plain)
-        .disabled(library.total == 0)
-        .opacity(library.total == 0 ? 0.4 : 1)
+        .buttonStyle(Undimmed())
+        .disabled(navigator.showsPhotos && library.total == 0)
+        .compositingGroup()
+        .opacity(navigator.showsPhotos && library.total == 0 ? 0.4 : 1)
         .help("Shared albums")
         .part("share")
     }

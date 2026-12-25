@@ -80,11 +80,11 @@ struct Sidebar: View {
                 .disabled(asking != nil)
         }
         .padding(.horizontal, 9)
-        .frame(width: 189, height: 30)
+        .frame(height: 30)
         .background(.white.opacity(0.035), in: .rect(cornerRadius: 8))
         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.05)) }
         .part("sidebar-search")
-        .padding(.leading, 13)
+        .padding(.horizontal, 13)
         .padding(.top, 14)
         .padding(.bottom, 1)
     }
