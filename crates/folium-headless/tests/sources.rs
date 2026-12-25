@@ -469,6 +469,49 @@ fn a_renamed_file_is_not_fetched_again() {
 }
 
 #[test]
+fn a_file_is_fetched_once_its_name_allows_it() {
+    let unusable = format!("{}.jpg", "n".repeat(300));
+    for (first, attention) in [("scan.unknown", false), (unusable.as_str(), true)] {
+        let mut rig = Rig::new();
+        let mut file = RemoteFile::new(first, b"a photo after all");
+        rig.services.put(&onedrive(), file.clone());
+        rig.run();
+        let report = rig.report(&onedrive());
+        assert_eq!(
+            (report.unrecognised.len(), report.attention.len()),
+            match attention {
+                true => (0, 1),
+                false => (1, 0),
+            }
+        );
+        assert!(rig.drive().is_empty());
+        // The same bytes and the same date, with only the name corrected.
+        file.path = "scan.jpg".into();
+        rig.services.put(&onedrive(), file);
+        assert_eq!(rig.check(), Waiting::Nothing);
+        let report = rig.report(&onedrive());
+        assert_eq!((report.files, report.verified, report.waiting), (1, 1, 0), "{first}");
+        assert!(report.unrecognised.is_empty() && report.attention.is_empty(), "{first}");
+        assert_eq!(rig.drive().len(), 1);
+    }
+}
+
+#[test]
+fn files_of_an_unknown_type_are_a_visible_gap() {
+    let mut rig = Rig::new();
+    for name in ["a.jpg", "print.psd", "notes.docx"] {
+        rig.services.put(&onedrive(), RemoteFile::new(name, name.as_bytes()));
+    }
+    rig.run();
+    let report = rig.report(&onedrive());
+    assert_eq!((report.files, report.verified), (3, 1));
+    assert_eq!(report.unrecognised, ["notes.docx", "print.psd"]);
+    rig.services.withdraw(&onedrive(), "print.psd");
+    rig.check();
+    assert_eq!(rig.report(&onedrive()).unrecognised, ["notes.docx"], "only what is there now");
+}
+
+#[test]
 fn a_reduced_version_is_never_taken_for_the_original() {
     let mut rig = Rig::new();
     let mut file = RemoteFile::new("video.mov", b"small preview");

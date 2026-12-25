@@ -49,9 +49,17 @@ extension SourceGap {
                 + "\(parts.map(String.init).formatted(.list(type: .and))) of \(of)."
         case .originalWithheld(let name, let reason):
             "\(name) has no original here: \(reason)."
+        case .typesUnknown(let names):
+            "\(counted(names.count, "file")) \(names.count == 1 ? "was" : "were") not copied, because Folium does not "
+                + "know the type: \(Self.few(names))."
         case .stopped(let name, let problem):
             "\(name): \(Self.reason(problem))"
         }
+    }
+
+    private static func few(_ names: [String]) -> String {
+        let shown = names.count > 4 ? names.prefix(3) + ["\(names.count - 3) more"] : names
+        return shown.formatted(.list(type: .and))
     }
 
     private static func reason(_ problem: Problem) -> String {

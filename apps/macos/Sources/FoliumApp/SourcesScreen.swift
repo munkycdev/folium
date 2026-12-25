@@ -21,6 +21,9 @@ struct SourcesScreen: View {
                 if model.sources.isEmpty {
                     Text("No source is connected yet.").foregroundStyle(.secondary)
                 }
+                if let pause = model.pause {
+                    Label(pause, systemImage: "pause.circle").foregroundStyle(Palette.copper)
+                }
                 ForEach(model.sources, id: \.id) { SourceCard(source: $0, model: model) }
                 if let message = model.message {
                     Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.copper)

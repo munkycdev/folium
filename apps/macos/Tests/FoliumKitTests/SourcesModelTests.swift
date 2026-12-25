@@ -49,6 +49,13 @@ struct SourcesModelTests {
         #expect(apple.coverage == "0 of 5 files verified on the archive")
         #expect(apple.limits.first == "5 files waiting to be copied.")
         #expect(model.folium.simulatedFilesOn(volume: "other") == 0)
+        #expect(model.pause == "This is not your archive drive. Nothing will be written to it.")
+        model.folium.simulateArchive(volume: nil)
+        await model.check()
+        #expect(model.pause == "Connect the archive drive to continue.")
+        model.folium.simulateArchive(volume: "field")
+        await model.check()
+        #expect(model.pause == nil)
     }
 
     @Test func aFailedCopyCanBeTriedAgain() async throws {
@@ -63,5 +70,12 @@ struct SourcesModelTests {
         await model.retry(apple)
         #expect(try source("Apple Photos", in: model).verified == 5)
         #expect(try !source("Apple Photos", in: model).canRetry)
+    }
+
+    @Test func unknownTypesAreCountedAndNamed() {
+        #expect(SourceGap.typesUnknown(names: ["a.psd"]).explanation
+            == "1 file was not copied, because Folium does not know the type: a.psd.")
+        #expect(SourceGap.typesUnknown(names: ["a.psd", "b", "c", "d", "e"]).explanation
+            == "5 files were not copied, because Folium does not know the type: a.psd, b, c, and 2 more.")
     }
 }

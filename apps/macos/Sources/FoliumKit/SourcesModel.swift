@@ -9,6 +9,12 @@ public final class SourcesModel {
     public private(set) var sources: [SourceReport] = []
     public private(set) var isChecking = false
     public private(set) var message: String?
+    private var waiting = Waiting.nothing
+
+    /// Why files are not being copied now, if some are waiting.
+    public var pause: String? {
+        waiting != .nothing && sources.contains { $0.waiting > 0 } ? waiting.explanation : nil
+    }
 
     public let folium: Folium
 
@@ -45,12 +51,15 @@ public final class SourcesModel {
         let result = await Task.detached {
             Result {
                 try command(folium)
-                _ = try folium.work(paceMs: 0)
+                return try folium.work(paceMs: 0)
             }
         }.value
         isChecking = false
         message = nil
-        if case .failure(let error) = result { message = error.localizedDescription }
+        switch result {
+        case .success(let reason): waiting = reason
+        case .failure(let error): message = error.localizedDescription
+        }
         refresh()
     }
 

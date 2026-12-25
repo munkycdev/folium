@@ -30,6 +30,11 @@ pub enum SourceGap {
         /// The source's reason.
         reason: String,
     },
+    /// Files that are not fetched, because Folium does not know their type.
+    TypesUnknown {
+        /// Their paths.
+        names: Vec<String>,
+    },
     /// The file stopped on its way.
     Stopped {
         /// Its path.
@@ -89,6 +94,8 @@ impl Folium {
                 let motions = report.motions_missing.into_iter();
                 let withheld = report.withheld.into_iter();
                 let stopped = report.attention.into_iter();
+                let names = report.unrecognised;
+                let unknown = (!names.is_empty()).then_some(SourceGap::TypesUnknown { names });
                 SourceReport {
                     gaps: parts
                         .chain(motions.map(|name| SourceGap::MotionMissing { name }))
@@ -102,6 +109,7 @@ impl Folium {
                                 problem: why.into(),
                             }),
                         )
+                        .chain(unknown)
                         .collect(),
                     id: report.feed.0,
                     label: report.label,
@@ -121,12 +129,17 @@ impl Folium {
 
     /// Asks every connected source for news. Follow with `work`.
     pub fn check_sources(&self) -> Result<(), FoliumError> {
-        self.engine().catalog_mut().check_feeds().map_err(refused)
+        let mut engine = self.engine();
+        engine.archive_changed();
+        engine.catalog_mut().check_feeds().map_err(refused)
     }
 
     /// Lets a source's failed files be tried again. Follow with `work`.
     pub fn retry_source(&self, id: String) -> Result<u32, FoliumError> {
-        self.engine().catalog_mut().retry_feed(&FeedId(id)).map(count).map_err(refused)
+        let mut engine = self.engine();
+        // Room may have been made, and a copy may only need another reading.
+        engine.archive_changed();
+        engine.catalog_mut().retry_feed(&FeedId(id)).map(count).map_err(refused)
     }
 
     /// Synthetic: connects the three sample accounts.

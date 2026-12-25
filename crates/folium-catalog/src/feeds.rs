@@ -73,6 +73,8 @@ pub struct FeedReport {
     pub attention: Vec<(String, Attention)>,
     /// Files whose original the source does not give, with its reason.
     pub withheld: Vec<(String, String)>,
+    /// Files it has that Folium does not fetch, because it does not know their type.
+    pub unrecognised: Vec<String>,
     /// Live Photo stills whose motion the source names and never delivered, or
     /// whose motion no source has.
     pub motions_missing: Vec<String>,
@@ -134,6 +136,8 @@ struct Before {
     queued: bool,
     /// Whether it is still there.
     waiting: bool,
+    /// Whether its name kept it from being fetched.
+    named_badly: bool,
 }
 
 struct PageWriter<'a> {
@@ -149,7 +153,8 @@ impl PageWriter<'_> {
         self.db
             .prepare_cached(
                 "SELECT f.path, f.size, f.modified, coalesce(max(i.state <> 'superseded'), 0),
-                     coalesce(max(i.state = 'pending'), 0)
+                     coalesce(max(i.state = 'pending'), 0),
+                     coalesce(max(i.state IN ('unrecognised', 'attention:unusable-name')), 0)
                  FROM feed_files f LEFT JOIN batch_items i ON i.remote = f.remote
                      AND i.size = f.size AND i.modified = f.modified
                      AND i.batch_id IN (SELECT id FROM batches WHERE source_id = ?1)
@@ -162,6 +167,7 @@ impl PageWriter<'_> {
                         revision: Revision { size: r.get(1)?, modified: r.get(2)? },
                         queued: r.get(3)?,
                         waiting: r.get(4)?,
+                        named_badly: r.get(5)?,
                     })
                 })
                 .optional()
@@ -202,7 +208,7 @@ impl PageWriter<'_> {
             && let Some(b) = &before
             && b.revision == entry.revision
             && b.queued
-            && (b.path == path || !b.waiting)
+            && (b.path == path || !(b.waiting || b.named_badly))
         {
             if b.path != path {
                 self.left(b)?;
@@ -210,6 +216,10 @@ impl PageWriter<'_> {
             return self.seen_again(entry);
         }
         self.settle_queue(&entry.remote, ItemState::Superseded)?;
+        if before.as_ref().is_some_and(|b| b.named_badly) {
+            // The new entry is judged by its new name.
+            self.name_replaced(&entry.remote)?;
+        }
         if let Some(b) = &before {
             // Reading the file again, if it is still there, says so.
             self.left(b)?;
@@ -280,6 +290,18 @@ impl PageWriter<'_> {
                  AND batch_id IN (SELECT id FROM batches WHERE source_id = ?1)",
             )
             .and_then(|mut s| s.execute(params![self.source, remote, item_state(state)]))
+            .map(drop)
+            .map_err(failed)
+    }
+
+    fn name_replaced(&self, remote: &str) -> Result<()> {
+        self.db
+            .prepare_cached(
+                "UPDATE batch_items SET state = 'superseded' WHERE remote = ?2
+                 AND state IN ('unrecognised', 'attention:unusable-name')
+                 AND batch_id IN (SELECT id FROM batches WHERE source_id = ?1)",
+            )
+            .and_then(|mut s| s.execute(params![self.source, remote]))
             .map(drop)
             .map_err(failed)
     }
@@ -540,6 +562,7 @@ impl SqliteCatalog {
                     waiting: r.get(11)?,
                     attention: Vec::new(),
                     withheld: Vec::new(),
+                    unrecognised: Vec::new(),
                     motions_missing: Vec::new(),
                     parts_missing: Vec::new(),
                 };
@@ -570,6 +593,15 @@ impl SqliteCatalog {
              AND withheld IS NOT NULL ORDER BY path",
             [source],
             |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        report.unrecognised = self.all(
+            "SELECT f.path FROM feed_files f WHERE f.source_id = ?1 AND f.available
+             AND EXISTS (SELECT 1 FROM batch_items i JOIN batches b ON b.id = i.batch_id
+                 WHERE b.source_id = f.source_id AND i.remote = f.remote
+                 AND i.size = f.size AND i.modified = f.modified AND i.state = 'unrecognised')
+             ORDER BY f.path",
+            [source],
+            |r| r.get(0),
         )?;
         report.motions_missing = self.all(
             "SELECT f.path FROM feed_files f WHERE f.source_id = ?1
