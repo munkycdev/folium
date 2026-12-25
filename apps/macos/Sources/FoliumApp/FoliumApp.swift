@@ -175,6 +175,7 @@ enum Snapshot {
                 print("FOLIUM-SNAPSHOT " + png.base64EncodedString())
             }
         }
-        NSApp.terminate(nil)
+        // An open sheet makes AppKit ignore a request to terminate.
+        exit(0)
     }
 }
