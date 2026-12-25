@@ -1,6 +1,6 @@
 """One command for every local check, on macOS or Linux.
 
-  python3 -B tools/dev.py            format, lint, test, boundaries, guard
+  python3 -B tools/dev.py            format, lint, test, boundaries, guard, scenarios
   python3 -B tools/dev.py --fix      format first, then run the same checks
   --evidence DIR                     keep the guard's results and traces
 """
@@ -23,9 +23,8 @@ def main():
     args = parser.parse_args()
     python = [sys.executable, "-B"]
     built = os.path.join(TREE, "target", "debug")
-    verify = python + ["guard/verify.py", "--controls", os.path.join(built, "folium-control")]
-    if os.path.isdir(os.path.join(TREE, "crates", "folium-headless")):
-        verify += ["--product", os.path.join(built, "folium-headless")]
+    verify = python + ["guard/verify.py", "--controls", os.path.join(built, "folium-control"),
+                       "--product", os.path.join(built, "folium-headless")]
     if args.evidence:
         verify += ["--evidence", os.path.abspath(args.evidence)]
     steps = [
@@ -37,6 +36,8 @@ def main():
         ("contract self-test", python + ["checks/import_contract.py"]),
         ("boundaries", python + ["guard/boundaries.py", "--self-test"]),
         ("guard", verify),
+        ("import scenarios", python + ["scenarios/import_scenarios.py",
+                                       os.path.join(built, "folium-headless")]),
     ]
     failed = []
     for name, command in steps:

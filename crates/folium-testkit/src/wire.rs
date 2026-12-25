@@ -6,43 +6,46 @@
 //! reporting its own behaviour.
 
 use serde_json::{Value, json};
-use std::cell::RefCell;
 use std::io::{self, BufRead, Write};
-use std::rc::Rc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// A request the host refused, with the host's error code.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refused(pub String);
 
 struct Pipes {
-    input: Box<dyn BufRead>,
-    output: Box<dyn Write>,
+    input: Box<dyn BufRead + Send>,
+    output: Box<dyn Write + Send>,
 }
 
 /// A connection to the trusted host. Clones share one connection.
 #[derive(Clone)]
-pub struct Wire(Rc<RefCell<Pipes>>);
+pub struct Wire(Arc<Mutex<Pipes>>);
 
 impl Wire {
     /// Connects over this process's standard input and output.
     pub fn stdio() -> Self {
-        Self::new(io::stdin().lock(), io::stdout().lock())
+        Self::new(io::BufReader::new(io::stdin()), io::stdout())
     }
 
     /// Connects over arbitrary streams.
-    pub fn new(input: impl BufRead + 'static, output: impl Write + 'static) -> Self {
-        Self(Rc::new(RefCell::new(Pipes { input: Box::new(input), output: Box::new(output) })))
+    pub fn new(input: impl BufRead + Send + 'static, output: impl Write + Send + 'static) -> Self {
+        Self(Arc::new(Mutex::new(Pipes { input: Box::new(input), output: Box::new(output) })))
+    }
+
+    fn pipes(&self) -> MutexGuard<'_, Pipes> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn send(&self, message: &Value) -> io::Result<()> {
-        let mut pipes = self.0.borrow_mut();
+        let mut pipes = self.pipes();
         writeln!(pipes.output, "{message}")?;
         pipes.output.flush()
     }
 
     fn receive(&self) -> io::Result<Option<Value>> {
         let mut line = String::new();
-        if self.0.borrow_mut().input.read_line(&mut line)? == 0 {
+        if self.pipes().input.read_line(&mut line)? == 0 {
             return Ok(None);
         }
         serde_json::from_str(&line).map(Some).map_err(io::Error::from)

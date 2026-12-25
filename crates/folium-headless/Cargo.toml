@@ -1,0 +1,18 @@
+[package]
+name = "folium-headless"
+description = "Runs the real engine for the guard, with every effect sent to the trusted host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+folium-catalog.workspace = true
+folium-domain.workspace = true
+folium-engine.workspace = true
+folium-testkit.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

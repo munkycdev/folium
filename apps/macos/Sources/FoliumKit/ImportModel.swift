@@ -1,0 +1,198 @@
+import FoliumBindings
+import Foundation
+import Observation
+
+/// What the import screen should show. Derived from the engine, never stored.
+public enum ImportPhase: Equatable, Sendable {
+    /// No card is connected and nothing is outstanding.
+    case noCard
+    /// The card left before its import finished.
+    case needsCard(files: Int)
+    /// A card is waiting for a decision.
+    case asking
+    /// The photographer chose Not now, or stopped an import.
+    case leftAlone
+    /// Files are moving.
+    case importing
+    /// Approved work is waiting for something.
+    case waiting(Waiting)
+    /// The last import ended with every file verified.
+    case finished
+    /// The last import ended with files that need the photographer.
+    case problems
+}
+
+/// Drives one import screen. Every action is an engine command, so buttons,
+/// menus and shortcuts cannot do anything a headless run cannot.
+@MainActor
+@Observable
+public final class ImportModel {
+    public private(set) var card: CardState?
+    public private(set) var lastImport: ImportSummary?
+    public private(set) var waiting = Waiting.nothing
+    public private(set) var isWorking = false
+    public private(set) var message: String?
+    public private(set) var picker: [PickerItem]?
+    public var selection: Set<String> = []
+
+    /// The engine, for the simulation controls and for tests.
+    public let folium: Folium
+    private let pace: UInt32
+    private var workAgain = false
+
+    public init(folium: Folium, paceMilliseconds: UInt32 = 0) {
+        self.folium = folium
+        pace = paceMilliseconds
+        refresh()
+    }
+
+    public var phase: ImportPhase {
+        guard let card else {
+            let left = lastImport.map { Int($0.pending + $0.unverified) } ?? 0
+            return left > 0 ? .needsCard(files: left) : .noCard
+        }
+        if card.standing == .approved {
+            return isWorking || waiting == .nothing ? .importing : .waiting(waiting)
+        }
+        if card.standing == .asking { return .asking }
+        guard let last = card.summary, card.resumable == 0 else { return .leftAlone }
+        if last.complete { return .finished }
+        // Every file is written, and the archive left before the last was checked.
+        if last.problems.isEmpty { return .waiting(waiting == .nothing ? .archive : waiting) }
+        return .problems
+    }
+
+    /// Whether a card is connected with no import in progress.
+    public var canDecide: Bool {
+        card.map { $0.standing != .approved } ?? false
+    }
+
+    // MARK: Decisions
+
+    public func importNew() {
+        decide { try folium.importNew(mount: $0) }
+    }
+
+    public func importSelected() {
+        let names = (picker ?? []).map(\.name).filter(selection.contains)
+        guard !names.isEmpty else { return }
+        decide { try folium.importSelected(mount: $0, names: names) }
+        picker = nil
+    }
+
+    public func resumeImport() {
+        decide { try folium.resumeImport(mount: $0) }
+    }
+
+    /// Not now, Escape, closing the prompt, and Stop.
+    public func leaveAlone() {
+        picker = nil
+        decide { try folium.leaveAlone(mount: $0) }
+    }
+
+    /// Tries failed files again. The files already on the archive stay there.
+    public func tryAgain() {
+        decide {
+            _ = try folium.retry(mount: $0)
+            try folium.resumeImport(mount: $0)
+        }
+    }
+
+    public func chooseItems() {
+        selection = []
+        attempt { picker = try card.map { try folium.openPicker(mount: $0.mount) } }
+    }
+
+    public func cancelPicker() {
+        picker = nil
+        if let card { folium.closePicker(mount: card.mount) }
+    }
+
+    /// Files that share a name with a selected file and are not selected, such
+    /// as the JPEG beside a RAW. Shown, never added without a click.
+    public var missingCompanions: [String] {
+        let stem = { (name: String) in (name as NSString).deletingPathExtension.uppercased() }
+        let chosen = Set(selection.map(stem))
+        return (picker ?? []).map(\.name).filter { chosen.contains(stem($0)) && !selection.contains($0) }
+    }
+
+    public func addCompanions() {
+        selection.formUnion(missingCompanions)
+    }
+
+    private func decide(_ command: (String) throws -> Void) {
+        guard let mount = card?.mount else { return }
+        attempt { try command(mount) }
+        startWork()
+    }
+
+    private func attempt(_ command: () throws -> Void) {
+        do {
+            try command()
+            message = nil
+        } catch {
+            message = error.localizedDescription
+        }
+        refresh()
+    }
+
+    // MARK: Work
+
+    /// Reads what the engine knows. Cheap enough to call while work runs.
+    public func refresh() {
+        do {
+            card = try folium.cards().first
+            lastImport = try folium.lastImport()
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    /// Lets the engine work away from the main thread until it is idle.
+    public func startWork() {
+        guard !isWorking else {
+            workAgain = true
+            return
+        }
+        isWorking = true
+        Task { await work() }
+    }
+
+    private func work() async {
+        repeat {
+            workAgain = false
+            let (folium, pace) = (folium, pace)
+            let result = await Task.detached { Result { try folium.work(paceMs: pace) } }.value
+            switch result {
+            case .success(let idle): waiting = idle
+            case .failure(let error): message = error.localizedDescription
+            }
+        } while workAgain
+        isWorking = false
+        refresh()
+    }
+
+    /// Waits for the current work to end.
+    public func settle() async {
+        while isWorking { try? await Task.sleep(for: .milliseconds(2)) }
+    }
+
+    // MARK: Synthetic hardware
+
+    public func simulateCardInserted() {
+        attempt { _ = try folium.simulateCardInserted() }
+        startWork()
+    }
+
+    public func simulateCardRemoved() {
+        guard let mount = card?.mount else { return }
+        picker = nil
+        attempt { try folium.simulateCardRemoved(mount: mount) }
+    }
+
+    public func simulateArchive(_ volume: String?) {
+        folium.simulateArchive(volume: volume)
+        refresh()
+        startWork()
+    }
+}
