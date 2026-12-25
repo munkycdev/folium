@@ -86,9 +86,13 @@ def ask(screen, steps):
             said = "FOLIUM-PROBLEM the app did not finish within 90 seconds"
     tagged = [line.split(" ", 1) for line in said.splitlines()
               if line.startswith("FOLIUM-") and " " in line]
+    problems = [text for tag, text in tagged if tag == "FOLIUM-PROBLEM"]
+    if not any(tag == "FOLIUM-DONE" for tag, _ in tagged) and not problems:
+        # What it said last can be cut off.
+        problems.append("the app stopped before it had finished")
+        tagged = tagged[:-1]
     reports = [json.loads(text) for tag, text in tagged if tag == "FOLIUM-REPORT"]
     pictures = [base64.b64decode(text) for tag, text in tagged if tag == "FOLIUM-SNAPSHOT"]
-    problems = [text for tag, text in tagged if tag == "FOLIUM-PROBLEM"]
     if not reports:
         problems.append("the app did not report")
     if is_front and not all(report["front"] for report in reports):
@@ -155,8 +159,11 @@ def miscoloured(spec, picture):
         yield "the picture is cut off at %d of %d" % (height / scale, spec["window"][1])
         return
     for name, (x, y, wanted) in spec["colours"].items():
-        found = colour(int(x * scale), int(y * scale))
-        if any(abs(a - int(wanted[i:i + 2], 16)) > SHADE for a, i in zip(found, (1, 3, 5))):
+        # A screen with one pixel for each point can draw a thin line one row further.
+        rows = (0, 1, -1) if name == "rule" and scale < 2 else (0,)
+        drawn = [colour(int(x * scale), int(y * scale) + row) for row in rows]
+        found = drawn[0]
+        if all(any(abs(a - int(wanted[i:i + 2], 16)) > SHADE for a, i in zip(one, (1, 3, 5))) for one in drawn):
             yield "%s is #%02X%02X%02X, not %s" % ((name,) + found + (wanted,))
 
 
@@ -233,6 +240,14 @@ def judge(path, only):
         spec = json.load(f)
     name = os.path.splitext(os.path.basename(path))[0]
     results = {}
+
+    def tell(title, problems):
+        results[title] = problems
+        said = "pass" if not problems else "NOT VERIFIED" if undone(problems) else "FAIL"
+        print("  %-28s %s" % (name + "/" + title, said), flush=True)
+        for problem in problems:
+            print("      " + problem, flush=True)
+
     if only is None or {"places", "colours"} & set(only):
         reports, pictures, problems = ask(spec["screen"], [["report"], ["picture"]])
         keep(name, pictures)
@@ -240,17 +255,11 @@ def judge(path, only):
         window = report.get("window")
         if window != spec["window"]:
             problems.append("the window is %s, not %s" % (window, spec["window"]))
-        results["places"] = problems + list(misplaced(spec, report))
-        results["colours"] = (list(miscoloured(spec, pictures[0])) if pictures
-                              else ["nothing was drawn"])
+        tell("places", problems + list(misplaced(spec, report)))
+        tell("colours", list(miscoloured(spec, pictures[0])) if pictures else ["nothing was drawn"])
     for check in spec["checks"]:
         if only is None or check["id"] in only:
-            results[check["id"]] = behaviour(name, spec, check)
-    for title, problems in results.items():
-        said = "pass" if not problems else "NOT VERIFIED" if undone(problems) else "FAIL"
-        print("  %-28s %s" % (name + "/" + title, said), flush=True)
-        for problem in problems:
-            print("      " + problem)
+            tell(check["id"], behaviour(name, spec, check))
     return results
 
 
