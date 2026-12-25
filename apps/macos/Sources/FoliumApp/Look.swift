@@ -33,6 +33,14 @@ enum Palette {
     /// The current place on the timeline.
     static let glow = Color(0xFFB377)
     static let line = Color.white.opacity(0.09)
+    /// The space around the photos while nothing else is on the screen.
+    static let focus = Color(0x101210)
+    /// What lies over the window: a question, and a large picture.
+    static let dialog = Color(0x232925)
+    static let viewer = Color(0x171917)
+    /// The ground of a picture that does not fill its place.
+    static let behind = Color(0x202020)
+    static let well = Color(0x161B18)
 }
 
 extension Color {
@@ -150,16 +158,23 @@ struct Headline: View {
 /// The buttons of the app: one of them may be the main one.
 struct FoliumButtonStyle: ButtonStyle {
     var isPrimary = false
+    var size: CGFloat = 13
+    /// Whether it takes all the width there is.
+    var isWide = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.ui(13, .medium))
-            .foregroundStyle(isPrimary ? Palette.ink : Palette.calm)
+            .font(.ui(size, .semibold))
+            .lineLimit(1)
+            .foregroundStyle(isPrimary ? Palette.ink : Palette.ivory)
             .padding(.horizontal, 14)
-            .frame(minHeight: 33)
-            .background(isPrimary ? Palette.sage : Palette.button, in: .rect(cornerRadius: 6))
-            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.1)) }
+            .frame(maxWidth: isWide ? .infinity : nil, minHeight: 34)
+            .background(isPrimary ? Palette.sage : Color(0x2B302D), in: .rect(cornerRadius: 6))
+            .overlay {
+                RoundedRectangle(cornerRadius: 6).strokeBorder(isPrimary ? Color(0xA1C3AB) : .white.opacity(0.098))
+            }
+            .contentShape(.rect)
             .opacity(!isEnabled ? 0.45 : configuration.isPressed ? 0.75 : 1)
     }
 }
@@ -167,6 +182,49 @@ struct FoliumButtonStyle: ButtonStyle {
 extension ButtonStyle where Self == FoliumButtonStyle {
     static var folium: FoliumButtonStyle { FoliumButtonStyle() }
     static var foliumPrimary: FoliumButtonStyle { FoliumButtonStyle(isPrimary: true) }
+}
+
+/// A sign and what it says, for a button.
+struct Signed: View {
+    let title: String
+    let sign: Glyph
+
+    init(_ title: String, _ sign: Glyph) { (self.title, self.sign) = (title, sign) }
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Icon(sign)
+            Text(title)
+        }
+    }
+}
+
+/// A button without a box: a sign and quiet words.
+struct QuietButton: View {
+    let title: String
+    let sign: Glyph
+    var isOn = false
+    let action: () -> Void
+
+    init(_ title: String, _ sign: Glyph, isOn: Bool = false, action: @escaping () -> Void) {
+        (self.title, self.sign, self.isOn, self.action) = (title, sign, isOn, action)
+    }
+
+    var body: some View {
+        Button(action: action) {
+            Signed(title, sign)
+                .font(.ui(13, .medium))
+                .foregroundStyle(isOn ? Color(0xC0DDC6) : Palette.quiet)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 10)
+                .frame(height: 34)
+                .background(isOn ? Palette.tint : .clear, in: .rect(cornerRadius: 6))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
 }
 
 /// A picture that fills its frame, or a sign that there is none yet.

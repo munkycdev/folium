@@ -196,6 +196,8 @@ fn the_sidebar_counts_photos_and_not_files() {
 
     let gathered = Filter { gathered: true, ..Filter::default() };
     assert_eq!(found(&catalog, &gathered), [clip]);
+    assert_eq!(catalog.count_files(&gathered).unwrap(), 1);
+    assert_eq!(catalog.count_files(&Filter::default()).unwrap(), 3, "a pair has two");
     let only = Filter { only_on: Some(archive()), ..Filter::default() };
     assert_eq!(found(&catalog, &only), [clip], "the RAW is in the cloud as well");
 

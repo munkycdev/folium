@@ -77,7 +77,8 @@ public final class LibraryModel {
     private var starts: [Int] = []
     private var pages: [Int: [GridPhoto]] = [:]
     private var visible: Range<Int> = 0..<0
-    private var revision: UInt64?
+    /// The state of the catalog that is shown.
+    public private(set) var revision: UInt64?
     private var generation = 0
 
     /// `shrink` turns an encoded image into a small JPEG, away from the main thread.
@@ -142,6 +143,12 @@ public final class LibraryModel {
     /// Keeps the first photo at the top while the space around the photos changes. At the
     /// start there is nothing to keep, and the page stays at its own top.
     func keepPlace() { if position > 0 { go(to: position) } }
+
+    /// The files of all photos that are shown. It is counted only when somebody asks.
+    public func countFiles() async -> Int? {
+        let (folium, filter) = (folium, view.filter)
+        return await Task.detached { (try? folium.libraryFileCount(filter: filter)).map(Int.init) }.value
+    }
 
     /// Reads the library again if anything in it has changed.
     public func refresh() async {

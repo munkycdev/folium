@@ -24,6 +24,8 @@ public enum Glyph: String, CaseIterable, Sendable {
     case people = "M3 21v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2M9 3a4 4 0 1 1 0 8 4 4 0 1 1 0-8M16 4a4 4 0 0 1 0 7M17 14q5 1 5 6"
     case lightbox = "M3 5h18v14H3zM7 9h10v6H7z"
     case help = "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM9 9a3 3 0 1 1 4 3l-1 1v1M12 17v.3"
+    case moon = "M20 15A9 9 0 0 1 9 3a9.1 9.1 0 1 0 11 12z"
+    case album = "M4 6h16v15H4zM7 3h10M4 17l5-5 4 4 3-3 4 4"
     case bookmark = "M6 3h12v18l-6-4-6 4z"
     case photo = "M3 4h18v16H3zM3 17l6-6 4 4 3-3 5 5M16 7a1 1 0 1 0 0 2 1 1 0 0 0 0-2"
     case flag = "M5 22V4c5-6 9 5 15 0v11c-6 5-10-6-15 0"

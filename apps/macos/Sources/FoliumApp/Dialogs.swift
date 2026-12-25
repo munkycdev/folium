@@ -1,145 +1,464 @@
 import FoliumKit
 import SwiftUI
 
+/// What the window asks for in a dialog.
+enum Asking: Equatable {
+    case album(AlbumTab)
+    case albumName(Int64)
+    /// New keywords for all selected photos.
+    case keywords
+    /// The keywords of the shown photo.
+    case editKeywords
+    case sources
+    case help
+}
+
+enum AlbumTab: String, CaseIterable, Identifiable {
+    case existing = "Existing", new = "New album", smart = "Smart album"
+    var id: Self { self }
+}
+
+/// The top of a dialog.
+struct DialogHead: View {
+    let eyebrow: String
+    let title: String
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            SectionTitle(eyebrow).lineLimit(1).frame(height: 14.7)
+            Text(title).font(.display(27)).kerning(-0.68).lineLimit(1).frame(height: 32.9)
+                .accessibilityAddTraits(.isHeader)
+                .part("dialog-title")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .trailing) {
+            IconButton(name: "Close", sign: .close, size: 20, action: close).part("dialog-close")
+        }
+    }
+}
+
 /// The small questions of the window.
 struct Dialog: View {
-    let asking: Asking
+    @Binding var asking: Asking?
     let models: Models
-    @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
+
+    var body: some View {
+        if let asking {
+            Layer {
+                VStack(alignment: .leading, spacing: 0) {
+                    switch asking {
+                    case .album(let tab): AlbumDialog(models: models, tab: tab, close: close)
+                    case .albumName(let id): RenameDialog(models: models, album: id, close: close)
+                    case .keywords: KeywordsDialog(models: models, close: close)
+                    case .editKeywords: EditKeywordsDialog(models: models, close: close)
+                    case .sources: SourcesDialog(models: models, close: close)
+                    case .help: Guide(close: close)
+                    }
+                }
+                .font(.ui(14))
+                .padding(25)
+                .frame(width: asking == .help ? 820 : 500)
+                .box(Palette.dialog)
+                .part("dialog")
+                .accessibilityElement(children: .contain)
+            }
+        }
+    }
+
+    private func close() { asking = nil }
+}
+
+/// A line of text in a dialog. It has the focus from the start.
+private struct Field: View {
+    let name: String
+    let prompt: String
+    @Binding var text: String
+    var part = "dialog-field"
+    let done: () -> Void
     @FocusState private var isTyping: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(name).frame(height: 19.6)
+            TextField(name, text: $text, prompt: Text(verbatim: ""))
+                .textFieldStyle(.plain)
+                .hint(prompt, isShown: text.isEmpty, Color(0x8A968D), 14)
+                .focused($isTyping)
+                .onSubmit(done)
+                .padding(.horizontal, 13)
+                .frame(height: 41.6)
+                .background(Color(0x151A17), in: .rect(cornerRadius: 6))
+                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.133)) }
+                .overlay {
+                    if isTyping { RoundedRectangle(cornerRadius: 9).stroke(Palette.copper, lineWidth: 2).padding(-3) }
+                }
+                .part(part)
+        }
+        .task { isTyping = true }
+    }
+}
+
+/// A sentence of a dialog.
+private struct Words: View {
+    let text: String
+    var size: CGFloat = 14
+    init(_ text: String, size: CGFloat = 14) { (self.text, self.size) = (text, size) }
+
+    var body: some View {
+        Text(text).font(.ui(size)).foregroundStyle(Palette.quiet).lineSpacing(size * 0.35)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Small pictures of the selected photos.
+private struct Covers: View {
+    let library: LibraryModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(library.firstSelected(6), id: \.self) { capture in
+                Picture(data: library.thumbnails[capture] ?? (try? library.folium.thumbnail(capture: capture)).flatMap { $0 })
+                    .frame(width: 62, height: 44)
+                    .clipShape(.rect(cornerRadius: 4))
+            }
+        }
+    }
+}
+
+/// The one thing a dialog is for, at its foot.
+private struct Finish: View {
+    let title: String
+    let sign: Glyph
+    var isReady = true
+    let action: () -> Void
+
+    var body: some View {
+        HStack {
+            Spacer()
+            Button(action: action) { Signed(title, sign) }
+                .buttonStyle(.foliumPrimary)
+                .disabled(!isReady)
+                .part("dialog-done")
+        }
+    }
+}
+
+// MARK: Keywords
+
+private struct KeywordsDialog: View {
+    let models: Models
+    let close: () -> Void
+    @State private var text = ""
 
     private var library: LibraryModel { models.library }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(title).font(.display(22)).accessibilityAddTraits(.isHeader)
-            switch asking {
-            case .help: help
-            case .sources: sources
-            default: field
-            }
-        }
-        .padding(24)
-        .frame(width: 400)
-        .background(Palette.inspector)
-        .foregroundStyle(Palette.ivory)
-        .font(.ui(13))
-        .tint(Palette.sage)
-    }
-
-    private var title: String {
-        switch asking {
-        case .newAlbum: "New album"
-        case .albumName: "Rename album"
-        case .keyword: "Add a keyword"
-        case .sources: "Add a source"
-        case .help: "Guide and shortcuts"
-        }
-    }
-
-    // MARK: Names
-
-    private var field: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            TextField(prompt, text: $text)
-                .textFieldStyle(.plain)
-                .padding(10)
-                .background(Palette.sunken, in: .rect(cornerRadius: 6))
-                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.12)) }
-                .focused($isTyping)
-                .onSubmit(save)
-            if case .keyword = asking, !known.isEmpty {
-                Flow {
-                    ForEach(known, id: \.self) { word in
-                        Button(word) { text = word; save() }.buttonStyle(.folium)
-                    }
+        DialogHead(eyebrow: counted(library.selected.count, "selected item"), title: "Add keywords", close: close)
+        Covers(library: library).padding(.top, 15)
+        Field(name: "Keywords, separated by commas", prompt: "Coast, landscape, family", text: $text, done: save)
+            .padding(.top, 16)
+        Flow {
+            ForEach(suggestions, id: \.self) { word in
+                Button { add(word) } label: {
+                    Signed(word, .plus)
+                        .font(.ui(12))
+                        .foregroundStyle(Color(0xC5DFCA))
+                        .padding(.leading, 14)
+                        .padding(.trailing, 8)
+                        .frame(height: 24.8)
+                        .background(Palette.chip, in: .rect(cornerRadius: 5))
+                        .contentShape(.rect)
                 }
-            }
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }.buttonStyle(.folium).keyboardShortcut(.cancelAction)
-                Button("Save", action: save).buttonStyle(.foliumPrimary).disabled(trimmed.isEmpty)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Add “\(word)”")
             }
         }
-        .onAppear {
-            switch asking {
-            case .albumName(let album): text = album.name
-            default: break
-            }
-            isTyping = true
-        }
+        .padding(.top, 16)
+        .part("dialog-suggestions")
+        Words("Keywords are stored in the catalog. Source files stay untouched.", size: 12).padding(.top, 11)
+        Finish(title: "Apply keywords", sign: .check, isReady: !words.isEmpty, action: save).padding(.top, 20)
     }
 
-    private var prompt: String { if case .keyword = asking { "Keyword" } else { "Name" } }
-    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var words: [String] { LibraryModel.keywords(in: text) }
 
-    /// Keywords that other photos have.
-    private var known: [String] {
-        let here = Set(library.details?.keywords ?? [])
-        return models.albums.choices.keywords.filter {
-            !here.contains($0) && (trimmed.isEmpty || $0.localizedStandardContains(trimmed))
-        }.prefix(8).map { $0 }
+    /// Those in use, and a few to start with.
+    private var suggestions: [String] {
+        let here = Set(((library.sum?.keywords ?? library.details?.keywords ?? []) + words).map { $0.lowercased() })
+        var some: [String] = []
+        for word in models.albums.choices.keywords + ["Landscape", "Family", "Travel", "Portfolio"]
+        where !here.contains(word.lowercased()) && !some.contains(where: { $0.lowercased() == word.lowercased() }) {
+            some.append(word)
+        }
+        return Array(some.prefix(4))
+    }
+
+    private func add(_ word: String) { text = (words + [word]).joined(separator: ", ") }
+
+    private func save() {
+        guard !words.isEmpty else { return }
+        let words = words
+        Task { await library.addKeywords(words) }
+        close()
+    }
+}
+
+private struct EditKeywordsDialog: View {
+    let models: Models
+    let close: () -> Void
+    @State private var text = ""
+
+    var body: some View {
+        DialogHead(eyebrow: models.library.details?.files.first?.name ?? "", title: "Edit keywords", close: close)
+        Words("Separate keywords with commas. Only this catalog record will change.").padding(.top, 11)
+        Field(name: "Keywords", prompt: "", text: $text, done: save).padding(.top, 15)
+            .onAppear { text = (models.library.details?.keywords ?? []).joined(separator: ", ") }
+        Finish(title: "Save keywords", sign: .check, action: save).padding(.top, 36)
     }
 
     private func save() {
-        let name = trimmed
-        guard !name.isEmpty else { return }
-        Task {
-            switch asking {
-            case .newAlbum(let photos):
-                if let id = await models.albums.createAlbum(name, with: photos), photos.isEmpty {
-                    await models.navigator.show(.album(id))
+        let words = LibraryModel.keywords(in: text)
+        Task { await models.library.replaceKeywords(with: words) }
+        close()
+    }
+}
+
+// MARK: Albums
+
+private struct AlbumDialog: View {
+    let models: Models
+    @State var tab: AlbumTab
+    let close: () -> Void
+    @State private var name = ""
+
+    private var library: LibraryModel { models.library }
+    private var albums: AlbumsModel { models.albums }
+    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        DialogHead(eyebrow: "Private library", title: tab == .existing ? "Add to album" : "Save an album", close: close)
+        HStack(spacing: 0) {
+            ForEach(AlbumTab.allCases) { tab in
+                let isOn = tab == self.tab
+                Button { self.tab = tab } label: {
+                    Text(tab.rawValue)
+                        .font(.ui(12, .medium))
+                        .foregroundStyle(isOn ? Palette.ivory : Palette.quiet)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 28)
+                        .background(isOn ? Color(0x393F3A) : .clear, in: .rect(cornerRadius: 5))
+                        .contentShape(.rect)
                 }
-            case .albumName(let album): await models.albums.changeName(of: album, to: name)
-            case .keyword: await library.setKeyword(name)
-            case .sources, .help: break
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+                .part("album-tab-\(tab)")
             }
         }
-        dismiss()
+        .padding(3)
+        .background(Color(0x111512), in: .rect(cornerRadius: 8))
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.063)) }
+        .padding(.top, 18)
+        switch tab {
+        case .existing: existing
+        case .new: new
+        case .smart: smart
+        }
     }
 
-    // MARK: Sources
+    private var several: String { counted(library.selected.count, "selected item") }
 
-    private var sources: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("OneDrive, Apple Photos and Google Photos are not connected in this build. Folium will only ever read from a source, and each one waits for your permission.")
-                .foregroundStyle(Palette.quiet)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button("See the coverage") { models.navigator.open(.archive); dismiss() }.buttonStyle(.folium)
+    @ViewBuilder private var existing: some View {
+        let some = albums.albums.filter { !$0.smart }
+        if library.selected.isEmpty {
+            Words("Select photos first. Then choose the album they belong to.").padding(.top, 11)
+        } else if some.isEmpty {
+            Words("There is no handpicked album yet. Make one under New album.").padding(.top, 11)
+        } else {
+            Words("Add \(several) to a handpicked album.").padding(.top, 11).padding(.bottom, 15)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(some, id: \.id) { album in row(album).part("choose-\(album.name)") }
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(CGFloat(some.count) * 54, 324))
+        }
+    }
+
+    private func row(_ album: AlbumInfo) -> some View {
+        Button {
+            let photos = library.selected.sorted()
+            Task { await albums.choose(.include, for: photos, in: album) }
+            close()
+        } label: {
+            HStack(spacing: 10) {
+                Picture(data: albums.albumCovers[album.id]).frame(width: 46, height: 34).clipShape(.rect(cornerRadius: 4))
+                Text(album.name).font(.ui(13)).lineLimit(1)
                 Spacer()
-                Button("Close") { dismiss() }.buttonStyle(.foliumPrimary).keyboardShortcut(.cancelAction)
+                Text((albums.counts[album.id]?.photos ?? 0).formatted()).font(.ui(12)).foregroundStyle(Palette.quiet)
+                Icon(.plus)
             }
+            .padding(10)
+            .contentShape(.rect)
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add to \(album.name)")
     }
 
-    // MARK: Help
+    @ViewBuilder private var new: some View {
+        Words(library.selected.isEmpty ? "The album starts empty. Add photos to it whenever you want."
+            : "Keep \(several) together.").padding(.top, 11)
+        if !library.selected.isEmpty { Covers(library: library).padding(.top, 30) }
+        Field(name: "Name", prompt: "Album name", text: $name, done: create).padding(.top, 16)
+        Finish(title: "Create album", sign: .plus, isReady: !trimmed.isEmpty, action: create).padding(.top, 36)
+    }
 
-    private static let shortcuts = [
-        ("Space", "Look at the photo large"), ("← → ↑ ↓", "Move through the grid"),
-        ("1 to 5, 0", "Rate, or take the rating off"), ("P", "Flag"), ("B", "Lightbox"),
-        ("C", "Compare two photos"), ("F", "Filters"), ("⇧ F", "Focus mode"), ("I", "Inspector"),
-        ("T", "Timeline"), ("Home, End", "First and last photo"), ("⌘ K", "Search"),
-        ("⌘ [ and ⌘ ]", "Back and forward"), ("Esc", "Leave what is open"),
-    ]
-
-    private var help: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Originals stay as they are. Folium never deletes a photo or a video.")
-                .foregroundStyle(Palette.soft)
-            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 7) {
-                ForEach(Self.shortcuts, id: \.0) { key, meaning in
-                    GridRow {
-                        Text(key).font(.ui(12.5, .medium))
-                        Text(meaning).font(.ui(12.5)).foregroundStyle(Palette.quiet)
+    @ViewBuilder private var smart: some View {
+        if let rule = library.view.rule {
+            Words("Save all current filters. New matches join this private album automatically.").padding(.top, 11)
+            VStack(alignment: .leading, spacing: 5) {
+                Text("\(counted(library.total, "match", "matches")) now").font(.ui(14, .bold))
+                Text(models.pinName).font(.ui(12)).foregroundStyle(Palette.quiet)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.well, in: .rect(cornerRadius: 7))
+            .padding(.top, 15)
+            Field(name: "Name", prompt: "Album name", text: $name) { save(rule) }.padding(.top, 15)
+            Finish(title: "Save smart album", sign: .sparkle, isReady: !trimmed.isEmpty) { save(rule) }
+                .overlay(alignment: .leading) {
+                    QuietButton("Change the rule…", .adjust) {
+                        albums.startEditing(rule: rule, name: trimmed)
+                        close()
                     }
                 }
+                .padding(.top, 36)
+        } else {
+            Words("A Smart Album holds everything that passes its rule, and new matches join by themselves. Filter or search the photos first, or write a rule.")
+                .padding(.top, 11)
+            Finish(title: "Write a rule…", sign: .adjust) {
+                albums.startEditing()
+                close()
             }
-            HStack {
-                Spacer()
-                Button("Close") { dismiss() }.buttonStyle(.foliumPrimary).keyboardShortcut(.cancelAction)
+            .padding(.top, 36)
+        }
+    }
+
+    private func create() {
+        guard !trimmed.isEmpty else { return }
+        let (name, photos) = (trimmed, library.selected.sorted())
+        Task {
+            if let id = await albums.createAlbum(name, with: photos), photos.isEmpty {
+                await models.navigator.show(.album(id))
             }
         }
+        close()
+    }
+
+    private func save(_ rule: SmartRule) {
+        guard !trimmed.isEmpty else { return }
+        let name = trimmed
+        Task { await albums.createSmartAlbum(name, rule: rule) }
+        close()
+    }
+}
+
+private struct RenameDialog: View {
+    let models: Models
+    let album: Int64
+    let close: () -> Void
+    @State private var name = ""
+
+    private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        DialogHead(eyebrow: "Private library", title: "Rename album", close: close)
+        Field(name: "Name", prompt: "Album name", text: $name, done: save).padding(.top, 15)
+            .onAppear { name = models.albums.album(album)?.name ?? "" }
+        Finish(title: "Save name", sign: .check, isReady: !trimmed.isEmpty, action: save).padding(.top, 36)
+    }
+
+    private func save() {
+        guard !trimmed.isEmpty, let album = models.albums.album(album) else { return }
+        let name = trimmed
+        Task { await models.albums.changeName(of: album, to: name) }
+        close()
+    }
+}
+
+// MARK: Sources
+
+private struct SourcesDialog: View {
+    let models: Models
+    let close: () -> Void
+
+    var body: some View {
+        DialogHead(eyebrow: "Read-only inventory", title: "Add a source", close: close)
+        Words("This build works with synthetic media only. Folium will only ever read from a source, and each one waits for your permission.")
+            .padding(.top, 11)
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(["Apple Photos", "Google Photos", "OneDrive"], id: \.self) { name in
+                HStack(spacing: 10) {
+                    Icon(Sidebar.sign(for: name), 15).foregroundStyle(Palette.quiet)
+                    Text(name).font(.ui(13, .bold))
+                    Spacer()
+                    Text("Not connected").font(.ui(12)).foregroundStyle(Palette.quiet)
+                }
+                .frame(height: 46)
+                .overlay(alignment: .bottom) { Palette.line.frame(height: 1) }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(.top, 10)
+        Finish(title: "See the coverage", sign: .shield) {
+            models.navigator.open(.archive)
+            close()
+        }
+        .padding(.top, 20)
+    }
+}
+
+// MARK: Guide
+
+private struct Guide: View {
+    let close: () -> Void
+
+    private static let topics = [
+        ("Collect in the Lightbox", "Press B to collect the selected photos. Open the Lightbox with ⇧⌘B, and compare them there or save them as an album. Taking a photo out only changes the Lightbox."),
+        ("Make it yours", "Pin a view to keep it in the sidebar, and fold the sections you do not need. F, I and T show and hide the filters, the inspector and the timeline."),
+        ("Browse by capture date", "Point at the timeline for a preview, or drag it to jump. Brighter and wider groups are busier days."),
+        ("Catalog a shoot", "Click a photo to inspect it. Use ⌘ or ⇧ to select several, and flag, rate or tag them together. Files shows a RAW and its JPEG separately."),
+        ("Save a Smart Album", "Filter the photos, and choose Smart album above them. New matches join by themselves. You can still keep any photo in or out by hand."),
+        ("Look closely", "Space opens Quick Look, L turns the lights out, and C puts two photos side by side. They are previews, so they work without the drive."),
+        ("Check the archive", "Choose Archive status in the sidebar. A file counts as archived only when its copy was read back and matched."),
+        ("Originals stay", "Folium never deletes a photo or a video. Ratings, keywords and albums live in the catalog, and the files are only read."),
+    ]
+    private static let keys = "⌘ [ / ] history   /   B Lightbox   /   ⇧⌘B open Lightbox   /   F filters   /   ⇧F focus   /   G grid style   /   ⌘K search   /   ⌘A all results   /   0–5 rate   /   P flag   /   I inspector   /   T timeline   /   C compare   /   E edit   /   Space preview   /   L lights out   /   ⌘Z take back   /   ← → ↑ ↓ move   /   Esc return"
+
+    var body: some View {
+        DialogHead(eyebrow: "Folium · Your library", title: "A quick tour", close: close)
+        Words("Photos are found through the catalog, so everything here works while the drive is away.").padding(.top, 11)
+        Grid(alignment: .topLeading, horizontalSpacing: 8, verticalSpacing: 8) {
+            ForEach(Array(stride(from: 0, to: Self.topics.count, by: 2)), id: \.self) { row in
+                GridRow {
+                    topic(Self.topics[row])
+                    topic(Self.topics[row + 1])
+                }
+            }
+        }
+        .padding(.top, 15)
+        Words(Self.keys, size: 12).padding(.top, 11)
+    }
+
+    private func topic(_ topic: (title: String, text: String)) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(topic.title).font(.ui(15, .medium)).foregroundStyle(Palette.lit).accessibilityAddTraits(.isHeader)
+            Words(topic.text, size: 12)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Palette.well, in: .rect(cornerRadius: 7))
+        .accessibilityElement(children: .combine)
     }
 }

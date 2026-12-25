@@ -80,6 +80,9 @@ struct Acceptance {
             case "picture": Snapshot.draw(window)
             case "wait": await settle()
             case "click": await click(words[0], words.dropFirst().first)
+            case "double-click":
+                await click(words[0], nil)
+                await click(words[0], nil, count: 2)
             case "key": await press(words[0], words.dropFirst().first)
             case "type": for character in words[0] { await press(String(character), nil) }
             case "drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]))
@@ -107,19 +110,21 @@ struct Acceptance {
         return NSPoint(x: frame.minX + frame.width * x, y: view.bounds.height - (frame.minY + frame.height * y))
     }
 
-    private func mouse(_ kind: NSEvent.EventType, _ place: NSPoint, _ flags: NSEvent.ModifierFlags = []) async {
+    private func mouse(_ kind: NSEvent.EventType, _ place: NSPoint, _ flags: NSEvent.ModifierFlags = [],
+                       count: Int = 1) async {
         let event = NSEvent.mouseEvent(
             with: kind, location: place, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1)
         if let event { NSApp.postEvent(event, atStart: false) }
         try? await Task.sleep(for: .milliseconds(30))
     }
 
-    private func click(_ part: String, _ modifier: String?) async {
+    private func click(_ part: String, _ modifier: String?, count: Int = 1) async {
         guard let place = point(part, 0.5, 0.5) else { return }
-        await mouse(.leftMouseDown, place, flags(modifier))
-        await mouse(.leftMouseUp, place, flags(modifier))
-        try? await Task.sleep(for: .milliseconds(200))
+        await mouse(.leftMouseDown, place, flags(modifier), count: count)
+        await mouse(.leftMouseUp, place, flags(modifier), count: count)
+        // The first of two clicks must not take longer than macOS allows.
+        try? await Task.sleep(for: .milliseconds(count == 1 ? 120 : 300))
     }
 
     private func drag(_ part: String, _ from: (Double, Double), _ to: (Double, Double)) async {
@@ -154,6 +159,7 @@ struct Acceptance {
         switch modifier {
         case "command": .command
         case "shift": .shift
+        case "shift-command": [.shift, .command]
         default: []
         }
     }
@@ -167,12 +173,12 @@ struct Acceptance {
     private static let codes: [Character: UInt16] = [
         "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13,
         "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "]": 30, "o": 31,
-        "u": 32, "[": 33, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46, "0": 29,
+        "u": 32, "[": 33, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46, "0": 29, ",": 43, "/": 44,
     ]
 
     private func press(_ key: String, _ modifier: String?) async {
         let (text, code) = Self.named[key] ?? (key, Self.codes[key.first ?? " "] ?? 0)
-        let typed = modifier == "shift" ? text.uppercased() : text
+        let typed = modifier?.contains("shift") == true ? text.uppercased() : text
         for kind in [NSEvent.EventType.keyDown, .keyUp] {
             let event = NSEvent.keyEvent(
                 with: kind, location: .zero, modifierFlags: flags(modifier),
@@ -211,6 +217,9 @@ struct Acceptance {
             "selected": library.selected.count,
             "first-position": library.position,
             "without-picture": library.visibleCaptures.count { library.thumbnails[$0] == nil },
+            "notice": models.notice?.text ?? "",
+            "focused": navigator.isFocused,
+            "texts": buttons.texts.sorted(),
             "named-buttons": buttons.named,
             "unnamed-buttons": buttons.unnamed.count,
         ]
@@ -240,22 +249,25 @@ struct Acceptance {
         }
     }
 
-    /// Counts the buttons that VoiceOver finds, and lists those without a name.
+    /// Counts the buttons that VoiceOver finds, lists those without a name, and collects what
+    /// everything on the screen says.
     ///
     /// The elements that SwiftUI makes answer the calls of NSAccessibility without
     /// adopting the protocol, so they are asked by the names of the calls.
-    private static func buttons(in window: NSWindow) -> (named: Int, unnamed: [String]) {
+    private static func buttons(in window: NSWindow) -> (named: Int, unnamed: [String], texts: Set<String>) {
         func ask(_ element: NSObject, _ call: String) -> Any? {
             let call = Selector(call)
             return element.responds(to: call) ? element.perform(call)?.takeUnretainedValue() : nil
         }
         wakeAccessibility()
-        var (named, unnamed): (Int, [String]) = (0, [])
+        var (named, unnamed, texts): (Int, [String], Set<String>) = (0, [], [])
         var waiting: [(element: NSObject, path: String)] = window.contentView.map { [($0, "window")] } ?? []
         var kinds: [String: Int] = [:]
         while let (element, path) = waiting.popLast(), kinds.values.reduce(0, +) < 20_000 {
             let label = ask(element, "accessibilityLabel") as? String ?? ""
             let role = ask(element, "accessibilityRole") as? String ?? "none"
+            if !label.isEmpty { texts.insert(label) }
+            if let value = ask(element, "accessibilityValue") as? String, !value.isEmpty { texts.insert(value) }
             kinds["\(type(of: element)) \(role)", default: 0] += 1
             // The parts of a scroll bar are macOS's own.
             guard role != NSAccessibility.Role.scrollBar.rawValue else { continue }
@@ -266,6 +278,6 @@ struct Acceptance {
             if label.isEmpty && title.isEmpty { unnamed.append(path) } else { named += 1 }
         }
         if named == 0 { print("elements: \(kinds)") }
-        return (named, unnamed)
+        return (named, unnamed, texts)
     }
 }

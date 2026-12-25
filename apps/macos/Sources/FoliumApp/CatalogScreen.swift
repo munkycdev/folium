@@ -37,24 +37,17 @@ struct PhotoDesk<Head: View>: View {
             if !navigator.isFocused {
                 if navigator.showsFilters { FilterBar(models: models) }
                 notices
-                if !library.view.filters.isEmpty || !library.search.isEmpty { FilterChips(models: models) }
+                if !library.view.filters.isEmpty || !library.search.isEmpty { FilterChips(models: models, asking: $asking) }
             }
             HStack(alignment: .top, spacing: 0) {
                 PhotoGrid(models: models, asking: $asking) { head }
                 if navigator.hasTimeline { TimelineStrip(library: library) }
             }
-            .padding(.top, navigator.showsFilters ? 10 : 12)
+            .padding(.top, navigator.isFocused ? 0 : navigator.showsFilters ? 10 : 12)
             .frame(maxHeight: .infinity)
-            ActionBar(models: models, asking: $asking)
+            if !navigator.isFocused { ActionBar(models: models, asking: $asking) }
         }
-        .background(Palette.canvas)
-        .overlay {
-            switch navigator.overlay {
-            case .quickLook: QuickLook(models: models)
-            case .compare: CompareView(models: models)
-            case nil: EmptyView()
-            }
-        }
+        .background(navigator.isFocused ? Palette.focus : Palette.canvas)
         .part("main")
     }
 
@@ -116,9 +109,9 @@ struct FilterBar: View {
         } label: {
             HStack(spacing: 6) {
                 Text(name).font(.ui(12, .medium))
-                Icon(.open, 12).foregroundStyle(Palette.quiet)
+                Icon(.open, 12)
             }
-            .foregroundStyle(chosen == nil ? Palette.calm : Palette.soft)
+            .foregroundStyle(chosen == nil ? Color(0xCDD3CD) : Palette.soft)
             .padding(.horizontal, 10)
             .frame(height: 29)
             .background(chosen == nil ? .clear : Palette.chip, in: .rect(cornerRadius: 8))
@@ -138,6 +131,7 @@ struct FilterBar: View {
 /// The filters in effect. Each can be taken off by itself.
 struct FilterChips: View {
     let models: Models
+    @Binding var asking: Asking?
 
     private var library: LibraryModel { models.library }
 
@@ -154,8 +148,8 @@ struct FilterChips: View {
                 Task { await library.narrow { ($0.filters, $0.search) = (GridFilters(), "") } }
             }
             .part("clear-filters")
-            if let rule = library.view.rule {
-                Button { models.albums.startEditing(rule: rule, name: "") } label: {
+            if library.view.rule != nil {
+                Button { asking = .album(.smart) } label: {
                     HStack(spacing: 6) {
                         Icon(.sparkle, 14)
                         Text("Smart album")
@@ -208,31 +202,42 @@ struct SortRow: View {
                 .lineLimit(1)
             aside
             Spacer(minLength: 4)
-            IconButton(name: library.pin == nil ? "Pin this view" : "Unpin this view", sign: .bookmark,
-                       isOn: library.pin != nil, width: 26, height: 26, size: 15) {
-                Task { await library.togglePin(named: models.pinName) }
-            }
-            .background(library.pin == nil ? .clear : Palette.tint, in: .rect(cornerRadius: 6))
-            .part("bookmark")
-            Button { Task { await navigator.toggleTimeline() } } label: {
-                HStack(spacing: 7) {
-                    Icon(.calendar, 14)
-                    Text("Timeline").font(.ui(12, .medium))
-                }
-                .foregroundStyle(navigator.hasTimeline ? Palette.soft : Palette.quiet)
-                .padding(.horizontal, 9)
-                .frame(height: 26)
-                .background(navigator.hasTimeline ? Color(0x97B89C).opacity(0.094) : .clear, in: .rect(cornerRadius: 6))
-                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line) }
-                .contentShape(.rect)
+            Button { Task { await library.togglePin(named: models.pinName) } } label: {
+                Icon(.bookmark, 15)
+                    .foregroundStyle(library.pin == nil ? Palette.quiet : Palette.lit)
+                    .frame(width: 26, height: 26)
+                    .background(library.pin == nil ? .clear : Palette.tint, in: .rect(cornerRadius: 6))
+                    .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .help(navigator.hasTimeline ? "Hide capture timeline" : "Show capture timeline")
-            .accessibilityAddTraits(navigator.hasTimeline ? .isSelected : [])
-            .part("timeline-toggle")
+            .help(library.pin == nil ? "Pin this view" : "Unpin this view")
+            .accessibilityLabel(library.pin == nil ? "Pin this view" : "Unpin this view")
+            .accessibilityAddTraits(library.pin == nil ? [] : .isSelected)
+            .part("bookmark")
+            if library.total > 0 { timeline }
             OrderMenu(library: library)
         }
         .frame(height: 26)
+        .part("sort-row")
+    }
+
+    private var timeline: some View {
+        Button { Task { await navigator.toggleTimeline() } } label: {
+            HStack(spacing: 7) {
+                Icon(.calendar, 14)
+                Text("Timeline").font(.ui(12))
+            }
+            .foregroundStyle(navigator.hasTimeline ? Palette.lit : Palette.quiet)
+            .padding(.horizontal, 9)
+            .frame(height: 26)
+            .background(navigator.hasTimeline ? Color(0x97B89C).opacity(0.094) : .clear, in: .rect(cornerRadius: 6))
+            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line) }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(navigator.hasTimeline ? "Hide capture timeline" : "Show capture timeline")
+        .accessibilityAddTraits(navigator.hasTimeline ? .isSelected : [])
+        .part("timeline-toggle")
     }
 
     /// The way to related photos, or back.
@@ -338,153 +343,176 @@ struct PhotoGrid<Head: View>: View {
     let models: Models
     @Binding var asking: Asking?
     @ViewBuilder let head: Head
-    @State private var position = ScrollPosition(idType: Int.self)
-    @State private var width: CGFloat = 779
-
-    private var isExploring: Bool { navigator.module == .explore }
-    private var gap: CGFloat { isExploring && navigator.layout == .adaptive ? 4 : 10 }
-    private var rowGap: CGFloat { gap == 4 ? 4 : 13 }
+    /// The width of the whole place, with its margins.
+    @State private var space: CGFloat = 805
 
     private var library: LibraryModel { models.library }
     private var navigator: Navigator { models.navigator }
 
+    private var isExploring: Bool { navigator.module == .explore }
+    private var isFocused: Bool { navigator.isFocused }
+    private var gap: CGFloat { navigator.layout == .adaptive ? CGFloat(Arrangement.gap) : 10 }
+    private var margins: (leading: CGFloat, trailing: CGFloat) {
+        (isFocused ? 5 : 18, navigator.hasTimeline ? 8 : isFocused ? 5 : 18)
+    }
+    private var width: CGFloat { max(1, space - margins.leading - margins.trailing) }
+
     private var columns: Int {
-        navigator.layout == .list ? 1 : max(1, Int((width + gap) / (navigator.tileWidth + gap)))
+        navigator.layout == .list ? 1 : max(1, Int((space / (navigator.tileWidth + 43)).rounded()))
+    }
+
+    private var arrangement: Arrangement? {
+        guard navigator.layout == .adaptive else { return nil }
+        return Arrangement(total: library.total, page: LibraryModel.pageSize, width: width,
+                           target: navigator.rowHeight, shapes: library.pageShapes)
     }
 
     var body: some View {
-        if isExploring {
-            // A scroll position holds on to the first photo, and would push the choices
-            // above it off the screen whenever they change.
-            ScrollViewReader { scroller in
-                scroll.onChange(of: library.destination) {
-                    guard let destination = library.destination else { return }
-                    if destination.index == 0 {
-                        scroller.scrollTo("page", anchor: .top)
-                    } else {
-                        scroller.scrollTo(row(of: destination), anchor: destination.onTop ? .top : nil)
-                    }
+        let arrangement = arrangement
+        // A scroll position would hold on to the first photo, and push what stands above
+        // it off the screen whenever that changes.
+        ScrollViewReader { scroller in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 9) {
+                    if !isFocused { top }
+                    if library.total == 0 { empty } else { photos(arrangement) }
                 }
+                .padding(.leading, margins.leading)
+                .padding(.trailing, margins.trailing)
+                .padding(.top, isFocused ? 5 : 0)
+                .padding(.bottom, 14)
+                .id("page")
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { space = $0 }
             }
-        } else {
-            scroll
-                .scrollPosition($position)
-                .onChange(of: library.destination) { follow() }
-                // The first photo keeps its place on the screen otherwise, and hides what stands above it.
-                .onChange(of: navigator.layout) { if library.position == 0 { position.scrollTo(point: .zero) } }
-                // A grid that comes back finds its place again. Explore starts with its page.
-                .onAppear { follow() }
+            .scrollIndicators(navigator.hasTimeline ? .hidden : .automatic)
+            .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.05) { shown in
+                guard let first = shown.min(), let last = shown.max() else { return }
+                let more = arrangement.map { $0.rows.isEmpty ? 1 : $0.rows[$0.row(of: last)].count } ?? 1
+                Task { await library.look(at: first..<last + more) }
+            }
+            .onChange(of: columns, initial: true) { navigator.columns = columns }
+            .onChange(of: arrangement, initial: true) { navigator.arrangement = arrangement }
+            .onChange(of: library.destination) { follow(scroller, arrangement) }
+            // A grid that comes back finds its place again. Explore starts with its page.
+            .onAppear { if !isExploring { follow(scroller, arrangement) } }
+            .accessibilityLabel("Photos")
         }
     }
 
-    private var scroll: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 9) {
-                if isExploring {
-                    head.padding(.bottom, 10)
-                    ResultsTitle(models: models)
-                } else {
-                    SortRow(models: models, asking: $asking)
-                }
-                if library.total == 0 { empty } else { photos }
-            }
-            .padding(.leading, 18)
-            .padding(.trailing, navigator.hasTimeline ? 8 : 18)
-            .padding(.bottom, 14)
-            .id("page")
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 - (navigator.hasTimeline ? 26 : 36) }
-        }
-        .scrollIndicators(navigator.hasTimeline ? .hidden : .automatic)
-        .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.05) { shown in
-            guard let first = shown.min(), let last = shown.max() else { return }
-            let more = navigator.layout == .adaptive ? columns : 1
-            Task { await library.look(at: first..<last + more) }
-        }
-        .onChange(of: columns, initial: true) { navigator.columns = columns }
-        .accessibilityLabel("Photos")
-    }
-
-    private func follow() {
+    private func follow(_ scroller: ScrollViewProxy, _ arrangement: Arrangement?) {
         guard let destination = library.destination else { return }
         if destination.index == 0 {
-            position.scrollTo(point: .zero)
+            scroller.scrollTo("page", anchor: .top)
         } else {
-            position.scrollTo(id: row(of: destination), anchor: destination.onTop ? .top : nil)
+            let row = arrangement.flatMap { $0.rows.isEmpty ? nil : $0.rows[$0.row(of: destination.index)].first }
+            scroller.scrollTo(row ?? destination.index, anchor: destination.onTop ? .top : nil)
         }
     }
 
-    private func row(of destination: LibraryModel.Destination) -> Int {
-        navigator.layout == .adaptive ? destination.index / columns * columns : destination.index
+    @ViewBuilder private var top: some View {
+        if isExploring {
+            head.padding(.bottom, 10)
+            ResultsTitle(models: models)
+        } else {
+            if library.scope == .section(.lightbox) { LightboxBar(models: models, asking: $asking).padding(.bottom, 3) }
+            SortRow(models: models, asking: $asking)
+        }
     }
 
-    @ViewBuilder private var photos: some View {
+    @ViewBuilder private func photos(_ arrangement: Arrangement?) -> some View {
         switch navigator.layout {
         case .uniform:
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: columns),
-                      spacing: rowGap) {
+                      spacing: 13) {
                 ForEach(0..<library.total, id: \.self) { index in
-                    PhotoTile(models: models, index: index)
+                    PhotoTile(models: models, asking: $asking, index: index)
                 }
             }
             .scrollTargetLayout()
         case .adaptive:
             LazyVStack(spacing: gap) {
-                ForEach(Array(stride(from: 0, to: library.total, by: columns)), id: \.self) { row in
-                    justified(row)
-                }
+                ForEach(arrangement?.rows ?? []) { justified($0) }
             }
             .scrollTargetLayout()
         case .list:
             LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
                 Section {
-                    ForEach(0..<library.total, id: \.self) { index in ListRow(models: models, index: index) }
+                    ForEach(0..<library.total, id: \.self) { index in ListRow(models: models, asking: $asking, index: index) }
                 } header: { ListHeader() }
             }
             .scrollTargetLayout()
         }
     }
 
-    /// A row of photos in their own shapes. A picture that has not arrived counts as 3:2.
-    private func justified(_ row: Int) -> some View {
-        let indices = Array(row..<min(row + columns, library.total))
-        let shapes = indices.map { index in library.item(at: index).flatMap { library.shapes[$0.capture] } ?? 1.5 }
-        let sum = shapes.reduce(0, +) + 1.5 * Double(columns - indices.count)
-        let height = max(1, (width - gap * CGFloat(columns - 1)) / sum)
+    /// A row of photos in their own shapes.
+    private func justified(_ row: Arrangement.Row) -> some View {
+        let shapes = library.pageShapes[row.first / LibraryModel.pageSize]
         return HStack(spacing: gap) {
-            ForEach(Array(zip(indices, shapes)), id: \.0) { index, shape in
-                PhotoTile(models: models, index: index, size: CGSize(width: height * shape, height: height))
+            ForEach(row.first..<row.first + row.count, id: \.self) { index in
+                let place = index % LibraryModel.pageSize
+                let shape = shapes.flatMap { place < $0.count ? $0[place] : nil } ?? Arrangement.usual
+                PhotoTile(models: models, asking: $asking, index: index,
+                          size: CGSize(width: row.height * min(max(shape, 0.3), 4), height: row.height))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var empty: some View {
-        ContentUnavailableView {
-            Label(library.isLoading ? "Loading" : title, systemImage: "photo.on.rectangle")
-        } description: {
-            Text(explanation)
+    /// What to do when nothing is here. It says so and leads on.
+    @ViewBuilder private var empty: some View {
+        if library.isLoading {
+            Color.clear.frame(height: 200)
+        } else {
+            VStack(spacing: 0) {
+                Icon(library.scope == .section(.lightbox) && !isNarrowed ? .lightbox : .search, 31)
+                Text(title).font(.display(26)).kerning(-0.65).frame(height: 31.7)
+                    .accessibilityAddTraits(.isHeader)
+                    .part("empty-title")
+                Text(explanation).font(.ui(14)).foregroundStyle(Palette.quiet)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 350)
+                    .padding(.top, 9)
+                HStack(spacing: 6) {
+                    if isNarrowed {
+                        Button("Clear filters") {
+                            Task { await library.narrow { ($0.filters, $0.search) = (GridFilters(), "") } }
+                        }
+                        .part("empty-clear")
+                    }
+                    if library.scope != .section(.all) || isNarrowed {
+                        Button("All photos") { Task { await navigator.show(LibraryView()) } }.part("empty-all")
+                    } else {
+                        Button("Import") { navigator.open(.importing) }
+                        Button("Archive status") { navigator.open(.archive) }
+                    }
+                }
+                .buttonStyle(.folium)
+                .padding(.top, 16)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 56)
         }
-        .frame(maxWidth: .infinity, minHeight: 420)
     }
 
+    private var isNarrowed: Bool { !library.search.isEmpty || !library.view.filters.isEmpty }
+
     private var title: String {
-        if !library.search.isEmpty { return "No name or keyword contains “\(library.search)”" }
-        if !library.view.filters.isEmpty { return "No photo passes these filters" }
+        if isNarrowed { return "No matches here" }
         return switch library.scope {
         case .section(.all): "No photos yet"
         case .section(.notArchived): "Nothing is missing"
-        case .section(.lightbox): "The Lightbox is empty"
+        case .section(.lightbox): "Your Lightbox is empty"
         case .album(_, undecided: true): "Everything could be decided"
         default: "No photos here"
         }
     }
 
     private var explanation: String {
-        if !library.search.isEmpty || !library.view.filters.isEmpty { return "The photos are still there. Clear the filters to see them." }
+        if isNarrowed { return "Try removing a filter or search across all sources." }
         return switch library.scope {
         case .section(.all): "Import a card, or scan an archive drive that already holds photos."
         case .section(.notArchived): "Every file Folium knows about has a verified copy on the archive."
-        case .section(.lightbox): "Press B to collect photos here from anywhere in the library."
+        case .section(.lightbox): "Press B on a photo or video to collect it here."
         case .section(.flagged): "Press P to flag the selected photos."
         case .album(_, undecided: true): "The files say enough for this rule."
         case .album: "A Smart Album fills itself. For any other album, select photos and choose Add to album."
@@ -493,8 +521,47 @@ struct PhotoGrid<Head: View>: View {
     }
 }
 
+/// What the Lightbox holds, and what can be done with all of it.
+struct LightboxBar: View {
+    let models: Models
+    @Binding var asking: Asking?
+
+    private var library: LibraryModel { models.library }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Icon(.lightbox, 20)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("\(counted(Int(library.tally?.lightbox ?? 0), "item")) collected").font(.ui(14, .medium))
+                Text("Private to this catalog · B toggles membership").font(.ui(12)).foregroundStyle(Palette.quiet)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+            if library.total > 0 {
+                Button { withAll { asking = .album(.new) } } label: { Signed("Save as album", .album) }
+                    .part("lightbox-save")
+                Button { withAll { models.navigator.open(.shared) } } label: { Signed("Share…", .share) }
+            }
+        }
+        .buttonStyle(FoliumButtonStyle(size: 12))
+        .padding(.horizontal, 12)
+        .frame(height: 57)
+        .background(Color(0x2C3931), in: .rect(cornerRadius: 9))
+        .part("lightbox-bar")
+        .accessibilityElement(children: .contain)
+    }
+
+    private func withAll(_ run: @escaping () -> Void) {
+        Task {
+            await library.selectAll()
+            run()
+        }
+    }
+}
+
 struct PhotoTile: View {
     let models: Models
+    @Binding var asking: Asking?
     let index: Int
     /// A tile without a footer, for the adaptive grid.
     var size: CGSize?
@@ -525,22 +592,10 @@ struct PhotoTile: View {
         }
         .onHover { isHovered = $0 }
         .part("cell-\(index)")
-        .contextMenu {
-            Button("Quick Look") { library.select(index); models.navigator.toggleQuickLook() }
-            Button("Add to Lightbox") { library.select(index); Task { await library.toggleLightbox() } }
-        }
+        .contextMenu { PhotoMenu(models: models, asking: $asking, index: index) }
     }
 
-    private func click() {
-        let flags = NSApp.currentEvent?.modifierFlags ?? []
-        if flags.contains(.command) {
-            library.toggle(index)
-        } else if flags.contains(.shift) {
-            Task { await library.extend(to: index) }
-        } else {
-            library.select(index)
-        }
-    }
+    private func click() { models.click(index) }
 
     @ViewBuilder private var picture: some View {
         let picture = Picture(data: item.flatMap { library.thumbnails[$0.capture] }, isVideo: item?.hasVideo == true)
@@ -554,12 +609,21 @@ struct PhotoTile: View {
         .overlay(alignment: .topLeading) { if showsMarks || item?.hasVideo == true { badge } }
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 4) {
-                if item?.inLightbox == true { Icon(.lightbox, 14) }
                 if item?.flagged == true { Icon(.flag, isFilled: true) }
             }
             .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
             .padding(8)
             .opacity(showsMarks ? 1 : 0)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if item?.inLightbox == true {
+                Icon(.lightbox, 14)
+                    .foregroundStyle(Color(0xBCDFC4))
+                    .frame(width: 23, height: 22)
+                    .background(Color(0x16231D).opacity(0.93), in: .rect(cornerRadius: 6))
+                    .padding(8)
+                    .part("in-lightbox-\(index)")
+            }
         }
         .foregroundStyle(.white)
         .contentShape(.rect)
@@ -580,24 +644,29 @@ struct PhotoTile: View {
 
     /// Adds the photo to the selection without a key. It shows when it can be useful.
     @ViewBuilder private var check: some View {
-        if isHovered || library.selected.count > 1 && isSelected {
+        if isHovered || library.selected.count > 1 {
             Button { library.toggle(index) } label: {
                 Icon(.check, 14)
                     .opacity(isSelected ? 1 : 0)
-                    .foregroundStyle(isSelected ? Palette.ink : .white)
+                    .foregroundStyle(Color(0x1A1E18))
                     .frame(width: 19, height: 19)
-                    .background(isSelected ? Palette.sage : Color(0x121815).opacity(0.72), in: .rect(cornerRadius: 4))
-                    .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.6)) }
+                    .background(isSelected ? Palette.copper : Color(0x121815).opacity(0.72), in: .rect(cornerRadius: 4))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 4).strokeBorder(isSelected ? Palette.copper : .white.opacity(0.6))
+                    }
+                    .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .padding(6)
+            .part("check-\(index)")
+            .padding(.leading, 8)
+            .padding(.bottom, size == nil ? 6 : 8)
             .accessibilityLabel(isSelected ? "Take out of the selection" : "Add to the selection")
         }
     }
 
     private var footer: some View {
         HStack(spacing: 4) {
-            Text(item?.stem ?? " ").font(.ui(12)).foregroundStyle(Palette.calm).lineLimit(1).truncationMode(.middle)
+            Text(item?.stem ?? " ").font(.ui(12)).foregroundStyle(isSelected ? Color(0xFFE5CE) : Palette.calm).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
             Stars(rating: Int(item?.rating ?? 0)) { stars in
                 library.select(index)
@@ -618,28 +687,94 @@ struct PhotoTile: View {
     }
 }
 
-/// The widths of the list's columns after the name.
+extension Models {
+    /// What a click on a photo does. A second one soon after shows it large.
+    @MainActor func click(_ index: Int) {
+        let event = NSApp.currentEvent
+        let flags = event?.modifierFlags ?? []
+        if flags.contains(.command) {
+            library.toggle(index)
+        } else if flags.contains(.shift) {
+            Task { await library.extend(to: index) }
+        } else {
+            library.select(index)
+            if event?.clickCount == 2 { navigator.toggleQuickLook() }
+        }
+    }
+}
+
+/// What can be done with a photo, or with all selected photos if it is one of them.
+struct PhotoMenu: View {
+    let models: Models
+    @Binding var asking: Asking?
+    let index: Int
+
+    private var library: LibraryModel { models.library }
+    private var navigator: Navigator { models.navigator }
+
+    var body: some View {
+        let item = library.item(at: index)
+        let isOneOfSeveral = library.selected.count > 1 && item.map { library.selected.contains($0.capture) } == true
+        entry("Quick Look", "Space") { library.select(index); navigator.toggleQuickLook() }
+        entry("Compare", "C") { Task { await navigator.toggleCompare() } }
+        entry("Edit photo", "E") { navigator.open(.edit) }
+        Divider()
+        entry((isOneOfSeveral ? library.isInLightbox : item?.inLightbox == true) ? "Remove from Lightbox" : "Add to Lightbox", "B") {
+            Task { await library.toggleLightbox() }
+        }
+        entry("Add to album…") { asking = .album(.existing) }
+        entry((isOneOfSeveral ? library.sum?.flagged == true : item?.flagged == true) ? "Unflag" : "Flag", "P") {
+            Task { await library.toggleFlag() }
+        }
+        entry("Add keywords…") { asking = .keywords }
+        Divider()
+        entry("Show capture day") { models.showDay() }
+        entry("Show on map") { navigator.open(ExplorePage.places) }
+        entry("Inspect files") {
+            navigator.showsInspector = true
+            navigator.tab = .files
+        }
+        entry("Share selection…") { navigator.open(.shared) }
+    }
+
+    /// The keys work without the menu, so it only names them.
+    private func entry(_ name: String, _ key: String? = nil, _ run: @escaping () -> Void) -> some View {
+        Button(key.map { "\(name)  ·  \($0)" } ?? name) {
+            library.include(index)
+            run()
+        }
+    }
+}
+
+/// The widths of the list's columns after the name, for the width of the mockup. Their
+/// text starts 8 points in.
 private let listColumns: [(title: String, width: CGFloat)] =
-    [("Format", 90), ("Captured", 143), ("Rating", 137), ("Source", 117), ("Archive", 94)]
+    [("Format", 101.7), ("Captured", 119.6), ("Rating", 101.9), ("Source", 124.7), ("Archive", 135.8)]
 
 struct ListHeader: View {
     var body: some View {
         HStack(spacing: 0) {
             Text("Name").frame(maxWidth: .infinity, alignment: .leading)
-            ForEach(listColumns, id: \.title) { Text($0.title).frame(width: $0.width, alignment: .leading) }
+            ForEach(listColumns, id: \.title) {
+                Text($0.title).padding(.leading, 8).frame(width: $0.width, alignment: .leading)
+            }
         }
-        .font(.ui(11.5, .semibold))
+        .font(.ui(11, .semibold))
         .foregroundStyle(Palette.quiet)
         .padding(.leading, 8)
-        .frame(height: 40)
+        .frame(height: 36)
+        .overlay(alignment: .bottom) { Palette.line.frame(height: 1) }
         .background(Palette.canvas)
+        .part("list-header")
         .accessibilityHidden(true)
     }
 }
 
 struct ListRow: View {
     let models: Models
+    @Binding var asking: Asking?
     let index: Int
+    @State private var isHovered = false
 
     var body: some View {
         let library = models.library
@@ -649,47 +784,45 @@ struct ListRow: View {
             HStack(spacing: 6) {
                 Picture(data: item.flatMap { library.thumbnails[$0.capture] }, isVideo: item?.hasVideo == true)
                     .frame(width: 52, height: 39)
-                    .clipShape(.rect(cornerRadius: 3))
+                    .clipShape(.rect(cornerRadius: 4))
                 Text(item?.stem ?? " ").lineLimit(1).truncationMode(.middle)
+                if item?.flagged == true { Icon(.flag, 12, isFilled: true) }
             }
+            .padding(.trailing, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            column(0, item?.badge ?? "")
+            column(0, item.map { $0.hasVideo && !$0.hasRaw && !$0.hasImage ? "Video" : $0.badge } ?? "")
+                .part("format-\(index)")
             column(1, item?.captured.map { DateMark(period: String($0.prefix(10)), index: 0, captures: 0, videos: 0).title() } ?? "No date")
             Stars(rating: Int(item?.rating ?? 0)) { stars in
                 library.select(index)
                 Task { await library.rate(stars) }
             }
+            .padding(.leading, 8)
             .frame(width: listColumns[2].width, alignment: .leading)
             column(3, item?.source ?? "")
-            column(4, item?.archived == true ? "Verified" : "Not yet")
-                .foregroundStyle(item?.archived == true ? Palette.sage : Palette.copper)
+            column(4, item?.archived == true ? "Verified" : "Not yet",
+                   item?.archived == true ? Palette.sage : Palette.copper)
         }
-        .font(.ui(12.5))
-        .foregroundStyle(Palette.calm)
+        .font(.ui(12))
+        .foregroundStyle(Palette.ivory)
         .padding(.leading, 8)
-        .frame(height: 51)
-        .background(isSelected ? Palette.copper.opacity(0.2) : .clear)
+        .frame(height: 52)
+        .background(isSelected ? Color(0x3B3229) : .white.opacity(isHovered ? 0.027 : 0))
         .overlay(alignment: .leading) { if isSelected { Palette.copper.frame(width: 3) } }
         .overlay(alignment: .bottom) { Palette.line.frame(height: 1) }
         .contentShape(.rect)
-        .onTapGesture {
-            let flags = NSApp.currentEvent?.modifierFlags ?? []
-            if flags.contains(.command) {
-                library.toggle(index)
-            } else if flags.contains(.shift) {
-                Task { await library.extend(to: index) }
-            } else {
-                library.select(index)
-            }
-        }
+        .onTapGesture { models.click(index) }
+        .onHover { isHovered = $0 }
+        .contextMenu { PhotoMenu(models: models, asking: $asking, index: index) }
         .part("row-\(index)")
         .accessibilityElement(children: .contain)
         .accessibilityLabel(item?.name ?? "Loading")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
-    private func column(_ index: Int, _ text: String) -> some View {
-        Text(text).lineLimit(1).frame(width: listColumns[index].width, alignment: .leading)
+    private func column(_ index: Int, _ text: String, _ colour: Color = Palette.ivory) -> some View {
+        Text(text).foregroundStyle(colour).lineLimit(1).padding(.leading, 8)
+            .frame(width: listColumns[index].width, alignment: .leading)
     }
 }
 
@@ -713,6 +846,8 @@ struct ActionBar: View {
                     .overlay {
                         if count > 0 && count == library.total {
                             Icon(.check, 11)
+                        } else if count > 0 {
+                            Capsule().fill(Palette.quiet).frame(width: 7, height: 1.5)
                         }
                     }
                     .frame(width: 14, height: 14)
@@ -724,23 +859,22 @@ struct ActionBar: View {
             .accessibilityLabel("Select all results")
             .part("select-all")
             Text("\(count.formatted()) selected").font(.ui(12, .medium)).monospacedDigit().frame(minWidth: 60, alignment: .leading)
-            Palette.line.frame(width: 1, height: 16)
-            action("Flag", .flag, "action-flag", 63) {
-                Task { await library.toggleFlag() }
-            }
-            action("Tag", .tag, "action-tag", 60) { asking = .keyword }
-            album
-            action("Lightbox", .lightbox, "action-lightbox", 91) {
-                Task { await library.toggleLightbox() }
+            if count > 0 {
+                Palette.line.frame(width: 1, height: 16)
+                action("Flag", .flag, "action-flag", 63) {
+                    Task { await library.toggleFlag() }
+                }
+                action("Tag", .tag, "action-tag", 60) { asking = .keywords }
+                action("Add to album", .plus, "action-album", 119) { asking = .album(.existing) }
+                action(library.isInLightbox ? "In Lightbox" : "Lightbox", .lightbox, "action-lightbox",
+                       library.isInLightbox ? nil : 91, isOn: library.isInLightbox) {
+                    Task { await library.toggleLightbox() }
+                }
             }
             Spacer(minLength: 8)
-            if let undo = library.undo {
-                Button(undo.title) { Task { await library.undoLast() } }
-                    .buttonStyle(.plain)
-                    .font(.ui(12))
-                    .foregroundStyle(Palette.soft)
-            }
-            if navigator.layout != .list {
+            if navigator.layout == .list {
+                FileCount(library: library)
+            } else {
                 Icon(.uniform, 13).foregroundStyle(Palette.quiet)
                 SizeSlider(value: $navigator.tileWidth)
                 Icon(.uniform, 18).foregroundStyle(Palette.quiet)
@@ -763,41 +897,38 @@ struct ActionBar: View {
         }
     }
 
-    private func label(_ name: String, _ sign: Glyph) -> some View {
-        HStack(spacing: 7) {
-            Icon(sign)
-            Text(name).font(.ui(13))
-        }
-        .foregroundStyle(Palette.quiet)
-        .frame(height: 30)
-        .contentShape(.rect)
-    }
-
-    private func action(_ name: String, _ sign: Glyph, _ part: String, _ width: CGFloat,
+    private func action(_ name: String, _ sign: Glyph, _ part: String, _ width: CGFloat?, isOn: Bool = false,
                         _ run: @escaping () -> Void) -> some View {
-        Button(action: run) { label(name, sign).frame(width: width) }
-            .buttonStyle(.plain)
-            .disabled(library.selected.isEmpty)
-            .opacity(library.selected.isEmpty ? 0.5 : 1)
-            .part(part)
+        Button(action: run) {
+            Signed(name, sign)
+                .font(.ui(13))
+                .foregroundStyle(isOn ? Color(0xC0DDC6) : Palette.quiet)
+                .padding(.horizontal, width == nil ? 10 : 0)
+                .frame(width: width, height: 30)
+                .background(isOn ? Palette.tint : .clear, in: .rect(cornerRadius: 6))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .part(part)
+    }
+}
+
+/// How many files belong to everything in the list.
+struct FileCount: View {
+    let library: LibraryModel
+    @State private var files: Int?
+
+    private struct Question: Equatable {
+        let view: LibraryView
+        let revision: UInt64?
     }
 
-    private var album: some View {
-        Menu {
-            Button("New Album…") { asking = .newAlbum(with: library.selected.sorted()) }
-            Divider()
-            ForEach(models.albums.albums, id: \.id) { album in
-                Button(album.name) {
-                    Task { await models.albums.choose(.include, for: library.selected.sorted(), in: album) }
-                }
-            }
-        } label: { label("Add to album", .plus).frame(width: 119) }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .disabled(library.selected.isEmpty)
-        .opacity(library.selected.isEmpty ? 0.5 : 1)
-        .part("action-album")
+    var body: some View {
+        Text(files.map { counted($0, "file") } ?? " ")
+            .font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit()
+            .part("file-count")
+            .task(id: Question(view: library.view, revision: library.revision)) { files = await library.countFiles() }
     }
 }
 

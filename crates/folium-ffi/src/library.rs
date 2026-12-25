@@ -445,6 +445,12 @@ impl Folium {
         Ok(days.map_err(refused)?.into_iter().map(period).collect())
     }
 
+    /// How many files the photos that match have together.
+    pub fn library_file_count(&self, filter: LibraryFilter) -> Result<u32, FoliumError> {
+        let files = self.engine().catalog().count_files(&filter.into()).map_err(refused)?;
+        Ok(count(files as usize))
+    }
+
     /// Photos from the `skip`-th of a day on, continuing into earlier days.
     pub fn library_page(
         &self,

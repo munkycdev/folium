@@ -70,6 +70,7 @@ struct Sidebar: View {
                 .textFieldStyle(.plain)
                 .font(.ui(12))
                 .hint("Filter sidebar", isShown: wanted.isEmpty, Color(0x95A49A), 12)
+                .disabled(asking != nil)
         }
         .padding(.horizontal, 9)
         .frame(width: 189, height: 30)
@@ -129,9 +130,9 @@ struct Sidebar: View {
             }
             if wanted.isEmpty && library.pins.isEmpty {
                 Button { pinView() } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 7) {
                         Icon(.bookmark, 14)
-                        Text("Pin current view").font(.ui(12.5))
+                        Text("Pin current view").font(.ui(12))
                         Spacer(minLength: 0)
                     }
                     .foregroundStyle(Palette.quiet)
@@ -181,7 +182,7 @@ struct Sidebar: View {
             AlbumNotice(model: albums)
         } accessory: {
             Menu {
-                Button("New Album…") { asking = .newAlbum(with: []) }
+                Button(library.selected.isEmpty ? "New Album…" : "Add to Album…") { asking = .album(library.selected.isEmpty ? .new : .existing) }
                 Button("New Smart Album…") { albums.startEditing() }
             } label: {
                 plus
@@ -207,7 +208,7 @@ struct Sidebar: View {
 
     private var plus: some View {
         Icon(.plus, 17).foregroundStyle(Palette.quiet)
-            .frame(width: 24, height: 22).contentShape(.rect)
+            .frame(width: 32, height: 22).contentShape(.rect)
     }
 
     private func addButton(_ name: String, _ part: String, _ action: @escaping () -> Void) -> some View {
@@ -302,7 +303,7 @@ extension LibraryScope {
         case .source(_, let name): Sidebar.sign(for: name)
         case .archive: .drive
         case .folder: .calendar
-        case .album: .photo
+        case .album: .album
         case .rule: .sparkle
         }
     }
@@ -340,7 +341,7 @@ struct SidebarRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 9) {
+            HStack(spacing: picture == nil ? 9 : 10) {
                 if let picture {
                     Picture(data: picture).frame(width: 24, height: 24).clipShape(.rect(cornerRadius: 4))
                 } else {
@@ -354,7 +355,7 @@ struct SidebarRow: View {
                 if let count {
                     Text(count.formatted())
                         .font(.ui(11.5, isSelected ? .medium : .regular))
-                        .foregroundStyle(isSelected ? Palette.soft : Palette.quiet)
+                        .foregroundStyle(isSelected ? Palette.soft : Color(0x9FADA3))
                         .monospacedDigit()
                 }
                 if let opens {
@@ -394,7 +395,7 @@ private struct PinRow: View {
             IconButton(name: "Unpin \(pin.name)", sign: .close, width: 24, height: 32, size: 13) {
                 Task { await models.library.unpin(pin) }
             }
-            .opacity(isSelected || isHovered ? 1 : 0)
+            .opacity(isHovered ? 1 : 0)
         }
         .onHover { isHovered = $0 }
     }
@@ -406,14 +407,14 @@ private struct AlbumRow: View {
     @Binding var asking: Asking?
 
     var body: some View {
-        SidebarRow(title: album.name, sign: album.smart ? .sparkle : .photo, count: models.albums.counts[album.id]?.photos,
+        SidebarRow(title: album.name, sign: album.smart ? .sparkle : .album, count: models.albums.counts[album.id]?.photos,
                    isSelected: isShown, picture: album.smart ? nil : models.albums.albumCovers[album.id]) {
             Task { await models.navigator.show(.album(album.id)) }
         }
         .part("album-\(album.name)")
         .contextMenu {
             if album.smart { Button("Edit Rule…") { models.albums.startEditing(album) } }
-            Button("Rename…") { asking = .albumName(album) }
+            Button("Rename…") { asking = .albumName(album.id) }
             Button("Put Away") { Task { await models.albums.putAway(album) } }
         }
     }

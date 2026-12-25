@@ -379,6 +379,16 @@ impl SqliteCatalog {
             .map_err(failed)
     }
 
+    /// How many files the matching captures have together.
+    pub fn count_files(&self, filter: &Filter) -> Result<u64> {
+        let conditions = Conditions::new(self, filter, true)?;
+        let sql = format!(
+            "SELECT count(*) FROM captures c JOIN assets f ON f.photo_id = c.id WHERE {}",
+            conditions.sql
+        );
+        Ok(conditions.fetch(self, &sql, |r| r.get(0))?.into_iter().next().unwrap_or_default())
+    }
+
     /// The next captures after a position, newest first, undated last.
     pub fn page(
         &self,

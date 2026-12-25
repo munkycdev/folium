@@ -47,8 +47,10 @@ struct TimelineStrip: View {
         }
         .frame(width: 53)
         .background(Palette.timeline, in: UnevenRoundedRectangle(topLeadingRadius: 9))
+        // A line on the side of the photos only. It follows the round corner.
         .overlay {
-            UnevenRoundedRectangle(topLeadingRadius: 9).strokeBorder(Palette.line).allowsHitTesting(false)
+            UnevenRoundedRectangle(topLeadingRadius: 9).strokeBorder(Palette.line)
+                .padding(.trailing, -2).padding(.bottom, -2).padding(.top, -1).clipped().allowsHitTesting(false)
         }
         .padding(.leading, 1)
         .part("timeline")
@@ -84,7 +86,7 @@ struct TimelineStrip: View {
                             .frame(height: 12)
                             .padding(.bottom, 2)
                         ForEach(0..<timeline.lines(of: mark), id: \.self) { _ in
-                            Rectangle()
+                            Capsule(style: .circular)
                                 .fill(isCurrent ? Color(0xEFA86D) : Color(0x94BB9E))
                                 .opacity(isCurrent ? 1 : 0.16 + 0.82 * share(mark))
                                 .frame(width: 13 + 29 * share(mark), height: 2)

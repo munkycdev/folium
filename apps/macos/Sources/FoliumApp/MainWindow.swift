@@ -18,23 +18,38 @@ struct Models {
         let place = library.scope == .section(.all) && !narrowed.isEmpty ? [] : [library.scope.title ?? title]
         return (place + narrowed).joined(separator: " · ")
     }
-}
 
-/// What the window asks for in a dialog.
-enum Asking: Identifiable {
-    case newAlbum(with: [Int64])
-    case albumName(AlbumInfo)
-    case keyword
-    case sources
-    case help
+    /// The latest of what was done.
+    @MainActor var notice: Notice? { isAboutAlbums ? albums.notice : library.notice }
 
-    var id: String {
-        switch self {
-        case .newAlbum: "new"
-        case .albumName: "name"
-        case .keyword: "keyword"
-        case .sources: "sources"
-        case .help: "help"
+    @MainActor private var isAboutAlbums: Bool {
+        guard let album = albums.notice else { return false }
+        return library.notice.map { $0.at < album.at } ?? true
+    }
+
+    /// Takes back what was done last, to photos or to an album.
+    @MainActor func undoLast() async {
+        if isAboutAlbums && albums.undo != nil { await albums.undoLast() } else { await library.undoLast() }
+    }
+
+    /// Moves the selection, and brings it to the screen.
+    @MainActor func step(_ offset: Int) {
+        Task {
+            guard let index = await library.moveSelection(by: offset) else { return }
+            library.reveal(index)
+        }
+    }
+
+    /// Shows everything from the day of the selected photo, which stays selected.
+    @MainActor func showDay() {
+        guard let captured = library.details?.captured, let photo = library.selection else { return }
+        var view = LibraryView()
+        view.filters.period = String(captured.prefix(10))
+        navigator.close()
+        Task {
+            await navigator.show(view)
+            library.select(capture: photo)
+            if let index = library.selectedIndex { library.reveal(index) }
         }
     }
 }
@@ -49,8 +64,41 @@ struct MainWindow: View {
     private var library: LibraryModel { models.library }
 
     var body: some View {
+        window
+            // What lies over the window has the clicks, the keys and VoiceOver to itself.
+            .blur(radius: isCovered ? 4 : 0)
+            .allowsHitTesting(!isCovered)
+            .accessibilityHidden(isCovered)
+            .overlay { Viewer(models: models) }
+            .overlay { Dialog(asking: $asking, models: models) }
+            .overlay(alignment: .bottom) { Toast(models: models) }
+            .background(Palette.canvas)
+            .foregroundStyle(Palette.ivory)
+            .font(.ui(13))
+            .tint(Palette.sage)
+            .ignoresSafeArea()
+            .background { WindowSetup(isFocused: navigator.isFocused) }
+            .modifier(Keys(models: models, asking: $asking, searching: $searching))
+            .modifier(Upkeep(models: models))
+            .sheet(isPresented: ruleShown) {
+                if let editing = models.albums.editing {
+                    RuleEditor(model: models.albums, last: editing) { id in
+                        Task { await navigator.show(.album(id)) }
+                    }
+                }
+            }
+            .sheet(isPresented: pickerShown) { ItemPicker(model: models.importer) }
+            .onChange(of: models.importer.card?.standing) { _, standing in
+                // A new card has a question for the photographer.
+                if standing == .asking { navigator.open(.importing) }
+            }
+    }
+
+    private var isCovered: Bool { asking != nil || navigator.overlay != nil }
+
+    private var window: some View {
         VStack(spacing: 0) {
-            HeaderBar(models: models, asking: $asking, searching: $searching)
+            if !navigator.isFocused { HeaderBar(models: models, asking: $asking, searching: $searching) }
             HStack(spacing: 0) {
                 if !navigator.isFocused {
                     Rail(navigator: navigator, asking: $asking)
@@ -61,27 +109,25 @@ struct MainWindow: View {
                 module.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(Palette.canvas)
-        .foregroundStyle(Palette.ivory)
-        .font(.ui(13))
-        .tint(Palette.sage)
-        .ignoresSafeArea()
-        .background { WindowSetup() }
-        .modifier(Keys(models: models, asking: $asking, searching: $searching))
-        .modifier(Upkeep(models: models))
-        .sheet(item: $asking) { Dialog(asking: $0, models: models) }
-        .sheet(isPresented: ruleShown) {
-            if let editing = models.albums.editing {
-                RuleEditor(model: models.albums, last: editing) { id in
-                    Task { await navigator.show(.album(id)) }
-                }
+        .overlay(alignment: .topTrailing) { if navigator.isFocused { leaveFocus } }
+    }
+
+    private var leaveFocus: some View {
+        Button { navigator.toggleFocus() } label: {
+            HStack(spacing: 7) {
+                Icon(.focus)
+                Text("Exit focus").font(.ui(13, .semibold))
             }
+            .foregroundStyle(Palette.ivory)
+            .frame(width: 113, height: 34)
+            .background(Color(0x171916).opacity(0.867), in: .capsule(style: .circular))
+            .overlay { Capsule(style: .circular).strokeBorder(.white.opacity(0.098)) }
+            .contentShape(.capsule(style: .circular))
         }
-        .sheet(isPresented: pickerShown) { ItemPicker(model: models.importer) }
-        .onChange(of: models.importer.card?.standing) { _, standing in
-            // A new card has a question for the photographer.
-            if standing == .asking { navigator.open(.importing) }
-        }
+        .buttonStyle(.plain)
+        .part("exit-focus")
+        .padding(.top, 13)
+        .padding(.trailing, 17)
     }
 
     @ViewBuilder private var module: some View {
@@ -133,6 +179,9 @@ private struct Upkeep: ViewModifier {
 
 /// The window has no title bar of its own. Its buttons sit in the middle of the header.
 private struct WindowSetup: NSViewRepresentable {
+    /// Nothing but the photos is on the screen then.
+    let isFocused: Bool
+
     final class Probe: NSView {
         private var watch: (any NSObjectProtocol)?
         private var firstKey: (any NSObjectProtocol)?
@@ -158,9 +207,18 @@ private struct WindowSetup: NSViewRepresentable {
             }
         }
 
-        private func place(in window: NSWindow) {
+        private func buttons(of window: NSWindow) -> [NSButton] {
             let kinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
-            let buttons = kinds.compactMap { window.standardWindowButton($0) }
+            return kinds.compactMap { window.standardWindowButton($0) }
+        }
+
+        func hideButtons(_ areHidden: Bool) {
+            guard let window else { return }
+            for button in buttons(of: window) { button.isHidden = areHidden }
+        }
+
+        private func place(in window: NSWindow) {
+            let buttons = buttons(of: window)
             guard !window.styleMask.contains(.fullScreen), let bar = buttons.first?.superview?.superview else { return }
             bar.frame = NSRect(x: 0, y: window.frame.height - HeaderBar.height, width: window.frame.width,
                                height: HeaderBar.height)
@@ -172,7 +230,7 @@ private struct WindowSetup: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> Probe { Probe() }
-    func updateNSView(_ view: Probe, context: Context) {}
+    func updateNSView(_ view: Probe, context: Context) { view.hideButtons(isFocused) }
 }
 
 // MARK: Header
@@ -264,6 +322,7 @@ struct HeaderBar: View {
                 .font(.ui(13))
                 .hint("Search photos, tags", isShown: library.searchText.isEmpty, Color(0x929E95), 13)
                 .focused(searching)
+                .disabled(asking != nil)
                 .onSubmit {
                     searching.wrappedValue = false
                     Task { await navigator.show(library.view) }
@@ -304,8 +363,9 @@ struct HeaderBar: View {
                        width: 31, size: 17) { navigator.showsFilters.toggle() }
                 .part("filters-toggle")
             IconButton(name: "Compare two photos · C", sign: .compare,
-                       isOn: navigator.overlay == .compare, width: 31, size: 17) { navigator.toggleCompare() }
-                .disabled(!navigator.canCompare)
+                       isOn: navigator.overlay == .compare, width: 31, size: 17) {
+                Task { await navigator.toggleCompare() }
+            }
                 .part("compare")
             IconButton(name: "Focus mode · Shift F", sign: .focus, isOn: navigator.isFocused, width: 31, size: 17) {
                 navigator.toggleFocus()
@@ -325,7 +385,7 @@ struct HeaderBar: View {
                 Toggle("Sidebar", isOn: $navigator.showsSidebar)
                 if let undo = library.undo {
                     Divider()
-                    Button(undo.title) { Task { await library.undoLast() } }
+                    Button("\(undo.title)  ⌘Z") { Task { await library.undoLast() } }
                 }
             } label: {
                 Icon(.more, 17).foregroundStyle(Palette.quiet)
@@ -389,9 +449,10 @@ struct Rail: View {
             }
             Spacer()
             VStack(spacing: 6) {
-                RailButton(name: "Lightbox", part: "rail-lightbox", isOn: false) {
+                RailButton(name: "Lightbox · ⇧⌘B", part: "rail-lightbox", isOn: isInLightbox, hasBar: false) {
                     Task { await navigator.show(.section(.lightbox)) }
                 } icon: { Icon(.lightbox, 19) }
+                .overlay(alignment: .topLeading) { collected }
                 RailButton(name: "Guide and shortcuts", part: "rail-help", isOn: false) { asking = .help } icon: {
                     Icon(.help, 18)
                 }
@@ -404,6 +465,26 @@ struct Rail: View {
         .part("rail")
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Modules")
+    }
+
+    private var isInLightbox: Bool {
+        navigator.module == .catalog && navigator.desk == nil && navigator.library.scope == .section(.lightbox)
+    }
+
+    /// How many photos the Lightbox holds.
+    @ViewBuilder private var collected: some View {
+        if let count = navigator.library.tally?.lightbox, count > 0 {
+            Text(count.formatted())
+                .font(.ui(10, .semibold))
+                .foregroundStyle(Color(0x191B19))
+                .padding(.horizontal, 4)
+                .frame(minWidth: 15, minHeight: 15)
+                .background(Palette.copper, in: .capsule)
+                .offset(x: 32, y: 23)
+                .allowsHitTesting(false)
+                .part("lightbox-count")
+                .accessibilityHidden(true)
+        }
     }
 }
 
@@ -422,6 +503,7 @@ struct RailButton<Sign: View>: View {
     let name: String
     let part: String
     let isOn: Bool
+    var hasBar = true
     let action: () -> Void
     @ViewBuilder let icon: Sign
 
@@ -438,7 +520,7 @@ struct RailButton<Sign: View>: View {
         .padding(.leading, 8)
         .frame(width: 55, alignment: .leading)
         .overlay(alignment: .leading) {
-            if isOn {
+            if isOn && hasBar {
                 UnevenRoundedRectangle(bottomTrailingRadius: 3, topTrailingRadius: 3)
                     .fill(Palette.copper)
                     .frame(width: 3, height: 21)
@@ -486,56 +568,106 @@ private struct Keys: ViewModifier {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
-        let (navigator, library) = (models.navigator, models.library)
+        let library = models.library
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        guard asking == nil, models.albums.editing == nil, models.importer.picker == nil else { return false }
-        if flags == .command {
+        let isEscape = key == "\u{1B}"
+        guard models.albums.editing == nil, models.importer.picker == nil else { return false }
+        if asking != nil {
+            if isEscape { asking = nil }
+            return isEscape
+        }
+        let isTyping = event.window?.firstResponder is NSText
+        if navigator.overlay == nil, flags == .command, ["k", "[", "]"].contains(key) {
             switch key {
-            case "k": searching.wrappedValue = true
+            case "k": find()
             case "[": Task { await navigator.goBack() }
-            case "]": Task { await navigator.goForward() }
-            default: return false
+            default: Task { await navigator.goForward() }
             }
             return true
         }
-        if event.window?.firstResponder is NSText {
-            guard key == "\u{1B}" else { return false }
+        if isTyping {
+            guard isEscape else { return false }
             searching.wrappedValue = false
             event.window?.makeFirstResponder(nil)
             return true
         }
-        if key == "\u{1B}" { return navigator.escape() }
-        guard navigator.showsPhotos else { return false }
-        if flags == .shift, key == "f" {
-            navigator.toggleFocus()
+        if isEscape { return navigator.escape() }
+        if flags == .command, key == "z" {
+            Task { await models.undoLast() }
             return true
         }
-        guard flags.isEmpty else { return false }
-        switch key {
-        case "0", "1", "2", "3", "4", "5": Task { await library.rate(Int(key) ?? 0) }
-        case "p": Task { await library.toggleFlag() }
-        case "b": Task { await library.toggleLightbox() }
-        case "c": navigator.toggleCompare()
-        case "f": navigator.showsFilters.toggle()
-        case "i": navigator.showsInspector.toggle()
-        case "t": Task { await navigator.toggleTimeline() }
-        case " ": navigator.toggleQuickLook()
-        case "\u{F729}": library.go(to: 0)
-        case "\u{F72B}": library.go(to: library.total - 1)
-        case "\u{F702}": move(-1)
-        case "\u{F703}": move(1)
-        case "\u{F700}": move(-navigator.columns)
-        case "\u{F701}": move(navigator.columns)
+        if navigator.overlay != nil { return flags.isEmpty && handleLarge(key) }
+        if flags == [.command, .shift], key == "b" {
+            Task { await navigator.show(.section(.lightbox)) }
+            return true
+        }
+        guard navigator.showsPhotos else { return false }
+        switch flags {
+        case .command where key == "a": Task { await library.selectAll() }
+        case .shift where key == "f": navigator.toggleFocus()
+        case []: return handlePlain(key)
         default: return false
         }
         return true
     }
 
-    private func move(_ offset: Int) {
-        Task {
-            guard let index = await models.library.moveSelection(by: offset) else { return }
-            models.library.reveal(index)
+    private func find() {
+        if navigator.isFocused { navigator.toggleFocus() }
+        // The field has to be on the screen first.
+        DispatchQueue.main.async { searching.wrappedValue = true }
+    }
+
+    private var navigator: Navigator { models.navigator }
+
+    /// The keys of Quick Look and Compare. The photos behind them stay as they are.
+    private func handleLarge(_ key: String) -> Bool {
+        let isAlone = navigator.overlay == .quickLook
+        switch key {
+        case "c" where !isAlone: navigator.close()
+        case " " where isAlone, "l" where isAlone && navigator.isDark: navigator.close()
+        case "l" where isAlone: navigator.toggleDark()
+        case "\u{F702}" where isAlone: models.step(-1)
+        case "\u{F703}" where isAlone: models.step(1)
+        case "e" where isAlone: navigator.open(.edit)
+        case _ where isAlone: return handleMark(key)
+        default: return false
         }
+        return true
+    }
+
+    private func handleMark(_ key: String) -> Bool {
+        switch key {
+        case "0", "1", "2", "3", "4", "5": Task { await models.library.rate(Int(key) ?? 0) }
+        case "p": Task { await models.library.toggleFlag() }
+        case "b": Task { await models.library.toggleLightbox() }
+        default: return false
+        }
+        return true
+    }
+
+    private func handlePlain(_ key: String) -> Bool {
+        let library = models.library
+        // These need the parts that Focus hides.
+        if navigator.isFocused, ["f", "i"].contains(key) { navigator.toggleFocus() }
+        switch key {
+        case "/": find()
+        case "c": Task { await navigator.toggleCompare() }
+        case "e": if library.selection != nil { navigator.open(.edit) }
+        case "f": navigator.showsFilters.toggle()
+        case "g": navigator.toggleGrid()
+        case "i": navigator.showsInspector.toggle()
+        case "l": navigator.toggleDark()
+        case "t": Task { await navigator.toggleTimeline() }
+        case " ": navigator.toggleQuickLook()
+        case "\u{F729}": library.go(to: 0)
+        case "\u{F72B}": library.go(to: library.total - 1)
+        case "\u{F702}": models.step(-1)
+        case "\u{F703}": models.step(1)
+        case "\u{F700}": models.step(navigator.offset(down: false))
+        case "\u{F701}": models.step(navigator.offset(down: true))
+        default: return handleMark(key)
+        }
+        return true
     }
 }

@@ -2,7 +2,7 @@
 and what real clicks and key presses do.
 
   python3 -B tools/look.py               every screen
-  python3 -B tools/look.py --only sort   one check, by its name
+  python3 -B tools/look.py --only sort   some checks, by their names
 
 The app reports what is on its screen and never judges itself. This file judges.
 Nothing here passes unless the app ran, so on another system it says UI NOT VERIFIED.
@@ -105,11 +105,20 @@ def miscoloured(spec, picture):
 
 
 def surprises(expected, state, start):
-    """What differs from an expectation. `part:` asks whether something is on screen."""
+    """What differs from an expectation. `part:` asks whether something is on screen, `at:`
+    where it is, `y:` how far down, and `text:` whether anything says these words. `null` stands for any number."""
     for name, wanted in expected.items():
         kind, _, part = name.partition(":")
         if kind == "part":
             found = part in state["parts"]
+        elif kind in ("at", "y"):
+            found = state["parts"].get(part)
+            wanted = wanted if kind == "at" else [None, wanted, None, None]
+            if not found or any(w is not None and abs(f - w) > NEAR for f, w in zip(found, wanted)):
+                yield "%s is at %s, not at %s" % (part, found, wanted)
+            continue
+        elif kind == "text":
+            found = any(part in text for text in state["texts"])
         elif kind == "width":
             found = state["parts"].get(part, [0, 0, 0, 0])[2]
         else:
@@ -141,7 +150,12 @@ def behaviour(spec, check):
         plan.append(["report"] if step[0] == "expect" else step)
         if step[0] == "expect":
             wanted.append(step[1])
-    reports, _, problems = ask(spec["screen"], plan)
+    if "colours" in check:
+        plan.append(["picture"])
+    reports, pictures, problems = ask(check.get("screen", spec["screen"]), plan)
+    if "colours" in check:
+        problems += (list(miscoloured({"window": spec["window"], "colours": check["colours"]}, pictures[0]))
+                     if pictures else ["nothing was drawn"])
     if len(reports) == len(wanted) + 1:
         for expected, state in zip(wanted, reports[1:]):
             problems += surprises(expected, state, reports[0])
@@ -155,7 +169,7 @@ def judge(path, only):
         spec = json.load(f)
     name = os.path.splitext(os.path.basename(path))[0]
     results = {}
-    if only in (None, "places", "colours"):
+    if only is None or {"places", "colours"} & set(only):
         reports, pictures, problems = ask(spec["screen"], [["report"], ["picture"]])
         report = reports[0] if reports else {}
         window = report.get("window")
@@ -165,7 +179,7 @@ def judge(path, only):
         results["colours"] = (list(miscoloured(spec, pictures[0])) if pictures
                               else ["nothing was drawn"])
     for check in spec["checks"]:
-        if only in (None, check["id"]):
+        if only is None or check["id"] in only:
             results[check["id"]] = behaviour(spec, check)
     for title, problems in results.items():
         print("  %-28s %s" % (name + "/" + title, "pass" if not problems else "FAIL"), flush=True)
@@ -183,7 +197,7 @@ def is_locked():
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--only", metavar="CHECK")
+    parser.add_argument("--only", metavar="CHECK", nargs="+")
     args = parser.parse_args()
     if sys.platform != "darwin":
         print("UI NOT VERIFIED. This needs macOS.")

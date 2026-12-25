@@ -11,14 +11,20 @@ struct InspectorPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            tabs
             if let details = library.details, let first = details.files.first {
+                tabs
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 0) {
-                        switch navigator.tab {
-                        case .details: DetailsTab(models: models, asking: $asking, details: details, first: first)
-                        case .files: FilesTab(models: models, details: details)
-                        case .versions: VersionsTab(details: details, first: first)
+                        InspectorHead(models: models, asking: $asking, details: details, first: first)
+                            .padding(.vertical, 16)
+                        if tab == .details && isSeveral {
+                            SeveralTab(models: models, asking: $asking)
+                        } else {
+                            switch tab {
+                            case .details: DetailsTab(models: models, asking: $asking, details: details, first: first)
+                            case .files: FilesTab(models: models, details: details)
+                            case .versions: VersionsTab()
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -27,10 +33,12 @@ struct InspectorPanel: View {
                 }
                 .textSelection(.enabled)
             } else {
-                Text("Select a photo to see its details.")
+                Text("Select an item to inspect its files.")
                     .foregroundStyle(Palette.quiet)
+                    .multilineTextAlignment(.center)
                     .padding(18)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .part("inspector-empty")
             }
         }
         .frame(width: 269)
@@ -42,20 +50,26 @@ struct InspectorPanel: View {
         .accessibilityLabel("Inspector")
     }
 
+    private var isSeveral: Bool { library.selected.count > 1 }
+    /// Versions belong to one photo.
+    private var tab: InspectorTab { isSeveral && navigator.tab == .versions ? .details : navigator.tab }
+
     private var tabs: some View {
         HStack(spacing: 0) {
             ForEach(InspectorTab.allCases) { tab in
-                let isOn = navigator.tab == tab
+                let isOn = self.tab == tab
+                let isOff = isSeveral && tab == .versions
                 Button { navigator.tab = tab } label: {
                     Text(tab.title)
-                        .font(.ui(13, isOn ? .medium : .regular))
-                        .foregroundStyle(isOn ? Palette.ivory : Palette.quiet)
+                        .font(.ui(13, .medium))
+                        .foregroundStyle((isOn ? Palette.ivory : Palette.quiet).opacity(isOff ? 0.4 : 1))
                         .frame(maxWidth: .infinity)
                         .frame(height: 39)
                         .overlay(alignment: .bottom) { if isOn { Palette.sage.frame(height: 2) } }
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .disabled(isOff)
                 .part("tab-\(tab.rawValue)")
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
@@ -77,6 +91,167 @@ private struct Block<Content: View>: View {
     }
 }
 
+/// What the photos are called, their stars and flag, and the way to edit them. Every tab
+/// starts with it.
+private struct InspectorHead: View {
+    let models: Models
+    @Binding var asking: Asking?
+    let details: LibraryDetails
+    let first: LibraryFile
+
+    private var library: LibraryModel { models.library }
+    private var isSeveral: Bool { library.selected.count > 1 }
+    private var rating: Int { isSeveral ? Int(library.sum?.rating ?? 0) : Int(details.rating) }
+    private var isFlagged: Bool { isSeveral ? library.sum?.flagged ?? false : details.flagged }
+    private var files: Int { isSeveral ? Int(library.sum?.files ?? 0) : details.files.count }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Text(name).font(.ui(16, .semibold)).lineLimit(1).truncationMode(.middle)
+                    .accessibilityAddTraits(.isHeader)
+                    .part("photo-name")
+                Spacer(minLength: 0)
+                if files > 1 {
+                    Button { models.navigator.tab = .files } label: {
+                        HStack(spacing: 7) {
+                            Icon(.files, 13)
+                            Text(counted(files, "file")).font(.ui(12))
+                        }
+                        .foregroundStyle(Palette.quiet)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .part("file-link")
+                }
+            }
+            .frame(height: 22)
+            HStack(spacing: 0) {
+                Stars(rating: rating, size: 19, width: 23, height: 26, part: "star") { stars in
+                    Task { await library.rate(stars) }
+                }
+                .part("stars")
+                Spacer()
+                Button { Task { await library.toggleFlag() } } label: {
+                    HStack(spacing: 7) {
+                        Icon(.flag, 14, isFilled: isFlagged)
+                        Text(isFlagged ? "Flagged" : "Flag").font(.ui(13, .medium))
+                    }
+                    .foregroundStyle(isFlagged ? Color(0xC0DDC6) : Palette.quiet)
+                    .padding(.horizontal, 10)
+                    .frame(width: isFlagged ? 91 : nil, height: 33)
+                    .background(isFlagged ? Palette.tint : .clear, in: .rect(cornerRadius: 6))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .part("flag")
+                .accessibilityAddTraits(isFlagged ? .isSelected : [])
+            }
+            .frame(height: 33)
+            .padding(.top, 7)
+            Button {
+                if isSeveral { asking = .keywords } else { models.navigator.open(.edit) }
+            } label: {
+                Signed(isSeveral ? "Tag selection" : "Edit photo", isSeveral ? .tag : .adjust)
+                    .font(.ui(13, .semibold))
+                    .foregroundStyle(Color(0xD0E6D6))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 34)
+                    .background(Palette.button, in: .rect(cornerRadius: 6))
+                    .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color(0x4D6654)) }
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .part(isSeveral ? "tag-selection" : "edit")
+            .padding(.top, 13)
+        }
+    }
+
+    private var name: String {
+        isSeveral ? "\(library.selected.count.formatted()) items selected"
+            : library.selectedIndex.flatMap { library.item(at: $0)?.name } ?? first.name
+    }
+}
+
+/// One line of facts: what it is, and how much.
+private struct Fact: View {
+    let name: String
+    let value: String
+    var warns = false
+
+    init(_ name: String, _ value: String, warns: Bool = false) {
+        (self.name, self.value, self.warns) = (name, value, warns)
+    }
+
+    var body: some View {
+        HStack {
+            Text(name).foregroundStyle(Palette.quiet)
+            Spacer()
+            Text(value).foregroundStyle(warns ? Palette.copper : Palette.ivory).monospacedDigit()
+        }
+        .font(.ui(12))
+        .frame(height: 16.8)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A keyword as it is shown. What a click does depends on where it is.
+private struct Chip: View {
+    let word: String
+
+    var body: some View {
+        Text(word).font(.ui(12)).foregroundStyle(Color(0xC5DFCA)).lineLimit(1)
+            .padding(.horizontal, 8)
+            .frame(height: 24.8)
+            .background(Palette.chip, in: .rect(cornerRadius: 5))
+    }
+}
+
+/// What several photos add up to.
+private struct SeveralTab: View {
+    let models: Models
+    @Binding var asking: Asking?
+
+    private var library: LibraryModel { models.library }
+
+    var body: some View {
+        let sum = library.sum
+        let (photos, videos) = (sum?.photos ?? 0, sum?.videos ?? 0)
+        Block {
+            VStack(alignment: .leading, spacing: 7) {
+                SectionTitle("Selection").frame(height: 14.7).padding(.bottom, 20)
+                Fact("Photos", (photos - videos).formatted())
+                Fact("Videos", videos.formatted())
+                Fact("Files verified", "\((sum?.verified ?? 0).formatted()) of \((sum?.files ?? 0).formatted())",
+                     warns: sum.map { $0.verified < $0.files } ?? false)
+            }
+            .part("selection-sum")
+        }
+        Block {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    SectionTitle("Keywords")
+                    Spacer()
+                    IconButton(name: "Add keywords", sign: .plus, size: 17) { asking = .keywords }.part("add-keyword")
+                }
+                .frame(height: 32)
+                if let words = sum?.keywords, !words.isEmpty {
+                    Flow { ForEach(words, id: \.self) { Chip(word: $0) } }
+                } else {
+                    Text("No keywords yet").font(.ui(12)).foregroundStyle(Palette.quiet)
+                }
+            }
+        }
+        VStack(spacing: 10) {
+            Button { Task { await models.navigator.toggleCompare() } } label: { Signed("Compare first two", .compare) }
+                .buttonStyle(FoliumButtonStyle(isWide: true))
+                .part("compare-first")
+            QuietButton("Keep first selected", .close) { library.keepFirst() }.part("keep-first")
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
 private struct DetailsTab: View {
     let models: Models
     @Binding var asking: Asking?
@@ -88,7 +263,6 @@ private struct DetailsTab: View {
     private var known: LibraryFile { details.files.first { $0.camera != nil } ?? first }
 
     var body: some View {
-        head.padding(.top, 16).padding(.bottom, 16)
         Block { capture }
         Block { keywords }
         Block { location }
@@ -110,68 +284,6 @@ private struct DetailsTab: View {
         }
     }
 
-    private var head: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Text(name).font(.ui(16, .semibold)).lineLimit(1).truncationMode(.middle)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                Button { models.navigator.tab = .files } label: {
-                    HStack(spacing: 6) {
-                        Icon(.files, 13)
-                        Text(counted(details.files.count, "file")).font(.ui(12))
-                    }
-                    .foregroundStyle(Palette.quiet)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-            }
-            .frame(height: 22)
-            HStack(spacing: 0) {
-                Stars(rating: Int(details.rating), size: 19, width: 23, height: 26, part: "star") { stars in
-                    Task { await library.rate(stars) }
-                }
-                .part("stars")
-                Spacer()
-                Button { Task { await library.toggleFlag() } } label: {
-                    HStack(spacing: 8) {
-                        Icon(.flag, 14, isFilled: details.flagged)
-                        Text(details.flagged ? "Flagged" : "Flag").font(.ui(13, .medium))
-                    }
-                    .foregroundStyle(details.flagged ? Palette.soft : Palette.quiet)
-                    .frame(width: 91, height: 33)
-                    .background(details.flagged ? Palette.tint : .white.opacity(0.03), in: .rect(cornerRadius: 6))
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .part("flag")
-                .accessibilityAddTraits(details.flagged ? .isSelected : [])
-            }
-            .frame(height: 33)
-            .padding(.top, 7)
-            Button { models.navigator.open(.edit) } label: {
-                HStack(spacing: 8) {
-                    Icon(.adjust)
-                    Text("Edit photo").font(.ui(13, .medium))
-                }
-                .frame(maxWidth: .infinity)
-                .frame(height: 34)
-                .background(Palette.button, in: .rect(cornerRadius: 6))
-                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color(0x4D6654)) }
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .part("edit")
-            .padding(.top, 13)
-        }
-    }
-
-    private var name: String {
-        library.selected.count > 1
-            ? "\(library.selected.count.formatted()) selected"
-            : library.selectedIndex.flatMap { library.item(at: $0)?.name } ?? first.name
-    }
-
     private var capture: some View {
         VStack(alignment: .leading, spacing: 0) {
             SectionTitle("Capture").frame(height: 15)
@@ -183,21 +295,21 @@ private struct DetailsTab: View {
             }
             .frame(height: 18)
             .padding(.top, 12)
-            Text(known.lens ?? " ").font(.ui(12.5)).foregroundStyle(Palette.quiet).lineLimit(1)
+            Text(known.lens ?? " ").font(.ui(12)).foregroundStyle(Palette.quiet).lineLimit(1)
                 .frame(height: 18)
                 .padding(.top, 6)
             exposure.padding(.top, 12)
             VStack(spacing: 7) {
                 if let captured = details.captured {
-                    spec("Captured", PhotoTime.text(captured))
+                    Fact("Captured", PhotoTime.text(captured))
                 } else {
-                    spec("Captured", "No date in the file", warns: true)
+                    Fact("Captured", "No date in the file", warns: true)
                 }
                 if let sized = details.files.first(where: { $0.width != nil }), let width = sized.width,
                    let height = sized.height {
-                    spec("Dimensions", "\(width) × \(height)")
+                    Fact("Dimensions", "\(width) × \(height)")
                 }
-                spec("File size", Int64(details.files.reduce(0) { $0 + $1.size }).formatted(.byteCount(style: .file)))
+                Fact("File size", Int64(details.files.reduce(0) { $0 + $1.size }).formatted(.byteCount(style: .file)))
             }
             .padding(.top, 18)
         }
@@ -219,31 +331,22 @@ private struct DetailsTab: View {
                 if part == parts.last { Spacer(minLength: 0) }
             }
         }
-        .font(.ui(12.5))
-        .foregroundStyle(Palette.calm)
+        .font(.ui(12))
+        .foregroundStyle(Palette.ivory)
         .padding(.horizontal, 3)
         .frame(height: 35)
         .background(Palette.sunken, in: .rect(cornerRadius: 6))
         .part("exposure")
     }
 
-    private func spec(_ name: String, _ value: String, warns: Bool = false) -> some View {
-        HStack {
-            Text(name).foregroundStyle(Palette.quiet)
-            Spacer()
-            Text(value).foregroundStyle(warns ? Palette.copper : Palette.calm).monospacedDigit()
-        }
-        .font(.ui(12))
-        .frame(height: 17)
-        .accessibilityElement(children: .combine)
-    }
-
     private var keywords: some View {
-        VStack(alignment: .leading, spacing: 11) {
-            HStack {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 2) {
                 SectionTitle("Keywords")
                 Spacer()
-                IconButton(name: "Add keyword", sign: .plus) { asking = .keyword }
+                IconButton(name: "Edit keywords", sign: .pencil, size: 14) { asking = .editKeywords }
+                    .part("edit-keywords")
+                IconButton(name: "Add keywords", sign: .plus, size: 17) { asking = .keywords }
                     .part("add-keyword")
             }
             .frame(height: 32)
@@ -254,12 +357,9 @@ private struct DetailsTab: View {
                     ForEach(details.keywords, id: \.self) { word in
                         Menu {
                             Button("Find “\(word)”") { Task { await library.find(word) } }
-                            Button("Take Off") { Task { await library.setKeyword(word, on: false) } }
+                            Button("Take Off") { Task { await library.takeOffKeyword(word) } }
                         } label: {
-                            Text(word).font(.ui(12)).foregroundStyle(Palette.soft)
-                                .padding(.horizontal, 8)
-                                .frame(height: 25)
-                                .background(Palette.chip, in: .rect(cornerRadius: 5))
+                            Chip(word: word)
                         }
                         .menuStyle(.button)
                         .buttonStyle(.plain)
@@ -301,7 +401,7 @@ private struct DetailsTab: View {
             ForEach(places, id: \.name) { place in
                 HStack(spacing: 10) {
                     Icon(place.isArchive ? .drive : Sidebar.sign(for: place.name), 15).foregroundStyle(Palette.quiet)
-                    Text(place.name).font(.ui(12.5)).foregroundStyle(Palette.calm).lineLimit(1)
+                    Text(place.name).font(.ui(12)).foregroundStyle(Palette.ivory).lineLimit(1)
                     Spacer()
                     Text(place.state).font(.ui(12)).foregroundStyle(place.isGood ? Palette.sage : Palette.copper)
                 }
@@ -309,17 +409,16 @@ private struct DetailsTab: View {
                 .accessibilityElement(children: .combine)
             }
             Button { models.navigator.tab = .files } label: {
-                HStack(spacing: 8) {
-                    Icon(.forward, 13)
-                    Text(details.files.count == 1 ? "Inspect the file"
-                        : details.files.count == 2 ? "Inspect both files" : "Inspect all files").font(.ui(13))
-                }
-                .foregroundStyle(Palette.quiet)
-                .frame(height: 30)
-                .padding(.leading, 13)
-                .contentShape(.rect)
+                Signed(details.files.count == 1 ? "View file details"
+                    : details.files.count == 2 ? "Inspect both files" : "Inspect all files", .forward)
+                    .font(.ui(13, .medium))
+                    .foregroundStyle(Palette.quiet)
+                    .frame(height: 30)
+                    .padding(.leading, 10)
+                    .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .part("inspect-files")
         }
     }
 
@@ -352,37 +451,58 @@ private struct FilesTab: View {
     let models: Models
     let details: LibraryDetails
 
+    /// Several photos can have more files than a list like this helps with.
+    private static let limit = 40
+
     var body: some View {
-        ForEach(Array(details.files.enumerated()), id: \.offset) { index, file in
-            FileRow(file: file).padding(.vertical, 16).part("file-\(index)")
-            Palette.line.frame(height: 1)
+        let files = files
+        ForEach(Array(files.prefix(Self.limit).enumerated()), id: \.offset) { index, file in
+            Block { FileRow(file: file) }.part("file-\(index)")
         }
-        ForEach(details.pairs, id: \.pairing) { PairChoice(model: models.library, pair: $0).padding(.top, 14) }
+        if files.count > Self.limit {
+            Text("and \(counted(files.count - Self.limit, "more file"))").font(.ui(12)).foregroundStyle(Palette.quiet)
+                .padding(.bottom, 16)
+        }
+        if models.library.selected.count == 1 {
+            ForEach(details.pairs, id: \.pairing) { PairChoice(model: models.library, pair: $0).padding(.bottom, 14) }
+        }
+        Button { models.navigator.open(.archive) } label: { Signed("Archive status", .drive) }
+            .buttonStyle(FoliumButtonStyle(isWide: true))
+            .part("files-archive")
+    }
+
+    /// The RAW comes first, because the photo is called after it.
+    private var files: [LibraryFile] {
+        let library = models.library
+        let all = library.selected.count > 1
+            ? library.firstSelected(Self.limit + 1).flatMap { (try? library.folium.libraryDetails(capture: $0).files) ?? [] }
+            : details.files
+        guard library.selected.count == 1 else { return all }
+        return all.filter { $0.kind == .raw } + all.filter { $0.kind != .raw }
     }
 }
 
 private struct VersionsTab: View {
-    let details: LibraryDetails
-    let first: LibraryFile
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                Icon(.camera).foregroundStyle(Palette.soft)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Original").font(.ui(13, .medium)).foregroundStyle(Palette.soft)
-                    Text(first.name).font(.ui(12)).foregroundStyle(Palette.quiet)
-                }
-                Spacer()
+        Block {
+            VStack(alignment: .leading, spacing: 0) {
+                SectionTitle("Versions").frame(height: 14.7)
+                Signed("Original", .camera)
+                    .font(.ui(13, .medium))
+                    .foregroundStyle(Color(0xC0DDC6))
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: 34)
+                    .background(Palette.tint, in: .rect(cornerRadius: 6))
+                    .padding(.top, 12)
+                    .part("version-original")
+                Text("Originals stay unchanged. Other versions appear here once Folium can edit.")
+                    .font(.ui(12))
+                    .foregroundStyle(Palette.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 10)
             }
-            .padding(12)
-            .background(Palette.tint, in: .rect(cornerRadius: 6))
-            .accessibilityElement(children: .combine)
-            Text("Other versions appear here once Folium can edit. The original always stays as it is.")
-                .font(.ui(12))
-                .foregroundStyle(Palette.quiet)
         }
-        .padding(.top, 16)
     }
 }
 
@@ -391,6 +511,12 @@ enum PhotoTime {
     static func text(_ captured: String) -> String {
         let day = DateMark(period: String(captured.prefix(10)), index: 0, captures: 0, videos: 0)
         return "\(day.title()) · \(captured.dropFirst(11).prefix(5))"
+    }
+
+    /// "Oct 8 · 18:24", where the year is clear from elsewhere.
+    static func short(_ captured: String) -> String {
+        let day = DateMark(period: String(captured.prefix(10)), index: 0, captures: 0, videos: 0)
+        return "\(day.stamp()) · \(captured.dropFirst(11).prefix(5))"
     }
 }
 
@@ -429,38 +555,69 @@ struct PairChoice: View {
     }
 }
 
-/// One file, with every place that holds it.
+/// One file, with every place that holds it, and what makes its copy trustworthy.
 struct FileRow: View {
     let file: LibraryFile
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(file.name).font(.ui(13, .medium)).lineLimit(1).truncationMode(.middle)
-                Spacer()
-                Text(Int64(file.size).formatted(.byteCount(style: .file))).foregroundStyle(Palette.quiet)
-            }
-            Label(file.archiveStatus, systemImage: file.archived ? "checkmark.seal" : "exclamationmark.triangle")
-                .foregroundStyle(file.archived ? Palette.sage : Palette.copper)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(file.name).font(.ui(15, .semibold)).lineLimit(1).truncationMode(.middle).frame(height: 19.5)
+            Text("\(Int64(file.size).formatted(.byteCount(style: .file))) · \(kind)")
+                .font(.ui(12)).foregroundStyle(Palette.quiet)
+                .frame(height: 15)
+                .padding(.top, 3)
+                .padding(.bottom, 12)
             ForEach(Array(file.places.enumerated()), id: \.offset) { _, place in
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: "\(place.storage) · \(place.path)")
-                        .foregroundStyle(Palette.calm)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                    Text(established(place)).foregroundStyle(Palette.quiet)
+                HStack(spacing: 10) {
+                    Icon(place.onArchive ? .drive : Sidebar.sign(for: place.storage), 15).foregroundStyle(Palette.quiet)
+                    Text(place.storage).foregroundStyle(Palette.ivory).lineLimit(1)
+                    Spacer()
+                    Text(state(place)).foregroundStyle(isGood(place) ? Palette.sage : Palette.copper)
                 }
-                .font(.ui(11.5))
+                .font(.ui(12))
+                .frame(height: 26.8)
+            }
+            ForEach(Array(file.places.filter(\.onArchive).enumerated()), id: \.offset) { _, place in
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(verbatim: "\(place.storage) / \(place.path)").fixedSize(horizontal: false, vertical: true)
+                    Text(proof(place))
+                }
+                .font(.ui(12))
+                .foregroundStyle(Palette.quiet)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Palette.well, in: .rect(cornerRadius: 7))
+                .padding(.top, 10)
+            }
+            if file.places.count == 1 {
+                Text("Only known location").font(.ui(12, .bold)).foregroundStyle(Palette.copper).padding(.top, 12)
             }
         }
-        .font(.ui(12))
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
 
-    private func established(_ place: FilePlace) -> String {
-        guard let at = place.at else { return place.state.explanation }
-        let date = Date(timeIntervalSince1970: TimeInterval(at)).formatted(date: .abbreviated, time: .shortened)
-        return "\(place.state.explanation), \(date)"
+    private var kind: String {
+        switch file.kind {
+        case .raw: "Camera RAW"
+        case .image: "Image"
+        case .video: "Video"
+        default: "File"
+        }
+    }
+
+    private func isGood(_ place: FilePlace) -> Bool { place.state == .seen && !place.onArchive || place.state == .verified }
+
+    private func state(_ place: FilePlace) -> String {
+        if place.state == .verified && file.places.count == 1 { return "Only known copy" }
+        return place.state == .seen && !place.onArchive ? "Original" : place.state.explanation
+    }
+
+    /// A copy counts once it was read back and matched. Anything else says what it is.
+    private func proof(_ place: FilePlace) -> String {
+        guard place.state == .verified else { return place.state.explanation }
+        guard let at = place.at else { return "Checksum matched" }
+        let date = Date(timeIntervalSince1970: TimeInterval(at)).formatted(date: .abbreviated, time: .omitted)
+        return "Checksum matched · \(date)"
     }
 }

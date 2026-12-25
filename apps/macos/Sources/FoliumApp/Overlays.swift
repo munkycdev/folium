@@ -1,64 +1,214 @@
 import FoliumKit
 import SwiftUI
 
-/// The selected photo, as large as the place of the grid allows.
-struct QuickLook: View {
+/// Something over the whole window. The window behind it is dim and blurred, and takes
+/// no clicks.
+struct Layer<Content: View>: View {
+    /// What a click beside the content does, if anything.
+    var beside: (() -> Void)?
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ZStack {
+            Color(0x060908).opacity(0.73)
+                .contentShape(.rect)
+                .onTapGesture { beside?() }
+                .accessibilityHidden(true)
+            content
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
+extension View {
+    /// The box of a dialog or a viewer.
+    func box(_ colour: Color) -> some View {
+        background(colour)
+            .clipShape(.rect(cornerRadius: 14))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.125)).allowsHitTesting(false)
+            }
+            .shadow(color: .black.opacity(0.6), radius: 70, y: 30)
+    }
+}
+
+/// The large views over the window: Quick Look, only its picture, and Compare.
+struct Viewer: View {
     let models: Models
 
     var body: some View {
-        let library = models.library
-        let item = library.selectedIndex.flatMap { library.item(at: $0) }
-        VStack(spacing: 14) {
-            LargePicture(library: library, capture: library.selection, isVideo: item?.hasVideo == true)
-            HStack(spacing: 12) {
-                IconButton(name: "Previous photo", sign: .back) { move(-1) }
-                Text(item?.name ?? "").font(.ui(13, .medium))
-                Stars(rating: Int(library.details?.rating ?? 0), size: 13, width: 19) { stars in
-                    Task { await library.rate(stars) }
+        let navigator = models.navigator
+        GeometryReader { space in
+            let width = min(1290, space.size.width * 0.96)
+            switch navigator.overlay {
+            case .quickLook where navigator.isDark: DarkPicture(models: models)
+            case .quickLook:
+                Layer(beside: navigator.close) {
+                    QuickLook(models: models, height: space.size.height * 0.65).frame(width: width)
                 }
-                IconButton(name: "Next photo", sign: .forward) { move(1) }
-                IconButton(name: "Close · Space", sign: .close) { models.navigator.toggleQuickLook() }
+            case .compare:
+                Layer(beside: navigator.close) {
+                    CompareView(models: models, height: space.size.height * 0.51).frame(width: width)
+                }
+            case nil: EmptyView()
             }
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Palette.canvas)
+    }
+}
+
+/// The selected photo, large, with what can be done with it.
+struct QuickLook: View {
+    let models: Models
+    /// The height of the picture.
+    let height: CGFloat
+
+    private var library: LibraryModel { models.library }
+    private var navigator: Navigator { models.navigator }
+
+    var body: some View {
+        let item = library.selectedIndex.flatMap { library.item(at: $0) }
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Text(item?.name ?? library.details?.files.first?.name ?? "").font(.ui(15, .semibold)).lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Text(place(item)).font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit()
+                Spacer()
+                IconButton(name: "Lights out · L", sign: .moon, size: 17, action: navigator.toggleDark)
+                    .part("quick-look-dark")
+                IconButton(name: "Close", sign: .close, size: 17, action: navigator.close).part("quick-look-close")
+            }
+            .padding(.leading, 19)
+            .padding(.trailing, 20)
+            .frame(height: 56)
+            LargePicture(library: library, capture: library.selection, isVideo: item?.hasVideo == true)
+                .frame(height: height)
+                .background(Palette.behind)
+                .overlay(alignment: .leading) { step(-1, "Previous photo", .back).padding(.leading, 12) }
+                .overlay(alignment: .trailing) { step(1, "Next photo", .forward).padding(.trailing, 12) }
+                .part("quick-look-picture")
+            HStack(spacing: 10) {
+                Stars(rating: Int(library.details?.rating ?? 0), size: 19, width: 23, height: 26) { stars in
+                    Task { await library.rate(stars) }
+                }
+                Text(library.details?.captured.map(PhotoTime.short) ?? "No date")
+                    .font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit()
+                Spacer()
+                QuietButton(library.isInLightbox ? "In Lightbox" : "Lightbox", .lightbox, isOn: library.isInLightbox) {
+                    Task { await library.toggleLightbox() }
+                }
+                .part("quick-look-lightbox")
+                QuietButton("Whole day", .clock) { models.showDay() }
+                    .disabled(library.details?.captured == nil)
+                    .part("quick-look-day")
+                Button { navigator.open(.shared) } label: { Signed("Share", .share) }.buttonStyle(.folium)
+                if item?.hasVideo != true || item?.hasImage == true || item?.hasRaw == true {
+                    Button { navigator.open(.edit) } label: { Signed("Edit photo", .adjust) }
+                        .buttonStyle(.foliumPrimary)
+                }
+            }
+            .padding(.leading, 19)
+            .padding(.trailing, 20)
+            .frame(height: 58)
+        }
+        .padding(1)
+        .box(Palette.viewer)
         .part("quick-look")
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Quick Look")
     }
 
-    private func move(_ offset: Int) {
-        Task {
-            if let index = await models.library.moveSelection(by: offset) { models.library.reveal(index) }
+    /// "2 of 38 · Preview". Originals can be offline, so it says what this is.
+    private func place(_ item: GridPhoto?) -> String {
+        let number = library.selectedIndex.map { "\(($0 + 1).formatted()) of \(library.total.formatted())" }
+        let kind = item.map { $0.hasVideo && !$0.hasImage && !$0.hasRaw ? "Video still · \($0.badge)" : "Preview" }
+        return [number, kind].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func step(_ offset: Int, _ name: String, _ sign: Glyph) -> some View {
+        Button { models.step(offset) } label: {
+            Icon(sign, 17)
+                .foregroundStyle(.white)
+                .frame(width: 38, height: 38)
+                .background(Color(0x111111).opacity(0.6), in: .circle)
+                .contentShape(.circle)
         }
+        .buttonStyle(.plain)
+        .help(name)
+        .accessibilityLabel(name)
+        .part(offset < 0 ? "quick-look-previous" : "quick-look-next")
+    }
+}
+
+/// Only the picture. Nothing else is lit.
+struct DarkPicture: View {
+    let models: Models
+
+    var body: some View {
+        LargePicture(library: models.library, capture: models.library.selection)
+            .background(Color(0x080808))
+            .overlay(alignment: .topTrailing) {
+                IconButton(name: "Lights on · L", sign: .close, size: 17, action: models.navigator.close).padding(14)
+            }
+            .part("dark-picture")
+            .accessibilityElement(children: .contain)
+            .accessibilityAddTraits(.isModal)
+            .accessibilityLabel("Quick Look, lights out")
     }
 }
 
 /// Two photos beside each other.
 struct CompareView: View {
     let models: Models
+    /// The height of the pictures.
+    let height: CGFloat
+
+    private var library: LibraryModel { models.library }
 
     var body: some View {
-        let library = models.library
-        VStack(spacing: 14) {
-            HStack(spacing: 14) {
-                ForEach(library.selected.sorted(), id: \.self) { capture in
-                    VStack(spacing: 10) {
-                        LargePicture(library: library, capture: capture)
-                        Text((try? library.folium.libraryDetails(capture: capture))?.files.first?.name ?? "")
-                            .font(.ui(13, .medium))
-                    }
+        VStack(alignment: .leading, spacing: 0) {
+            DialogHead(eyebrow: "Side by side · Previews", title: "Compare photos", close: models.navigator.close)
+            HStack(alignment: .top, spacing: 6) {
+                ForEach(Array(models.navigator.compared.enumerated()), id: \.element) { index, capture in
+                    photo(capture).part("compare-\(index)")
                 }
             }
-            Button("Back to the grid") { models.navigator.toggleCompare() }.buttonStyle(.folium)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Palette.canvas)
+        .padding(25)
+        .box(Palette.viewer)
         .part("compare-view")
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Compare")
+    }
+
+    private func photo(_ capture: Int64) -> some View {
+        let details = try? library.folium.libraryDetails(capture: capture)
+        let name = details?.files.first?.name ?? ""
+        return VStack(spacing: 4.6) {
+            LargePicture(library: library, capture: capture)
+                .frame(height: height)
+                .background(Palette.behind)
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name).font(.ui(14)).lineLimit(1).truncationMode(.middle)
+                    Text(details?.captured.map(PhotoTime.short) ?? "No date")
+                        .font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit()
+                }
+                Spacer()
+                Button {
+                    models.navigator.close()
+                    library.select(capture: capture)
+                    if let index = library.selectedIndex { library.reveal(index) }
+                } label: { Signed("Select", .check) }
+                    .buttonStyle(.folium)
+                    .accessibilityLabel("Select \(name)")
+            }
+            .frame(height: 39.4)
+            .padding(12)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(name)
     }
 }
 
@@ -73,11 +223,12 @@ struct LargePicture: View {
         let data = capture.flatMap { library.thumbnails[$0] ?? (try? library.folium.thumbnail(capture: $0)).flatMap { $0 } }
         Group {
             if let data, let image = NSImage(data: data) {
-                Image(nsImage: image).resizable().scaledToFit().accessibilityLabel("Preview")
+                Image(nsImage: image).resizable().interpolation(.high).scaledToFit().accessibilityLabel("Preview")
             } else {
-                ContentUnavailableView(isVideo ? "No poster frame yet" : "No preview yet",
-                                       systemImage: isVideo ? "video" : "photo",
-                                       description: Text("It is made when the file can be read."))
+                VStack(spacing: 10) {
+                    Icon(isVideo ? .video : .photo, 31).foregroundStyle(Palette.faint)
+                    Text("No preview yet. It is made when the file can be read.").foregroundStyle(Palette.quiet)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
