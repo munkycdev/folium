@@ -2,12 +2,14 @@
 
   python3 -B tools/app.py            build, test, check the contract through Swift
   python3 -B tools/app.py --run      then open the app (macOS)
+  python3 -B tools/app.py --shots D  then draw each screen into the new folder D (macOS)
 
 On Linux this covers everything except the SwiftUI views.
 """
 from __future__ import annotations
 
 import argparse
+import base64
 import os
 import subprocess
 import sys
@@ -16,6 +18,26 @@ import tempfile
 TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKAGE = os.path.join(TREE, "apps", "macos")
 CONTRACT = [sys.executable, "-B", os.path.join(TREE, "checks", "import_contract.py")]
+
+
+SHOTS = ("library inspector paired search gap empty asking importing picker wrong-drive "
+         "needs-card resume problem finished").split()
+
+
+def shoot(folder):
+    """Draws each screen. A state that draws nothing fails the run."""
+    os.makedirs(folder)
+    app = os.path.join(PACKAGE, ".build", "debug", "FoliumApp")
+    for state in SHOTS:
+        shown = run([app, "--show", state, "--snapshot"], cwd=PACKAGE, stdout=subprocess.PIPE,
+                    text=True, timeout=60).stdout.splitlines()
+        images = [line.split(" ", 1)[1] for line in shown if line.startswith("FOLIUM-SNAPSHOT ")]
+        if not images:
+            sys.exit("FAILED: nothing was drawn for " + state)
+        for number, image in enumerate(images):
+            name = state + ("-%d" % number if number else "") + ".png"
+            with open(os.path.join(folder, name), "xb") as f:
+                f.write(base64.b64decode(image))
 
 
 def run(command, **options):
@@ -28,6 +50,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--run", action="store_true")
+    parser.add_argument("--shots", metavar="FOLDER")
     args = parser.parse_args()
     run(["cargo", "build", "--locked", "--quiet", "-p", "folium-ffi", "-p", "folium-bindgen"],
         cwd=TREE)
@@ -48,6 +71,8 @@ def main():
         run(CONTRACT + ["--check"], input="".join(traces), text=True)
     if sys.platform == "darwin":
         run(["swift", "build", "--quiet"], cwd=PACKAGE)
+        if args.shots:
+            shoot(os.path.abspath(args.shots))
         if args.run:
             run(["swift", "run", "--quiet", "FoliumApp"], cwd=PACKAGE)
     else:
