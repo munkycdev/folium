@@ -11,7 +11,7 @@ things right. This is the evidence behind the rules added to ADR 011.
 | Catalog | Written first, but completed after the code | Cloud, which cannot compile SwiftUI | About 30 states | 7:22 to 10:38 AM. Several rounds of corrections after each run on a Mac. 95 checks pass |
 | Explore, 12 pages | First, and seen to fail | On the Mac that runs it | One page | About 40 minutes in 8 rounds. 115 checks pass |
 | Archive status and album details | First, and seen to fail | On the same Mac | One dialog | About 45 minutes. The full run found a broken way and a late grid before anybody saw them |
-| Rule editor, Import, large previews | First, and seen to fail | Window on the Mac, engine in the cloud | One dialog | On the Mac 167 of 176 checks pass and none fails. 9 need an unlocked screen, and pass on GitHub's Mac |
+| Rule editor, Import, large previews | First, and seen to fail | Window on the Mac, engine in the cloud | One dialog | On the Mac 167 of 176 checks pass and none fails. 9 need an unlocked screen. GitHub's Mac passes all 177 |
 
 The comparison is not clean. Explore and the dialogs reused parts and tools from the Catalog, so
 not all of the difference comes from the method.
