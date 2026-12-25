@@ -423,4 +423,15 @@ impl SqliteCatalog {
             })
             .collect()
     }
+
+    /// Whether a photo is a Live Photo whose motion no known place has.
+    pub fn lacks_motion(&self, capture: i64) -> Result<bool> {
+        self.exists(
+            "SELECT 1 FROM captures m JOIN assets a ON a.capture_id = m.id
+             WHERE (m.id = ?1 OR m.lead_id = ?1) AND a.live_photo IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM assets o
+                 WHERE o.live_photo = a.live_photo AND o.kind = 4)",
+            [capture],
+        )
+    }
 }

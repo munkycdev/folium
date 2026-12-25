@@ -15,7 +15,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 - **A changed file is another file.** The earlier version keeps its catalog entry and its archived copy. A version that was replaced before Folium could fetch it is not recoverable, and only its listing is kept.
 - **A renamed file is not fetched again.** The archived copy keeps its name.
 - **A reduced version is never fetched in place of an original.** The gap is shown with the source's reason.
-- **Live Photo parts join without asking when the source links them.** They are two files, verified separately. The photographer can separate them. This is a stronger basis than the matching names in ADR 013 item 1, which stays Dave's decision.
+- **Live Photo parts join without asking** when they carry the same identifier or the source links them. A still whose motion is nowhere shows that gap. The two are two files, verified separately. The photographer can separate them. This is a stronger basis than the matching names in ADR 013 item 1, which stays Dave's decision.
 - **A Takeout sidecar is kept as it came.** Its time is in UTC and does not say where the photo was taken, so it does not set the capture date.
 
 ## Known cost

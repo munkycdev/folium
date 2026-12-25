@@ -136,21 +136,37 @@ fn count_kinds(db: &Connection, lead: i64) -> Result<()> {
     .map_err(failed)
 }
 
-/// Joins two files because their source says that they belong together, such as
-/// the still and motion of a Live Photo. A later refusal by the photographer
-/// stays in effect.
-pub(crate) fn join_companions(db: &Connection, one: i64, two: i64) -> Result<()> {
+/// Joins a still and a motion on evidence that needs no question. A refusal by the
+/// photographer stays in effect.
+fn join(db: &Connection, one: i64, two: i64, basis: &str) -> Result<()> {
     let found: Option<i64> = db
         .prepare_cached(
             "INSERT INTO pairings (lead_id, other_id, basis, decision)
-             SELECT a.capture_id, b.capture_id, 'linked by the source', 'suggested'
+             SELECT a.capture_id, b.capture_id, ?3, 'suggested'
              FROM assets a JOIN assets b
              WHERE a.id IN (?1, ?2) AND b.id IN (?1, ?2) AND a.kind IN (1, 2) AND b.kind = 4
              ON CONFLICT DO NOTHING RETURNING id",
         )
-        .and_then(|mut s| s.query_row([one, two], |r| r.get(0)).optional())
+        .and_then(|mut s| s.query_row(params![one, two, basis], |r| r.get(0)).optional())
         .map_err(failed)?;
     found.map_or(Ok(()), |pairing| answer(db, pairing, true, "rule"))
+}
+
+/// Joins two files because their source says that they belong together.
+pub(crate) fn join_companions(db: &Connection, one: i64, two: i64) -> Result<()> {
+    join(db, one, two, "linked by the source")
+}
+
+/// Joins a file to the others that carry the same Live Photo identifier.
+pub(crate) fn join_live_photo(db: &Connection, asset: i64) -> Result<()> {
+    let others: Vec<i64> = db
+        .prepare_cached(
+            "SELECT b.id FROM assets a JOIN assets b ON b.live_photo = a.live_photo
+             WHERE a.id = ?1 AND b.id <> a.id",
+        )
+        .and_then(|mut s| s.query_map([asset], |r| r.get(0))?.collect())
+        .map_err(failed)?;
+    others.into_iter().try_for_each(|other| join(db, asset, other, "same Live Photo identifier"))
 }
 
 impl SqliteCatalog {

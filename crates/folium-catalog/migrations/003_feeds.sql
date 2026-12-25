@@ -51,6 +51,9 @@ CREATE TABLE delivery_parts (
 
 -- A source that no longer has a file. The record of it stays.
 ALTER TABLE source_copies ADD COLUMN available INTEGER NOT NULL DEFAULT 1;
+-- Shared by the still and the motion of a Live Photo, and by their edits.
+ALTER TABLE assets ADD COLUMN live_photo TEXT;
+CREATE INDEX assets_by_live_photo ON assets (live_photo) WHERE live_photo IS NOT NULL;
 ALTER TABLE batch_items ADD COLUMN remote TEXT;
 CREATE INDEX batch_items_to_fetch ON batch_items (id) WHERE state = 'pending' AND remote IS NOT NULL;
 CREATE INDEX batch_items_by_remote ON batch_items (remote) WHERE remote IS NOT NULL;

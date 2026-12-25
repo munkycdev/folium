@@ -302,7 +302,7 @@ fn gaps_stay_visible_until_they_are_filled() {
     let missing = |parts: &[u32]| MissingParts { delivery: "t".into(), parts: parts.into(), of: 3 };
     let check_gaps = |rig: &Rig| {
         assert_eq!(rig.report(&google()).parts_missing, [missing(&[2])]);
-        assert_eq!(rig.report(&apple()).companions_missing, ["IMG_1.MOV"]);
+        assert_eq!(rig.report(&apple()).motions_missing, ["IMG_1.HEIC"]);
         let drive = rig.report(&onedrive());
         assert!(drive.listing && drive.checked_at.is_none(), "never listed to the end");
         assert_eq!((drive.failure.as_deref(), drive.files), (Some("the connection was lost"), 4));
@@ -322,7 +322,7 @@ fn gaps_stay_visible_until_they_are_filled() {
     for feed in [google(), apple(), onedrive()] {
         let report = rig.report(&feed);
         assert!(!report.listing && report.checked_at.is_some() && report.failure.is_none());
-        assert!(report.parts_missing.is_empty() && report.companions_missing.is_empty());
+        assert!(report.parts_missing.is_empty() && report.motions_missing.is_empty());
         assert_eq!((report.waiting, report.verified), (0, report.files));
         // Even so, an export never turns into proof of the whole library.
         assert_eq!(report.scope == FeedScope::Whole, feed == onedrive());
@@ -331,6 +331,27 @@ fn gaps_stay_visible_until_they_are_filled() {
     let shown = rig.catalog().page(&Filter::default(), None, 100).unwrap();
     assert_eq!(shown.iter().filter(|c| c.has_image && c.has_video).count(), 1, "joined late");
     check_claims(&rig);
+}
+
+#[test]
+fn a_still_knows_that_its_motion_is_missing() {
+    // Nothing but the identifiers inside the files connects these two.
+    let still = include_bytes!("../../folium-domain/src/fixtures/live.jpg");
+    let motion = include_bytes!("../../folium-domain/src/fixtures/live.mov");
+    let mut rig = Rig::new();
+    rig.services.deliver(&apple(), None, vec![RemoteFile::new("IMG_1.JPG", still)]);
+    rig.run();
+    assert_eq!(rig.report(&apple()).motions_missing, ["IMG_1.JPG"]);
+    let shown = rig.catalog().page(&Filter::default(), None, 9).unwrap();
+    assert!(rig.catalog().lacks_motion(shown[0].capture).unwrap());
+    rig.services.put(&onedrive(), RemoteFile::new("elsewhere/renamed.mov", motion));
+    rig.check();
+    assert!(rig.report(&apple()).motions_missing.is_empty());
+    let shown = rig.catalog().page(&Filter::default(), None, 9).unwrap();
+    assert_eq!(shown.len(), 1, "one photo");
+    assert!(shown[0].has_image && shown[0].has_video);
+    assert!(!rig.catalog().lacks_motion(shown[0].capture).unwrap());
+    assert_eq!((rig.verified(still), rig.verified(motion)), (1, 1));
 }
 
 #[test]

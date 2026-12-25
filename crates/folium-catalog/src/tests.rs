@@ -145,6 +145,7 @@ const NO_FACTS: MediaFacts = MediaFacts {
     iso: None,
     focal_length: None,
     embedded_image: None,
+    live_photo: None,
 };
 
 mod browse {

@@ -14,6 +14,7 @@ cargo test -p folium-headless --test sources
 | 3. The union of all sources, with one copy of identical content | `the_archive_becomes_the_union_of_all_sources` |
 | 4. A skipped Takeout part, an interrupted OneDrive listing, a partial Apple export | `gaps_stay_visible_until_they_are_filled` |
 | 5. Removal, full disk, collision, changed file, failed checksum | `a_removal_only_marks_that_copy_unavailable`, `a_changed_file_is_a_new_file_beside_the_old_one`, `a_collision_a_full_drive_and_a_bad_copy_keep_every_byte` |
+| ADR 002, a still without its motion | `a_still_knows_that_its_motion_is_missing` |
 | Interruption at every step, in four ways | `any_interruption_recovers_without_loss_or_repetition` |
 
 In test 1, 12 of 271 files are on the drive beforehand. A restart can leave one partial
@@ -35,6 +36,8 @@ file, which is kept and not counted. The second pass writes nothing.
 | A lost connection fails the file under way | caught |
 | Live Photo parts are not joined | caught |
 | Missing motion is hidden | caught |
+| Matching identifiers do not join a still and its motion | caught |
+| A still does not report that its motion is nowhere | caught |
 | A disconnected source is still followed | missed at first, test added |
 | A card is accepted as a source | caught |
 | A source is accepted as a card | caught |
@@ -43,5 +46,5 @@ file, which is kept and not counted. The second pass writes nothing.
 | Identical content is stored again | caught |
 | A file that changed since it was listed is accepted | caught |
 
-A twentieth fault changed nothing that could be observed. The code it touched was
+One more fault changed nothing that could be observed. The code it touched was
 unnecessary, so I removed it.

@@ -73,9 +73,9 @@ pub struct FeedReport {
     pub attention: Vec<(String, Attention)>,
     /// Files whose original the source does not give, with its reason.
     pub withheld: Vec<(String, String)>,
-    /// Companions the source names but never delivered, such as the motion of a
-    /// Live Photo.
-    pub companions_missing: Vec<String>,
+    /// Live Photo stills whose motion the source names and never delivered, or
+    /// whose motion no source has.
+    pub motions_missing: Vec<String>,
     /// Deliveries with parts that never arrived.
     pub parts_missing: Vec<MissingParts>,
 }
@@ -540,7 +540,7 @@ impl SqliteCatalog {
                     waiting: r.get(11)?,
                     attention: Vec::new(),
                     withheld: Vec::new(),
-                    companions_missing: Vec::new(),
+                    motions_missing: Vec::new(),
                     parts_missing: Vec::new(),
                 };
                 Ok((r.get::<_, i64>(0)?, report))
@@ -571,11 +571,15 @@ impl SqliteCatalog {
             [source],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        report.companions_missing = self.all(
-            "SELECT DISTINCT f.companion FROM feed_files f WHERE f.source_id = ?1
+        report.motions_missing = self.all(
+            "SELECT f.path FROM feed_files f WHERE f.source_id = ?1
              AND f.companion IS NOT NULL AND NOT EXISTS (SELECT 1 FROM feed_files m
                  WHERE m.source_id = f.source_id AND m.path = f.companion)
-             ORDER BY f.companion",
+             UNION SELECT f.path FROM feed_files f JOIN assets a ON a.id = f.asset_id
+             WHERE f.source_id = ?1 AND a.live_photo IS NOT NULL AND a.kind <> 4
+             AND NOT EXISTS (SELECT 1 FROM assets m
+                 WHERE m.live_photo = a.live_photo AND m.kind = 4)
+             ORDER BY 1",
             [source],
             |r| r.get(0),
         )?;

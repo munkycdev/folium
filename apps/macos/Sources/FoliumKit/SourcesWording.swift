@@ -42,7 +42,7 @@ extension SourceGap {
     public var explanation: String {
         switch self {
         case .motionMissing(let name):
-            "\(name), the motion of a Live Photo, was not delivered."
+            "\(name) is a Live Photo, and its motion is missing."
         case .partsMissing(let delivery, let parts, let of):
             "\(delivery) is missing \(parts.count == 1 ? "part" : "parts") "
                 + "\(parts.map(String.init).formatted(.list(type: .and))) of \(of)."

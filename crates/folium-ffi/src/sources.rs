@@ -9,9 +9,9 @@ use folium_testkit::providers::{fill_sample_gaps, open_sample_services};
 /// Something a source did not provide, or that did not reach the archive.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum SourceGap {
-    /// The motion of a Live Photo, named by its still.
+    /// A Live Photo came without its motion.
     MotionMissing {
-        /// Its path.
+        /// The path of the still.
         name: String,
     },
     /// Parts of a delivery.
@@ -86,7 +86,7 @@ impl Folium {
                     let (delivery, parts, of) = (missing.delivery, missing.parts, missing.of);
                     SourceGap::PartsMissing { delivery, parts, of }
                 });
-                let motions = report.companions_missing.into_iter();
+                let motions = report.motions_missing.into_iter();
                 let withheld = report.withheld.into_iter();
                 let stopped = report.attention.into_iter();
                 SourceReport {

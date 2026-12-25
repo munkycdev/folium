@@ -226,7 +226,8 @@ fn describe(db: &Connection, asset: i64, facts: &MediaFacts) -> Result<()> {
              width = coalesce(width, ?4), height = coalesce(height, ?5),
              exposure = coalesce(exposure, ?6), aperture = coalesce(aperture, ?7),
              iso = coalesce(iso, ?8), focal_length = coalesce(focal_length, ?9),
-             embedded_at = coalesce(embedded_at, ?10), embedded_size = coalesce(embedded_size, ?11)
+             embedded_at = coalesce(embedded_at, ?10), embedded_size = coalesce(embedded_size, ?11),
+             live_photo = coalesce(live_photo, ?12)
          WHERE id = ?1",
     )
     .and_then(|mut s| {
@@ -242,10 +243,11 @@ fn describe(db: &Connection, asset: i64, facts: &MediaFacts) -> Result<()> {
             ratio(facts.focal_length),
             embedded.map(|r| r.start),
             embedded.map(|r| r.end - r.start),
+            facts.live_photo,
         ])
     })
-    .map(drop)
-    .map_err(failed)
+    .map_err(failed)?;
+    pairing::join_live_photo(db, asset)
 }
 
 /// Reads a value whose text form is defined by Folium itself.

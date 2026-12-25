@@ -19,7 +19,7 @@ struct SourcesModelTests {
     @Test func everyGapIsSaidInWords() async throws {
         let model = try await model()
         let apple = try source("Apple Photos", in: model)
-        #expect(apple.gaps.map(\.explanation) == ["IMG_8101.MOV, the motion of a Live Photo, was not delivered."])
+        #expect(apple.gaps.map(\.explanation) == ["IMG_8101.JPG is a Live Photo, and its motion is missing."])
         #expect(apple.coverage == "5 of 5 files verified on the archive")
         #expect(apple.limits == ["Shows only what was exported or selected. Anything else has not been checked."])
         let google = try source("Google Photos", in: model)

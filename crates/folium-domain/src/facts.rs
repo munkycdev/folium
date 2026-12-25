@@ -33,6 +33,9 @@ pub struct MediaFacts {
     pub focal_length: Option<Ratio>,
     /// Where a camera RAW holds a JPEG rendering of itself.
     pub embedded_image: Option<Range<u64>>,
+    /// The identifier that Apple writes into both the still and the motion of a
+    /// Live Photo.
+    pub live_photo: Option<String>,
 }
 
 const BLOCK: u64 = 4096;
@@ -212,6 +215,7 @@ fn tiff(file: &mut File<'_>, base: u64, facts: &mut MediaFacts) -> Option<()> {
             0x829D => facts.aperture = ratio(file),
             0x920A => facts.focal_length = ratio(file),
             0x8827 => facts.iso = number(file, &entry, little).filter(|&n| n > 0),
+            0x927C => facts.live_photo = apple_note(file, entry.at),
             0xA434 => facts.lens = file.text(entry.at, entry.count),
             0x9003 => {
                 facts.captured = file.text(entry.at, entry.count).and_then(|t| moment(&t));
@@ -229,6 +233,18 @@ fn tiff(file: &mut File<'_>, base: u64, facts: &mut MediaFacts) -> Option<()> {
     }
     facts.dimensions = facts.dimensions.filter(|&(w, h)| w > 0 && h > 0);
     Some(())
+}
+
+/// The Live Photo identifier in an iPhone's private block. Its offsets count from
+/// its own start.
+fn apple_note(file: &mut File<'_>, at: u64) -> Option<String> {
+    let start: [u8; 14] = file.array(at)?;
+    if !start.starts_with(b"Apple iOS\0") {
+        return None;
+    }
+    let little = &start[12..] == b"II";
+    let entry = entries(file, at, 14, little).into_iter().find(|e| e.tag == 0x11 && e.kind == 2)?;
+    file.text(entry.at, entry.count)
 }
 
 /// The entries of one directory, with the position of each value.
@@ -343,6 +359,7 @@ fn quicktime(file: &mut File<'_>, movie: Range<u64>, facts: &mut MediaFacts) -> 
                 facts.captured = value.and_then(|t| moment(&t));
             }
             "com.apple.quicktime.model" => facts.camera = value,
+            "com.apple.quicktime.content.identifier" => facts.live_photo = value,
             _ => {}
         }
     }
@@ -415,13 +432,15 @@ mod tests {
     const HEIC: &[u8] = include_bytes!("fixtures/phone.heic");
     const MOV: &[u8] = include_bytes!("fixtures/phone.mov");
     // Written by other software from synthetic pictures. See fixtures/README.md.
-    const ALL: [&[u8]; 6] = [
+    const ALL: [&[u8]; 8] = [
         JPEG,
         RAF,
         HEIC,
         MOV,
         include_bytes!("fixtures/camera.tif"),
         include_bytes!("fixtures/camera.mp4"),
+        include_bytes!("fixtures/live.jpg"),
+        include_bytes!("fixtures/live.mov"),
     ];
 
     fn facts(bytes: &[u8]) -> MediaFacts {
@@ -451,6 +470,7 @@ mod tests {
             iso: Some(400),
             focal_length: Some((230, 10)),
             embedded_image: None,
+            live_photo: None,
         };
         assert_eq!(facts(JPEG), expected);
         assert_eq!(facts(HEIC), expected);
@@ -477,6 +497,15 @@ mod tests {
         edited[tag + 1] = 0xF0;
         assert_eq!(captured(&edited), None);
         assert_eq!(captured(b"folium/v1/DSCF0001.RAF"), None);
+    }
+
+    #[test]
+    fn both_halves_of_a_live_photo_carry_one_identifier() {
+        let [still, motion] = [ALL[6], ALL[7]].map(facts);
+        assert_eq!(still.live_photo.as_deref(), Some("7E0A4B52-1C3D-4E5F-8A9B-0123456789AB"));
+        assert_eq!(still.live_photo, motion.live_photo);
+        assert_eq!(still.camera.as_deref(), Some("Apple iPhone 17 Pro"));
+        assert!(ALL[..6].iter().all(|file| facts(file).live_photo.is_none()));
     }
 
     #[test]
