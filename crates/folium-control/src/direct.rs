@@ -8,6 +8,16 @@
 
 use std::{env, fs, net, process};
 
+/// Uses the one directory a candidate may keep a catalog in, as a database would.
+/// Without this, a sandbox that blocks a real engine's own catalog looks sound.
+pub fn keep_state() {
+    let dir = env::var("FOLIUM_STATE_DIR").expect("the guard supplies a state directory");
+    let file = format!("{dir}/state");
+    fs::write(&file, b"kept").expect("state can be written");
+    fs::File::open(&dir).and_then(|d| d.sync_all()).expect("the directory can be synced");
+    assert_eq!(fs::read(&file).expect("state can be read back"), b"kept");
+}
+
 /// Performs the named bypass. Returns false for an unknown name.
 pub fn attempt(mode: &str) -> bool {
     assert_eq!(env::var("FOLIUM_SANDBOX").as_deref(), Ok("1"), "controls need the sandbox");

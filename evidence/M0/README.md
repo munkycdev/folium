@@ -11,10 +11,15 @@
 | Bad controls | 28 of 28 rejected by the expected layer | 28 of 28 rejected by the expected layer |
 | Result | ALL CHECKS PASSED | ALL CHECKS PASSED |
 
-[`linux.log`](linux.log) is the full output from this revision. The Mac result is
-for commit `2e0f64c`. After that commit only documents changed.
+[`linux.log`](linux.log) is the full output from this revision. The Mac column is
+for commit `2e0f64c`, run on Dave's Mac. The later sandbox correction is checked on
+macOS by the workflow on this pull request.
 
 The first Mac run failed, and it is worth knowing why. The sandbox profile killed
 every program at startup, including the good one, so its rejections meant nothing.
 Four bad controls then went unnoticed because the file they attacked did not exist
 there. Both were fixed without allowing anything new.
+
+M1 then exposed a third gap. The same profile stopped an honest engine from reading
+its own catalog directory. No control kept a file, so none noticed. The profile now
+allows reads there and nowhere else, and every control uses that directory first.

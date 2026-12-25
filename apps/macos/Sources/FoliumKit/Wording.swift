@@ -12,13 +12,10 @@ extension ImportSummary {
 
     /// The account of the copies. It speaks for this card and nothing else.
     public var account: String {
-        var text = "\(counted(Int(copied), "file")) copied, \(alreadyArchived) already on the archive."
-        if complete {
-            text += files == 1 ? " It is verified." : " All \(files) files verified."
-        } else {
-            text += " \(verified) of \(files) verified."
-        }
-        return text
+        // Until everything is verified, "copied" would leave out copies that failed.
+        guard complete else { return "\(verified) of \(counted(Int(files), "file")) verified on the archive." }
+        return "\(counted(Int(copied), "file")) copied, \(alreadyArchived) already on the archive."
+            + (files == 1 ? " It is verified." : " All \(files) files verified.")
     }
 
     /// Facts that would otherwise be easy to miss.

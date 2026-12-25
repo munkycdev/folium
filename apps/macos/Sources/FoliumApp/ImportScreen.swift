@@ -44,7 +44,7 @@ struct ImportScreen: View {
                 Headline("No card connected", "Folium asks before it reads a card.")
             case .needsCard(let files):
                 Headline("\(counted(files, "file")) still \(files == 1 ? "needs" : "need") the card",
-                         "Reconnect the card and the archive, then choose Resume Import.")
+                         "Reconnect it, then choose Resume Import.")
                 account
             case .asking, .leftAlone:
                 prompt
@@ -55,7 +55,7 @@ struct ImportScreen: View {
                 Headline("Import paused", reason.explanation)
                 progress
             case .finished:
-                Headline(model.lastImport?.shoot ?? "", nil)
+                Headline("Imported \(model.lastImport?.shoot ?? "")", nil)
                 account
                 again
             case .problems:
@@ -86,7 +86,8 @@ struct ImportScreen: View {
     @ViewBuilder private var prompt: some View {
         let resumable = Int(model.card?.resumable ?? 0)
         Headline("\(label) is connected",
-                 model.phase == .leftAlone ? "Folium is leaving it alone." : "Nothing on it has been read yet.")
+                 model.phase == .leftAlone ? "Folium is leaving it alone."
+                     : "Nothing on it has been read since it was connected.")
         if resumable > 0 {
             Text("An earlier import still needs \(counted(resumable, "file")) from this card.")
                 .foregroundStyle(.secondary)
@@ -120,7 +121,8 @@ struct ImportScreen: View {
 
     @ViewBuilder private var account: some View {
         if let summary = model.lastImport {
-            Label(summary.account, systemImage: summary.complete ? "checkmark.seal" : "clock")
+            Label(summary.account, systemImage: summary.complete ? "checkmark.seal"
+                : summary.problems.isEmpty ? "clock" : "exclamationmark.triangle")
                 .foregroundStyle(summary.complete ? Palette.sage : Palette.ivory)
             ForEach(summary.notes, id: \.self) { Text($0).foregroundStyle(.secondary) }
         }

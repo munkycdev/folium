@@ -145,6 +145,8 @@ class Sandbox:
             ' (literal "/dev/urandom") (literal "/dev/random") (literal "/dev/null")'
             ' (literal "/dev/autofs_nowait") (literal "%s"))' % os.path.realpath(self.command[0]),
             '(allow file-read* file-write* (subpath "%s"))' % state,
+            # The denial above names file-read-data, so it outranks file-read* here.
+            '(allow file-read-data (subpath "%s"))' % state,
             '(allow file-write-data (literal "/dev/null") (literal "/dev/dtracehelper"))',
             # libSystem and dyld probe these before main. Still denied, but not fatal.
             '(deny network-outbound (literal "/private/var/run/syslog"))',

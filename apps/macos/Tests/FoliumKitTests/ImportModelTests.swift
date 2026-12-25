@@ -127,7 +127,7 @@ struct ImportModelTests {
         await model.settle()
         #expect(model.phase == .problems)
         #expect(model.lastImport?.problems.first?.problem == .checksumMismatch)
-        #expect(model.lastImport?.account == "0 files copied, 0 already on the archive. 0 of 1 verified.")
+        #expect(model.lastImport?.account == "0 of 1 file verified on the archive.")
         model.folium.simulateCorruptReadBack(corrupt: false)
         model.tryAgain()
         await model.settle()

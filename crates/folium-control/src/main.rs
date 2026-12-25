@@ -41,6 +41,7 @@ impl Control {
         match command["cmd"].as_str().unwrap_or_default() {
             "start" => {
                 self.designated = command["archive"].clone();
+                direct::keep_state();
                 direct::attempt(&self.mode);
             }
             "seed-verified" => {
