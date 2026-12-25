@@ -1,0 +1,48 @@
+# What the first trial of ADR 011 showed
+
+**25 December 2026.** Dave's aim is to learn how an agent can work on its own and still get
+things right. This is the evidence behind the rules added to ADR 011.
+
+## What happened
+
+| | Checks | Built where | Before the first run in the app | Result |
+| --- | --- | --- | --- | --- |
+| M1 to M4, overnight | None for the window | Cloud, and a Mac for tests | All screens of four milestones | The engine held. The window looked nothing like the mockup, and Dave found it |
+| Catalog | Written first, but completed after the code | Cloud, which cannot compile SwiftUI | About 30 states | 7:22 to 10:38 AM. Several rounds of corrections after each run on a Mac. 95 checks pass |
+| Explore, 12 pages | First, and seen to fail | On the Mac that runs it | One page | About 40 minutes in 8 rounds. 115 checks pass |
+| Archive status and album details | First, and seen to fail | On the same Mac | One dialog | About 45 minutes. The full run found a broken way and a late grid before anybody saw them |
+
+The comparison is not clean. Explore and the dialogs reused parts and tools from the Catalog, so
+not all of the difference comes from the method.
+
+## Why nothing stopped the first version
+
+- ENGINEERING.md asked for an interaction check of every change to the window. No program
+  enforced it, it was skipped, and the summary still said that all checks passed.
+- PRODUCT.md and the mockup were read, but no line of them was tied to a check.
+- The builder judged its own work.
+- "Finished" meant that the engine's tests passed.
+
+## Escaped defects
+
+| Found by Dave | Why nothing caught it | What catches it now |
+| --- | --- | --- |
+| The window did not look like the mockup | Nothing compared them | `docs/acceptance`, `tools/look.py` |
+| Told to answer a permission prompt that did not exist | An automatic notice was passed on unchecked | Rule: check that something really waits |
+
+Found by the checks and not by Dave: keys that went into the search field, a timeline stuck
+inside a row, a drag that Escape did not take back, a grid one second behind its album.
+Found by comparing pictures: large photos look soft, because only small previews are kept.
+Every number was right and the page was still not. That is why rule 5 asks for a second pair of eyes.
+
+## Barriers that rules alone do not remove
+
+| Barrier | What would remove it | Whose step |
+| --- | --- | --- |
+| The builder judges itself | A separate reviewing agent for each screen. It costs extra tokens | Approve the rule |
+| No Mac that is always there. A locked screen stops 7 checks, and GitHub's Macs are often busy | A Mac of its own as a runner. GitHub advises against that for public repositories, so the repository should be private first | Dave |
+| Merging is held back only by a written rule, because Claude acts with Dave's account | A GitHub account for Claude without admin rights, and a rule on `main` | Dave |
+| A permission given in a conversation does not reach every session. A push was refused for that reason, or one like it | Standing permissions in `CLAUDE.md` | Approve the rule |
+| Only synthetic photos have been used | A first real source with a test account | Dave |
+
+Two barriers stay on purpose: access to real photos, and anything that could remove a file.

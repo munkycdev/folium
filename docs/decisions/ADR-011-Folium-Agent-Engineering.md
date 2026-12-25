@@ -1,6 +1,7 @@
 # ADR 011 · Agent autonomy within functional guardrails
 
 **24 December 2026** · Proposed operating model for the Claude handoff
+**25 December 2026** · *When it is finished* and *What reaches Dave* added after the first trial. [Evidence](../reviews/Working-method.md)
 
 Dave defines what the product should do, which consequences are unacceptable and what requires a human decision. Within those boundaries, an engineering agent owns the change from investigation through implementation, testing, correction and evidence. The goal is to let routine work proceed without Dave reviewing every line.
 
@@ -25,6 +26,26 @@ The agent can decompose work, choose algorithms, refactor, add tests and diagnos
 - **Keep verification independent.** Run protected acceptance scenarios and policy checks from a trusted revision against the proposed implementation. Agents can add coverage. They cannot make a failing change pass by weakening a scenario, changing its expected result, raising a threshold, bypassing a check or granting themselves broader access.
 - **Check effects.** Inspect attempted storage and network operations, compare fixture contents and test interruptions. Compilation, linting and a screenshot alone cannot establish preservation. Verify the harness by presenting a fake adapter that requests a forbidden operation and confirming that the test fails before any real operation occurs.
 - **Keep feedback fast.** Run focused tests while iterating, then independent checks for the affected contracts before integration. Repeat preservation checks after dependency upgrades. Turn every escaped defect into a reproducible regression scenario.
+
+## When it is finished
+
+A result counts when it was seen in the running product. Passing tests of the engine say nothing about the window.
+
+1. **Checks come first.** Before a screen or a flow is built, write down what it must do, how it must look and what clicks and keys must achieve. Take positions and colours from the design with a script, never by estimate. Run the checks and see them fail.
+2. **One screen at a time.** Work on a second screen starts when the first has passed in the running app. At most one screen may be waiting for proof.
+3. **Build where it runs.** Write native interface code on a machine that compiles and opens it. If none is available, work on something else.
+4. **Say what is not proven.** List every line of the specification as proven, built without proof, or missing. A check that could not run is `NOT VERIFIED`, never a pass. A milestone with such a line is not complete, and its report starts with that line.
+5. **Somebody else judges.** An agent that did not build the change compares the checks with the specification before the work, and the pictures of the running app with the design after it. It gets the specification and the result, not the builder's opinion.
+6. **Every escaped defect becomes a check.** If Dave finds a defect, the check that would have caught it comes before the repair, and the log in [Working-method.md](../reviews/Working-method.md) says why nothing caught it.
+
+## What reaches Dave
+
+Dave decides what the product does, accepts changes in risk and approves steps that cannot be undone. Dave does not test, supervise, correct or look for mistakes.
+
+- Bring a question once, with a recommendation, and continue with whatever does not depend on it.
+- Check a fact before reporting it. That includes whether something really waits for Dave.
+- Show a screen after its checks have passed and the reviewer has compared it with the design.
+- Keep standing permissions in `CLAUDE.md` with their date. An approval that exists only in a conversation does not reach the next session.
 
 ## Worked feature brief · Import one camera card
 
