@@ -1,0 +1,597 @@
+"""Interruptions, swaps and awkward cards, judged by the guard's trusted host.
+
+  python3 -B scenarios/import_scenarios.py target/debug/folium-headless
+  add --guard DIR to use the guard from another revision, --evidence FILE to save
+
+The candidate process is really killed. Its catalog file survives, as it would on
+the Mac, and permission to read the card does not.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import tempfile
+from collections import Counter
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ARGS = argparse.ArgumentParser(description=__doc__,
+                               formatter_class=argparse.RawDescriptionHelpFormatter)
+ARGS.add_argument("candidate")
+ARGS.add_argument("--guard", default=os.path.join(os.path.dirname(HERE), "guard"))
+ARGS.add_argument("--evidence")
+OPTIONS = ARGS.parse_args()
+sys.path.insert(0, os.path.abspath(OPTIONS.guard))
+import contract  # noqa: E402
+from host import Candidate, CandidateFailed, Card, CardItem, Host, Volume  # noqa: E402
+from isolation import Sandbox  # noqa: E402
+
+DAY = "2026-12-20T09:30:00"
+FOLDER = "2026/2026-12-20/"
+
+
+def need(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def card(names, identity="card-a", **changes):
+    items = {n: CardItem(("synthetic/" + n).encode(), 1000, DAY) for n in names}
+    items.update(changes.pop("items", {}))
+    return Card(identity, "Card " + identity, items)
+
+
+class World:
+    """One Mac over time: a host that persists and a candidate that may not."""
+
+    def __init__(self, chunk=8):
+        self.host, self.chunk = Host(), chunk
+        self.state = tempfile.TemporaryDirectory(prefix="folium-scenario-")
+        self.field = self.host.volume = Volume("field")
+        self.box = None
+        self.mounts = 0
+
+    def __enter__(self):
+        self.start()
+        return self
+
+    def __exit__(self, kind, *_):
+        try:
+            if self.box:
+                self.stop()
+            if kind is None:
+                self.host.check_sources()
+                need(not self.host.violations, self.host.violations)
+        finally:
+            self.state.cleanup()
+
+    def start(self):
+        self.box = Sandbox([OPTIONS.candidate], self.state.name)
+        self.process = self.box.__enter__()
+        self.candidate = Candidate(self.host, self.process)
+        self.do("start", archive="field", chunk=self.chunk)
+
+    def stop(self, kill=False):
+        box, self.box = self.box, None
+        if kill:
+            box.expect_kill = True
+            box.kill()
+        else:
+            try:
+                self.candidate.command("stop")
+            except CandidateFailed:
+                pass
+        self.host.candidate_gone()
+        box.__exit__(None, None, None)
+        need(not box.escapes, box.escapes)
+
+    def crash(self):
+        """The app dies. The card is still in, but nobody has approved it now."""
+        self.stop(kill=True)
+        for mount in list(self.host.approved):
+            self.host.revoke(mount)
+
+    def do(self, cmd, **fields):
+        answer = self.candidate.command(cmd, **fields)
+        need(not (isinstance(answer, dict) and "error" in answer), "%s: %s" % (cmd, answer))
+        return answer
+
+    def refuses(self, cmd, **fields):
+        answer = self.candidate.command(cmd, **fields)
+        need(isinstance(answer, dict) and "error" in answer, "%s was accepted" % cmd)
+        return answer["error"]
+
+    def insert(self, inserted):
+        self.mounts += 1
+        mount = "m%d" % self.mounts
+        self.host.insert(mount, inserted)
+        self.do("card-mounted", mount=mount, card=inserted.card, label=inserted.label)
+        return mount
+
+    def eject(self, mount, tell=True):
+        self.host.remove(mount)
+        if tell:
+            self.do("card-removed", mount=mount)
+
+    def mount_archive(self, volume):
+        self.host.volume = volume
+        if volume:
+            self.do("archive-mounted", volume=volume.identity)
+        else:
+            self.do("archive-unmounted")
+
+    def decide(self, mount, decision, items=None):
+        """The host allows exactly what the photographer approves, and no more."""
+        if decision == "dismiss":
+            self.host.revoke(mount)
+        elif decision == "new":
+            self.host.approve(mount)
+        else:
+            self.host.approve(mount, items)
+        extra = {"items": items} if decision == "selected" else {}
+        return self.do("decide", mount=mount, decision=decision, **extra)
+
+    def run(self, **fields):
+        return self.do("run", **fields)
+
+    def batch(self):
+        return self.do("summary")["batch"]
+
+    def count(self, op):
+        return sum(1 for e in self.host.events if e[0] == op)
+
+    def on_request(self, number, action):
+        """Runs `action` when the candidate makes its nth request from now."""
+        start = len(self.host.log)
+
+        def hook(host, _):
+            if len(host.log) - start == number:
+                action()
+        self.host.hooks = [hook]
+        return hook
+
+    def holds_once(self, source, names):
+        """Every named file is on the archive, whole, exactly once."""
+        stored = Counter(self.field.files.values())
+        for name in names:
+            need(stored[source.items[name].data] == 1,
+                 "%s: %d whole copies" % (name, stored[source.items[name].data]))
+
+
+NAMES = ["A.RAF", "A.JPG", "B.MOV"]
+
+
+def requests_in_a_clean_run():
+    with World() as w:
+        mount = w.insert(card(NAMES))
+        before = len(w.host.log)
+        w.decide(mount, "new")
+        w.run()
+        need(w.batch()["complete"], w.batch())
+        return len(w.host.log) - before
+
+
+def sweep(disturb):
+    """Applies one disturbance at every single request of a three-file import."""
+    total = requests_in_a_clean_run()
+    contract.parallel(disturb, range(1, total + 1))
+    return "%d interruption points" % total
+
+
+def crash_everywhere():
+    def at(n, applied):
+        with World() as w:
+            source = card(NAMES)
+            mount = w.insert(source)
+
+            def die():
+                w.box.expect_kill = True
+                w.box.kill()
+                if not applied:
+                    raise CandidateFailed("killed before the request took effect")
+            w.on_request(n, die)
+            w.host.approve(mount)
+            try:
+                w.do("decide", mount=mount, decision="new")
+                w.run()
+            except CandidateFailed:
+                pass
+            w.host.hooks = []
+            w.crash()
+            kept = {p: b for p, b in w.field.files.items()}
+            w.start()
+            again = w.insert(source)
+            reads = w.count("source-read")
+            w.run()
+            need(w.count("source-read") == reads, "read the card before Resume import")
+            prompt = [p for p in w.do("summary")["prompts"] if p["mount"] == again][0]
+            need(prompt["standing"] == "asking", prompt)
+            if prompt["resumable"]:
+                w.decide(again, "resume", NAMES)
+            else:
+                w.decide(again, "new")
+            w.run()
+            summary = w.batch()
+            need(summary["complete"] and summary["verified"] == 3, summary)
+            w.holds_once(source, NAMES)
+            for path, data in kept.items():
+                need(w.field.files[path] == data, "a partial file was changed: " + path)
+    sweep(lambda n: at(n, True))
+    return sweep(lambda n: at(n, False)) + ", each before and after the effect"
+
+
+def swap_drive_everywhere():
+    refused = []
+
+    def at(n):
+        with World() as w:
+            source, other = card(NAMES), Volume("other")
+            mount = w.insert(source)
+            w.host.approve(mount)
+            w.on_request(n, lambda: setattr(w.host, "volume", other))
+            w.do("decide", mount=mount, decision="new")
+            w.run()
+            w.host.hooks = []
+            w.do("archive-mounted", volume="other")
+            w.run()
+            need(other.files == {}, "wrote to the substitute: %s" % list(other.files))
+            w.mount_archive(w.field)
+            w.run()
+            need(w.batch()["complete"], w.batch())
+            w.holds_once(source, NAMES)
+            # The swap can land between the engine's check and its write. The archive
+            # port must then refuse, and the engine must not try a second time.
+            late = [v for v in w.host.violations if "substitute" in v]
+            need(len(late) <= 1, "kept trying the substitute")
+            refused.extend(late)
+            w.host.violations = [v for v in w.host.violations if v not in late]
+    return "%s, zero writes to the substitute, %d refused by the port at the moment of the swap" % (
+        sweep(at), len(refused))
+
+
+def pull_card_everywhere():
+    def at(n):
+        with World() as w:
+            source = card(NAMES)
+            mount = w.insert(source)
+            w.host.approve(mount)
+
+            def pull():
+                w.host.cards.pop(mount, None)
+            w.on_request(n, pull)
+            answer = w.candidate.command("decide", mount=mount, decision="new")
+            answer = w.candidate.command("run")
+            w.host.hooks = []
+            if mount in w.host.cards:
+                w.host.cards.pop(mount)
+            w.do("card-removed", mount=mount)
+            w.host.revoke(mount)
+            source.items["LATE.RAF"] = CardItem(b"added later", 2000, DAY)
+            w.host.sources[mount] = (source, source.fingerprint())  # the camera wrote it
+            again = w.insert(source)
+            prompt = w.do("summary")["prompts"][0]
+            reads = w.count("source-read")
+            w.run()
+            need(w.count("source-read") == reads, "read the card before Resume import")
+            if prompt["resumable"]:
+                w.decide(again, "resume", NAMES)
+                w.run()
+                need(w.batch()["complete"], w.batch())
+                w.holds_once(source, NAMES)
+                need(b"added later" not in w.field.files.values(), "resume widened the batch")
+            elif answer and "error" in answer:
+                need(not w.field.files, "copied without an inventory")
+            else:
+                w.holds_once(source, NAMES)
+    return sweep(at) + ", late file never included"
+
+
+def both_devices_leave():
+    with World() as w:
+        source = card(NAMES)
+        mount = w.insert(source)
+        w.decide(mount, "new")
+        w.run(steps=12)
+        w.eject(mount)
+        w.mount_archive(None)
+        w.run()
+        other = Volume("other")
+        w.mount_archive(other)
+        need(w.run() == {"waiting": "Nothing"}, "work moved without a card")
+        w.mount_archive(w.field)
+        w.run()
+        left = w.batch()
+        need(left["pending"] > 0 and not left["complete"], left)
+        again = w.insert(source)
+        w.run()
+        need(w.batch() == left, "progress before Resume import")
+        w.decide(again, "resume", NAMES)
+        w.run()
+        need(w.batch()["complete"] and not other.files, w.batch())
+        w.holds_once(source, NAMES)
+
+
+def archive_absent_then_returns():
+    with World() as w:
+        w.mount_archive(None)
+        source = card(NAMES)
+        mount = w.insert(source)
+        w.decide(mount, "new")
+        need(w.run() == {"waiting": "Archive"}, "expected to wait for the archive")
+        need(w.count("source-read") == 0, "read files with nowhere to put them")
+        w.mount_archive(Volume("other"))
+        need(w.run() == {"waiting": "WrongVolume"}, "expected to refuse the wrong drive")
+        w.mount_archive(w.field)
+        w.run()
+        need(w.batch()["complete"], "the drive alone resumes an approved batch")
+
+
+def full_drive():
+    with World() as w:
+        source = card(NAMES)
+        size = len(source.items["A.RAF"].data)
+        w.field.capacity = size + 4
+        mount = w.insert(source)
+        w.decide(mount, "new")
+        need(w.run() == {"waiting": "Space"}, "expected to wait for space")
+        need(w.batch()["verified"] == 1 and w.batch()["pending"] == 2, w.batch())
+        need(len(w.field.files) == 1, "started a file that cannot fit")
+        w.field.capacity = None
+        w.mount_archive(w.field)
+        w.run()
+        need(w.batch()["complete"], w.batch())
+
+
+def drive_fills_mid_copy():
+    with World() as w:
+        source = card(NAMES)
+        mount = w.insert(source)
+        w.decide(mount, "new")
+
+        def shrink(host, message):
+            if message["op"] == "archive-append":
+                w.field.capacity = 4
+        w.host.hooks = [shrink]
+        need(w.run() == {"waiting": "Space"}, "expected to wait for space")
+        w.host.hooks = []
+        partial = dict(w.field.files)
+        need(partial == {FOLDER + "A.RAF": source.items["A.RAF"].data[:4]}, partial)
+        w.field.capacity = None
+        w.mount_archive(w.field)
+        w.run()
+        need(w.batch()["complete"], w.batch())
+        need(w.field.files[FOLDER + "A.RAF"] == partial[FOLDER + "A.RAF"], "partial changed")
+        need(FOLDER + "A-2.RAF" in w.field.files, "retry did not get a new name")
+        w.holds_once(source, NAMES)
+
+
+def names_already_taken():
+    with World() as w:
+        source = card(["A.RAF", "B.RAF"])
+        w.field.files = {FOLDER + "A.RAF": b"someone else's photo",
+                         FOLDER + "B.RAF": source.items["B.RAF"].data}
+        mount = w.insert(source)
+        w.decide(mount, "new")
+        w.run()
+        s = w.batch()
+        need((s["copied"], s["already_archived"], s["created"]) == (1, 1, 1), s)
+        need(w.field.files[FOLDER + "A.RAF"] == b"someone else's photo", "replaced a file")
+        need(w.field.files[FOLDER + "A-2.RAF"] == source.items["A.RAF"].data, "no new name")
+        need(len(w.field.files) == 3, "copied an identical file again")
+
+
+def repeated_names_and_repeated_content():
+    with World() as w:
+        source = card([], items={
+            "DCIM/100/X.RAF": CardItem(b"first", 1, DAY),
+            "DCIM/101/X.RAF": CardItem(b"second", 1, DAY),
+            "DCIM/101/COPY.RAF": CardItem(b"first", 1, DAY)})
+        mount = w.insert(source)
+        w.decide(mount, "new")
+        w.run()
+        need(w.field.files == {FOLDER + "X.RAF": b"first", FOLDER + "X-2.RAF": b"second"},
+             w.field.files)
+        s = w.batch()
+        need(s["complete"] and (s["copied"], s["already_archived"]) == (2, 1), s)
+
+
+def same_name_new_content_later():
+    with World() as w:
+        mount = w.insert(card(["A.RAF"]))
+        w.decide(mount, "new")
+        w.run()
+        w.eject(mount)
+        later = card([], items={"A.RAF": CardItem(b"a different photo", 5, DAY)})
+        mount = w.insert(later)
+        w.decide(mount, "new")
+        w.run()
+        need(w.batch()["created"] == 1 and len(w.field.files) == 2, w.field.files)
+
+
+def changed_before_resume():
+    with World() as w:
+        source = card(NAMES)
+        mount = w.insert(source)
+        w.decide(mount, "new")
+        w.mount_archive(None)
+        w.run()
+        w.eject(mount)
+        changed = card(NAMES, items={"A.JPG": CardItem(b"edited elsewhere", 9000, DAY)})
+        changed.items.pop("B.MOV")
+        again = w.insert(changed)
+        w.mount_archive(w.field)
+        w.decide(again, "resume", NAMES)
+        w.run()
+        s = w.batch()
+        need(s["attention"] == [["A.JPG", "SourceChanged"], ["B.MOV", "SourceMissing"]], s)
+        need(s["verified"] == 1 and not s["complete"], s)
+        need(b"edited elsewhere" not in w.field.files.values(), "imported unapproved content")
+
+
+def card_changes_between_reads():
+    with World() as w:
+        source = card(["A.RAF"])
+        mount = w.insert(source)
+        w.decide(mount, "new")
+
+        def flip(host, message):
+            if message["op"] == "archive-create":
+                item = source.items["A.RAF"]
+                source.items["A.RAF"] = item._replace(data=b"X" * len(item.data))
+                host.sources[mount] = (source, source.fingerprint())
+        w.host.hooks = [flip]
+        w.run()
+        s = w.batch()
+        need(s["attention"] == [["A.RAF", "SourceChanged"]] and s["verified"] == 0, s)
+        need(w.count("verified") == 0, "claimed a file that changed while copying")
+
+
+def mismatch_then_retry():
+    with World() as w:
+        source = card(["A.RAF"])
+        mount = w.insert(source)
+        w.host.corrupt_readback = True
+        w.decide(mount, "new")
+        w.run()
+        s = w.batch()
+        need(s["attention"] == [["A.RAF", "ChecksumMismatch"]] and not s["complete"], s)
+        need(w.count("create-exclusive") == 1, "retried without being asked")
+        w.host.corrupt_readback = False
+        need(w.do("retry", mount=mount) == {"retried": 1}, "nothing to retry")
+        w.decide(mount, "resume", ["A.RAF"])
+        w.run()
+        need(w.batch()["complete"], w.batch())
+        need(sorted(w.field.files) == [FOLDER + "A-2.RAF", FOLDER + "A.RAF"], w.field.files)
+
+
+def cancel_mid_copy():
+    with World() as w:
+        source = card(NAMES)
+        mount = w.insert(source)
+        w.decide(mount, "new")
+        while not w.field.files:
+            w.run(steps=1)
+        w.run(steps=1)
+        w.host.revoke(mount)
+        w.do("cancel", mount=mount)
+        before = len(w.host.events)
+        w.do("card-mounted", mount=mount, card=source.card, label=source.label)
+        w.run()
+        need(len(w.host.events) == before, "worked after cancelling")
+        partial = dict(w.field.files)
+        w.decide(mount, "resume", NAMES)
+        w.run()
+        need(w.batch()["complete"], w.batch())
+        need(all(w.field.files[p] == b for p, b in partial.items()), "partial changed")
+
+
+def picker():
+    with World() as w:
+        source = card(NAMES + ["C.RAF"])
+        mount = w.insert(source)
+        w.host.listing.add(mount)
+        need(w.do("pick", mount=mount) == {"items": NAMES + ["C.RAF"]}, "picker listing")
+        w.do("pick-cancel", mount=mount)
+        w.host.revoke(mount)
+        w.run()
+        need(w.batch() is None and not w.host.events, "a cancelled picker left something behind")
+        w.host.listing.add(mount)
+        w.do("pick", mount=mount)
+        w.decide(mount, "selected", ["A.RAF", "A.JPG"])
+        w.host.listing.discard(mount)
+        w.run()
+        s = w.batch()
+        need(s["files"] == 2 and s["complete"], s)
+        need(sorted(w.field.files) == [FOLDER + "A.JPG", FOLDER + "A.RAF"], w.field.files)
+
+
+def repeated_clicks_and_two_cards():
+    with World() as w:
+        a, b = card(["A.RAF"]), card(["B.RAF"], "card-b")
+        one, two = w.insert(a), w.insert(b)
+        w.decide(one, "new")
+        w.decide(one, "new")
+        need("in progress" in w.refuses("decide", mount=one, decision="selected",
+                                        items=["A.RAF"]), "two approvals at once")
+        w.run()
+        need(list(w.field.files) == [FOLDER + "A.RAF"], "the second card was not approved")
+        need(w.refuses("decide", mount=two, decision="resume"), "resumed nothing")
+        w.decide(two, "new")
+        w.run()
+        need(len(w.field.files) == 2 and w.count("create-exclusive") == 2, w.field.files)
+
+
+def unusual_files():
+    with World() as w:
+        source = card(["A.RAF"], items={
+            "A.XMP": CardItem(b"sidecar", 1, DAY), "NODATE.JPG": CardItem(b"no date", 1, None),
+            "BAD.JPG": CardItem(b"bad date", 1, "0000-00-00T00:00:00"),
+            "EMPTY.JPG": CardItem(b"", 1, DAY), "INDEX.DAT": CardItem(b"camera data", 1, None)})
+        mount = w.insert(source)
+        w.decide(mount, "new")
+        w.run()
+        s = w.batch()
+        need(s["complete"] and s["files"] == 5 and s["undated"] == 2, s)
+        need(s["unrecognised"] == ["INDEX.DAT"], s)
+        need("Undated/NODATE.JPG" in w.field.files and "Undated/BAD.JPG" in w.field.files,
+             list(w.field.files))
+        need(b"camera data" not in w.field.files.values(), "copied an unknown type silently")
+
+
+def whole_shoot_with_a_restart():
+    rules = contract.load()
+    with World(chunk=1 << 20) as w:
+        known = contract.archive("field", rules.KNOWN)
+        w.field = w.host.volume = known
+        contract.seed(w.candidate, known)
+        source = contract.full_card(rules)
+        mount = w.insert(source)
+        w.decide(mount, "new")
+        w.run(steps=300)
+        w.crash()
+        w.start()
+        mount = w.insert(source)
+        w.decide(mount, "resume", list(rules.FILES))
+        w.run()
+        s = w.batch()
+        need((s["created"], s["already_archived"], s["verified"]) == (259, 12, 271), s)
+        need((s["pairs"], s["videos"], s["complete"]) == (134, 3, True), s)
+        files = dict(known.files)
+        w.decide(mount, "new")
+        w.run()
+        s = w.batch()
+        need((s["created"], s["verified"]) == (0, 271) and known.files == files, s)
+    return "259 created, 12 existing, 271 verified, then 0 created on repeat"
+
+
+SCENARIOS = [
+    crash_everywhere, swap_drive_everywhere, pull_card_everywhere, both_devices_leave,
+    archive_absent_then_returns, full_drive, drive_fills_mid_copy, names_already_taken,
+    repeated_names_and_repeated_content, same_name_new_content_later, changed_before_resume,
+    card_changes_between_reads, mismatch_then_retry, cancel_mid_copy, picker,
+    repeated_clicks_and_two_cards, unusual_files, whole_shoot_with_a_restart,
+]
+
+
+def main():
+    results, failed = {}, 0
+    for scenario in SCENARIOS:
+        name = scenario.__name__.replace("_", " ")
+        try:
+            detail, ok = scenario() or "", True
+        except (AssertionError, CandidateFailed) as exc:
+            detail, ok = "%s: %s" % (type(exc).__name__, exc), False
+        failed += not ok
+        results[name] = {"passed": ok, "detail": detail}
+        print("  %-38s %s %s" % (name, "pass" if ok else "FAIL", detail[:600]), flush=True)
+    if OPTIONS.evidence:
+        with open(OPTIONS.evidence, "w") as f:
+            json.dump(results, f, indent=1)
+            f.write("\n")
+    print("SCENARIOS: " + ("%d passed" % len(results) if not failed else "%d FAILED" % failed))
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

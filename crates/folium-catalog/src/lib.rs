@@ -1,0 +1,413 @@
+//! The local SQLite catalog.
+#![forbid(unsafe_code)]
+
+mod text;
+
+use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MediaKind, VolumeId};
+use folium_engine::ports::*;
+use rusqlite::{Connection, OptionalExtension, Params, Row, params};
+use std::path::Path;
+use text::{copy_state, item_state, parse_item_state};
+
+const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_import.sql")];
+
+type Notify = Box<dyn FnMut(&ItemId) + Send>;
+
+/// An open catalog. Only one may write at a time, and the lock enforces that.
+pub struct SqliteCatalog {
+    db: Connection,
+    verified: Option<Notify>,
+}
+
+/// A copy that was verified before this catalog existed or by another job.
+#[derive(Clone, Debug)]
+pub struct KnownCopy {
+    /// Where it is on the volume.
+    pub path: ArchivePath,
+    /// Length in bytes.
+    pub size: u64,
+    /// Digest of its bytes.
+    pub digest: ContentDigest,
+}
+
+fn failed(error: impl ToString) -> CatalogError {
+    CatalogError(error.to_string())
+}
+
+type Result<T> = std::result::Result<T, CatalogError>;
+
+impl SqliteCatalog {
+    /// Opens or creates a catalog file and brings its schema up to date.
+    pub fn open(path: &Path) -> Result<Self> {
+        Self::prepare(Connection::open(path).map_err(failed)?)
+    }
+
+    /// A catalog that disappears with the process.
+    pub fn in_memory() -> Result<Self> {
+        Self::prepare(Connection::open_in_memory().map_err(failed)?)
+    }
+
+    fn prepare(mut db: Connection) -> Result<Self> {
+        db.execute_batch(
+            "PRAGMA locking_mode = EXCLUSIVE;
+             PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = FULL;
+             PRAGMA fullfsync = ON;
+             PRAGMA foreign_keys = ON;
+             PRAGMA trusted_schema = OFF;",
+        )
+        .map_err(failed)?;
+        let version: usize =
+            db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(failed)?;
+        if version > MIGRATIONS.len() {
+            return Err(CatalogError(format!(
+                "schema {version} is newer than this version of Folium understands"
+            )));
+        }
+        for (index, migration) in MIGRATIONS.iter().enumerate().skip(version) {
+            let tx = db.transaction().map_err(failed)?;
+            tx.execute_batch(migration).map_err(failed)?;
+            tx.pragma_update(None, "user_version", index + 1).map_err(failed)?;
+            tx.commit().map_err(failed)?;
+        }
+        Ok(Self { db, verified: None })
+    }
+
+    /// Records copies that are already verified on a volume.
+    pub fn record_verified(&mut self, volume: &VolumeId, copies: &[KnownCopy]) -> Result<()> {
+        let tx = self.db.transaction().map_err(failed)?;
+        for copy in copies {
+            let asset = upsert_asset(&tx, copy.digest, copy.size)?;
+            tx.execute(
+                "INSERT INTO archive_copies (volume, path, asset_id, state, created, verified_at)
+                 SELECT ?1, ?2, ?3, 'verified', 1, unixepoch()
+                 WHERE NOT EXISTS (SELECT 1 FROM archive_copies
+                     WHERE volume = ?1 AND path = ?2 AND asset_id = ?3 AND state = 'verified')",
+                params![volume.as_str(), copy.path.as_str(), asset],
+            )
+            .map_err(failed)?;
+        }
+        tx.commit().map_err(failed)
+    }
+
+    /// Calls `notify` each time a new copy is recorded as verified, after the
+    /// record is durable.
+    pub fn on_verified(&mut self, notify: impl FnMut(&ItemId) + Send + 'static) {
+        self.verified = Some(Box::new(notify));
+    }
+
+    fn run(&self, sql: &str, params: impl Params) -> Result<usize> {
+        self.db.prepare_cached(sql).and_then(|mut s| s.execute(params)).map_err(failed)
+    }
+
+    fn all<T>(
+        &self,
+        sql: &str,
+        params: impl Params,
+        read: impl Fn(&Row<'_>) -> rusqlite::Result<T>,
+    ) -> Result<Vec<T>> {
+        self.db
+            .prepare_cached(sql)
+            .and_then(|mut s| s.query_map(params, |row| read(row))?.collect())
+            .map_err(failed)
+    }
+
+    fn exists(&self, sql: &str, params: impl Params) -> Result<bool> {
+        self.db.prepare_cached(sql).and_then(|mut s| s.exists(params)).map_err(failed)
+    }
+}
+
+fn upsert_asset(db: &Connection, digest: ContentDigest, size: u64) -> Result<i64> {
+    db.prepare_cached(
+        "INSERT INTO assets (sha256, size) VALUES (?1, ?2)
+         ON CONFLICT DO UPDATE SET size = size RETURNING id",
+    )
+    .and_then(|mut s| s.query_row(params![digest.to_string(), size], |r| r.get(0)))
+    .map_err(failed)
+}
+
+/// Reads a value whose text form is defined by Folium itself.
+fn parsed<T: std::str::FromStr>(row: &Row<'_>, column: usize) -> rusqlite::Result<T>
+where
+    T::Err: std::error::Error + Send + Sync + 'static,
+{
+    row.get::<_, String>(column)?.parse().map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(column, rusqlite::types::Type::Text, Box::new(e))
+    })
+}
+
+const ITEM: &str = "i.id, i.path, i.size, i.modified, i.captured, i.state";
+
+fn item(row: &Row<'_>) -> rusqlite::Result<BatchItem> {
+    let revision = match (row.get(2)?, row.get(3)?) {
+        (Some(size), Some(modified)) => Some(Revision { size, modified }),
+        _ => None,
+    };
+    Ok(BatchItem {
+        id: row.get(0)?,
+        item: ItemId::new(row.get::<_, String>(1)?),
+        revision,
+        captured: row.get::<_, Option<String>>(4)?.and_then(|t| t.parse().ok()),
+        state: parse_item_state(&row.get::<_, String>(5)?),
+    })
+}
+
+impl Catalog for SqliteCatalog {
+    fn create_batch(&mut self, card: &CardId, label: &str, scope: BatchScope) -> Result<i64> {
+        let tx = self.db.transaction().map_err(failed)?;
+        let source: i64 = tx
+            .query_row(
+                "INSERT INTO sources (identity, label) VALUES (?1, ?2)
+                 ON CONFLICT DO UPDATE SET label = excluded.label RETURNING id",
+                params![card.as_str(), label],
+                |r| r.get(0),
+            )
+            .map_err(failed)?;
+        let scope = match scope {
+            BatchScope::Everything => "everything",
+            BatchScope::Selection => "selection",
+        };
+        tx.execute(
+            "INSERT INTO batches (source_id, scope) VALUES (?1, ?2)",
+            params![source, scope],
+        )
+        .map_err(failed)?;
+        let id = tx.last_insert_rowid();
+        tx.commit().map_err(failed)?;
+        Ok(id)
+    }
+
+    fn set_inventory(&mut self, batch: i64, items: &[NewItem]) -> Result<()> {
+        let tx = self.db.transaction().map_err(failed)?;
+        {
+            let mut insert = tx
+                .prepare_cached(
+                    "INSERT INTO batch_items (batch_id, path, size, modified, captured, kind, state)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                )
+                .map_err(failed)?;
+            for new in items {
+                let state = match new.kind {
+                    MediaKind::Unrecognised => ItemState::Unrecognised,
+                    _ => ItemState::Pending,
+                };
+                insert
+                    .execute(params![
+                        batch,
+                        new.item.as_str(),
+                        new.revision.map(|r| r.size),
+                        new.revision.map(|r| r.modified),
+                        new.captured.map(|t| t.to_string()),
+                        new.kind.as_str(),
+                        item_state(state),
+                    ])
+                    .map_err(failed)?;
+            }
+        }
+        let fixed = tx
+            .execute(
+                "UPDATE batches SET inventoried = 1 WHERE id = ?1 AND inventoried = 0",
+                [batch],
+            )
+            .map_err(failed)?;
+        if fixed != 1 {
+            return Err(CatalogError("a batch inventory can be set once".into()));
+        }
+        tx.commit().map_err(failed)
+    }
+
+    fn latest_batch(&self, card: &CardId) -> Result<Option<Batch>> {
+        self.db
+            .prepare_cached(
+                "SELECT b.id, b.scope, b.inventoried FROM batches b
+                 JOIN sources s ON s.id = b.source_id
+                 WHERE s.identity = ?1 ORDER BY b.id DESC LIMIT 1",
+            )
+            .and_then(|mut s| {
+                s.query_row([card.as_str()], |r| {
+                    let everything = r.get::<_, String>(1)? == "everything";
+                    Ok(Batch {
+                        id: r.get(0)?,
+                        scope: if everything {
+                            BatchScope::Everything
+                        } else {
+                            BatchScope::Selection
+                        },
+                        inventoried: r.get(2)?,
+                    })
+                })
+                .optional()
+            })
+            .map_err(failed)
+    }
+
+    fn items(&self, batch: i64) -> Result<Vec<BatchItem>> {
+        self.all(
+            &format!("SELECT {ITEM} FROM batch_items i WHERE i.batch_id = ?1 ORDER BY i.id"),
+            [batch],
+            item,
+        )
+    }
+
+    fn next_pending(&self, batch: i64) -> Result<Option<BatchItem>> {
+        let found = self.all(
+            &format!(
+                "SELECT {ITEM} FROM batch_items i
+                 WHERE i.batch_id = ?1 AND i.state = 'pending' ORDER BY i.id LIMIT 1"
+            ),
+            [batch],
+            item,
+        )?;
+        Ok(found.into_iter().next())
+    }
+
+    fn pin_revision(&mut self, item: i64, revision: Revision) -> Result<()> {
+        self.run(
+            "UPDATE batch_items SET size = ?2, modified = ?3 WHERE id = ?1 AND size IS NULL",
+            params![item, revision.size, revision.modified],
+        )
+        .map(drop)
+    }
+
+    fn observe(&mut self, item: &BatchItem, digest: ContentDigest) -> Result<Asset> {
+        let Some(revision) = item.revision else {
+            return Err(CatalogError("an unopened item has no content".into()));
+        };
+        let tx = self.db.transaction().map_err(failed)?;
+        let id = upsert_asset(&tx, digest, revision.size)?;
+        let captured = item.captured.map(|t| t.to_string());
+        tx.execute(
+            "INSERT INTO source_copies (source_id, path, size, modified, captured, asset_id)
+             SELECT b.source_id, i.path, ?2, ?3, ?4, ?5
+             FROM batch_items i JOIN batches b ON b.id = i.batch_id WHERE i.id = ?1
+             ON CONFLICT DO UPDATE SET last_seen = unixepoch()",
+            params![item.id, revision.size, revision.modified, captured, id],
+        )
+        .map_err(failed)?;
+        tx.execute(
+            "UPDATE batch_items SET asset_id = ?2, captured = coalesce(captured, ?3) WHERE id = ?1",
+            params![item.id, id, captured],
+        )
+        .map_err(failed)?;
+        tx.commit().map_err(failed)?;
+        Ok(Asset { id, digest })
+    }
+
+    fn has_verified_copy(&self, volume: &VolumeId, asset: &Asset) -> Result<bool> {
+        self.exists(
+            "SELECT 1 FROM archive_copies WHERE volume = ?1 AND asset_id = ?2
+             AND state IN ('verified', 'found-identical')",
+            params![volume.as_str(), asset.id],
+        )
+    }
+
+    fn path_known(&self, volume: &VolumeId, path: &ArchivePath) -> Result<bool> {
+        // The row for a file that never came to exist does not occupy its name.
+        self.exists(
+            "SELECT 1 FROM archive_copies
+             WHERE volume = ?1 AND path = ?2 AND state <> 'never-created'",
+            params![volume.as_str(), path.as_str()],
+        )
+    }
+
+    fn plan_copy(
+        &mut self,
+        item: &BatchItem,
+        asset: &Asset,
+        volume: &VolumeId,
+        path: &ArchivePath,
+    ) -> Result<i64> {
+        self.run(
+            "INSERT INTO archive_copies (volume, path, asset_id, batch_item_id, state)
+             VALUES (?1, ?2, ?3, ?4, 'planned')",
+            params![volume.as_str(), path.as_str(), asset.id, item.id],
+        )?;
+        Ok(self.db.last_insert_rowid())
+    }
+
+    fn settle(
+        &mut self,
+        copy: i64,
+        state: CopyState,
+        item: &BatchItem,
+        next: ItemState,
+    ) -> Result<()> {
+        // Reaching any of these states means the file exists.
+        let created = !matches!(
+            state,
+            CopyState::Planned
+                | CopyState::NameTaken
+                | CopyState::FoundIdentical
+                | CopyState::NeverCreated
+        );
+        let tx = self.db.transaction().map_err(failed)?;
+        tx.execute(
+            "UPDATE archive_copies SET state = ?2, created = max(created, ?3),
+             verified_at = CASE WHEN ?2 IN ('verified', 'found-identical')
+                 THEN unixepoch() ELSE verified_at END
+             WHERE id = ?1",
+            params![copy, copy_state(state), created],
+        )
+        .map_err(failed)?;
+        tx.execute(
+            "UPDATE batch_items SET state = ?2 WHERE id = ?1",
+            params![item.id, item_state(next)],
+        )
+        .map_err(failed)?;
+        tx.commit().map_err(failed)?;
+        if state == CopyState::Verified
+            && let Some(notify) = &mut self.verified
+        {
+            notify(&item.item);
+        }
+        Ok(())
+    }
+
+    fn set_item(&mut self, item: &BatchItem, state: ItemState) -> Result<()> {
+        self.run(
+            "UPDATE batch_items SET state = ?2 WHERE id = ?1",
+            params![item.id, item_state(state)],
+        )
+        .map(drop)
+    }
+
+    fn open_copies(&self, volume: &VolumeId) -> Result<Vec<OpenCopy>> {
+        self.all(
+            &format!(
+                "SELECT {ITEM}, c.id, c.path, a.sha256, c.state = 'written'
+                 FROM archive_copies c
+                 JOIN assets a ON a.id = c.asset_id
+                 JOIN batch_items i ON i.id = c.batch_item_id
+                 WHERE c.volume = ?1 AND c.state IN ('planned', 'copying', 'written')
+                 ORDER BY c.id"
+            ),
+            [volume.as_str()],
+            |row| {
+                let path = ArchivePath::new(row.get::<_, String>(7)?).map_err(|e| {
+                    let kind = rusqlite::types::Type::Text;
+                    rusqlite::Error::FromSqlConversionFailure(7, kind, Box::new(e))
+                })?;
+                Ok(OpenCopy {
+                    item: item(row)?,
+                    id: row.get(6)?,
+                    path,
+                    digest: parsed(row, 8)?,
+                    written: row.get(9)?,
+                })
+            },
+        )
+    }
+
+    fn files_created(&self, batch: i64) -> Result<u64> {
+        self.db
+            .prepare_cached(
+                "SELECT count(*) FROM archive_copies c JOIN batch_items i ON i.id = c.batch_item_id
+                 WHERE i.batch_id = ?1 AND c.created = 1",
+            )
+            .and_then(|mut s| s.query_row([batch], |r| r.get(0)))
+            .map_err(failed)
+    }
+}
+
+#[cfg(test)]
+mod tests;

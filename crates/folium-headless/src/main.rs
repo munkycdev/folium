@@ -1,0 +1,168 @@
+//! The real engine and catalog, driven by the guard (`guard/PROTOCOL.md`).
+//!
+//! `summary` and `retry` extend the protocol for the scenarios in `scenarios/`.
+#![forbid(unsafe_code)]
+
+use folium_catalog::{KnownCopy, SqliteCatalog};
+use folium_domain::{ArchivePath, CardId, ItemId, MountId, Standing, VolumeId};
+use folium_engine::{Decision, Engine, Step};
+use folium_testkit::remote::{RemoteArchive, RemoteCards};
+use folium_testkit::wire::Wire;
+use serde_json::{Value, json};
+use std::error::Error;
+use std::{env, path::Path};
+
+type Reply = Result<Value, Box<dyn Error>>;
+type HeadlessEngine = Engine<RemoteCards, RemoteArchive, SqliteCatalog>;
+
+struct Session {
+    engine: HeadlessEngine,
+    card: Option<CardId>,
+}
+
+fn text<'a>(command: &'a Value, field: &str) -> Result<&'a str, String> {
+    command[field].as_str().ok_or_else(|| format!("missing field: {field}"))
+}
+
+fn start(wire: &Wire, command: &Value) -> Result<Session, Box<dyn Error>> {
+    let state = env::var("FOLIUM_STATE_DIR")?;
+    let mut catalog = SqliteCatalog::open(&Path::new(&state).join("catalog.db"))?;
+    let notices = wire.clone();
+    catalog.on_verified(move |item| {
+        let _ = notices.request("catalog-verified", json!({ "item": item.as_str() }));
+    });
+    let chunk = usize::try_from(command["chunk"].as_u64().unwrap_or(1 << 20))?;
+    let designated = VolumeId::new(text(command, "archive")?);
+    let (cards, archive) = (RemoteCards(wire.clone()), RemoteArchive(wire.clone()));
+    Ok(Session { engine: Engine::new(cards, archive, catalog, designated, chunk), card: None })
+}
+
+fn known_copies(command: &Value) -> Result<Vec<KnownCopy>, Box<dyn Error>> {
+    let files = command["files"].as_array().map(Vec::as_slice).unwrap_or_default();
+    files
+        .iter()
+        .map(|f| {
+            Ok(KnownCopy {
+                path: ArchivePath::new(text(f, "path")?)?,
+                size: f["size"].as_u64().ok_or("missing field: size")?,
+                digest: text(f, "sha256")?.parse()?,
+            })
+        })
+        .collect()
+}
+
+impl Session {
+    fn handle(&mut self, command: &Value) -> Reply {
+        let engine = &mut self.engine;
+        let mount = || text(command, "mount").map(MountId::new);
+        match text(command, "cmd")? {
+            "seed-verified" => {
+                let volume = VolumeId::new(text(command, "volume")?);
+                engine.catalog_mut().record_verified(&volume, &known_copies(command)?)?;
+            }
+            "archive-mounted" | "archive-unmounted" => engine.archive_changed(),
+            "card-mounted" => {
+                let card = CardId::new(text(command, "card")?);
+                engine.card_mounted(mount()?, card.clone(), text(command, "label")?.to_owned());
+                self.card = Some(card);
+            }
+            "card-removed" => engine.card_removed(&mount()?)?,
+            // Assistance is optional help. ADR 007 gives it no say in an import,
+            // so the engine has nowhere to receive it.
+            "assistance" => {}
+            "pick" => {
+                let items = engine.open_picker(&mount()?)?;
+                let names: Vec<_> = items.iter().map(|e| e.item.as_str()).collect();
+                return Ok(json!({ "items": names }));
+            }
+            "pick-cancel" => engine.close_picker(&mount()?),
+            "decide" => {
+                let decision = match text(command, "decision")? {
+                    "dismiss" => Decision::NotNow,
+                    "new" => Decision::ImportNew,
+                    "resume" => Decision::Resume,
+                    "selected" => {
+                        let items = command["items"].as_array().ok_or("missing field: items")?;
+                        let ids = items.iter().filter_map(Value::as_str).map(ItemId::new);
+                        Decision::ImportSelected(ids.collect())
+                    }
+                    other => return Err(format!("unknown decision: {other}").into()),
+                };
+                engine.decide(&mount()?, decision)?;
+            }
+            "cancel" => engine.cancel(&mount()?)?,
+            "retry" => return Ok(json!({ "retried": engine.retry(&mount()?)? })),
+            "run" => {
+                let mut left = command["steps"].as_u64().unwrap_or(u64::MAX);
+                while left > 0 {
+                    if let Step::Idle(waiting) = engine.step()? {
+                        return Ok(json!({ "waiting": format!("{waiting:?}") }));
+                    }
+                    left -= 1;
+                }
+            }
+            "report" => {
+                let summary = match &self.card {
+                    Some(card) => engine.summary(card)?.unwrap_or_default(),
+                    None => Default::default(),
+                };
+                return Ok(json!({ "created": summary.created, "verified": summary.verified() }));
+            }
+            "summary" => return self.summary(),
+            other => return Err(format!("unknown command: {other}").into()),
+        }
+        Ok(Value::Null)
+    }
+
+    fn summary(&self) -> Reply {
+        let prompts: Vec<_> = self
+            .engine
+            .prompts()?
+            .into_iter()
+            .map(|p| {
+                let standing = match p.standing {
+                    Standing::Asking => "asking",
+                    Standing::LeftAlone => "left-alone",
+                    Standing::Approved(_) => "approved",
+                };
+                json!({ "mount": p.mount.as_str(), "standing": standing, "resumable": p.resumable })
+            })
+            .collect();
+        let card = self.card.as_ref().ok_or("no card yet")?;
+        let Some(s) = self.engine.summary(card)? else {
+            return Ok(json!({ "prompts": prompts, "batch": null }));
+        };
+        let attention: Vec<_> =
+            s.attention.iter().map(|(i, why)| json!([i.as_str(), format!("{why:?}")])).collect();
+        let unrecognised: Vec<_> = s.unrecognised.iter().map(ItemId::as_str).collect();
+        Ok(json!({ "prompts": prompts, "batch": {
+            "files": s.files, "created": s.created, "copied": s.copied,
+            "already_archived": s.already_archived, "verified": s.verified(),
+            "pending": s.pending, "unverified": s.unverified, "attention": attention,
+            "unrecognised": unrecognised, "undated": s.undated, "complete": s.complete(),
+            "pairs": s.shoot.raw_image_pairs, "videos": s.shoot.videos,
+        }}))
+    }
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let wire = Wire::stdio();
+    let mut session = None;
+    while let Some(command) = wire.next_command()? {
+        if command["cmd"] == "stop" {
+            drop(session);
+            wire.done(Value::Null)?;
+            return Ok(());
+        }
+        let reply = match (&mut session, command["cmd"].as_str()) {
+            (None, Some("start")) => start(&wire, &command).map(|s| {
+                session = Some(s);
+                Value::Null
+            }),
+            (None, _) => Err("not started".into()),
+            (Some(session), _) => session.handle(&command),
+        };
+        wire.done(reply.unwrap_or_else(|e| json!({ "error": e.to_string() })))?;
+    }
+    Ok(())
+}

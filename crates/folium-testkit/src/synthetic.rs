@@ -1,0 +1,238 @@
+//! An in-process Mac with synthetic cards and drives, for the app's preview.
+//!
+//! It records effects in the contract's vocabulary, like the guard's host. The
+//! recorder shares a process with the engine here, so the guard's own runs stay
+//! the independent evidence.
+
+use folium_domain::{ArchivePath, ContentDigest, ItemId, ListingPass, ReadPass, VolumeId};
+use folium_engine::ports::*;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+/// One synthetic file.
+#[derive(Clone, Debug)]
+pub struct SyntheticFile {
+    /// Path on the card.
+    pub name: String,
+    /// Content.
+    pub bytes: Vec<u8>,
+    /// Capture time as the camera would record it.
+    pub captured: Option<String>,
+}
+
+/// The files of the contract's shoot: 134 RAF and JPEG pairs and three videos.
+pub fn contract_shoot() -> Vec<SyntheticFile> {
+    let pairs = (1..=134).flat_map(|n| ["RAF", "JPG"].map(|e| format!("DSCF{n:04}.{e}")));
+    let videos = (1..=3).map(|n| format!("CLIP{n:04}.MOV"));
+    pairs
+        .chain(videos)
+        .map(|name| SyntheticFile {
+            bytes: format!("folium/v1/{name}").into_bytes(),
+            captured: Some("2026-12-20T09:30:00".to_owned()),
+            name,
+        })
+        .collect()
+}
+
+#[derive(Default)]
+struct World {
+    cards: BTreeMap<String, Vec<SyntheticFile>>,
+    volumes: BTreeMap<String, BTreeMap<String, Vec<u8>>>,
+    mounted: Option<String>,
+    corrupt_read_back: bool,
+    events: Vec<Vec<String>>,
+}
+
+/// A shared handle to the synthetic Mac. It is every port at once.
+#[derive(Clone, Default)]
+pub struct SyntheticMac(Arc<Mutex<World>>);
+
+impl SyntheticMac {
+    fn world(&self) -> MutexGuard<'_, World> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Puts a card in the reader.
+    pub fn insert_card(&self, mount: &str, files: Vec<SyntheticFile>) {
+        self.world().cards.insert(mount.to_owned(), files);
+    }
+
+    /// Takes a card out of the reader. Its files are not Folium's to keep.
+    pub fn eject_card(&self, mount: &str) {
+        self.world().cards.remove(mount);
+    }
+
+    /// Attaches a drive. A drive keeps its files between visits.
+    pub fn attach_archive(&self, volume: Option<&str>) {
+        let mut world = self.world();
+        if let Some(volume) = volume {
+            world.volumes.entry(volume.to_owned()).or_default();
+        }
+        world.mounted = volume.map(str::to_owned);
+    }
+
+    /// Places a file on a drive as if it had been there all along.
+    pub fn place_on_archive(&self, volume: &str, path: &str, bytes: Vec<u8>) {
+        let mut world = self.world();
+        world.volumes.entry(volume.to_owned()).or_default().entry(path.to_owned()).or_insert(bytes);
+    }
+
+    /// Makes read-back return a digest that cannot be right.
+    pub fn corrupt_read_back(&self, corrupt: bool) {
+        self.world().corrupt_read_back = corrupt;
+    }
+
+    /// Records an event, such as a verification reported by the catalog.
+    pub fn record(&self, event: &[&str]) {
+        self.world().events.push(event.iter().map(|&s| s.to_owned()).collect());
+    }
+
+    /// The recorded events, as the JSON the contract checker reads.
+    pub fn trace_json(&self) -> String {
+        serde_json::json!(self.world().events).to_string()
+    }
+
+    /// How many files a drive holds.
+    pub fn files_on(&self, volume: &str) -> usize {
+        self.world().volumes.get(volume).map_or(0, BTreeMap::len)
+    }
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+fn describe(file: &SyntheticFile) -> SourceEntry {
+    SourceEntry {
+        item: ItemId::new(&*file.name),
+        revision: Revision { size: file.bytes.len() as u64, modified: 1_797_759_000 },
+        captured: file.captured.as_deref().and_then(|t| t.parse().ok()),
+    }
+}
+
+/// An open synthetic source file.
+pub struct SyntheticStream {
+    mac: SyntheticMac,
+    mount: String,
+    bytes: Vec<u8>,
+}
+
+impl CardSource for SyntheticMac {
+    type Stream = SyntheticStream;
+
+    fn list(&mut self, pass: ListingPass) -> Result<Vec<SourceEntry>, SourceError> {
+        let world = self.world();
+        let files = world.cards.get(pass.mount().as_str()).ok_or(SourceError::Gone)?;
+        Ok(files.iter().map(describe).collect())
+    }
+
+    fn open(&mut self, pass: ReadPass) -> Result<(SourceEntry, SyntheticStream), SourceError> {
+        let (mount, item) = (pass.mount().as_str(), pass.item().as_str());
+        self.record(&["source-read", item]);
+        let world = self.world();
+        let files = world.cards.get(mount).ok_or(SourceError::Gone)?;
+        let file = files.iter().find(|f| f.name == item).ok_or(SourceError::NotFound)?;
+        let stream = SyntheticStream {
+            mac: self.clone(),
+            mount: mount.to_owned(),
+            bytes: file.bytes.clone(),
+        };
+        Ok((describe(file), stream))
+    }
+}
+
+impl SourceStream for SyntheticStream {
+    fn read_at(&mut self, offset: u64, buffer: &mut [u8]) -> Result<usize, SourceError> {
+        if !self.mac.world().cards.contains_key(&self.mount) {
+            return Err(SourceError::Gone);
+        }
+        let start = usize::try_from(offset).unwrap_or(usize::MAX).min(self.bytes.len());
+        let count = buffer.len().min(self.bytes.len() - start);
+        buffer[..count].copy_from_slice(&self.bytes[start..start + count]);
+        Ok(count)
+    }
+}
+
+/// A synthetic archive file being written.
+pub struct SyntheticNewFile {
+    mac: SyntheticMac,
+    volume: String,
+    path: String,
+}
+
+impl World {
+    fn designated(&self, volume: &VolumeId) -> Result<&str, ArchiveError> {
+        match self.mounted.as_deref() {
+            None => Err(ArchiveError::Unavailable),
+            Some(v) if v == volume.as_str() => Ok(v),
+            Some(_) => Err(ArchiveError::WrongVolume),
+        }
+    }
+}
+
+impl ArchiveVolume for SyntheticMac {
+    type File = SyntheticNewFile;
+
+    fn mounted(&mut self) -> Option<VolumeId> {
+        self.world().mounted.as_deref().map(VolumeId::new)
+    }
+
+    fn free_space(&mut self) -> Result<u64, ArchiveError> {
+        self.world().mounted.as_ref().map(|_| 1 << 40).ok_or(ArchiveError::Unavailable)
+    }
+
+    fn create_new(
+        &mut self,
+        volume: &VolumeId,
+        path: &ArchivePath,
+    ) -> Result<SyntheticNewFile, ArchiveError> {
+        if let Some(actual) = self.mounted() {
+            self.record(&["create-exclusive", file_name(path.as_str()), actual.as_str()]);
+        }
+        let mut world = self.world();
+        let volume = world.designated(volume)?.to_owned();
+        let files = world.volumes.entry(volume.clone()).or_default();
+        if files.contains_key(path.as_str()) {
+            return Err(ArchiveError::Exists);
+        }
+        files.insert(path.as_str().to_owned(), Vec::new());
+        Ok(SyntheticNewFile { mac: self.clone(), volume, path: path.as_str().to_owned() })
+    }
+
+    fn read_back(
+        &mut self,
+        volume: &VolumeId,
+        path: &ArchivePath,
+    ) -> Result<ContentDigest, ArchiveError> {
+        let digest = {
+            let world = self.world();
+            let volume = world.designated(volume)?;
+            let files = world.volumes.get(volume).ok_or(ArchiveError::NotFound)?;
+            let bytes = files.get(path.as_str()).ok_or(ArchiveError::NotFound)?;
+            if world.corrupt_read_back {
+                "0".repeat(64).parse().expect("64 zeroes are a digest")
+            } else {
+                ContentDigest::of(bytes)
+            }
+        };
+        self.record(&["readback", file_name(path.as_str()), &digest.to_string()]);
+        Ok(digest)
+    }
+}
+
+impl NewFile for SyntheticNewFile {
+    fn append(&mut self, bytes: &[u8]) -> Result<(), ArchiveError> {
+        let mut world = self.mac.world();
+        if world.mounted.as_deref() != Some(&self.volume) {
+            return Err(ArchiveError::Unavailable);
+        }
+        let file = world.volumes.get_mut(&self.volume).and_then(|v| v.get_mut(&self.path));
+        file.ok_or(ArchiveError::NotFound)?.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn finish(self) -> Result<(), ArchiveError> {
+        let mounted = self.mac.world().mounted.as_deref() == Some(&self.volume);
+        mounted.then_some(()).ok_or(ArchiveError::Unavailable)
+    }
+}

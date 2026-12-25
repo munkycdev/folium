@@ -1,0 +1,388 @@
+//! The typed interface between the Mac app and the engine.
+//!
+//! The app sends commands and reads state. It never sees the catalog, a file
+//! handle or a pass. The only constructor builds a synthetic Mac.
+
+use folium_catalog::{KnownCopy, SqliteCatalog};
+use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MediaKind, MountId, VolumeId};
+use folium_engine::ports::Attention;
+use folium_engine::{Decision, Engine, Step};
+use folium_testkit::synthetic::{SyntheticMac, contract_shoot};
+use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::{thread, time::Duration};
+
+uniffi::setup_scaffolding!();
+
+const ARCHIVE: &str = "field";
+const CARD: &str = "x-t5-a";
+const FOLDER: &str = "2026/2026-12-20/";
+
+/// A command that could not be carried out, in words for the photographer.
+#[derive(Debug, uniffi::Error)]
+#[uniffi(flat_error)]
+pub enum FoliumError {
+    /// See the message.
+    Refused(String),
+}
+
+impl std::fmt::Display for FoliumError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self::Refused(why) = self;
+        f.write_str(why)
+    }
+}
+
+fn refused(error: impl ToString) -> FoliumError {
+    FoliumError::Refused(error.to_string())
+}
+
+/// Where the photographer's decision stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum Standing {
+    /// The prompt is open.
+    Asking,
+    /// Not now, cancelled, or finished.
+    LeftAlone,
+    /// An import is approved.
+    Approved,
+}
+
+/// What the engine is waiting for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum Waiting {
+    /// Nothing is outstanding.
+    Nothing,
+    /// The designated archive is not connected.
+    Archive,
+    /// A different drive is connected.
+    WrongDrive,
+    /// The archive is full.
+    Space,
+}
+
+/// Why a file stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum Problem {
+    /// The archive returned different bytes.
+    ChecksumMismatch,
+    /// The card holds a different file now.
+    SourceChanged,
+    /// The card no longer holds the file.
+    SourceMissing,
+    /// The card could not be read.
+    SourceUnreadable,
+    /// The archive reported an error.
+    ArchiveFailed,
+    /// The name cannot be stored.
+    UnusableName,
+}
+
+impl From<Attention> for Problem {
+    fn from(why: Attention) -> Self {
+        match why {
+            Attention::ChecksumMismatch => Self::ChecksumMismatch,
+            Attention::SourceChanged => Self::SourceChanged,
+            Attention::SourceMissing => Self::SourceMissing,
+            Attention::SourceUnreadable => Self::SourceUnreadable,
+            Attention::ArchiveFailed => Self::ArchiveFailed,
+            Attention::UnusableName => Self::UnusableName,
+        }
+    }
+}
+
+/// A file that needs the photographer.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ProblemFile {
+    /// Path on the card.
+    pub name: String,
+    /// Why it stopped.
+    pub problem: Problem,
+}
+
+/// The account of a card's most recent import.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ImportSummary {
+    /// Files approved.
+    pub files: u32,
+    /// New files that were copied and read back.
+    pub copied: u32,
+    /// Files the archive already held.
+    pub already_archived: u32,
+    /// Files whose content is confirmed on the archive.
+    pub verified: u32,
+    /// Files not copied yet.
+    pub pending: u32,
+    /// Files written and not yet read back.
+    pub unverified: u32,
+    /// Files that stopped.
+    pub problems: Vec<ProblemFile>,
+    /// Files left on the card because their type is unknown.
+    pub unrecognised: Vec<String>,
+    /// Files with no known capture date.
+    pub undated: u32,
+    /// RAW and image files that share a name.
+    pub pairs: u32,
+    /// Photos without a partner.
+    pub single_photos: u32,
+    /// Videos.
+    pub videos: u32,
+    /// Whether every approved file is verified.
+    pub complete: bool,
+}
+
+impl From<folium_engine::Summary> for ImportSummary {
+    fn from(s: folium_engine::Summary) -> Self {
+        Self {
+            files: count(s.files),
+            copied: count(s.copied),
+            already_archived: count(s.already_archived),
+            verified: count(s.verified()),
+            pending: count(s.pending),
+            unverified: count(s.unverified),
+            complete: s.complete(),
+            undated: count(s.undated),
+            pairs: count(s.shoot.raw_image_pairs),
+            single_photos: count(s.shoot.single_photos),
+            videos: count(s.shoot.videos),
+            unrecognised: s.unrecognised.iter().map(ItemId::to_string).collect(),
+            problems: s
+                .attention
+                .into_iter()
+                .map(|(name, why)| ProblemFile { name: name.to_string(), problem: why.into() })
+                .collect(),
+        }
+    }
+}
+
+/// A connected card.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct CardState {
+    /// Identifies this insertion.
+    pub mount: String,
+    /// The card's friendly name.
+    pub label: String,
+    /// The decision so far.
+    pub standing: Standing,
+    /// Files an interrupted import still needs.
+    pub resumable: u32,
+    /// The most recent import from this card, if any.
+    pub summary: Option<ImportSummary>,
+}
+
+/// Something the picker can show.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PickerItem {
+    /// Path on the card.
+    pub name: String,
+    /// Size in bytes.
+    pub size: u64,
+    /// Whether this looks like a video.
+    pub is_video: bool,
+}
+
+type SyntheticEngine = Engine<SyntheticMac, SyntheticMac, SqliteCatalog>;
+
+/// One engine and the synthetic Mac around it.
+#[derive(uniffi::Object)]
+pub struct Folium {
+    engine: Mutex<SyntheticEngine>,
+    mac: SyntheticMac,
+    /// Commands waiting for the engine. The worker steps aside for them, so that
+    /// Stop takes effect between two chunks.
+    callers: AtomicU32,
+    mounts: AtomicU32,
+}
+
+fn count(n: usize) -> u32 {
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+impl Folium {
+    fn engine(&self) -> MutexGuard<'_, SyntheticEngine> {
+        self.callers.fetch_add(1, Ordering::SeqCst);
+        let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
+        self.callers.fetch_sub(1, Ordering::SeqCst);
+        engine
+    }
+
+    fn decide(&self, mount: &str, decision: Decision) -> Result<(), FoliumError> {
+        self.engine().decide(&MountId::new(mount), decision).map_err(refused)
+    }
+}
+
+#[uniffi::export]
+impl Folium {
+    /// Opens a synthetic Mac. With a path, the catalog outlives this object.
+    #[uniffi::constructor]
+    pub fn synthetic(catalog_path: Option<String>) -> Result<Arc<Self>, FoliumError> {
+        let mut catalog = match catalog_path {
+            Some(path) => SqliteCatalog::open(Path::new(&path)),
+            None => SqliteCatalog::in_memory(),
+        }
+        .map_err(refused)?;
+        let mac = SyntheticMac::default();
+        let recorder = mac.clone();
+        catalog.on_verified(move |item| recorder.record(&["verified", item.as_str()]));
+        let engine =
+            Engine::new(mac.clone(), mac.clone(), catalog, VolumeId::new(ARCHIVE), 1 << 20);
+        Ok(Arc::new(Self {
+            engine: Mutex::new(engine),
+            mac,
+            callers: AtomicU32::new(0),
+            mounts: AtomicU32::new(0),
+        }))
+    }
+
+    /// Every connected card with its decision and progress.
+    pub fn cards(&self) -> Result<Vec<CardState>, FoliumError> {
+        let engine = self.engine();
+        let prompts = engine.prompts().map_err(refused)?;
+        prompts
+            .into_iter()
+            .map(|p| {
+                let summary = engine.summary(&p.card).map_err(refused)?;
+                Ok(CardState {
+                    mount: p.mount.to_string(),
+                    label: p.label,
+                    standing: match p.standing {
+                        folium_domain::Standing::Asking => Standing::Asking,
+                        folium_domain::Standing::LeftAlone => Standing::LeftAlone,
+                        folium_domain::Standing::Approved(_) => Standing::Approved,
+                    },
+                    resumable: count(p.resumable),
+                    summary: summary.map(ImportSummary::from),
+                })
+            })
+            .collect()
+    }
+
+    /// The sample card's most recent import, whether or not it is connected.
+    pub fn last_import(&self) -> Result<Option<ImportSummary>, FoliumError> {
+        let summary = self.engine().summary(&CardId::new(CARD)).map_err(refused)?;
+        Ok(summary.map(ImportSummary::from))
+    }
+
+    /// Import new.
+    pub fn import_new(&self, mount: String) -> Result<(), FoliumError> {
+        self.decide(&mount, Decision::ImportNew)
+    }
+
+    /// Import selected.
+    pub fn import_selected(&self, mount: String, names: Vec<String>) -> Result<(), FoliumError> {
+        let items = names.into_iter().map(ItemId::new).collect();
+        self.decide(&mount, Decision::ImportSelected(items))
+    }
+
+    /// Resume import.
+    pub fn resume_import(&self, mount: String) -> Result<(), FoliumError> {
+        self.decide(&mount, Decision::Resume)
+    }
+
+    /// Not now, Escape, dismissal or Stop.
+    pub fn leave_alone(&self, mount: String) -> Result<(), FoliumError> {
+        self.decide(&mount, Decision::NotNow)
+    }
+
+    /// Lets failed files be tried again. Follow with `resume_import`.
+    pub fn retry(&self, mount: String) -> Result<u32, FoliumError> {
+        self.engine().retry(&MountId::new(mount)).map(count).map_err(refused)
+    }
+
+    /// Lists the card for the picker, without storing anything.
+    pub fn open_picker(&self, mount: String) -> Result<Vec<PickerItem>, FoliumError> {
+        let mut engine = self.engine();
+        let listed = engine.open_picker(&MountId::new(mount)).map_err(refused)?;
+        Ok(listed
+            .iter()
+            .map(|e| PickerItem {
+                name: e.item.to_string(),
+                size: e.revision.size,
+                is_video: MediaKind::of(e.item.as_str()) == MediaKind::Video,
+            })
+            .collect())
+    }
+
+    /// Closes the picker without importing.
+    pub fn close_picker(&self, mount: String) {
+        self.engine().close_picker(&MountId::new(mount));
+    }
+
+    /// Works until nothing can move. Call it away from the main thread.
+    /// `pace_ms` slows a synthetic import enough to watch.
+    pub fn work(&self, pace_ms: u32) -> Result<Waiting, FoliumError> {
+        loop {
+            while self.callers.load(Ordering::SeqCst) > 0 {
+                thread::yield_now();
+            }
+            let step = self.engine.lock().unwrap_or_else(PoisonError::into_inner).step();
+            match step.map_err(refused)? {
+                Step::Worked if pace_ms > 0 => {
+                    thread::sleep(Duration::from_millis(pace_ms.into()));
+                }
+                Step::Worked => {}
+                Step::Idle(waiting) => {
+                    return Ok(match waiting {
+                        folium_engine::Waiting::Nothing => Waiting::Nothing,
+                        folium_engine::Waiting::Archive => Waiting::Archive,
+                        folium_engine::Waiting::WrongVolume => Waiting::WrongDrive,
+                        folium_engine::Waiting::Space => Waiting::Space,
+                    });
+                }
+            }
+        }
+    }
+
+    /// Synthetic: inserts the sample card and returns its mount.
+    pub fn simulate_card_inserted(&self) -> String {
+        let mount = format!("m{}", self.mounts.fetch_add(1, Ordering::SeqCst) + 1);
+        self.mac.insert_card(&mount, contract_shoot());
+        let (id, card) = (MountId::new(&*mount), CardId::new(CARD));
+        self.engine().card_mounted(id, card, "X-T5 card A".to_owned());
+        mount
+    }
+
+    /// Synthetic: pulls the card.
+    pub fn simulate_card_removed(&self, mount: String) -> Result<(), FoliumError> {
+        self.mac.eject_card(&mount);
+        self.engine().card_removed(&MountId::new(mount)).map_err(refused)
+    }
+
+    /// Synthetic: connects a drive by identity, or disconnects with `None`.
+    pub fn simulate_archive(&self, volume: Option<String>) {
+        self.mac.attach_archive(volume.as_deref());
+        self.engine().archive_changed();
+    }
+
+    /// Synthetic: places these sample files on the archive, already verified.
+    pub fn simulate_already_archived(&self, names: Vec<String>) -> Result<(), FoliumError> {
+        let mut known = Vec::new();
+        for file in contract_shoot().into_iter().filter(|f| names.contains(&f.name)) {
+            let path = format!("{FOLDER}{}", file.name);
+            known.push(KnownCopy {
+                path: ArchivePath::new(&*path).map_err(refused)?,
+                size: file.bytes.len() as u64,
+                digest: ContentDigest::of(&file.bytes),
+            });
+            self.mac.place_on_archive(ARCHIVE, &path, file.bytes);
+        }
+        let mut engine = self.engine();
+        engine.catalog_mut().record_verified(&VolumeId::new(ARCHIVE), &known).map_err(refused)
+    }
+
+    /// Synthetic: makes the archive return wrong bytes on read-back.
+    pub fn simulate_corrupt_read_back(&self, corrupt: bool) {
+        self.mac.corrupt_read_back(corrupt);
+    }
+
+    /// Synthetic: how many files a drive holds.
+    pub fn simulated_files_on(&self, volume: String) -> u32 {
+        count(self.mac.files_on(&volume))
+    }
+
+    /// Synthetic: the recorded effects as contract events, in JSON.
+    pub fn simulated_trace(&self) -> String {
+        self.mac.trace_json()
+    }
+}

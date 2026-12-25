@@ -1,0 +1,63 @@
+import FoliumBindings
+
+extension ImportSummary {
+    /// "134 photos · 3 videos". A RAW and JPEG with one name count as one photo.
+    public var shoot: String {
+        let photos = Int(pairs + singlePhotos)
+        var parts: [String] = []
+        if photos > 0 { parts.append(counted(photos, "photo")) }
+        if videos > 0 { parts.append(counted(Int(videos), "video")) }
+        return parts.isEmpty ? counted(Int(files), "file") : parts.joined(separator: " · ")
+    }
+
+    /// The account of the copies. It speaks for this card and nothing else.
+    public var account: String {
+        var text = "\(counted(Int(copied), "file")) copied, \(alreadyArchived) already on the archive."
+        if complete {
+            text += files == 1 ? " It is verified." : " All \(files) files verified."
+        } else {
+            text += " \(verified) of \(files) verified."
+        }
+        return text
+    }
+
+    /// Facts that would otherwise be easy to miss.
+    public var notes: [String] {
+        var notes: [String] = []
+        if undated > 0 {
+            notes.append("\(counted(Int(undated), "file")) without a capture date, kept under Undated.")
+        }
+        if !unrecognised.isEmpty {
+            notes.append("\(counted(unrecognised.count, "file")) of an unknown type left on the card.")
+        }
+        return notes
+    }
+}
+
+extension Problem {
+    public var explanation: String {
+        switch self {
+        case .checksumMismatch: "The archive returned different data. The copy is kept and not counted."
+        case .sourceChanged: "The file on the card is not the one you approved."
+        case .sourceMissing: "The file is no longer on the card."
+        case .sourceUnreadable: "The card could not be read."
+        case .archiveFailed: "The archive reported an error."
+        case .unusableName: "The archive cannot store this file name."
+        }
+    }
+}
+
+extension Waiting {
+    public var explanation: String {
+        switch self {
+        case .nothing: ""
+        case .archive: "Connect the archive drive to continue."
+        case .wrongDrive: "This is not your archive drive. Nothing will be written to it."
+        case .space: "The archive is full. Nothing was removed."
+        }
+    }
+}
+
+public func counted(_ count: Int, _ noun: String) -> String {
+    "\(count) \(noun)\(count == 1 ? "" : "s")"
+}
