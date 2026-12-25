@@ -170,6 +170,31 @@ impl SqliteCatalog {
             .map_err(failed)
     }
 
+    /// The most recent batch of a card that meets a condition.
+    fn batch_of(&self, card: &CardId, condition: &str) -> Result<Option<Batch>> {
+        self.db
+            .prepare_cached(&format!(
+                "SELECT b.id, b.scope FROM batches b
+                 JOIN sources s ON s.id = b.source_id
+                 WHERE s.identity = ?1 AND {condition} ORDER BY b.id DESC LIMIT 1"
+            ))
+            .and_then(|mut s| {
+                s.query_row([card.as_str()], |r| {
+                    let everything = r.get::<_, String>(1)? == "everything";
+                    Ok(Batch {
+                        id: r.get(0)?,
+                        scope: if everything {
+                            BatchScope::Everything
+                        } else {
+                            BatchScope::Selection
+                        },
+                    })
+                })
+                .optional()
+            })
+            .map_err(failed)
+    }
+
     fn exists(&self, sql: &str, params: impl Params) -> Result<bool> {
         self.db.prepare_cached(sql).and_then(|mut s| s.exists(params)).map_err(failed)
     }
@@ -260,6 +285,13 @@ where
     })
 }
 
+fn archive_path(row: &Row<'_>, column: usize) -> rusqlite::Result<ArchivePath> {
+    ArchivePath::new(row.get::<_, String>(column)?).map_err(|e| {
+        let kind = rusqlite::types::Type::Text;
+        rusqlite::Error::FromSqlConversionFailure(column, kind, Box::new(e))
+    })
+}
+
 const ITEM: &str = "i.id, i.path, i.size, i.modified, i.captured, i.state";
 
 fn item(row: &Row<'_>) -> rusqlite::Result<BatchItem> {
@@ -325,6 +357,14 @@ impl Catalog for SqliteCatalog {
                     .map_err(failed)?;
             }
         }
+        tx.execute(
+            "UPDATE batch_items SET state = 'superseded' WHERE state = 'pending'
+             AND batch_id IN (SELECT old.id FROM batches old JOIN batches new
+                 ON new.source_id = old.source_id WHERE new.id = ?1 AND old.id < ?1)
+             AND path IN (SELECT path FROM batch_items WHERE batch_id = ?1)",
+            [batch],
+        )
+        .map_err(failed)?;
         let fixed = tx
             .execute(
                 "UPDATE batches SET inventoried = 1 WHERE id = ?1 AND inventoried = 0",
@@ -338,27 +378,15 @@ impl Catalog for SqliteCatalog {
     }
 
     fn latest_batch(&self, card: &CardId) -> Result<Option<Batch>> {
-        self.db
-            .prepare_cached(
-                "SELECT b.id, b.scope FROM batches b
-                 JOIN sources s ON s.id = b.source_id
-                 WHERE s.identity = ?1 ORDER BY b.id DESC LIMIT 1",
-            )
-            .and_then(|mut s| {
-                s.query_row([card.as_str()], |r| {
-                    let everything = r.get::<_, String>(1)? == "everything";
-                    Ok(Batch {
-                        id: r.get(0)?,
-                        scope: if everything {
-                            BatchScope::Everything
-                        } else {
-                            BatchScope::Selection
-                        },
-                    })
-                })
-                .optional()
-            })
-            .map_err(failed)
+        self.batch_of(card, "1")
+    }
+
+    fn unfinished_batch(&self, card: &CardId) -> Result<Option<Batch>> {
+        self.batch_of(
+            card,
+            "EXISTS (SELECT 1 FROM batch_items i WHERE i.batch_id = b.id
+                 AND i.state IN ('pending', 'copying', 'awaiting-verification'))",
+        )
     }
 
     fn items(&self, batch: i64) -> Result<Vec<BatchItem>> {
@@ -428,6 +456,16 @@ impl Catalog for SqliteCatalog {
              AND state IN ('verified', 'found-identical')",
             params![volume.as_str(), asset.id],
         )
+    }
+
+    fn unread_copy(&self, volume: &VolumeId, asset: &Asset) -> Result<Option<(i64, ArchivePath)>> {
+        let found = self.all(
+            "SELECT id, path FROM archive_copies
+             WHERE asset_id = ?1 AND volume = ?2 AND state = 'written' LIMIT 1",
+            params![asset.id, volume.as_str()],
+            |r| Ok((r.get(0)?, archive_path(r, 1)?)),
+        )?;
+        Ok(found.into_iter().next())
     }
 
     fn path_known(&self, volume: &VolumeId, path: &ArchivePath) -> Result<bool> {
@@ -508,18 +546,15 @@ impl Catalog for SqliteCatalog {
                  JOIN assets a ON a.id = c.asset_id
                  JOIN batch_items i ON i.id = c.batch_item_id
                  WHERE c.volume = ?1 AND c.state IN ('planned', 'copying', 'written')
+                 AND i.state NOT LIKE 'attention:%'
                  ORDER BY c.id"
             ),
             [volume.as_str()],
             |row| {
-                let path = ArchivePath::new(row.get::<_, String>(7)?).map_err(|e| {
-                    let kind = rusqlite::types::Type::Text;
-                    rusqlite::Error::FromSqlConversionFailure(7, kind, Box::new(e))
-                })?;
                 Ok(OpenCopy {
                     item: item(row)?,
                     id: row.get(6)?,
-                    path,
+                    path: archive_path(row, 7)?,
                     digest: parsed(row, 8)?,
                     written: row.get(9)?,
                 })

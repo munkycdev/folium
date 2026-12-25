@@ -78,6 +78,8 @@ struct LibraryScreen: View {
         }
         .frame(maxWidth: .infinity)
         .scrollPosition($position)
+        .onChange(of: model.section) { position.scrollTo(edge: .top) }
+        .onChange(of: model.search) { position.scrollTo(edge: .top) }
         .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.05) { shown in
             guard let first = shown.min(), let last = shown.max() else { return }
             Task { await model.look(at: first..<last + 1) }

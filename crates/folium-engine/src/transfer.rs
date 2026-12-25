@@ -173,6 +173,9 @@ where
                 if self.catalog.has_verified_copy(&self.designated, &asset)? {
                     return Ok(self.catalog.set_item(&item, ItemState::AlreadyArchived)?);
                 }
+                if let Some((id, path)) = self.catalog.unread_copy(&self.designated, &asset)? {
+                    return self.verify(OpenCopy { id, path, digest: seen, written: true, item });
+                }
                 let Some((copy, path, file)) = self.create(&item, &asset, size)? else {
                     return Ok(());
                 };
@@ -213,7 +216,7 @@ where
     ) -> Result<Option<(i64, ArchivePath, A::File)>, EngineError> {
         match self.archive.free_space() {
             Ok(free) if free < size => {
-                self.full = true;
+                self.filled_up(size);
                 return Ok(None);
             }
             Ok(_) => {}
@@ -238,13 +241,33 @@ where
                 Err(ArchiveError::Exists) => {
                     // Often the same photograph, archived before this catalog
                     // existed. Compare before writing it again.
-                    let found = self.archive.read_back(&self.designated, &path);
-                    if found == Ok(asset.digest) {
-                        let done = ItemState::AlreadyArchived;
-                        self.catalog.settle(copy, CopyState::FoundIdentical, item, done)?;
-                        return Ok(None);
+                    match self.archive.read_back(&self.designated, &path) {
+                        Ok(found) if found == asset.digest => {
+                            let done = ItemState::AlreadyArchived;
+                            self.catalog.settle(copy, CopyState::FoundIdentical, item, done)?;
+                            return Ok(None);
+                        }
+                        Ok(_) => {
+                            let next = ItemState::Pending;
+                            self.catalog.settle(copy, CopyState::NameTaken, item, next)?;
+                        }
+                        Err(error) => {
+                            // Unread, so it may well be the same photograph. This
+                            // attempt made no file, and the next one asks again.
+                            let away = matches!(
+                                error,
+                                ArchiveError::Unavailable | ArchiveError::WrongVolume
+                            );
+                            let next = if away {
+                                ItemState::Pending
+                            } else {
+                                ItemState::NeedsAttention(Attention::ArchiveFailed)
+                            };
+                            self.lost |= away;
+                            self.catalog.settle(copy, CopyState::NeverCreated, item, next)?;
+                            return Ok(None);
+                        }
                     }
-                    self.catalog.settle(copy, CopyState::NameTaken, item, ItemState::Pending)?;
                 }
                 Err(error) => {
                     self.archive_failed(copy, item, error)?;
@@ -266,7 +289,7 @@ where
     ) -> Result<(), EngineError> {
         match error {
             ArchiveError::Full => {
-                self.full = true;
+                self.filled_up(item.revision.map_or(0, |r| r.size));
                 self.catalog.settle(copy, CopyState::Interrupted, item, ItemState::Pending)?;
             }
             ArchiveError::Unavailable | ArchiveError::WrongVolume => {
@@ -326,7 +349,12 @@ where
                 self.lost = true;
                 return Ok(());
             }
-            Err(_) => (CopyState::Damaged, ItemState::NeedsAttention(Attention::ArchiveFailed)),
+            Err(_) => {
+                // Nothing wrong was seen, so the copy stays open. Trying again
+                // reads it before anything new is written.
+                let unread = ItemState::NeedsAttention(Attention::ArchiveFailed);
+                return Ok(self.catalog.set_item(&item, unread)?);
+            }
         };
         Ok(self.catalog.settle(id, copy, &item, state)?)
     }

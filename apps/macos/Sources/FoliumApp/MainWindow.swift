@@ -48,11 +48,10 @@ struct MainWindow: View {
             try? await Task.sleep(for: .milliseconds(150))
             if !Task.isCancelled { await library.find(library.searchText) }
         }
+        .task { await library.follow() }
         .task {
             while !Task.isCancelled {
-                await library.refresh()
                 sources.refresh()
-                await library.makeThumbnails()
                 try? await Task.sleep(for: .seconds(1))
             }
         }

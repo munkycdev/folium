@@ -53,10 +53,10 @@ struct ImportScreen: View {
                 Headline(problemTitle, "Everything already on the archive has been kept.")
                 account
                 problems
-                HStack {
+                if model.lastImport?.canTryAgain ?? false {
                     Button("Try Again") { model.tryAgain() }.buttonStyle(.borderedProminent)
-                    Button("Not Now") { model.leaveAlone() }
                 }
+                again
             }
             if let message = model.message {
                 Label(message, systemImage: "exclamationmark.triangle")

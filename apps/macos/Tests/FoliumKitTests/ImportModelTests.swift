@@ -134,4 +134,35 @@ struct ImportModelTests {
         #expect(model.phase == .finished)
         #expect(model.folium.simulatedFilesOn(volume: "field") == 2, "the bad copy is kept")
     }
+
+    @Test func anUncheckedCopyWaitsForTheArchiveAndIsNotAProblem() async throws {
+        let model = try model()
+        model.simulateCardInserted()
+        await model.settle()
+        model.chooseItems()
+        model.selection = ["DSCF0007.RAF"]
+        model.folium.simulateArchiveLeavesBeforeCheck()
+        model.importSelected()
+        await model.settle()
+        #expect(model.phase == .waiting(.archive))
+        #expect(model.lastImport?.unverified == 1)
+        model.simulateArchive("field")
+        await model.settle()
+        #expect(model.phase == .finished)
+        #expect(model.folium.simulatedFilesOn(volume: "field") == 1)
+    }
+
+    @Test func tryAgainIsOfferedOnlyWhereItCanHelp() async throws {
+        let model = try model()
+        model.simulateCardInserted()
+        model.importNew()
+        await model.settle()
+        var summary = try #require(model.lastImport)
+        #expect(!summary.canTryAgain)
+        summary.problems = [.init(name: "A.RAF", problem: .sourceChanged),
+                            .init(name: "B.RAF", problem: .unusableName)]
+        #expect(!summary.canTryAgain)
+        summary.problems.append(.init(name: "C.RAF", problem: .checksumMismatch))
+        #expect(summary.canTryAgain)
+    }
 }

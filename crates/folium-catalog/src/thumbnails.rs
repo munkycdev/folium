@@ -41,14 +41,16 @@ pub(crate) fn attach(db: &Connection, catalog: Option<&Path>) -> Result<()> {
         let _ = db.execute_batch("DETACH thumbnails");
         open(":memory:").map_err(failed)?;
     }
-    // A new or replaced thumbnail file means that they have to be made again.
+    // A new, replaced or older thumbnail file means that some have to be made again.
     db.execute(
-        "UPDATE assets SET thumbnail = NULL WHERE thumbnail IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM thumbnails.pictures)",
+        "UPDATE assets SET thumbnail = NULL WHERE thumbnail = 1 AND NOT EXISTS
+             (SELECT 1 FROM thumbnails.pictures p
+              WHERE p.asset_id = assets.id AND p.sha256 = assets.sha256)",
         [],
     )
-    .map(drop)
-    .map_err(failed)
+    .map_err(failed)?;
+    db.execute_batch("CREATE TEMP TABLE set_aside (asset_id INTEGER PRIMARY KEY) STRICT")
+        .map_err(failed)
 }
 
 impl SqliteCatalog {
@@ -71,7 +73,8 @@ impl SqliteCatalog {
             "SELECT a.id, k.path, coalesce(a.embedded_at, 0), coalesce(a.embedded_size, a.size)
              FROM assets a JOIN archive_copies k ON k.asset_id = a.id AND k.volume = ?1
                   AND k.state IN ('verified', 'found-identical')
-             WHERE a.thumbnail IS NULL AND a.kind IN (1, 2)";
+             WHERE a.thumbnail IS NULL AND a.kind IN (1, 2)
+                  AND a.id NOT IN (SELECT asset_id FROM temp.set_aside)";
         let mut first = self
             .db
             .prepare_cached(&format!(
@@ -92,6 +95,15 @@ impl SqliteCatalog {
             .prepare_cached(&format!("{select} AND a.archived_on = ?1 ORDER BY a.id DESC LIMIT 1"))
             .and_then(|mut s| s.query_row([volume.as_str()], job).optional())
             .map_err(failed)
+    }
+
+    /// Passes over a file that could not be read. It is tried again when the
+    /// catalog is next opened.
+    pub fn set_thumbnail_aside(&mut self, asset: i64) -> Result<()> {
+        let before = self.db.total_changes();
+        self.run("INSERT OR IGNORE INTO temp.set_aside (asset_id) VALUES (?1)", [asset])?;
+        self.thumbnail_changes += self.db.total_changes() - before;
+        Ok(())
     }
 
     /// Stores a thumbnail, or records that the file cannot be shown.

@@ -56,7 +56,10 @@ public final class ImportModel {
         }
         if card.standing == .asking { return .asking }
         guard let last = card.summary, card.resumable == 0 else { return .leftAlone }
-        return last.complete ? .finished : .problems
+        if last.complete { return .finished }
+        // Every file is written, and the archive left before the last was checked.
+        if last.problems.isEmpty { return .waiting(waiting == .nothing ? .archive : waiting) }
+        return .problems
     }
 
     /// Whether a card is connected with no import in progress.

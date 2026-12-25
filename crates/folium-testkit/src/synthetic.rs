@@ -48,6 +48,7 @@ struct World {
     corrupt_read_back: bool,
     room: Option<u64>,
     unplug_after: Option<usize>,
+    leave_at_read_back: bool,
     events: Vec<Vec<String>>,
 }
 
@@ -121,6 +122,11 @@ impl SyntheticMac {
     /// How often an event of this kind was recorded.
     pub fn count_events(&self, kind: &str) -> usize {
         self.world().events.iter().filter(|event| event[0] == kind).count()
+    }
+
+    /// Pulls the drive at the next read-back, once.
+    pub fn leave_at_read_back(&self) {
+        self.world().leave_at_read_back = true;
     }
 
     /// Records an event, such as a verification reported by the catalog.
@@ -245,7 +251,10 @@ impl ArchiveVolume for SyntheticMac {
         path: &ArchivePath,
     ) -> Result<ContentDigest, ArchiveError> {
         let digest = {
-            let world = self.world();
+            let mut world = self.world();
+            if std::mem::take(&mut world.leave_at_read_back) {
+                world.mounted = None;
+            }
             let volume = world.designated(volume)?;
             let files = world.volumes.get(volume).ok_or(ArchiveError::NotFound)?;
             let bytes = files.get(path.as_str()).ok_or(ArchiveError::NotFound)?;

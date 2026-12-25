@@ -54,6 +54,20 @@ fn seeing_the_same_revision_twice_adds_nothing() {
 }
 
 #[test]
+fn a_newer_listing_takes_over_files_that_never_started() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let old = batch(&mut catalog, "a", &["1.RAF", "2.RAF"]);
+    let other = batch(&mut catalog, "b", &["1.RAF"]);
+    let new = batch(&mut catalog, "a", &["1.RAF"]);
+    let states =
+        |batch| -> Vec<_> { catalog.items(batch).unwrap().into_iter().map(|i| i.state).collect() };
+    assert_eq!(states(old), [ItemState::Superseded, ItemState::Pending]);
+    assert_eq!((states(other), states(new)), (vec![ItemState::Pending], vec![ItemState::Pending]));
+    let next = catalog.unfinished_batch(&CardId::new("a")).unwrap().unwrap();
+    assert_eq!(next.id, new);
+}
+
+#[test]
 fn an_open_attempt_survives_reopening_and_blocks_its_name() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("catalog.db");
@@ -347,6 +361,43 @@ mod browse {
         let restored = SqliteCatalog::restore(&point.path, &dir.path().join("new.db")).unwrap();
         assert_eq!(restored.thumbnail(one).unwrap(), None);
         assert!(restored.next_thumbnail(&volume(), &[]).unwrap().is_some(), "made again");
+    }
+
+    #[test]
+    fn an_older_thumbnail_file_has_only_its_gaps_filled() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("catalog.db");
+        let pictures = dir.path().join("catalog.thumbnails");
+        let names = ["1.JPG", "2.JPG", "3.JPG"];
+        {
+            let mut catalog = SqliteCatalog::open(&file).unwrap();
+            import(&mut catalog, "a", &names.map(|name| (name, name, DAY1, true)));
+            let job = catalog.next_thumbnail(&volume(), &[]).unwrap().unwrap();
+            catalog.store_thumbnail(job.asset, Some(b"first")).unwrap();
+        }
+        let older = std::fs::read(&pictures).unwrap();
+        {
+            let mut catalog = SqliteCatalog::open(&file).unwrap();
+            let job = catalog.next_thumbnail(&volume(), &[]).unwrap().unwrap();
+            catalog.store_thumbnail(job.asset, Some(b"second")).unwrap();
+            let job = catalog.next_thumbnail(&volume(), &[]).unwrap().unwrap();
+            catalog.set_thumbnail_aside(job.asset).unwrap();
+            assert_eq!(catalog.next_thumbnail(&volume(), &[]).unwrap(), None);
+        }
+        // The same catalog beside the older pictures, as after restoring a backup.
+        let place = tempfile::tempdir().unwrap();
+        let known = std::fs::read(&file).unwrap();
+        for (name, bytes) in [("catalog.db", known), ("catalog.thumbnails", older)] {
+            let mut copy = std::fs::File::create_new(place.path().join(name)).unwrap();
+            std::io::Write::write_all(&mut copy, &bytes).unwrap();
+        }
+        let mut catalog = SqliteCatalog::open(&place.path().join("catalog.db")).unwrap();
+        let mut again = vec![];
+        while let Some(job) = catalog.next_thumbnail(&volume(), &[]).unwrap() {
+            again.push(job.path);
+            catalog.store_thumbnail(job.asset, None).unwrap();
+        }
+        assert_eq!(again, ["2026/2.JPG", "2026/1.JPG"], "the lost one and the one set aside");
     }
 
     #[test]
@@ -702,6 +753,23 @@ mod scanning {
         run(&mut drive, &mut catalog, false);
         let coverage = catalog.coverage(&volume()).unwrap();
         assert_eq!((coverage.files, coverage.verified), (4, 3));
+    }
+
+    #[test]
+    fn a_verified_copy_of_an_unknown_type_is_not_reported_missing() {
+        // An import does not record a modification time. An older scan does.
+        for modified in [None, Some(0)] {
+            let mut catalog = SqliteCatalog::in_memory().unwrap();
+            let path = ArchivePath::new("2026/notes.xyz").unwrap();
+            let known = KnownCopy { path, digest: ContentDigest::of(b"notes"), size: 5 };
+            catalog.record_verified(&volume(), &[known]).unwrap();
+            catalog.db.execute("UPDATE archive_copies SET modified = ?1", [modified]).unwrap();
+            let files = [("2026/notes.xyz", ("notes", 1)), ("2026/other.xyz", ("other", 1))];
+            let mut drive = Drive { files: files.into(), ..Drive::default() };
+            assert_eq!(run(&mut drive, &mut catalog, false), ScanEnd::Complete);
+            let report = report(&catalog);
+            assert_eq!((report.media, report.other, report.missing), (1, 1, 0));
+        }
     }
 
     #[test]

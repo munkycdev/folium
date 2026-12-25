@@ -128,7 +128,10 @@ pub fn scan(
                 (Ok(now), Known::Verified(Some(before))) if now == before && !read_all => {
                     Finding::Unchanged
                 }
-                _ if MediaKind::of(&path) == MediaKind::Unrecognised => Finding::OtherType,
+                // A known copy is examined whatever its name says.
+                (Ok(_), Known::New) if MediaKind::of(&path) == MediaKind::Unrecognised => {
+                    Finding::OtherType
+                }
                 (Ok(now), _) => {
                     match read_file(drive, volume, &path, now, &mut buffer, &mut stop) {
                         Ok(finding) => finding,

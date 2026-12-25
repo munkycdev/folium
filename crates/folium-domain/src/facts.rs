@@ -139,15 +139,38 @@ fn examine(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
             }
             Some(())
         }
-        [b'I', b'I', 42, 0, ..] | [b'M', b'M', 0, 42, ..] => {
+        // Olympus writes letters where TIFF has 42.
+        [b'I', b'I', 42, 0, ..]
+        | [b'M', b'M', 0, 42, ..]
+        | [b'I', b'I', b'R', b'O' | b'S', ..]
+        | [b'M', b'M', b'O', b'R', ..] => {
             tiff(file, 0, facts);
             // The first image in a RAW is often a thumbnail.
             facts.dimensions = None;
             Some(())
         }
+        [b'I', b'I', b'U', 0, ..] => panasonic(file, facts),
         [_, _, _, _, b'f', b't', b'y', b'p', ..] => boxes(file, facts),
         _ => None,
     }
+}
+
+/// An RW2 keeps most facts in the JPEG rendering that its first directory names.
+fn panasonic(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
+    let first = tiff_u32(file, 4, true)?;
+    let picture = entries(file, 0, first, true).into_iter().find(|entry| entry.tag == 0x002E);
+    if let Some(Entry { at, count, .. }) = picture {
+        jpeg(file, at, facts);
+        let end = at.checked_add(count).filter(|&end| end <= file.size);
+        if let (Some(end), Some([0xFF, 0xD8])) = (end, file.array(at)) {
+            facts.embedded_image = Some(at..end);
+        }
+    }
+    if facts.captured.is_none() {
+        tiff(file, 0, facts);
+    }
+    facts.dimensions = None;
+    Some(())
 }
 
 fn jpeg(file: &mut File<'_>, base: u64, facts: &mut MediaFacts) -> Option<()> {
@@ -183,16 +206,21 @@ struct Entry {
     at: u64,
 }
 
-fn tiff(file: &mut File<'_>, base: u64, facts: &mut MediaFacts) -> Option<()> {
+/// The byte order of a TIFF block, and its first directory.
+fn tiff_start(file: &mut File<'_>, base: u64) -> Option<(bool, u32)> {
     let little = match &file.array(base)? {
         b"II" => true,
         b"MM" => false,
         _ => return None,
     };
+    Some((little, tiff_u32(file, base + 4, little)?))
+}
+
+fn tiff(file: &mut File<'_>, base: u64, facts: &mut MediaFacts) -> Option<()> {
+    let (little, first) = tiff_start(file, base)?;
     let mut make = None;
     let mut model = None;
     let mut exif = None;
-    let first = tiff_u32(file, base + 4, little)?;
     for entry in entries(file, base, first, little) {
         match entry.tag {
             0x010F => make = file.text(entry.at, entry.count),
@@ -205,7 +233,13 @@ fn tiff(file: &mut File<'_>, base: u64, facts: &mut MediaFacts) -> Option<()> {
         (Some(make), Some(model)) if !model.starts_with(&make) => Some(format!("{make} {model}")),
         (make, model) => model.or(make),
     };
-    for entry in entries(file, base, exif?, little) {
+    exposure(file, base, exif?, little, facts);
+    Some(())
+}
+
+/// What an Exif directory says about the moment of capture.
+fn exposure(file: &mut File<'_>, base: u64, at: u32, little: bool, facts: &mut MediaFacts) {
+    for entry in entries(file, base, at, little) {
         let ratio = |file: &mut File<'_>| {
             let pair = (tiff_u32(file, entry.at, little)?, tiff_u32(file, entry.at + 4, little)?);
             (entry.kind == 5 && pair.0 > 0 && pair.1 > 0).then_some(pair)
@@ -232,7 +266,6 @@ fn tiff(file: &mut File<'_>, base: u64, facts: &mut MediaFacts) -> Option<()> {
         }
     }
     facts.dimensions = facts.dimensions.filter(|&(w, h)| w > 0 && h > 0);
-    Some(())
 }
 
 /// The Live Photo identifier in an iPhone's private block. Its offsets count from
@@ -304,6 +337,9 @@ fn moment(text: &str) -> Option<CaptureTime> {
 fn boxes(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
     let end = file.size;
     if let Some(movie) = child(file, 0..end, b"moov") {
+        if &file.array(8)? == b"crx " {
+            return canon(file, movie, facts);
+        }
         return quicktime(file, movie, facts);
     }
     let meta = child(file, 0..end, b"meta")?;
@@ -312,6 +348,28 @@ fn boxes(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
     // The item starts with the distance to the TIFF header.
     let skip = u64::from(file.u32(exif)?);
     tiff(file, exif.checked_add(4 + skip)?, facts)
+}
+
+/// A CR3 keeps its facts in TIFF blocks inside a box of Canon's own.
+fn canon(file: &mut File<'_>, movie: Range<u64>, facts: &mut MediaFacts) -> Option<()> {
+    const ID: [u8; 16] = 0x85c0_b687_820f_11e0_8111_f4ce_462b_6a48_u128.to_be_bytes();
+    let mut rest = movie;
+    let own = loop {
+        let own = child(file, rest.clone(), b"uuid")?;
+        if file.array(own.start)? == ID {
+            break own.start + 16..own.end;
+        }
+        rest.start = own.end;
+    };
+    if let Some(camera) = child(file, own.clone(), b"CMT1") {
+        tiff(file, camera.start, facts);
+    }
+    // The first directory of this block is the Exif directory itself.
+    let base = child(file, own, b"CMT2")?.start;
+    let (little, first) = tiff_start(file, base)?;
+    exposure(file, base, first, little, facts);
+    facts.dimensions = None;
+    Some(())
 }
 
 /// The contents of the first box of a kind.
@@ -485,6 +543,63 @@ mod tests {
         assert_eq!(&RAF[range.start as usize..range.end as usize], JPEG);
     }
 
+    /// The TIFF block inside the camera JPEG.
+    fn exif_block() -> Vec<u8> {
+        let start = JPEG.windows(6).position(|w| w == b"Exif\0\0").unwrap();
+        let length = u16::from_be_bytes([JPEG[start - 2], JPEG[start - 1]]);
+        JPEG[start + 6..start - 2 + usize::from(length)].to_vec()
+    }
+
+    fn olympus() -> Vec<u8> {
+        let mut bytes = exif_block();
+        let letters = if bytes[0] == b'I' { b"RO" } else { b"OR" };
+        bytes[2..4].copy_from_slice(letters);
+        bytes
+    }
+
+    fn panasonic() -> Vec<u8> {
+        let mut bytes = b"IIU\0\x08\0\0\0\x01\0\x2e\0\x07\0".to_vec();
+        bytes.extend((JPEG.len() as u32).to_le_bytes());
+        bytes.extend(26_u32.to_le_bytes());
+        bytes.extend([0; 4]);
+        bytes.extend(JPEG);
+        bytes
+    }
+
+    fn canon() -> Vec<u8> {
+        let sized = |kind: &[u8; 4], contents: &[&[u8]]| {
+            let contents = contents.concat();
+            [&(contents.len() as u32 + 8).to_be_bytes(), &kind[..], &contents].concat()
+        };
+        let camera = exif_block();
+        // The same block again, starting at its Exif directory.
+        let mut exposure = camera.clone();
+        let little = camera[0] == b'I';
+        let tag: &[u8] = if little { &[0x69, 0x87, 4, 0] } else { &[0x87, 0x69, 0, 4] };
+        let at = camera.windows(4).position(|w| w == tag).unwrap() + 8;
+        exposure.copy_within(at..at + 4, 4);
+        let id = 0x85c0_b687_820f_11e0_8111_f4ce_462b_6a48_u128.to_be_bytes();
+        let blocks = [sized(b"CMT1", &[&camera]), sized(b"CMT2", &[&exposure])].concat();
+        let other = sized(b"uuid", &[&[7; 16], b"something else"]);
+        let movie = sized(b"moov", &[&other, &sized(b"uuid", &[&id, &blocks])]);
+        [sized(b"ftyp", &[b"crx ", &[0; 4], b"crx isom"]), movie].concat()
+    }
+
+    #[test]
+    fn other_makers_raw_files_state_their_date() {
+        for (maker, bytes) in
+            [("Olympus", olympus()), ("Panasonic", panasonic()), ("Canon", canon())]
+        {
+            let found = facts(&bytes);
+            let embedded_image = (maker == "Panasonic").then(|| 26..26 + JPEG.len() as u64);
+            assert_eq!(
+                found,
+                MediaFacts { dimensions: None, embedded_image, ..facts(JPEG) },
+                "{maker}"
+            );
+        }
+    }
+
     #[test]
     fn only_a_local_capture_time_is_a_capture_time() {
         assert_eq!(captured(MOV).as_deref(), Some("2026-12-20T09:30:00"));
@@ -510,7 +625,8 @@ mod tests {
 
     #[test]
     fn damage_never_panics_or_runs_away() {
-        for file in ALL {
+        let (olympus, panasonic, canon) = (olympus(), panasonic(), canon());
+        for file in ALL.into_iter().chain([&olympus[..], &panasonic, &canon]) {
             for cut in (0..file.len()).step_by(7) {
                 facts(&file[..cut]);
             }
