@@ -173,6 +173,8 @@ pub enum ItemState {
     NeedsAttention(Attention),
     /// Listed, but not a type Folium imports.
     Unrecognised,
+    /// The same path has a newer entry, which now stands for it.
+    Superseded,
 }
 
 /// An item to put into a batch.
@@ -261,10 +263,14 @@ pub trait Catalog {
         label: &str,
         scope: BatchScope,
     ) -> Result<i64, CatalogError>;
-    /// Stores the final list of items, all or nothing.
+    /// Stores the final list of items, all or nothing. Items of earlier batches
+    /// from this card that never started are superseded where the path is listed
+    /// again.
     fn set_inventory(&mut self, batch: i64, items: &[NewItem]) -> Result<(), CatalogError>;
     /// The most recent batch for a card.
     fn latest_batch(&self, card: &CardId) -> Result<Option<Batch>, CatalogError>;
+    /// The most recent batch for a card with approved items still outstanding.
+    fn unfinished_batch(&self, card: &CardId) -> Result<Option<Batch>, CatalogError>;
     /// Every item in a batch, in card order.
     fn items(&self, batch: i64) -> Result<Vec<BatchItem>, CatalogError>;
     /// The next pending item.
@@ -276,6 +282,12 @@ pub trait Catalog {
     fn observe(&mut self, item: &BatchItem, digest: ContentDigest) -> Result<Asset, CatalogError>;
     /// Whether a verified copy of an asset is recorded on a volume.
     fn has_verified_copy(&self, volume: &VolumeId, asset: &Asset) -> Result<bool, CatalogError>;
+    /// A copy of an asset that was written in full and never read back.
+    fn unread_copy(
+        &self,
+        volume: &VolumeId,
+        asset: &Asset,
+    ) -> Result<Option<(i64, ArchivePath)>, CatalogError>;
     /// Whether the catalog already knows a file at this path.
     fn path_known(&self, volume: &VolumeId, path: &ArchivePath) -> Result<bool, CatalogError>;
     /// Records the intention to create a file, before creating it.
@@ -296,7 +308,8 @@ pub trait Catalog {
     ) -> Result<(), CatalogError>;
     /// Moves an item on when no attempt is involved.
     fn set_item(&mut self, item: &BatchItem, state: ItemState) -> Result<(), CatalogError>;
-    /// Attempts on a volume that are neither finished nor given up.
+    /// Attempts on a volume that are neither finished nor given up, except those
+    /// whose item waits for the photographer.
     fn open_copies(&self, volume: &VolumeId) -> Result<Vec<OpenCopy>, CatalogError>;
     /// How many files a batch created on the archive, whatever became of them.
     fn files_created(&self, batch: i64) -> Result<u64, CatalogError>;

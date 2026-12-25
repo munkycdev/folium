@@ -1,6 +1,12 @@
 import FoliumBindings
 
 extension ImportSummary {
+    /// Whether another try could help. A file that changed on the card or has an
+    /// unusable name needs a new choice instead.
+    public var canTryAgain: Bool {
+        problems.contains { ![.sourceChanged, .unusableName].contains($0.problem) }
+    }
+
     /// "134 photos · 3 videos". A RAW and JPEG with one name count as one photo.
     public var shoot: String {
         let photos = Int(pairs + singlePhotos)

@@ -376,6 +376,11 @@ impl Folium {
         self.mac.corrupt_read_back(corrupt);
     }
 
+    /// Synthetic: pulls the archive when the next finished copy is checked.
+    pub fn simulate_archive_leaves_before_check(&self) {
+        self.mac.leave_at_read_back();
+    }
+
     /// Synthetic: how many files a drive holds.
     pub fn simulated_files_on(&self, volume: String) -> u32 {
         count(self.mac.files_on(&volume))

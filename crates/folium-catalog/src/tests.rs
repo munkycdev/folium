@@ -52,6 +52,20 @@ fn seeing_the_same_revision_twice_adds_nothing() {
 }
 
 #[test]
+fn a_newer_listing_takes_over_files_that_never_started() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let old = batch(&mut catalog, "a", &["1.RAF", "2.RAF"]);
+    let other = batch(&mut catalog, "b", &["1.RAF"]);
+    let new = batch(&mut catalog, "a", &["1.RAF"]);
+    let states =
+        |batch| -> Vec<_> { catalog.items(batch).unwrap().into_iter().map(|i| i.state).collect() };
+    assert_eq!(states(old), [ItemState::Superseded, ItemState::Pending]);
+    assert_eq!((states(other), states(new)), (vec![ItemState::Pending], vec![ItemState::Pending]));
+    let next = catalog.unfinished_batch(&CardId::new("a")).unwrap().unwrap();
+    assert_eq!(next.id, new);
+}
+
+#[test]
 fn an_open_attempt_survives_reopening_and_blocks_its_name() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("catalog.db");
