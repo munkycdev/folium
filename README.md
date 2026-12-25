@@ -1,0 +1,44 @@
+# Folium · Claude handoff 0.1
+
+A Mac photo catalog for finding, preserving, editing and selectively sharing a collection larger than the computer it runs on.
+
+**NEVER delete photos.** Read [AGENTS.md](AGENTS.md) before starting. It includes the complete preservation rule, the owner-only double-confirmation process and the card import decision. All development here starts with synthetic media.
+
+This is a development starter. The current deliverables are product decisions, interactive design references, a roadmap and executable checks for the first feature. Native app code, provider integrations, a hosted gallery and enforced CI still need implementation.
+
+## Start here
+
+Extract this folder into an empty workspace. Open the folder containing this README and CLAUDE.md in Claude Code. No provider account, map key or media drive is required. Run the in-memory verifier with Python 3.10 or later.
+
+```sh
+python3 -B checks/import_contract.py
+```
+
+Expect eight valid cases and fourteen rejected mutations. A passing self-test means the reference observer detected the simulated errors. See [how to supply candidate traces](checks/README.md).
+
+### Suggested first prompt
+
+> Read AGENTS.md, CLAUDE.md and STATE.md. Work on M0, then M1 in docs/ROADMAP.md. Use only synthetic media and recording adapters. Establish an independent safety check, demonstrate it rejects a forbidden operation and implement the first confirmed card import through a headless Rust engine and a minimal SwiftUI client. Preserve every original and every copy. Do not change protected expectations. Exercise cancellation, duplicate scans and interrupted transfers. Report evidence and update STATE.md. If a macOS-specific step is blocked, finish the independent headless work and identify what remains untested. Keep subsequent milestones out of scope for this assignment.
+
+## Navigate
+
+- [Product and UX](docs/PRODUCT.md) covers the four modules, custom map and capture timeline.
+- [Implementation roadmap](docs/ROADMAP.md) lays out outcomes and acceptance gates from M0 through release.
+- [Engineering checks](docs/ENGINEERING.md) describes enforcement and independent review.
+- [Project state](STATE.md) gives the next session a starting point.
+- [Desktop mockup](design/Folium-Modules.html) starts offline. Select Catalog to drag the date strip. [Review study](design/Folium-Assistance.html) demonstrates assistance and card confirmation. Use a browser to open the extracted files.
+- [Timeline preview](design/Catalog-timeline.png) and [live custom map preview](design/Explore-places.png) show the two new interactions. The sample photographs are credited in the references. They are for private design review. Supply appropriately licensed product assets before distribution.
+
+## Decision register
+
+- [ADR 001 · One Mac, one catalog, an embedded Rust engine](docs/decisions/ADR-001-Folium-Desktop-Architecture.md)
+- [ADR 002 · How Folium recognises a photograph](docs/decisions/ADR-002-Folium-Identity-and-Matching.md)
+- [ADR 003 · Enthusiast editing and non-destructive versions](docs/decisions/ADR-003-Folium-Editing-and-Versions.md)
+- [ADR 004 · Offline editing and local storage](docs/decisions/ADR-004-Folium-Offline-Editing-and-Storage.md)
+- [ADR 005 · Discovery, Smart Albums and local intelligence](docs/decisions/ADR-005-Folium-Discovery-and-Smart-Albums.md)
+- [ADR 006 · Confirmed card imports and automatic archiving](docs/decisions/ADR-006-Folium-Ingestion-and-Archiving.md)
+- [ADR 007 · Adjustable assistance and shoot review](docs/decisions/ADR-007-Folium-Assistance-and-Review.md)
+- [ADR 008 · Shared albums and guest participation](docs/decisions/ADR-008-Folium-Shared-Albums.md)
+- [ADR 009 · Catalog resilience and recovery](docs/decisions/ADR-009-Folium-Catalog-Recovery.md)
+- [ADR 010 · Performance and scale](docs/decisions/ADR-010-Folium-Performance-and-Scale.md)
+- [ADR 011 · Agent autonomy within functional guardrails](docs/decisions/ADR-011-Folium-Agent-Engineering.md)

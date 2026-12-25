@@ -1,0 +1,12 @@
+/target/
+.build/
+.swiftpm/
+DerivedData/
+.DS_Store
+__pycache__/
+/evidence/local/
+/.folium-preflight.txt
+
+# Private design review only. The sample photographs are not licensed for
+# distribution and this repository is public. See README.md, "Navigate".
+/design/

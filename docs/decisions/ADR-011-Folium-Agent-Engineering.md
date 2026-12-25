@@ -1,0 +1,54 @@
+# ADR 011 · Agent autonomy within functional guardrails
+
+**24 December 2026** · Proposed operating model for the Claude handoff
+
+Dave defines what the product should do, which consequences are unacceptable and what requires a human decision. Within those boundaries, an engineering agent owns the change from investigation through implementation, testing, correction and evidence. The goal is to let routine work proceed without Dave reviewing every line.
+
+## Preservation takes precedence
+
+**NEVER delete photos.** Preserve every copy, including duplicates, rejected shots, edits, exports, RAW files, JPEG companions, backups and cloud copies. Protect videos and Live Photo components the same way by default. This applies to the assistant, application, scripts, migrations, tests, background jobs and integrations.
+
+Only Dave can initiate a change to this rule. If Dave explicitly asks to change it, restate the exact proposed change, affected media, locations and consequences. Ask Dave for a separate, explicit confirmation and wait. Until confirmed, the rule stands. Never initiate a relaxation, infer consent or act autonomously to delete media. Changing the rule does not authorize an operation. A request to clean up, deduplicate, synchronize or free space does not change this rule.
+
+Keep this instruction in project handoffs and conversation summaries. If context is incomplete or a task conflicts with preservation, keep all media intact and continue only safe work.
+
+## What the agent owns
+
+A feature brief describes the user outcome, observable behaviours, forbidden effects, operating conditions and evidence required for completion. Link the relevant decisions and name any real constraints. Leave implementation choices open wherever possible.
+
+The agent can decompose work, choose algorithms, refactor, add tests and diagnostics, profile performance and repair failures. It can choose a reversible default for an unspecified detail and record the choice. For visual work, provide a working preview with representative states. Ask Dave when the remaining decision changes the agreed experience, permissions or risk.
+
+## Make the boundaries enforceable
+
+- **Keep the rules discoverable.** Load the repository’s `AGENTS.md` from `CLAUDE.md`. Link decisions, feature briefs and executable scenarios. New sessions must be able to reconstruct the task and outstanding failures from the repository.
+- **Limit capabilities.** Development and CI use synthetic libraries, recording adapters and isolated destinations without personal credentials or real media. Production source adapters expose reads. The archive writer alone may create new files on the designated drive. Exercise the same Rust decisions through the UI and headless tests.
+- **Keep verification independent.** Run protected acceptance scenarios and policy checks from a trusted revision against the proposed implementation. Agents can add coverage. They cannot make a failing change pass by weakening a scenario, changing its expected result, raising a threshold, bypassing a check or granting themselves broader access.
+- **Check effects.** Inspect attempted storage and network operations, compare fixture contents and test interruptions. Compilation, linting and a screenshot alone cannot establish preservation. Verify the harness by presenting a fake adapter that requests a forbidden operation and confirming that the test fails before any real operation occurs.
+- **Keep feedback fast.** Run focused tests while iterating, then independent checks for the affected contracts before integration. Repeat preservation checks after dependency upgrades. Turn every escaped defect into a reproducible regression scenario.
+
+## Worked feature brief · Import one camera card
+
+**Outcome.** A photographer approves one shoot, walks away and returns to an accurate verification summary. The agent chooses the scanning algorithm, queue implementation and progress presentation within ADR 006.
+
+**Fixture.** A recognised card contains 134 confirmed RAW and JPEG pairs plus three videos. Twelve of the 271 files already have verified matches on the designated archive. Set Folium Assistance to All in.
+
+| Exercise | Required observable result |
+| --- | --- |
+| Insert the card and dismiss the prompt | Mount information only. Zero card media reads, catalog additions, transfers or deferred import jobs. |
+| Reopen Import and choose Import new | 259 new files, 12 existing matches and 271 verified files after read-back. The card remains byte-for-byte unchanged. |
+| Confirm another scan of the same card | Zero additional archive files. No repeated catalog entries for the same source revisions. |
+| In a separate run, interrupt a transfer and attach a different volume at the same path | Zero writes to the substitute. Preserve partial files and show pending work. Reinserting the card requires renewed approval. |
+| Return a checksum mismatch | The affected file remains unverified. The completion summary cannot claim success for the batch. |
+
+**Evidence.** Supply the reproducible test command, fixture revision, observed counts, operation log, failure-path results and a preview of the confirmation and recovery states. Report skipped checks and remaining uncertainty explicitly.
+
+## How work advances
+
+| Situation | Expected action |
+| --- | --- |
+| Existing contract, routine implementation | Proceed independently. Fix failures and produce a reviewable change with evidence. |
+| New acceptance rule or change to an existing guarantee | Propose the changed behaviour and examples separately. Obtain the owner’s decision before relying on it. |
+| Missing platform, real account or device | Complete isolated verification and identify the specific untested path. Never substitute a simulated pass for a real integration result. |
+| Conflict with preservation or another protected boundary | Stop the conflicting operation, preserve evidence and continue safe independent work. The preservation rule above governs any proposed change to it. |
+
+Begin with automated verification and evidence-based review. Consider automatic integration for explicitly authorised low-risk categories only after the checks have demonstrated they catch regressions. This document grants no merge, deployment, production data access or publishing permissions.
