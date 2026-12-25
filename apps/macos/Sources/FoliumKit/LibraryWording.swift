@@ -120,9 +120,19 @@ extension ScanOutcome {
 }
 
 extension ArchiveReport {
-    /// "112 of 113 files verified". It speaks for files Folium knows about.
-    public var coverage: String {
-        files == 0 ? "No files yet" : "\(verified) of \(counted(Int(files), "file")) verified"
+    /// "112 of 113 files in the catalog verified on the archive". Files that wait at a source
+    /// are not in the catalog yet.
+    public var known: String {
+        files == 0 ? "No files in the catalog yet"
+            : "\(verified.formatted()) of \(counted(Int(files), "file")) in the catalog verified on the archive"
+    }
+
+    /// When the last scan reached the end of the drive.
+    public func scanned(locale: Locale = .current) -> String? {
+        guard let ended = scan?.finished else { return nil }
+        let day = Date(timeIntervalSince1970: TimeInterval(ended))
+            .formatted(.dateTime.month(.abbreviated).day().year().locale(locale))
+        return "Last scan · \(day). This includes files that are only on the drive."
     }
 
     /// "30 verified · 13 queued". Queued files wait for the drive or for their source.

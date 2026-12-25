@@ -11,6 +11,9 @@ enum Asking: Equatable {
     case editKeywords
     case date
     case sources
+    /// What the archive holds. The coverage of the sources can be folded.
+    case archive(coverage: Bool)
+    case albumDetails(Int64)
     case help
 }
 
@@ -46,25 +49,36 @@ struct Dialog: View {
 
     var body: some View {
         if let asking {
-            Layer {
-                VStack(alignment: .leading, spacing: 0) {
-                    switch asking {
-                    case .album(let tab): AlbumDialog(models: models, tab: tab, close: close)
-                    case .albumName(let id): RenameDialog(models: models, album: id, close: close)
-                    case .keywords: KeywordsDialog(models: models, close: close)
-                    case .editKeywords: EditKeywordsDialog(models: models, close: close)
-                    case .date: DateDialog(models: models, close: close)
-                    case .sources: SourcesDialog(models: models, close: close)
-                    case .help: Guide(close: close)
+            GeometryReader { space in
+                Layer {
+                    Group {
+                        if case .archive = asking {
+                            ArchiveDialog(asking: $asking, models: models, limit: (space.size.height * 0.91).rounded())
+                        } else {
+                            VStack(alignment: .leading, spacing: 0) { question(asking) }.padding(25)
+                        }
                     }
+                    .font(.ui(14))
+                    .frame(width: asking == .help ? 820 : 500)
+                    .box(Palette.dialog)
+                    .part("dialog")
+                    .accessibilityElement(children: .contain)
                 }
-                .font(.ui(14))
-                .padding(25)
-                .frame(width: asking == .help ? 820 : 500)
-                .box(Palette.dialog)
-                .part("dialog")
-                .accessibilityElement(children: .contain)
             }
+        }
+    }
+
+    @ViewBuilder private func question(_ asking: Asking) -> some View {
+        switch asking {
+        case .album(let tab): AlbumDialog(models: models, tab: tab, close: close)
+        case .albumName(let id): RenameDialog(models: models, album: id, close: close)
+        case .albumDetails(let id): AlbumDetailsDialog(models: models, album: id, close: close)
+        case .keywords: KeywordsDialog(models: models, close: close)
+        case .editKeywords: EditKeywordsDialog(models: models, close: close)
+        case .date: DateDialog(models: models, close: close)
+        case .sources: SourcesDialog(close: close) { self.asking = .archive(coverage: true) }
+        case .archive: EmptyView()
+        case .help: Guide(close: close)
         }
     }
 
@@ -102,7 +116,7 @@ private struct Field: View {
 }
 
 /// A sentence of a dialog.
-private struct Words: View {
+struct Words: View {
     let text: String
     let size: CGFloat
     /// How high a line is, for the size of its text.
@@ -395,6 +409,77 @@ private struct RenameDialog: View {
     }
 }
 
+/// What an album is, and what can be done with the whole of it.
+private struct AlbumDetailsDialog: View {
+    let models: Models
+    let album: Int64
+    let close: () -> Void
+    @State private var rule: SmartRule?
+    /// How many photos the rule finds without what was said by hand.
+    @State private var found: Int?
+
+    private var albums: AlbumsModel { models.albums }
+    private var library: LibraryModel { models.library }
+
+    var body: some View {
+        if let info = albums.album(album) {
+            let photos = Int(albums.counts[album]?.photos ?? 0)
+            DialogHead(eyebrow: info.smart ? "Smart album" : "Handpicked album", title: info.name, close: close)
+            Words(info.smart ? "This private album updates automatically when the rule matches."
+                : "This album uses a handpicked selection. Adjusting membership leaves every file intact.")
+                .padding(.top, 11)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(info.smart ? rule?.summary(albums.choices) ?? "" : counted(photos, "item"))
+                    .lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 19.6)
+                if info.smart, let found, found != photos {
+                    Text("The rule alone finds \(found.formatted()). The album has \(photos.formatted()), because some were kept in or out by hand.")
+                        .font(.ui(12)).foregroundStyle(Palette.quiet)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.well, in: .rect(cornerRadius: 7))
+            .part("album-well")
+            .padding(.top, 15)
+            HStack {
+                if info.smart {
+                    Button { if let rule { open(rule) } } label: { Signed("Open rule as filters", .filter) }
+                        .disabled(rule == nil)
+                        .part("album-rule")
+                } else {
+                    Button { takeOut(of: info) } label: { Signed("Take selection out of album", .album) }
+                        .disabled(!isShown || library.selected.isEmpty)
+                        .help("Changes the album only. The photos stay in the library.")
+                        .part("album-take-out")
+                }
+                Spacer()
+                Button("Done", action: close).buttonStyle(.foliumPrimary).part("album-done")
+            }
+            .buttonStyle(.folium)
+            .padding(.top, 14)
+            .task { (rule, found) = await albums.rule(of: info) }
+        }
+    }
+
+    /// Only then does the selection belong to it.
+    private var isShown: Bool { library.scope == .album(album) }
+
+    private func takeOut(of info: AlbumInfo) {
+        let photos = library.selected.sorted()
+        Task { await albums.choose(.unsaid, for: photos, in: info) }
+        close()
+    }
+
+    private func open(_ rule: SmartRule) {
+        let view = LibraryView(filtering: rule, albums.choices)
+        Task { await models.navigator.show(view) }
+        close()
+    }
+}
+
 // MARK: Date
 
 private struct DateDialog: View {
@@ -441,8 +526,8 @@ private struct DateDialog: View {
 // MARK: Sources
 
 private struct SourcesDialog: View {
-    let models: Models
     let close: () -> Void
+    let showCoverage: () -> Void
 
     var body: some View {
         DialogHead(eyebrow: "Read-only inventory", title: "Add a source", close: close)
@@ -462,11 +547,7 @@ private struct SourcesDialog: View {
             }
         }
         .padding(.top, 10)
-        Finish(title: "See the coverage", sign: .shield) {
-            models.navigator.open(.archive)
-            close()
-        }
-        .padding(.top, 20)
+        Finish(title: "See the coverage", sign: .shield, action: showCoverage).padding(.top, 20)
     }
 }
 

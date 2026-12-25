@@ -63,7 +63,7 @@ struct Models {
 /// The frame around all modules: the header, the rail and the sidebar.
 struct MainWindow: View {
     let models: Models
-    @State private var asking: Asking?
+    @State private var asking = Showcase.requested?.asks
     @FocusState private var searching: Bool
 
     private var navigator: Navigator { models.navigator }
@@ -170,6 +170,10 @@ private struct Upkeep: ViewModifier {
                 if !Task.isCancelled { await models.library.find(models.library.searchText) }
             }
             .task { await models.library.follow() }
+            .onChange(of: models.albums.notice) {
+                // What it says must be true of the photos on the screen, too.
+                Task { await models.library.refresh() }
+            }
             .task {
                 while !Task.isCancelled {
                     models.sources.refresh()
@@ -269,14 +273,7 @@ struct HeaderBar: View {
         HStack(spacing: 0) {
             brand
             ways
-            Text(models.title)
-                .font(.ui(17, .semibold))
-                .kerning(-0.25)
-                .lineLimit(1)
-                .frame(height: 23.8)
-                .accessibilityAddTraits(.isHeader)
-                .part("title")
-                .padding(.leading, 12)
+            title.padding(.leading, 12)
             if navigator.showsPhotos {
                 Text(counted(library.total, "item"))
                     .font(.ui(12))
@@ -295,6 +292,33 @@ struct HeaderBar: View {
         .background(Palette.header)
         .overlay(alignment: .bottom) { Palette.line.frame(height: 1) }
         .part("header")
+    }
+
+    /// What the present place is called. For an album, it opens the details.
+    @ViewBuilder private var title: some View {
+        let name = Text(models.title)
+            .font(.ui(17, .semibold))
+            .kerning(-0.25)
+            .lineLimit(1)
+            .frame(height: 23.8)
+            .accessibilityAddTraits(.isHeader)
+            .part("title")
+        if navigator.module == .catalog, navigator.desk == nil, case .album(let id, _) = library.scope {
+            Button { asking = .albumDetails(id) } label: {
+                HStack(spacing: 9) {
+                    name
+                    Icon(.open, 13).foregroundStyle(Palette.quiet)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help("Album details")
+            .accessibilityLabel(models.title)
+            .accessibilityHint("Album details")
+            .part("album-details")
+        } else {
+            name
+        }
     }
 
     private var brand: some View {

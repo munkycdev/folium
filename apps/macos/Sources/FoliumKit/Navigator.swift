@@ -39,10 +39,8 @@ public enum InspectorTab: String, CaseIterable, Identifiable, Sendable {
 public enum Desk: String, Sendable {
     /// Bringing in a card.
     case importing
-    /// What each source and the archive cover.
-    case archive
 
-    public var title: String { self == .importing ? "Import" : "Archive status" }
+    public var title: String { "Import" }
 }
 
 /// What is shown large over the grid.
@@ -188,6 +186,13 @@ public final class Navigator {
         leave()
         (module, desk) = (.catalog, nil)
         await library.show(view)
+    }
+
+    /// Shows a view in the list, with the files of the selected photo beside it.
+    public func showFiles(of view: LibraryView) async {
+        await show(view)
+        (layout, tab, showsInspector) = (.list, .files, true)
+        if library.selection == nil && library.total > 0 { library.select(0) }
     }
 
     public func open(_ pin: PinnedView) async {

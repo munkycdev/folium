@@ -135,6 +135,17 @@ public final class AlbumsModel {
         try? folium.belonging(id: album, capture: capture)
     }
 
+    /// The rule of a Smart Album, and how many photos it finds without what was said by hand.
+    public func rule(of album: AlbumInfo) async -> (SmartRule?, Int?) {
+        guard album.smart else { return (nil, nil) }
+        readChoices()
+        let folium = folium
+        return await Task.detached {
+            guard let rule = try? folium.albumRule(id: album.id) else { return (nil, nil) }
+            return (rule, (try? folium.ruleCount(rule: rule)).map { Int($0.photos) })
+        }.value
+    }
+
     // MARK: Albums
 
     /// Makes an album, and returns it.

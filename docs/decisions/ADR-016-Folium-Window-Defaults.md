@@ -21,6 +21,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 - **Each page of Explore adds one choice.** Choices from different pages add up, and the photos below narrow at once. A page counts its cards within the choices of the other pages. A card without a match stays, turns pale and cannot be chosen.
 - **Seasons have the names of the northern half of the world.** The months below each name say what it means.
 - **A chosen card gives way to its photos.** A line above them leads back to all cards.
+- **A rule opens as filters over all photos.** Each condition gets its own filter if there is one for all of them. Otherwise the rule stays whole as one filter, so that it finds the same photos.
 - **The Catalog and Explore each keep their own** layout, filter bar and inspector.
 
 ## Different from the mockup
@@ -36,6 +37,10 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 | On this day opens at the day of the selected photo | It opens at today, and the arrows lead to dates with photos |
 | A lens is the second line of its camera | Cameras and lenses are cards of their own |
 | The first suggestion is a trip | It is any suggestion. Its photos stay on "For you", because it has no page of its own |
-| No Import or Archive status page | They open in the place of the photos, from the sidebar |
+| No Import page | It opens in the place of the photos, from the sidebar |
+| Archive status counts "known files" | It counts files in the catalog, and says how many more wait at their sources. Otherwise "13 of 13" would look complete |
+| Archive status lists Queued, Needs access and Unverified | Verified, Not archived yet, Needs attention, Unfinished import and Only on the drive. The engine has no filter for the others yet |
+| Archive status can pretend that the drive was unplugged | It can scan the drive |
+| A Smart Album shows its rule | It also says when photos were kept in or out by hand |
 
 The [checks](../acceptance/README.md) hold the window to everything else.

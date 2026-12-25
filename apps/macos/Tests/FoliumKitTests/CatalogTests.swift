@@ -602,6 +602,41 @@ struct CatalogTests {
             == "Taken in 2024 and 2025")
     }
 
+    @Test func aRuleOpensAsFiltersThatFindTheSame() async throws {
+        let model = try await library()
+        let raw = SmartRule.condition(criterion: .kind(kind: .raw))
+        let camera = try #require(try model.folium.ruleChoices().cameras.first)
+        let sharp = SmartRule.condition(criterion: .iso(range: ValueRange(low: 1600, high: nil)))
+        let rules: [(SmartRule, chips: Int)] = [
+            (raw, 1),
+            (.allOf(rules: [raw, .condition(criterion: .camera(name: camera))]), 2),
+            // There is no filter for this, so the rule stays whole.
+            (.allOf(rules: [raw, sharp]), 1),
+            (.anyOf(rules: [raw, sharp]), 1),
+            (.noneOf(rules: [raw]), 1),
+        ]
+        for (rule, chips) in rules {
+            await model.show(LibraryView(filtering: rule, try model.folium.ruleChoices()))
+            #expect(model.total == Int(try model.folium.ruleCount(rule: rule).photos))
+            #expect(model.view.filters.chips.count == chips && model.scope == .section(.all))
+            #expect(model.view.rule != nil, "it can be saved again")
+        }
+        let none = RuleChoices(cameras: [], lenses: [], keywords: [], sources: [])
+        #expect(rules[2].0.summary(none) == "RAW file · ISO 1600 or more")
+    }
+
+    @Test func theArchiveLeadsToItsFiles() async throws {
+        let model = try await library()
+        let navigator = Navigator(library: model)
+        var view = LibraryView()
+        view.filters.archive = .onlyOnDrive
+        await navigator.showFiles(of: view)
+        #expect(navigator.layout == .list && navigator.tab == .files && navigator.showsInspector)
+        #expect(model.total == (await model.photosOnlyOnArchive()) && model.selection != nil)
+        await navigator.goBack()
+        #expect(model.view == LibraryView())
+    }
+
     @Test func anotherOrderLeavesNothingOut() async throws {
         let model = try await library()
         await model.sort(.oldest)

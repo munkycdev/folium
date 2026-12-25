@@ -24,7 +24,7 @@ struct InspectorPanel: View {
                         } else {
                             switch tab {
                             case .details: DetailsTab(models: models, asking: $asking, details: details, first: first)
-                            case .files: FilesTab(models: models, details: details)
+                            case .files: FilesTab(models: models, asking: $asking, details: details)
                             case .versions: VersionsTab()
                             }
                         }
@@ -461,6 +461,7 @@ private struct DetailsTab: View {
 
 private struct FilesTab: View {
     let models: Models
+    @Binding var asking: Asking?
     let details: LibraryDetails
 
     /// Several photos can have more files than a list like this helps with.
@@ -478,7 +479,7 @@ private struct FilesTab: View {
         if models.library.selected.count == 1 {
             ForEach(details.pairs, id: \.pairing) { PairChoice(model: models.library, pair: $0).padding(.bottom, 14) }
         }
-        Button { models.navigator.open(.archive) } label: { Signed("Archive status", .drive) }
+        Button { asking = .archive(coverage: false) } label: { Signed("Archive status", .drive) }
             .buttonStyle(FoliumButtonStyle(isWide: true))
             .part("files-archive")
     }

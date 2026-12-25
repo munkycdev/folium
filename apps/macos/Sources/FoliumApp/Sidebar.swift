@@ -29,7 +29,7 @@ struct Sidebar: View {
                 .padding(.top, 13)
                 .padding(.bottom, 16)
             }
-            if navigator.module == .catalog { DrivePanel(models: models) } else { lightbox }
+            if navigator.module == .catalog { DrivePanel(models: models, asking: $asking) } else { lightbox }
         }
         .frame(width: Navigator.width(width, in: Navigator.sidebarWidths, window: window) - 1)
         .frame(maxHeight: .infinity)
@@ -202,8 +202,7 @@ struct Sidebar: View {
             .part("add-album")
         }
         section("Archive") {
-            SidebarRow(title: "Archive status", sign: .shield,
-                       isSelected: navigator.desk == .archive) { navigator.open(.archive) }
+            SidebarRow(title: "Archive status", sign: .shield, isSelected: false) { asking = .archive(coverage: false) }
                 .part("sidebar-archive")
             SidebarRow(title: "Import", sign: .card, isSelected: navigator.desk == .importing) {
                 navigator.open(.importing)
@@ -432,6 +431,12 @@ private struct AlbumRow: View {
         .part("album-\(album.name)")
         .contextMenu {
             if album.smart { Button("Edit Rule…") { models.albums.startEditing(album) } }
+            Button("Album Details…") {
+                Task {
+                    await models.navigator.show(.album(album.id))
+                    asking = .albumDetails(album.id)
+                }
+            }
             Button("Rename…") { asking = .albumName(album.id) }
             Button("Put Away") { Task { await models.albums.putAway(album) } }
         }
@@ -445,10 +450,11 @@ private struct AlbumRow: View {
 /// Coverage of known files. A click leads to what the scans have not established.
 struct DrivePanel: View {
     let models: Models
+    @Binding var asking: Asking?
 
     var body: some View {
         let archive = models.library.archive
-        Button { models.navigator.open(.archive) } label: {
+        Button { asking = .archive(coverage: false) } label: {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     Text(archive?.name ?? "Archive").font(.ui(13, .bold))

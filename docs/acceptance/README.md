@@ -16,7 +16,9 @@ picture of what each check ends with, to be compared with the mockup before a sc
 | Catalog | `catalog.json`: 65 positions, 18 colours, 72 checks of what clicks and keys do |
 | Explore | `explore.json`: 60 positions, 11 colours, 29 checks of what clicks and keys do |
 | Import | `import.json`: 5 positions, 2 colours, 8 behaviours. The mockup has no such page |
-| Archive status, albums, rule editor | None yet, apart from the way to each |
+| Archive status | `archive.json`: 11 positions, 6 colours, 18 checks of what clicks and keys do |
+| Album details | `albums.json`: 9 checks, two of them with positions, one with colours |
+| Rule editor | None yet, apart from the way to it |
 | Edit, Shared | Not built. Each page says so |
 
 ## PRODUCT.md, line by line
@@ -88,7 +90,7 @@ that it does not exist.
 | --- | --- |
 | A card always asks, and nothing is read before the answer | Checked: engine contract, `not-now`, `escape`, `return`, `elsewhere` |
 | Importing everything, or chosen items | Checked: `import-new`. `picker` only opens and closes |
-| Archive coverage apart from source coverage | Built |
+| Archive coverage apart from source coverage | Checked: `archive/coverage`, `archive/waiting`, `archive/attention` |
 | Start a catalog, or restore one | Missing in the window |
 | Edit: RAW, masks, versions, exports | Missing |
 | Shared: editions, invitations, preview | Missing |

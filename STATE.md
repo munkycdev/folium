@@ -19,7 +19,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   built or missing. **The Catalog matches**: all 95 checks passed in one run on Dave's Mac
   (MacBook Air M5, macOS) and it was compared with the mockup side by side. **Explore
   matches too**, written and checked on the Mac page by page: 115 checks and 78 tests in
-  one run. On this day works. Places, People & pets, Events & trips, Colours and Recently
+  one run. On this day works. **Archive status and album details** are dialogs like the
+  mockup's: 80 tests and 139 of 146 checks pass on the Mac. The other 7 need an unlocked
+  screen; GitHub's Mac has to run them. Places, People & pets, Events & trips, Colours and Recently
   rediscovered are not built and say why, like Edit and Shared. The engine gained ratings, flags, keywords, the Lightbox and pinned views
   (ADR 016).
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
@@ -43,7 +45,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   card arrives. The guard is enforced only by convention until a protected branch
   requires it. No adapter for real media exists, and none is authorised.
   Quick Look and Compare show the small stored previews, which look soft at that size.
-- **Next.** Archive status and album details after the mockup, then Import and the rule editor. Then propose the working method to Dave as a change to ADR 011. No new
+- **Next.** Import and the rule editor, for which the mockup has no page, then previews larger than 480 pixels for Quick Look and Explore. Then propose the working method to Dave as a change to ADR 011. No new
   features before that. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source

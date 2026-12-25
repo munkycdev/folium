@@ -1,7 +1,7 @@
 import FoliumKit
 import SwiftUI
 
-/// The Catalog: the photos of a place, or a desk for importing or the archive.
+/// The Catalog: the photos of a place, or a desk for importing.
 struct CatalogScreen: View {
     let models: Models
     @Binding var asking: Asking?
@@ -9,7 +9,6 @@ struct CatalogScreen: View {
     var body: some View {
         switch models.navigator.desk {
         case .importing: ImportScreen(model: models.importer)
-        case .archive: SourcesScreen(models: models)
         case nil: PhotoDesk(models: models, asking: $asking) { EmptyView() }
         }
     }
@@ -516,7 +515,7 @@ struct PhotoGrid<Head: View>: View {
                         Button("All photos") { Task { await navigator.show(LibraryView()) } }.part("empty-all")
                     } else {
                         Button("Import") { navigator.open(.importing) }
-                        Button("Archive status") { navigator.open(.archive) }
+                        Button("Archive status") { asking = .archive(coverage: false) }.part("empty-archive")
                     }
                 }
                 .buttonStyle(.folium)

@@ -750,6 +750,16 @@ public final class LibraryModel {
         await makeThumbnails()
     }
 
+    /// How many photos have a file that is known nowhere but on the drive.
+    public func photosOnlyOnArchive() async -> Int {
+        var view = LibraryView()
+        view.filters.archive = .onlyOnDrive
+        let (folium, filter) = (folium, view.filter)
+        return await Task.detached {
+            ((try? folium.libraryDays(filter: filter)) ?? []).reduce(0) { $0 + Int($1.captures) }
+        }.value
+    }
+
     // MARK: Thumbnails
 
     /// The photos near the screen.

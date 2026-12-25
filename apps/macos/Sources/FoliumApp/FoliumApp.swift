@@ -97,11 +97,20 @@ enum Showcase: String {
         return Showcase(rawValue: arguments[flag + 1])
     }
 
+    /// What the window asks from the start.
+    var asks: Asking? {
+        switch self {
+        case .sources: .archive(coverage: false)
+        case .sourcesFilled: .archive(coverage: true)
+        default: nil
+        }
+    }
+
     @MainActor
     func play(on models: Models) async {
         switch self {
         case .sources, .sourcesFilled:
-            models.navigator.open(.archive)
+            // The window starts with the dialog.
             await models.sources.simulateSources()
             if self == .sourcesFilled { await models.sources.simulateGapsFilled() }
             await models.library.reload()
