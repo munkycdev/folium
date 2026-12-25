@@ -522,6 +522,50 @@ def repeated_clicks_and_two_cards():
         need(len(w.field.files) == 2 and w.count("create-exclusive") == 2, w.field.files)
 
 
+def card_swapped_without_notice():
+    with World() as w:
+        first, second = card(["A.RAF"]), card(["A.RAF"], "card-b", items={
+            "A.RAF": CardItem(b"another shoot", 7, DAY)})
+        mount = w.insert(first)
+        w.decide(mount, "new")
+        while not w.field.files:
+            w.run(steps=1)
+        w.host.revoke(mount)
+        w.host.insert(mount, second)
+        w.do("card-mounted", mount=mount, card=second.card, label=second.label)
+        before = len(w.host.events)
+        w.run()
+        need(len(w.host.events) == before, "kept reading after the card was swapped")
+        need(w.do("summary")["prompts"][0]["standing"] == "asking", "did not ask about the new card")
+
+
+def the_same_photo_on_two_cards():
+    with World() as w:
+        shared = CardItem(b"one photo", 1, DAY)
+        one = w.insert(card([], items={"A.RAF": shared}))
+        two = w.insert(card([], "card-b", items={"B.RAF": shared}))
+        w.decide(one, "new")
+        w.decide(two, "new")
+        w.run()
+        need(list(w.field.files.values()) == [b"one photo"], w.field.files)
+        need(w.batch()["already_archived"] == 1, w.batch())
+
+
+def crash_before_the_inventory():
+    with World() as w:
+        source = card(NAMES)
+        mount = w.insert(source)
+        w.decide(mount, "new")
+        w.crash()
+        w.start()
+        mount = w.insert(source)
+        need("resume" in w.refuses("decide", mount=mount, decision="resume"),
+             "resumed a batch with no list")
+        w.decide(mount, "new")
+        w.run()
+        need(w.batch()["complete"], w.batch())
+
+
 def unusual_files():
     with World() as w:
         source = card(["A.RAF"], items={
@@ -537,6 +581,10 @@ def unusual_files():
         need("Undated/NODATE.JPG" in w.field.files and "Undated/BAD.JPG" in w.field.files,
              list(w.field.files))
         need(b"camera data" not in w.field.files.values(), "copied an unknown type silently")
+        w.decide(mount, "selected", ["INDEX.DAT"])
+        w.run()
+        need(w.batch()["complete"] and b"camera data" in w.field.files.values(),
+             "ignored an explicit choice")
 
 
 def whole_shoot_with_a_restart():
@@ -570,7 +618,8 @@ SCENARIOS = [
     archive_absent_then_returns, full_drive, drive_fills_mid_copy, names_already_taken,
     repeated_names_and_repeated_content, same_name_new_content_later, changed_before_resume,
     card_changes_between_reads, mismatch_then_retry, cancel_mid_copy, picker,
-    repeated_clicks_and_two_cards, unusual_files, whole_shoot_with_a_restart,
+    repeated_clicks_and_two_cards, card_swapped_without_notice, the_same_photo_on_two_cards,
+    crash_before_the_inventory, unusual_files, whole_shoot_with_a_restart,
 ]
 
 

@@ -182,10 +182,18 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
     }
 
     /// A card appeared. Uses only what the mount notification says.
-    pub fn card_mounted(&mut self, mount: MountId, card: CardId, label: String) {
+    pub fn card_mounted(
+        &mut self,
+        mount: MountId,
+        card: CardId,
+        label: String,
+    ) -> Result<(), EngineError> {
         if self.desk.mounted(mount, card, label) {
             self.picked = None;
+            // A card can be swapped without a removal notice.
+            self.drop_transfer_without_permission()?;
         }
+        Ok(())
     }
 
     /// A card went away. Its permission ends, and partial files stay.
@@ -243,15 +251,13 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
                 if self.already_running(mount, latest, batch.scope)? {
                     return Ok(());
                 }
-                if !batch.inventoried {
-                    self.desk.approve_all(mount, batch.id)?;
-                } else {
-                    let left = self.outstanding(batch.id)?;
-                    if left.is_empty() {
-                        return Err(EngineError::NothingToResume);
-                    }
-                    self.desk.approve_items(mount, batch.id, left.into_iter().map(|i| i.item))?;
+                // A batch that was never inventoried has no list to hold the card
+                // to, so it is empty here and needs a fresh Import new.
+                let left = self.outstanding(batch.id)?;
+                if left.is_empty() {
+                    return Err(EngineError::NothingToResume);
                 }
+                self.desk.approve_items(mount, batch.id, left.into_iter().map(|i| i.item))?;
             }
         }
         self.picked = None;
@@ -285,8 +291,9 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
             chosen.push(NewItem {
                 revision: entry.map(|e| e.revision),
                 captured: entry.and_then(|e| e.captured),
-                // An explicit choice is honoured whatever the extension says.
                 kind: MediaKind::of(item.as_str()),
+                // An explicit choice is honoured whatever the extension says.
+                state: ItemState::Pending,
                 item,
             });
         }
@@ -304,6 +311,10 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
     /// new attempt gets a new name.
     pub fn retry(&mut self, mount: &MountId) -> Result<usize, EngineError> {
         let (card, _) = self.desk.card(mount)?;
+        // The current approval lists its items. Failed ones are not among them.
+        if self.desk.cards().any(|c| c.0 == mount && matches!(c.3, Standing::Approved(_))) {
+            return Err(Denied::Busy.into());
+        }
         let Some(batch) = self.catalog.latest_batch(card)? else {
             return Err(EngineError::NothingToResume);
         };
@@ -335,6 +346,17 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
 
     /// Does one bounded piece of work.
     pub fn step(&mut self) -> Result<Step, EngineError> {
+        let done = self.try_step();
+        if done.is_err() {
+            // The record may lag behind the drive. Look at the drive again before
+            // writing anything more.
+            self.transfer = None;
+            self.reconcile = true;
+        }
+        done
+    }
+
+    fn try_step(&mut self) -> Result<Step, EngineError> {
         if self.transfer.is_some() {
             return self.advance();
         }
@@ -392,17 +414,25 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
         };
         let items: Vec<NewItem> = listed
             .into_iter()
-            .map(|e| NewItem {
-                kind: MediaKind::of(e.item.as_str()),
-                item: e.item,
-                revision: Some(e.revision),
-                captured: e.captured,
+            .map(|e| {
+                let kind = MediaKind::of(e.item.as_str());
+                let state = match kind {
+                    MediaKind::Unrecognised => ItemState::Unrecognised,
+                    _ => ItemState::Pending,
+                };
+                NewItem {
+                    kind,
+                    state,
+                    item: e.item,
+                    revision: Some(e.revision),
+                    captured: e.captured,
+                }
             })
             .collect();
         self.catalog.set_inventory(batch, &items)?;
         self.desk.inventoried(
             mount,
-            items.into_iter().filter(|i| i.kind != MediaKind::Unrecognised).map(|i| i.item),
+            items.into_iter().filter(|i| i.state == ItemState::Pending).map(|i| i.item),
         )?;
         Ok(())
     }
@@ -413,8 +443,9 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
             .cards()
             .map(|(mount, card, label, standing)| {
                 let resumable = match (standing, self.catalog.latest_batch(card)?) {
-                    (Standing::Asking | Standing::LeftAlone, Some(b)) if b.inventoried => {
-                        self.outstanding(b.id)?.len()
+                    (Standing::Asking | Standing::LeftAlone, Some(b)) => {
+                        let left = self.outstanding(b.id)?;
+                        left.iter().filter(|i| i.state != ItemState::AwaitingVerification).count()
                     }
                     _ => 0,
                 };

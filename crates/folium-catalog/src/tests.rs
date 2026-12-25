@@ -1,4 +1,5 @@
 use super::*;
+use folium_domain::MediaKind;
 
 fn volume() -> VolumeId {
     VolumeId::new("field")
@@ -13,6 +14,7 @@ fn batch(catalog: &mut SqliteCatalog, card: &str, names: &[&str]) -> i64 {
             revision: Some(Revision { size: 3, modified: 1 }),
             captured: "2026-12-20T09:30:00".parse().ok(),
             kind: MediaKind::of(n),
+            state: ItemState::Pending,
         })
         .collect();
     catalog.set_inventory(id, &items).unwrap();
@@ -98,9 +100,8 @@ fn an_inventory_is_final_and_a_newer_schema_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("catalog.db");
     let mut catalog = SqliteCatalog::open(&file).unwrap();
-    let id = batch(&mut catalog, "a", &["1.RAF", "notes.txt"]);
+    let id = batch(&mut catalog, "a", &["1.RAF"]);
     assert!(catalog.set_inventory(id, &[]).is_err());
-    assert_eq!(catalog.items(id).unwrap()[1].state, ItemState::Unrecognised);
     catalog.db.pragma_update(None, "user_version", 99).unwrap();
     drop(catalog);
     assert!(SqliteCatalog::open(&file).is_err());

@@ -335,12 +335,12 @@ impl Folium {
     }
 
     /// Synthetic: inserts the sample card and returns its mount.
-    pub fn simulate_card_inserted(&self) -> String {
+    pub fn simulate_card_inserted(&self) -> Result<String, FoliumError> {
         let mount = format!("m{}", self.mounts.fetch_add(1, Ordering::SeqCst) + 1);
         self.mac.insert_card(&mount, contract_shoot());
         let (id, card) = (MountId::new(&*mount), CardId::new(CARD));
-        self.engine().card_mounted(id, card, "X-T5 card A".to_owned());
-        mount
+        self.engine().card_mounted(id, card, "X-T5 card A".to_owned()).map_err(refused)?;
+        Ok(mount)
     }
 
     /// Synthetic: pulls the card.

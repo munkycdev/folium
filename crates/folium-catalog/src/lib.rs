@@ -3,7 +3,7 @@
 
 mod text;
 
-use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MediaKind, VolumeId};
+use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, VolumeId};
 use folium_engine::ports::*;
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 use std::path::Path;
@@ -187,10 +187,6 @@ impl Catalog for SqliteCatalog {
                 )
                 .map_err(failed)?;
             for new in items {
-                let state = match new.kind {
-                    MediaKind::Unrecognised => ItemState::Unrecognised,
-                    _ => ItemState::Pending,
-                };
                 insert
                     .execute(params![
                         batch,
@@ -199,7 +195,7 @@ impl Catalog for SqliteCatalog {
                         new.revision.map(|r| r.modified),
                         new.captured.map(|t| t.to_string()),
                         new.kind.as_str(),
-                        item_state(state),
+                        item_state(new.state),
                     ])
                     .map_err(failed)?;
             }
@@ -219,7 +215,7 @@ impl Catalog for SqliteCatalog {
     fn latest_batch(&self, card: &CardId) -> Result<Option<Batch>> {
         self.db
             .prepare_cached(
-                "SELECT b.id, b.scope, b.inventoried FROM batches b
+                "SELECT b.id, b.scope FROM batches b
                  JOIN sources s ON s.id = b.source_id
                  WHERE s.identity = ?1 ORDER BY b.id DESC LIMIT 1",
             )
@@ -233,7 +229,6 @@ impl Catalog for SqliteCatalog {
                         } else {
                             BatchScope::Selection
                         },
-                        inventoried: r.get(2)?,
                     })
                 })
                 .optional()

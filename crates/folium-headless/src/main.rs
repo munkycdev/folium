@@ -63,7 +63,7 @@ impl Session {
             "archive-mounted" | "archive-unmounted" => engine.archive_changed(),
             "card-mounted" => {
                 let card = CardId::new(text(command, "card")?);
-                engine.card_mounted(mount()?, card.clone(), text(command, "label")?.to_owned());
+                engine.card_mounted(mount()?, card.clone(), text(command, "label")?.to_owned())?;
                 self.card = Some(card);
             }
             "card-removed" => engine.card_removed(&mount()?)?,

@@ -137,8 +137,6 @@ pub struct Batch {
     pub id: i64,
     /// What was approved.
     pub scope: BatchScope,
-    /// Whether the list of items is final.
-    pub inventoried: bool,
 }
 
 /// Why an item needs the photographer. The stored bytes are always kept.
@@ -188,6 +186,8 @@ pub struct NewItem {
     pub captured: Option<CaptureTime>,
     /// Kind by extension.
     pub kind: MediaKind,
+    /// `Pending`, or `Unrecognised` for a file to report and leave alone.
+    pub state: ItemState,
 }
 
 /// A stored batch item.

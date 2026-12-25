@@ -177,8 +177,7 @@ public final class ImportModel {
     // MARK: Synthetic hardware
 
     public func simulateCardInserted() {
-        _ = folium.simulateCardInserted()
-        refresh()
+        attempt { _ = try folium.simulateCardInserted() }
         startWork()
     }
 
