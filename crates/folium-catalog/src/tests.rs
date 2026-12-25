@@ -1,5 +1,6 @@
 use super::*;
 use folium_domain::MediaKind;
+use folium_engine::inventory::{Finding, ScanStore};
 
 fn volume() -> VolumeId {
     VolumeId::new("field")
@@ -85,6 +86,8 @@ fn history_cannot_be_deleted() {
     let asset = catalog.observe(item, ContentDigest::of(b"one")).unwrap();
     let path = ArchivePath::new("Undated/1.RAF").unwrap();
     catalog.plan_copy(item, &asset, &volume(), &path).unwrap();
+    let scan = catalog.open_scan(&volume()).unwrap().id;
+    catalog.record(scan, "2020", &Finding::Unreadable("closed".into())).unwrap();
     let tables = catalog
         .all(
             "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'asset_names%'",
@@ -92,7 +95,7 @@ fn history_cannot_be_deleted() {
             |r| r.get::<_, String>(0),
         )
         .unwrap();
-    assert_eq!(tables.len(), 9);
+    assert_eq!(tables.len(), 11);
     for table in tables {
         // Spelled in two parts because the guard rejects destructive SQL in source.
         let statement = format!("{} FROM {table}", "DELETE");
@@ -161,7 +164,7 @@ mod browse {
         catalog
     }
 
-    fn names(catalog: &SqliteCatalog, filter: &Filter) -> Vec<String> {
+    pub(super) fn names(catalog: &SqliteCatalog, filter: &Filter) -> Vec<String> {
         catalog.page(filter, None, 100).unwrap().into_iter().map(|e| e.name).collect()
     }
 
@@ -322,6 +325,8 @@ mod browse {
         assert_eq!(restored.evidence(pair.lead).unwrap(), catalog_at(&first.path, pair.lead));
         // The catalog in use, both points and the restored file are all still there.
         assert!(SqliteCatalog::restore(&second.path, &to).is_err(), "never over a file");
+        let empty = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+        assert!(SqliteCatalog::restore(&second.path, empty.path()).is_err(), "even an empty one");
         drop(restored);
         assert_eq!(names(&SqliteCatalog::open(&to).unwrap(), &Filter::default()), everything);
         for point in [first, second] {
@@ -382,5 +387,229 @@ mod browse {
         drop(newer);
         let error = SqliteCatalog::check_recovery_point(&point.path).unwrap_err();
         assert!(error.0.contains("newer version"), "{}", error.0);
+    }
+}
+
+mod scanning {
+    use super::browse::names;
+    use super::*;
+    use crate::ScanReport;
+    use folium_engine::inventory::{DriveEntry, DriveReader, ScanEnd, scan};
+    use folium_engine::ports::ArchiveError;
+    use std::collections::BTreeMap;
+
+    /// A synthetic drive. It can go away after a number of requests.
+    #[derive(Clone, Default)]
+    struct Drive {
+        files: BTreeMap<&'static str, (&'static str, i64)>,
+        blocked: Option<&'static str>,
+        leaves_after: Option<usize>,
+        requests: usize,
+        reads: Vec<String>,
+    }
+
+    impl Drive {
+        fn request(&mut self, volume: &VolumeId) -> std::result::Result<(), ArchiveError> {
+            self.requests += 1;
+            if self.leaves_after.is_some_and(|n| self.requests > n) {
+                return Err(ArchiveError::Unavailable);
+            }
+            if volume.as_str() == "field" { Ok(()) } else { Err(ArchiveError::WrongVolume) }
+        }
+    }
+
+    impl DriveReader for Drive {
+        fn list(
+            &mut self,
+            volume: &VolumeId,
+            after: Option<&str>,
+            limit: usize,
+        ) -> std::result::Result<Vec<DriveEntry>, ArchiveError> {
+            self.request(volume)?;
+            let mut entries: Vec<_> =
+                self.files
+                    .iter()
+                    .filter(|(p, _)| self.blocked.is_none_or(|b| !p.starts_with(b)))
+                    .map(|(path, (content, modified))| DriveEntry {
+                        path: (*path).into(),
+                        // A negative time stands for a file that shrinks once it is listed.
+                        found: Ok(Revision {
+                            size: content.len() as u64 + u64::from(*modified < 0),
+                            modified: *modified,
+                        }),
+                    })
+                    .chain(self.blocked.map(|b| DriveEntry {
+                        path: b.into(),
+                        found: Err("permission denied".into()),
+                    }))
+                    .filter(|e| after.is_none_or(|a| e.path.as_str() > a))
+                    .collect();
+            entries.sort_by(|a, b| a.path.cmp(&b.path));
+            // Small pages, so that interruptions fall between them.
+            entries.truncate(limit.min(2));
+            Ok(entries)
+        }
+
+        fn read_at(
+            &mut self,
+            volume: &VolumeId,
+            path: &str,
+            offset: u64,
+            buffer: &mut [u8],
+        ) -> std::result::Result<usize, ArchiveError> {
+            self.request(volume)?;
+            let content = self.files[path].0.as_bytes();
+            if content == b"bad sector" {
+                return Err(ArchiveError::Failed("the drive reported an error".into()));
+            }
+            let rest = &content[content.len().min(offset as usize)..];
+            let count = rest.len().min(3);
+            buffer[..count].copy_from_slice(&rest[..count]);
+            if offset == 0 {
+                self.reads.push(path.into());
+            }
+            Ok(count)
+        }
+    }
+
+    fn drive() -> Drive {
+        let files = [
+            ("2019/2019-05-01/IMG_1.CR2", ("old raw", 1)),
+            ("2019/2019-05-01/IMG_1.JPG", ("old jpeg", 1)),
+            ("2019/notes.docx", ("letter", 1)),
+            ("2020/HOLIDAY?.MOV", ("old video", 1)),
+            ("2020/broken.JPG", ("bad sector", 1)),
+            ("2021/again.JPG", ("old jpeg", 7)),
+        ];
+        Drive { files: files.into(), ..Drive::default() }
+    }
+
+    fn run(drive: &mut Drive, catalog: &mut SqliteCatalog, all: bool) -> ScanEnd {
+        scan(drive, catalog, &volume(), all, || false).unwrap()
+    }
+
+    fn state(catalog: &SqliteCatalog) -> Vec<(String, String, String)> {
+        catalog
+            .all(
+                "SELECT c.path, a.sha256, c.state FROM archive_copies c
+                 JOIN assets a ON a.id = c.asset_id ORDER BY 1, 2, 3",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap()
+    }
+
+    fn report(catalog: &SqliteCatalog) -> ScanReport {
+        catalog.last_scan(&volume()).unwrap().unwrap()
+    }
+
+    #[test]
+    fn an_existing_drive_is_catalogued_and_read_once() {
+        let (mut drive, mut catalog) = (drive(), SqliteCatalog::in_memory().unwrap());
+        assert_eq!(catalog.last_scan(&volume()).unwrap(), None);
+        assert_eq!(run(&mut drive, &mut catalog, false), ScanEnd::Complete);
+        let first = report(&catalog);
+        assert_eq!((first.media, first.other, first.missing), (4, 1, 0));
+        assert_eq!(
+            first.unreadable,
+            [("2020/broken.JPG".to_owned(), "the drive reported an error".to_owned())]
+        );
+        // The same JPEG twice is one file in two places.
+        assert_eq!(catalog.coverage(&volume()).unwrap().files, 3);
+        assert_eq!(catalog.single_locations().unwrap(), 2);
+        assert_eq!(names(&catalog, &Filter::default()).len(), 3, "drive-only files are browsable");
+
+        drive.reads.clear();
+        assert_eq!(run(&mut drive, &mut catalog, false), ScanEnd::Complete);
+        assert!(drive.reads.is_empty(), "{:?}", drive.reads);
+        assert_eq!(run(&mut drive, &mut catalog, true), ScanEnd::Complete);
+        assert_eq!(drive.reads.len(), 4);
+        assert_eq!(state(&catalog).len(), 4, "and no copy is recorded twice");
+    }
+
+    #[test]
+    fn leaving_at_any_moment_concludes_nothing_and_continues_later() {
+        let mut expected = SqliteCatalog::in_memory().unwrap();
+        let mut whole = drive();
+        run(&mut whole, &mut expected, false);
+        assert!(whole.requests > 15);
+        for moment in 0..whole.requests {
+            let mut catalog = SqliteCatalog::in_memory().unwrap();
+            let mut leaving = Drive { leaves_after: Some(moment), ..drive() };
+            let end = run(&mut leaving, &mut catalog, false);
+            assert_eq!(end, ScanEnd::Drive(ArchiveError::Unavailable), "{moment}");
+            assert_eq!((report(&catalog).ended, report(&catalog).missing), (None, 0));
+            let mut back = Drive { leaves_after: None, ..leaving };
+            assert_eq!(run(&mut back, &mut catalog, false), ScanEnd::Complete);
+            assert_eq!(state(&catalog), state(&expected), "{moment}");
+            let (a, b) = (report(&catalog), report(&expected));
+            assert_eq!((a.media, a.other, a.unreadable), (b.media, b.other, b.unreadable));
+        }
+    }
+
+    #[test]
+    fn a_vanished_file_becomes_a_gap_and_can_return() {
+        let (mut drive, mut catalog) = (drive(), SqliteCatalog::in_memory().unwrap());
+        run(&mut drive, &mut catalog, false);
+        let raw = drive.files.remove("2019/2019-05-01/IMG_1.CR2").unwrap();
+        run(&mut drive, &mut catalog, false);
+        assert_eq!(report(&catalog).missing, 1);
+        let coverage = catalog.coverage(&volume()).unwrap();
+        assert_eq!((coverage.files, coverage.verified), (3, 2), "still known, no longer safe");
+        assert_eq!(names(&catalog, &Filter::default()).len(), 3);
+
+        drive.files.insert("2019/2019-05-01/IMG_1.CR2", raw);
+        run(&mut drive, &mut catalog, false);
+        assert_eq!(report(&catalog).missing, 0);
+        assert_eq!(catalog.coverage(&volume()).unwrap().verified, 3);
+
+        // Other content under a known name is another file. The first is a gap.
+        drive.files.insert("2020/HOLIDAY?.MOV", ("other video", 9));
+        run(&mut drive, &mut catalog, false);
+        let coverage = catalog.coverage(&volume()).unwrap();
+        assert_eq!((coverage.files, coverage.verified), (4, 3));
+    }
+
+    #[test]
+    fn an_empty_or_blocked_or_foreign_drive_proves_nothing() {
+        let (mut full, mut catalog) = (drive(), SqliteCatalog::in_memory().unwrap());
+        run(&mut full, &mut catalog, false);
+        let before = state(&catalog);
+        assert_eq!(run(&mut Drive::default(), &mut catalog, false), ScanEnd::LooksEmpty);
+        assert_eq!((state(&catalog), report(&catalog).ended), (before.clone(), None));
+
+        let mut blocked = Drive { blocked: Some("2019/2019-05-01"), ..drive() };
+        assert_eq!(run(&mut blocked, &mut catalog, false), ScanEnd::Complete);
+        assert_eq!(state(&catalog), before, "a closed folder is not an empty one");
+        assert_eq!(report(&catalog).unreadable.len(), 2);
+
+        let other = VolumeId::new("other");
+        let end = scan(&mut drive(), &mut catalog, &other, false, || false).unwrap();
+        assert_eq!(end, ScanEnd::Drive(ArchiveError::WrongVolume));
+        assert_eq!(state(&catalog), before);
+    }
+
+    #[test]
+    fn a_file_that_changes_while_read_is_not_recorded_as_a_copy() {
+        let mut catalog = SqliteCatalog::in_memory().unwrap();
+        let mut drive = Drive { files: [("a.RAF", ("raw", -1))].into(), ..Drive::default() };
+        assert_eq!(run(&mut drive, &mut catalog, false), ScanEnd::Complete);
+        assert_eq!((report(&catalog).unreadable.len(), state(&catalog).len()), (1, 0));
+    }
+
+    #[test]
+    fn a_partial_copy_is_never_taken_for_a_photo() {
+        let mut catalog = SqliteCatalog::in_memory().unwrap();
+        let id = batch(&mut catalog, "a", &["1.RAF"]);
+        let item = catalog.next_pending(id).unwrap().unwrap();
+        let asset = catalog.observe(&item, ContentDigest::of(b"whole raw")).unwrap();
+        let path = ArchivePath::new("2026/1.RAF").unwrap();
+        let copy = catalog.plan_copy(&item, &asset, &volume(), &path).unwrap();
+        catalog.settle(copy, CopyState::Interrupted, &item, ItemState::Pending).unwrap();
+        let mut drive = Drive { files: [("2026/1.RAF", ("whole", 1))].into(), ..Drive::default() };
+        assert_eq!(run(&mut drive, &mut catalog, true), ScanEnd::Complete);
+        assert_eq!(report(&catalog).incomplete, 1);
+        let coverage = catalog.coverage(&volume()).unwrap();
+        assert_eq!((coverage.files, coverage.verified), (1, 0));
     }
 }

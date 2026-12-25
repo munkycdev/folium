@@ -21,6 +21,33 @@ ALTER TABLE assets ADD COLUMN kind INTEGER NOT NULL DEFAULT 8;
 -- gaps can be found without reading every copy. archive_copies stays the evidence.
 ALTER TABLE assets ADD COLUMN archived_on TEXT;
 
+-- Each scan of a drive and what it covered. One without an end was interrupted,
+-- so it proves nothing about files it did not meet.
+CREATE TABLE scans (
+    id           INTEGER PRIMARY KEY,
+    volume       TEXT NOT NULL,
+    started      INTEGER NOT NULL DEFAULT (unixepoch()),
+    ended        INTEGER,
+    -- Where to continue.
+    after        TEXT,
+    -- Copies recorded later than this were made while the scan ran.
+    known_copies INTEGER NOT NULL,
+    media        INTEGER NOT NULL DEFAULT 0,
+    other        INTEGER NOT NULL DEFAULT 0,
+    incomplete   INTEGER NOT NULL DEFAULT 0,
+    unreadable   INTEGER NOT NULL DEFAULT 0
+) STRICT;
+CREATE INDEX scans_by_volume ON scans (volume, id);
+CREATE TABLE scan_problems (
+    id      INTEGER PRIMARY KEY,
+    scan_id INTEGER NOT NULL REFERENCES scans,
+    path    TEXT NOT NULL,
+    reason  TEXT NOT NULL
+) STRICT;
+CREATE INDEX scan_problems_by_scan ON scan_problems (scan_id, path);
+ALTER TABLE archive_copies ADD COLUMN modified INTEGER;
+ALTER TABLE archive_copies ADD COLUMN last_scan INTEGER REFERENCES scans;
+
 -- Suggestions and the photographer's answers. An answer outlives rescans.
 CREATE TABLE pairings (
     id         INTEGER PRIMARY KEY,
@@ -59,6 +86,8 @@ CREATE INDEX source_copies_by_path ON source_copies (source_id, path);
 
 CREATE TRIGGER keep_captures BEFORE DELETE ON captures BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
 CREATE TRIGGER keep_identity BEFORE DELETE ON catalog_identity BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
+CREATE TRIGGER keep_scans BEFORE DELETE ON scans BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
+CREATE TRIGGER keep_scan_problems BEFORE DELETE ON scan_problems BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
 CREATE TRIGGER keep_pairings BEFORE DELETE ON pairings BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
 
 CREATE TRIGGER note_new_copy AFTER INSERT ON archive_copies

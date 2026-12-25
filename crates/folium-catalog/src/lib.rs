@@ -3,6 +3,7 @@
 
 mod browse;
 mod recovery;
+mod scans;
 #[cfg(feature = "synthetic")]
 mod synthetic;
 mod text;
@@ -11,6 +12,7 @@ pub use browse::{
     Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Suggestion, Unit,
 };
 pub use recovery::RecoveryPoint;
+pub use scans::ScanReport;
 
 use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MediaKind, VolumeId};
 use folium_engine::ports::*;
