@@ -2,16 +2,23 @@
 #![forbid(unsafe_code)]
 
 mod browse;
+mod collections;
+#[cfg(test)]
+mod collections_tests;
 mod feeds;
 mod pairing;
 mod recovery;
+mod rules;
 mod scans;
 #[cfg(feature = "synthetic")]
 mod synthetic;
 mod text;
 mod thumbnails;
 
-pub use browse::{Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Unit};
+pub use browse::{
+    Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Set, Unit, Within,
+};
+pub use collections::{Choice, Collection, Discovery, Found, Theme};
 pub use feeds::{FeedReport, MissingParts, Provider};
 pub use pairing::Suggestion;
 pub use recovery::RecoveryPoint;
@@ -31,6 +38,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/001_import.sql"),
     include_str!("../migrations/002_browse.sql"),
     include_str!("../migrations/003_feeds.sql"),
+    include_str!("../migrations/004_collections.sql"),
 ];
 
 type Notify = Box<dyn FnMut(&ItemId) + Send>;

@@ -1,8 +1,9 @@
 //! Browsing. None of this needs a drive except `scan_archive` and making
 //! thumbnails.
 
+use crate::collections::SmartRule;
 use crate::{ARCHIVE, Folium, FoliumError, count, refused};
-use folium_catalog::{Bucket, FileEvidence, GridEntry, SqliteCatalog, Unit};
+use folium_catalog::{Bucket, FileEvidence, GridEntry, Set, SqliteCatalog, Unit, Within};
 use folium_domain::{MediaKind, VolumeId};
 use folium_engine::inventory::{DriveReader, Finding, Known, OpenScan, ScanEnd, ScanStore, scan};
 use folium_engine::ports::{ArchiveError, CatalogError};
@@ -21,6 +22,16 @@ pub struct LibraryFilter {
     /// Photos with a file that has no verified copy on the archive.
     #[uniffi(default = false)]
     pub not_archived: bool,
+    /// Photos in this album.
+    #[uniffi(default = None)]
+    pub album: Option<i64>,
+    /// Photos that a rule finds. Used only without an album.
+    #[uniffi(default = None)]
+    pub rule: Option<SmartRule>,
+    /// Shows the photos that the album or rule cannot decide about in place of
+    /// those that belong.
+    #[uniffi(default = false)]
+    pub undecided: bool,
 }
 
 /// What a file is, judged by its name.
@@ -49,7 +60,13 @@ impl From<MediaKind> for FileKind {
 
 impl From<LibraryFilter> for folium_catalog::Filter {
     fn from(filter: LibraryFilter) -> Self {
+        let rule = filter.rule.map(|rule| Set::Rule(rule.into()));
         Self {
+            within: filter.album.map(Set::Collection).or(rule).map(|set| Within {
+                set,
+                undecided: filter.undecided,
+                archive: VolumeId::new(ARCHIVE),
+            }),
             name: Some(filter.name.trim().to_owned()).filter(|name| !name.is_empty()),
             kind: filter.kind.map(|kind| match kind {
                 FileKind::Raw => MediaKind::Raw,
@@ -226,7 +243,7 @@ pub struct ThumbnailRequest {
     pub image: Vec<u8>,
 }
 
-fn file_name(path: &str) -> String {
+pub(crate) fn file_name(path: &str) -> String {
     path.rsplit('/').next().unwrap_or(path).to_owned()
 }
 

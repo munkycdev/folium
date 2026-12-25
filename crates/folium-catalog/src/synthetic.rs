@@ -29,6 +29,10 @@ impl SqliteCatalog {
              INSERT INTO assets (id, sha256, size, capture_id, name, kind)
                  SELECT i + {captures}, printf('%064x', i + {captures}), 9000000 + i, i + {captures},
                      printf('DCIM/DSCF%06d.JPG', i), 2 FROM n WHERE NOT video;
+             UPDATE assets SET iso = 100 << (id % 8), exposure = 1.0 / (1 << (id % 12)),
+                 camera = CASE WHEN id % 20 = 0 THEN NULL WHEN id % 3 = 0 THEN 'FUJIFILM X-T5'
+                     ELSE 'FUJIFILM X100VI' END,
+                 lens = CASE WHEN id % 7 = 0 THEN 'XF90mmF2 R LM WR' ELSE 'XF16-55mmF2.8 R LM WR' END;
              INSERT INTO asset_names (rowid, name) SELECT id, name FROM assets;
              INSERT INTO source_copies (source_id, path, size, modified, captured, asset_id)
                  SELECT 1, a.name, a.size, 0, c.captured, a.id

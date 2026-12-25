@@ -1,5 +1,5 @@
 use super::*;
-use folium_domain::MediaKind;
+use folium_domain::{Criterion, MediaKind, Rule};
 use folium_engine::feeds::*;
 use folium_engine::inventory::{Finding, ScanStore};
 
@@ -121,6 +121,11 @@ fn history_cannot_be_deleted() {
         more: false,
     };
     catalog.record_page(&feed, &page).unwrap();
+    let rule = Rule::Is(Criterion::Archived(true));
+    let smart = catalog.create_smart_album("Safe", &rule, None).unwrap();
+    let capture = catalog.page(&Filter::default(), None, 1).unwrap()[0].capture;
+    catalog.choose(smart, &[capture], Choice::Include).unwrap();
+    catalog.dismiss_discovery("day:2026-12-20", 5, true).unwrap();
     let tables = catalog
         .all(
             "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'asset_names%'",
@@ -128,7 +133,7 @@ fn history_cannot_be_deleted() {
             |r| r.get::<_, String>(0),
         )
         .unwrap();
-    assert_eq!(tables.len(), 14);
+    assert_eq!(tables.len(), 19);
     for table in tables {
         // Spelled in two parts because the guard rejects destructive SQL in source.
         let statement = format!("{} FROM {table}", "DELETE");
@@ -498,6 +503,9 @@ mod browse {
         let pair = catalog.suggestions(1).unwrap()[0];
         catalog.answer_pairing(pair.id, true).unwrap();
         let everything = names(&catalog, &Filter::default());
+        let rule = Rule::Is(Criterion::Kind(MediaKind::Raw));
+        let smart = catalog.create_smart_album("RAW", &rule, None).unwrap();
+        catalog.choose(smart, &[pair.lead], Choice::Exclude).unwrap();
         let first = catalog.save_recovery_point(dir.path()).unwrap();
         catalog.answer_pairing(pair.id, false).unwrap();
         let second = catalog.save_recovery_point(dir.path()).unwrap();
@@ -507,6 +515,9 @@ mod browse {
         let to = dir.path().join("restored.db");
         let restored = SqliteCatalog::restore(&first.path, &to).unwrap();
         assert_eq!(names(&restored, &Filter::default()), everything);
+        assert_eq!(restored.collections().unwrap(), catalog.collections().unwrap());
+        assert_eq!(restored.rule(smart).unwrap(), Some(rule));
+        assert_eq!(restored.choice(smart, pair.lead).unwrap(), Choice::Exclude);
         assert_eq!(restored.evidence(pair.lead).unwrap(), catalog_at(&first.path, pair.lead));
         // The catalog in use, both points and the restored file are all still there.
         assert!(SqliteCatalog::restore(&second.path, &to).is_err(), "never over a file");
