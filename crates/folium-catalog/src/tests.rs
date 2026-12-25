@@ -200,8 +200,10 @@ mod browse {
     const DAY1: &str = "2026-12-20T09:30:00";
     const DAY2: &str = "2026-12-21T18:05:00";
 
+    /// Its pair is still a question.
     fn library() -> SqliteCatalog {
         let mut catalog = SqliteCatalog::in_memory().unwrap();
+        catalog.join_exact_pairs(false);
         import(
             &mut catalog,
             "a",
@@ -268,7 +270,7 @@ mod browse {
     }
 
     #[test]
-    fn an_exact_match_joins_at_once_only_when_allowed() {
+    fn an_exact_match_joins_at_once_unless_told_otherwise() {
         let files = [
             ("1/A.RAF", "raw", DAY1, false),
             ("1/A.JPG", "jpeg", DAY1, false),
@@ -279,16 +281,70 @@ mod browse {
         ];
         for join in [false, true] {
             let mut catalog = SqliteCatalog::in_memory().unwrap();
-            catalog.join_exact_pairs(join);
+            if !join {
+                catalog.join_exact_pairs(false);
+            }
             import(&mut catalog, "a", &files);
             assert_eq!(names(&catalog, &Filter::default()).len(), 6 - usize::from(join));
             assert_eq!(catalog.waiting_suggestions().unwrap().0, u32::from(!join));
         }
     }
 
+    /// ADR 013 item 1: marked as automatic, undone in one step, and it stays undone.
+    #[test]
+    fn an_automatic_pair_says_so_and_can_be_undone() {
+        let mut catalog = SqliteCatalog::in_memory().unwrap();
+        let files = [("1/A.JPG", "jpeg", DAY1, true), ("1/A.RAF", "raw", DAY1, false)];
+        import(&mut catalog, "a", &files);
+        let [entry] = &catalog.page(&Filter::default(), None, 9).unwrap()[..] else {
+            panic!("one photo")
+        };
+        let pairing = |c: &SqliteCatalog| c.pairings_of(entry.capture).unwrap().remove(0);
+        let made = pairing(&catalog);
+        assert_eq!((made.together, made.automatic), (Some(true), true));
+        assert_eq!(made.basis, "same place, name and capture time");
+        let coverage = catalog.coverage(&volume()).unwrap();
+        assert_eq!(coverage, Coverage { files: 2, verified: 1 }, "each file for itself");
+
+        catalog.answer_pairing(made.pair.id, false).unwrap();
+        import(&mut catalog, "a", &files);
+        assert_eq!(names(&catalog, &Filter::default()).len(), 2, "a rescan keeps the answer");
+        let undone = pairing(&catalog);
+        assert_eq!((undone.together, undone.automatic), (Some(false), false));
+        assert_eq!(catalog.coverage(&volume()).unwrap(), coverage);
+    }
+
+    /// Three files with one name are a question, in whatever order they turn up.
+    #[test]
+    fn an_exact_match_with_two_candidates_is_a_question() {
+        let [raw, camera, export] = [
+            ("A.RAF", "raw", DAY1, false),
+            ("A.JPG", "jpeg", DAY1, false),
+            ("A.JPEG", "export", DAY1, false),
+        ];
+        for (files, joined) in
+            [([camera, export, raw], 0), ([raw, camera, export], 1), ([export, raw, camera], 1)]
+        {
+            let mut catalog = SqliteCatalog::in_memory().unwrap();
+            import(&mut catalog, "a", &files);
+            assert_eq!(names(&catalog, &Filter::default()).len(), 3 - joined, "{files:?}");
+            assert_eq!(catalog.waiting_suggestions().unwrap().0 as usize, 2 - joined);
+        }
+        // A match that was refused is not made again with the next file.
+        let mut catalog = SqliteCatalog::in_memory().unwrap();
+        import(&mut catalog, "a", &[raw, camera]);
+        let raw = catalog.page(&Filter::default(), None, 9).unwrap()[0].capture;
+        let made = catalog.pairings_of(raw).unwrap().remove(0);
+        catalog.answer_pairing(made.pair.id, false).unwrap();
+        import(&mut catalog, "a", &[export]);
+        assert_eq!(names(&catalog, &Filter::default()).len(), 3);
+        assert_eq!(catalog.waiting_suggestions().unwrap().0, 1);
+    }
+
     #[test]
     fn two_raws_can_ask_for_one_jpeg() {
         let mut catalog = SqliteCatalog::in_memory().unwrap();
+        catalog.join_exact_pairs(false);
         let files = [("A.JPG", "jpeg", DAY1, false), ("A.RAF", "raw", DAY1, false)];
         import(&mut catalog, "a", &files);
         import(&mut catalog, "a", &[("A.DNG", "converted", DAY1, false)]);
@@ -319,7 +375,7 @@ mod browse {
         assert_eq!(catalog.confirm_suggestions(last).unwrap(), 1);
         assert_eq!(catalog.waiting_suggestions().unwrap().0, 1, "the late one still waits");
         let pair = catalog.pairings_of(catalog.suggestions(1).unwrap()[0].other).unwrap();
-        assert_eq!(pair[0].1, None);
+        assert_eq!(pair[0].together, None);
     }
 
     #[test]

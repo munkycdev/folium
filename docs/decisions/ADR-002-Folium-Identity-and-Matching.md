@@ -38,7 +38,8 @@ The Rust engine evaluates each relationship separately. Apply deterministic link
 | --- | --- | --- |
 | Are these copies of the same file? | Matching lengths and full content checksums of the original bytes | Associate the copies with one asset. Preserve every occurrence and its provenance. |
 | Do different files belong to one capture? | An explicit, unambiguous pairing from a trusted source, such as a linked still and motion component | Group under one capture. Track and verify each component separately. |
-| Might these files belong together? | For example, matching camera, time and filename stem for a RAW and JPEG without an explicit pairing | Suggest a pairing. Keep each file independently discoverable while the decision is pending. |
+| Are this RAW and this image one shutter release? | The same source, folder, filename stem and capture time, cameras that do not contradict each other, and no third file that matches as well | Group under one capture, marked as automatic, and undo it in one step. *Amended by Dave on 25 December 2026. ADR 013, item 1, has the details.* |
+| Might these files belong together? | Anything weaker, such as a second file with the same name and time | Suggest a pairing. Keep each file independently discoverable while the decision is pending. |
 | Is this an edit or recompressed image? | A close visual match with a different crop, encoding or resolution, without a reliable derivation record | Offer a side-by-side comparison. A confirmed relationship still leaves two distinct assets. |
 | Are these different frames of the same scene? | A burst sequence or a cluster of visually similar shots | Keep distinct captures. Suggest a stack when useful. |
 | Is evidence missing or contradictory? | A preview alone, a reused filename, conflicting identifiers or an inaccessible original | Preserve observations and uncertainty. Defer the link until better evidence or a user decision is available. |

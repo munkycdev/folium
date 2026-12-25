@@ -77,6 +77,13 @@ pub fn sample_library() -> Vec<DriveFile> {
             files.push((name, photo(first + index, Some(&time))));
         }
     }
+    // An export beside the camera's own pair. Three files with one name are a question.
+    let mut export = files.iter().find(|file| file.0.ends_with("DSCF6069.JPG")).cloned();
+    if let Some((name, bytes)) = &mut export {
+        *name = name.replace(".JPG", ".JPEG");
+        bytes.extend(b"exported");
+    }
+    files.extend(export);
     files.push(("Scans/Harbour 1987.jpg".into(), photo(7001, None)));
     files.push(("Scans/Harbour 1988.jpg".into(), photo(7002, None)));
     files.push(("Scans/notes.txt".into(), b"Scanned from slides.".to_vec()));

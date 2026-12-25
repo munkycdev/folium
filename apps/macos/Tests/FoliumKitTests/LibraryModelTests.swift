@@ -28,7 +28,7 @@ struct LibraryModelTests {
         #expect(model.archive?.connected == false)
         #expect(model.archive.map { $0.files == $0.verified } == true)
         let all = await names(model)
-        #expect(all.count == model.total && model.total > 100)
+        #expect(all.count == model.total && model.total > 90)
         #expect(model.item(at: 0)?.captured?.hasPrefix("2026-12-20") == true)
         #expect(model.marks.first?.period == "2026-12-20")
         #expect(model.marks.last?.period == "")
@@ -65,19 +65,39 @@ struct LibraryModelTests {
         #expect(model.total == 0)
     }
 
-    @Test func pairsAreSuggestedAndTheGridFollowsTheAnswer() async throws {
+    /// The first photo with a pair that `wanted` accepts, selected.
+    func selectPair(_ model: LibraryModel, _ wanted: (PossiblePair) -> Bool) async throws -> PossiblePair {
+        await model.look(at: 0..<model.total)
+        for index in 0..<model.total {
+            model.select(index)
+            if let pair = model.details?.pairs.first(where: wanted) { return pair }
+        }
+        throw CancellationError()
+    }
+
+    @Test func anExactMatchIsOnePhotoUntilThePhotographerSaysOtherwise() async throws {
+        let model = try await library()
+        let before = model.total
+        let pair = try await selectPair(model) { $0.automatic }
+        #expect(pair.together == true && pair.basis == "same place, name and capture time")
+        #expect(model.details?.files.count == 2)
+        #expect(model.selectedIndex.flatMap { model.item(at: $0)?.badge } == "RAW + JPG")
+        await model.answer(pair, together: false)
+        #expect(model.total == before + 1)
+        #expect(model.details?.pairs.first?.automatic == false)
+        await model.answer(pair, together: true)
+        #expect(model.total == before)
+    }
+
+    /// An export beside the camera's own two files makes it a question.
+    @Test func anUnclearMatchIsSuggestedAndTheGridFollowsTheAnswer() async throws {
         let model = try await library()
         let (before, waiting) = (model.total, model.waitingPairs)
-        #expect(waiting > 20)
-        await model.look(at: 0..<model.total)
-        let index = try #require((0..<model.total).first { model.item(at: $0)?.hasRaw == true })
-        model.select(index)
-        let pair = try #require(model.details?.pairs.first)
-        #expect(pair.together == nil)
+        #expect(waiting == 2)
+        let pair = try await selectPair(model) { $0.together == nil }
         await model.answer(pair, together: true)
         #expect(model.total == before - 1 && model.waitingPairs == waiting - 1)
         #expect(model.details?.files.count == 2, "the selection stays and shows both files")
-        #expect(model.selectedIndex.flatMap { model.item(at: $0)?.badge } == "RAW + JPG")
         await model.answer(pair, together: false)
         #expect(model.total == before && model.waitingPairs == waiting - 1)
         await model.confirmPairs()
@@ -124,19 +144,23 @@ struct LibraryModelTests {
         importer.simulateCardInserted()
         importer.importNew()
         await importer.settle()
+        let first = LibraryModel(folium: folium, shrink: { $0 })
+        let usual = await ContinuousClock().measure { await first.reload() }
         for round in 0..<150 {
             let model = LibraryModel(folium: folium, shrink: { $0 })
-            // Older photos only, so every position means another day.
-            await model.find("DSCF6")
-            try #require(model.total > 100)
+            // Without the videos, so later positions mean other photos.
+            await model.find("DSCF")
+            try #require(model.total > 200)
             async let change: Void = model.find("")
             // The window asks for more rows at some moment of the change.
-            let moment = ContinuousClock.now + .microseconds(round * 20)
+            let moment = ContinuousClock.now + usual * round / 100
             while ContinuousClock.now < moment { await Task.yield() }
-            await model.look(at: 100..<101)
+            await model.look(at: 200..<201)
+            let (total, seen) = (model.total, model.item(at: 200)?.capture)
             await change
             let shown = await names(model)
             #expect(shown.count == model.total && Set(shown).count == shown.count, "round \(round)")
+            #expect(total != model.total || seen == nil || seen == model.item(at: 200)?.capture, "round \(round)")
         }
     }
 
@@ -219,7 +243,7 @@ struct LibraryModelTests {
         importer.importNew()
         await importer.settle()
         await model.refresh()
-        #expect(model.total == 271 && model.waitingPairs == 134)
+        #expect(model.total == 137 && model.waitingPairs == 0, "134 of the 271 files are the other half of a pair")
     }
 
     @Test func wordsForSettingsAndDates() {

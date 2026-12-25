@@ -3,7 +3,7 @@
 
 use crate::collections::SmartRule;
 use crate::{ARCHIVE, Folium, FoliumError, count, refused};
-use folium_catalog::{Bucket, FileEvidence, GridEntry, Set, SqliteCatalog, Unit, Within};
+use folium_catalog::{Bucket, FileEvidence, GridEntry, Pairing, Set, SqliteCatalog, Unit, Within};
 use folium_domain::{MediaKind, VolumeId};
 use folium_engine::inventory::{DriveReader, Finding, Known, OpenScan, ScanEnd, ScanStore, scan};
 use folium_engine::ports::{ArchiveError, CatalogError};
@@ -178,6 +178,10 @@ pub struct PossiblePair {
     pub other_name: String,
     /// The answer so far, if there is one.
     pub together: Option<bool>,
+    /// Whether Folium gave that answer by itself.
+    pub automatic: bool,
+    /// Why the two look like one photo, in words.
+    pub basis: String,
 }
 
 /// Everything the inspector shows.
@@ -362,10 +366,11 @@ impl Folium {
         let catalog = engine.catalog_mut();
         let files = catalog.evidence(capture).map_err(refused)?;
         let mut pairs = Vec::new();
-        for (pair, together) in catalog.pairings_of(capture).map_err(refused)? {
+        for pairing in catalog.pairings_of(capture).map_err(refused)? {
+            let Pairing { pair, together, automatic, basis } = pairing;
             let other = if pair.lead == capture { pair.other } else { pair.lead };
-            let name = catalog.name(other).map_err(refused)?;
-            pairs.push(PossiblePair { pairing: pair.id, other_name: file_name(&name), together });
+            let other_name = file_name(&catalog.name(other).map_err(refused)?);
+            pairs.push(PossiblePair { pairing: pair.id, other_name, together, automatic, basis });
         }
         let lacks_motion = catalog.lacks_motion(capture).map_err(refused)?;
         let captured =
