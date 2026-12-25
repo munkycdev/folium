@@ -339,32 +339,37 @@ mod browse {
 
     /// Damage anywhere is either refused or harmless.
     #[test]
-    #[expect(clippy::disallowed_methods, reason = "writes damaged copies in a temporary folder")]
     fn a_damaged_recovery_point_is_never_restored() {
         let dir = tempfile::tempdir().unwrap();
         let catalog = library();
         let point = catalog.save_recovery_point(dir.path()).unwrap();
         let everything = names(&catalog, &Filter::default());
         let good = std::fs::read(&point.path).unwrap();
-        let bad = dir.path().join("bad.foliumcatalog");
-        let refused = |bytes: &[u8]| {
-            std::fs::write(&bad, bytes).unwrap();
-            SqliteCatalog::check_recovery_point(&bad).is_err()
+        // Every damaged copy is a new file.
+        let damaged = |bytes: &[u8]| {
+            let mut file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+            std::io::Write::write_all(&mut file, bytes).unwrap();
+            file
         };
         for keep in (0..good.len()).step_by(4096) {
-            assert!(refused(&good[..keep]), "cut to {keep} bytes");
+            let cut = damaged(&good[..keep]);
+            assert!(
+                SqliteCatalog::check_recovery_point(cut.path()).is_err(),
+                "cut to {keep} bytes"
+            );
         }
         let (mut harmless, mut caught) = (0, 0);
         for at in (0..good.len()).step_by(499) {
             let mut bytes = good.clone();
             bytes[at] ^= 0x20;
-            if refused(&bytes) {
+            let bad = damaged(&bytes);
+            if SqliteCatalog::check_recovery_point(bad.path()).is_err() {
                 caught += 1;
                 continue;
             }
             harmless += 1;
             let to = dir.path().join(format!("{at}.db"));
-            let restored = SqliteCatalog::restore(&bad, &to).unwrap();
+            let restored = SqliteCatalog::restore(bad.path(), &to).unwrap();
             assert_eq!(names(&restored, &Filter::default()), everything, "byte {at}");
         }
         assert!(caught > 20 && harmless > 0, "{caught} refused, {harmless} in unused space");
