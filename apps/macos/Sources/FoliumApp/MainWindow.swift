@@ -83,17 +83,9 @@ struct MainWindow: View {
             .font(.ui(13))
             .tint(Palette.sage)
             .ignoresSafeArea()
-            .background { WindowSetup(isFocused: navigator.isFocused || navigator.isDark, isAsking: asking != nil) }
+            .background { WindowSetup(isFocused: navigator.isFocused || navigator.isDark, isAsking: hasDialog) }
             .modifier(Keys(models: models, asking: $asking, searching: $searching))
             .modifier(Upkeep(models: models))
-            .sheet(isPresented: ruleShown) {
-                if let editing = models.albums.editing {
-                    RuleEditor(model: models.albums, last: editing) { id in
-                        Task { await navigator.show(.album(id)) }
-                    }
-                }
-            }
-            .sheet(isPresented: pickerShown) { ItemPicker(model: models.importer) }
             .onChange(of: models.importer.card?.standing) { _, standing in
                 // A new card has a question for the photographer.
                 if standing == .asking { navigator.open(.importing) }
@@ -102,7 +94,8 @@ struct MainWindow: View {
 
     @State private var width = 1400.0
 
-    private var isCovered: Bool { asking != nil || navigator.overlay != nil }
+    private var hasDialog: Bool { asking != nil || models.albums.editing != nil || models.importer.picker != nil }
+    private var isCovered: Bool { hasDialog || navigator.overlay != nil }
 
     private var window: some View {
         VStack(spacing: 0) {
@@ -147,14 +140,6 @@ struct MainWindow: View {
         case .edit: EditScreen(models: models)
         case .shared: SharedScreen(models: models)
         }
-    }
-
-    private var ruleShown: Binding<Bool> {
-        Binding { models.albums.editing != nil } set: { if !$0 { models.albums.editing = nil } }
-    }
-
-    private var pickerShown: Binding<Bool> {
-        Binding { models.importer.picker != nil } set: { if !$0 { models.importer.cancelPicker() } }
     }
 }
 
@@ -626,7 +611,14 @@ private struct Keys: ViewModifier {
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         let isEscape = key == "\u{1B}"
-        guard models.albums.editing == nil, models.importer.picker == nil else { return false }
+        if models.importer.picker != nil {
+            if isEscape { models.importer.cancelPicker() }
+            return isEscape
+        }
+        if models.albums.editing != nil {
+            if isEscape { models.albums.editing = nil }
+            return isEscape
+        }
         if asking != nil {
             if isEscape { asking = nil }
             return isEscape

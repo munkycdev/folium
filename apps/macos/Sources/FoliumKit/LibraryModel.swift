@@ -241,7 +241,7 @@ public final class LibraryModel {
         case .failure(let error):
             // What was here belongs to another question.
             (days, starts, pages, marks, total) = ([], [], [:], [], 0)
-            message = error.localizedDescription
+            message = error.sentence
         }
         // The screen may have moved while this was read.
         await look(at: self.visible)
@@ -290,7 +290,7 @@ public final class LibraryModel {
             guard mine == generation else { return }
             switch result {
             case .success(let items): pages[page] = items
-            case .failure(let error): message = error.localizedDescription
+            case .failure(let error): message = error.sentence
             }
         }
         if pages.count > Self.pagesHeld {
@@ -709,7 +709,7 @@ public final class LibraryModel {
             await reload()
             say(text())
         } catch {
-            message = error.localizedDescription
+            message = error.sentence
         }
     }
 
@@ -718,7 +718,7 @@ public final class LibraryModel {
             try command()
             message = nil
         } catch {
-            message = error.localizedDescription
+            message = error.sentence
         }
     }
 
@@ -736,7 +736,7 @@ public final class LibraryModel {
             await reload()
         } catch {
             await reload()
-            message = error.localizedDescription
+            message = error.sentence
         }
     }
 
@@ -752,7 +752,7 @@ public final class LibraryModel {
         await reload()
         switch result {
         case .success(let outcome): message = outcome.explanation
-        case .failure(let error): message = error.localizedDescription
+        case .failure(let error): message = error.sentence
         }
         await makeThumbnails()
     }
@@ -831,7 +831,7 @@ public final class LibraryModel {
             case .success(true): await showThumbnails()
             case .success(false): return
             case .failure(let error):
-                message = error.localizedDescription
+                message = error.sentence
                 return
             }
         }
@@ -881,7 +881,7 @@ extension LibraryModel {
             case .success(true): continue
             case .success(false): return
             case .failure(let error):
-                message = error.localizedDescription
+                message = error.sentence
                 return
             }
         }

@@ -121,6 +121,15 @@ extension RuleGroup {
         }
     }
 
+    /// The same in one word, where all three stand side by side.
+    public var short: String {
+        switch self {
+        case .allOf: "All"
+        case .anyOf: "Any"
+        case .noneOf: "None"
+        }
+    }
+
     /// What the photographer might not expect.
     public var explanation: String {
         switch self {

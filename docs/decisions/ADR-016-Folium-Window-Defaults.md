@@ -24,6 +24,11 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 - **A rule opens as filters over all photos.** Each condition gets its own filter if there is one for all of them. Otherwise the rule stays whole as one filter, so that it finds the same photos.
 - **The Catalog and Explore each keep their own** layout, filter bar and inspector.
 
+## Words
+
+- **What the engine refuses is shown as a sentence**, without the name of the part that refused.
+- **Return never answers the question about a card.** In the rule editor Return in the name saves, because nothing is lost by it.
+
 ## Different from the mockup
 
 | Mockup | Folium |
@@ -37,7 +42,8 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 | On this day opens at the day of the selected photo | It opens at today, and the arrows lead to dates with photos |
 | A lens is the second line of its camera | Cameras and lenses are cards of their own |
 | The first suggestion is a trip | It is any suggestion. Its photos stay on "For you", because it has no page of its own |
-| No Import page | It opens in the place of the photos, from the sidebar |
+| No Import page | It opens in the place of the photos, from the sidebar, and looks like a dialog. It is a page because leaving it is not an answer and an import goes on without it. Choosing files is a dialog |
+| No rule editor | A dialog like the others, 640 points wide, because groups inside groups need the room |
 | Archive status counts "known files" | It counts files in the catalog, and says how many more wait at their sources. Otherwise "13 of 13" would look complete |
 | Archive status lists Queued, Needs access and Unverified | Verified, Not archived yet, Needs attention, Unfinished import and Only on the drive. The engine has no filter for the others yet |
 | Archive status can pretend that the drive was unplugged | It can scan the drive |

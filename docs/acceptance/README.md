@@ -8,6 +8,9 @@ A screen is finished when its checks pass **and** every row below that belongs t
 check. Without a run the result is `UI NOT VERIFIED`, never a pass. The same goes for a check
 that could not be done, because the screen was locked or another app was in front.
 
+A click on a row of a system list needs an unlocked screen. Such a check moves the pointer first,
+so that it counts as not verified behind a locked one.
+
 Numbers can all be right while a page looks wrong. `--shots` with `--look` therefore keeps a
 picture of what each check ends with, to be compared with the mockup before a screen is shown.
 
@@ -15,10 +18,10 @@ picture of what each check ends with, to be compared with the mockup before a sc
 | --- | --- |
 | Catalog | `catalog.json`: 65 positions, 18 colours, 73 checks of what clicks and keys do |
 | Explore | `explore.json`: 60 positions, 11 colours, 29 checks of what clicks and keys do |
-| Import | `import.json`: 5 positions, 2 colours, 8 behaviours. The mockup has no such page |
+| Import | `import.json`: 5 positions, 2 colours, 8 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 13 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
 | Archive status | `archive.json`: 11 positions, 6 colours, 18 checks of what clicks and keys do |
 | Album details | `albums.json`: 9 checks, two of them with positions, one with colours |
-| Rule editor | None yet, apart from the way to it |
+| Rule editor | `rules.json`: 8 positions, 3 colours, 12 checks of what clicks and keys do. The mockup has no such dialog, so the numbers come from its others |
 | Edit, Shared | Not built. Each page says so |
 
 ## PRODUCT.md, line by line
@@ -45,8 +48,8 @@ that it does not exist.
 | Ratings and flags, by key and click | Checked: `rate-key`, `rate-click`, `flag-key`, `flag-click` |
 | Keywords | Checked: `tag`, `keywords-dialog`, `keywords-edit` |
 | Lightbox across screens | Checked: `lightbox`, `lightbox-look`, `lightbox-empty` |
-| Compare | Checked: `compare`, `compare-look`, `compare-many`. It shows the small previews |
-| Quick Look | Checked: `quick-look`, `quick-look-place`, `quick-look-keys`. It shows the small preview, not the original |
+| Compare | Checked: `compare`, `compare-look`, `compare-many`. It shows the large previews |
+| Quick Look | Checked: `quick-look`, `quick-look-place`, `quick-look-keys`, `sharp`. It shows the large preview, not the original |
 | Pinned views | Checked: `pin` |
 | Search for names and keywords | Checked: `search`, `tag` |
 | Search for places | Missing. Folium reads no positions |
@@ -89,7 +92,8 @@ that it does not exist.
 | PRODUCT.md asks for | State |
 | --- | --- |
 | A card always asks, and nothing is read before the answer | Checked: engine contract, `not-now`, `escape`, `return`, `elsewhere` |
-| Importing everything, or chosen items | Checked: `import-new`. `picker` only opens and closes |
+| Importing everything, or chosen items | Checked: `import/import-new`, `importing/select`, `importing/finished` |
+| An import that stops, waits or goes wrong says so | Checked: `importing/wrong-drive`, `needs-card`, `resume`, `problem` |
 | Archive coverage apart from source coverage | Checked: `archive/coverage`, `archive/waiting`, `archive/attention` |
 | Start a catalog, or restore one | Missing in the window |
 | Edit: RAW, masks, versions, exports | Missing |

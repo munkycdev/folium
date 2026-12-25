@@ -96,7 +96,7 @@ public final class AlbumsModel {
             albumCovers = covers
             (albums, putAway) = (all.filter { !$0.putAway }, all.filter(\.putAway))
             self.counts = counts
-        case .failure(let error): message = error.localizedDescription
+        case .failure(let error): message = error.sentence
         }
     }
 
@@ -131,7 +131,7 @@ public final class AlbumsModel {
         switch result {
         case .success((let found, let covers, let firsts)):
             (discoveries, self.covers, firstCovers) = (found, covers, firsts)
-        case .failure(let error): message = error.localizedDescription
+        case .failure(let error): message = error.sentence
         }
     }
 
@@ -202,7 +202,7 @@ public final class AlbumsModel {
             message = nil
             notice = Notice(choice == .include ? "Added to \(album.name)" : "Changed “\(album.name)”. The photos stay in the library.")
         } catch {
-            message = error.localizedDescription
+            message = error.sentence
         }
         await refresh()
     }
@@ -220,7 +220,7 @@ public final class AlbumsModel {
             self.undo = undo
             message = nil
         } catch {
-            message = error.localizedDescription
+            message = error.sentence
         }
         await refresh()
     }
@@ -268,7 +268,7 @@ public final class AlbumsModel {
             guard let rule = try folium.albumRule(id: album.id) else { return }
             editing = Editing(album: album.id, name: album.name, draft: RuleDraft(editing: rule))
         } catch {
-            message = error.localizedDescription
+            message = error.sentence
         }
     }
 
@@ -295,7 +295,7 @@ public final class AlbumsModel {
             editing?.problem = nil
         case .failure(let error):
             editing?.count = nil
-            editing?.problem = error.localizedDescription
+            editing?.problem = error.sentence
         }
     }
 
@@ -324,7 +324,7 @@ public final class AlbumsModel {
             await refresh()
             return album
         } catch {
-            editing?.problem = error.localizedDescription
+            editing?.problem = error.sentence
             return nil
         }
     }

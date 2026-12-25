@@ -4,10 +4,16 @@ import SwiftUI
 /// Writes the rule of a Smart Album.
 struct RuleEditor: View {
     let model: AlbumsModel
-    /// Shown for as long as the sheet needs to close.
+    /// Shown for as long as the dialog needs to close.
     let last: AlbumsModel.Editing
+    /// How high it may be.
+    let limit: CGFloat
     /// Called with the album that was saved.
     let saved: (Int64) -> Void
+    @State private var height: CGFloat?
+
+    /// What is above and below the rule, which scrolls between them.
+    private static let around: CGFloat = 255.8
 
     /// Counted again when any of it changes.
     private struct Written: Equatable {
@@ -20,35 +26,28 @@ struct RuleEditor: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(editing.wrappedValue.album == nil ? "New Smart Album" : "Edit Smart Album")
-                .font(.display(22))
-                .accessibilityAddTraits(.isHeader)
-            TextField("Name", text: editing.name).textFieldStyle(.roundedBorder)
+        VStack(alignment: .leading, spacing: 0) {
+            DialogHead(eyebrow: "Private library",
+                       title: editing.wrappedValue.album == nil ? "New smart album" : "Edit smart album", close: close)
+            Field(name: "Name", prompt: "Album name", text: editing.name, part: "rule-name", done: save)
+                .padding(.top, 16)
             ScrollView {
-                GroupEditor(draft: editing.draft, choices: model.choices, level: 1, remove: nil)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                GroupEditor(draft: editing.draft, choices: model.choices, level: 1, part: "rule", remove: nil)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
-            .frame(minHeight: 220, maxHeight: 420)
-            HStack {
-                account(editing.wrappedValue)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(height ?? 484, limit - Self.around))
+            .padding(.top, 16)
+            HStack(spacing: 9) {
+                account(editing.wrappedValue).font(.ui(12))
                 Spacer()
-                Button("Cancel") { model.editing = nil }.keyboardShortcut(.cancelAction)
-                Button("Save") {
-                    Task { if let id = await model.saveDraft() { saved(id) } }
-                }
-                .buttonStyle(.foliumPrimary)
-                .keyboardShortcut(.defaultAction)
+                Button("Cancel", action: close).buttonStyle(.folium).part("rule-cancel")
+                Button(action: save) { Signed("Save smart album", .star) }.buttonStyle(.foliumPrimary).part("rule-save")
             }
+            .frame(height: 34)
+            .padding(.top, 20)
         }
-        .padding(24)
-        .frame(width: 640)
-        .part("rule-editor")
-        .background(Palette.inspector)
-        .foregroundStyle(Palette.ivory)
-        .font(.ui(13))
-        .buttonStyle(.folium)
-        .tint(Palette.sage)
+        .padding(25)
         .task(id: Written(name: editing.wrappedValue.name, rule: editing.wrappedValue.draft.rule)) {
             // Waits for a pause in typing.
             try? await Task.sleep(for: .milliseconds(200))
@@ -56,13 +55,19 @@ struct RuleEditor: View {
         }
     }
 
+    private func close() { model.editing = nil }
+
+    private func save() {
+        Task { if let id = await model.saveDraft() { saved(id) } }
+    }
+
     @ViewBuilder private func account(_ editing: AlbumsModel.Editing) -> some View {
         if let problem = editing.problem {
-            Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.copper)
+            Text(problem).foregroundStyle(Palette.copper).lineLimit(2).part("rule-problem")
         } else if let count = editing.count {
-            Text(count.account).foregroundStyle(Palette.quiet).monospacedDigit()
+            Text(count.account).foregroundStyle(Palette.quiet).monospacedDigit().part("rule-count")
         } else {
-            ProgressView().controlSize(.small).accessibilityLabel("Counting")
+            ProgressView().controlSize(.small).accessibilityLabel("Counting").part("rule-count")
         }
     }
 }
@@ -72,79 +77,88 @@ struct GroupEditor: View {
     @Binding var draft: RuleDraft
     let choices: RuleChoices
     let level: Int
+    /// What it is called for the checks. Each part of it adds its number.
+    let part: String
     let remove: (() -> Void)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Picker("Match", selection: group) {
-                    ForEach(RuleGroup.allCases) { Text($0.title).tag($0) }
-                }
-                .labelsHidden()
-                .fixedSize()
-                Text(group.wrappedValue.explanation).font(.caption).foregroundStyle(Palette.quiet)
-                Spacer()
-                if let remove { RemoveButton(title: "Remove Group", action: remove) }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                HStack(spacing: 0) { ForEach(RuleGroup.allCases) { choice($0) } }
+                    .padding(3)
+                    .background(Color(0x111512), in: .rect(cornerRadius: 8))
+                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.063)) }
+                Text(group.explanation).font(.ui(12)).foregroundStyle(Palette.quiet).lineLimit(2)
+                Spacer(minLength: 0)
+                if let remove { IconButton(name: "Remove group", sign: .close, size: 13, action: remove).part(part + "-remove") }
             }
-            ForEach($draft.parts) { $part in
-                let id = part.id
-                if part.group == nil {
-                    ConditionEditor(criterion: $part.criterion, choices: choices) { draft.remove(id) }
+            .frame(height: 34)
+            ForEach(Array($draft.parts.enumerated()), id: \.element.id) { index, $item in
+                let (id, name) = (item.id, "\(part)-\(index)")
+                if item.group == nil {
+                    ConditionEditor(criterion: $item.criterion, choices: choices, part: name) { draft.remove(id) }
                 } else {
                     // A view cannot contain its own type without help.
-                    AnyView(GroupEditor(draft: $part, choices: choices, level: level + 1) { draft.remove(id) })
+                    AnyView(GroupEditor(draft: $item, choices: choices, level: level + 1, part: name) { draft.remove(id) })
                 }
             }
-            HStack {
-                Button("Add Condition") {
+            HStack(spacing: 4) {
+                QuietButton("Add condition", .plus) {
                     draft.parts.append(.condition(.starting(.kind, with: choices)))
                 }
+                .part(part + "-add")
                 // The engine allows six levels, and the conditions are one of them.
                 if level < 5 {
-                    Button("Add Group") {
+                    QuietButton("Add group", .plus) {
                         draft.parts.append(.group(.anyOf, [.condition(.starting(.kind, with: choices))]))
                     }
+                    .part(part + "-add-group")
                 }
             }
-            .controlSize(.small)
         }
         .padding(12)
-        .background(.white.opacity(0.04), in: .rect(cornerRadius: 8))
+        // A group inside a group is a little lighter, so that its end can be seen.
+        .background(level == 1 ? Palette.well : .white.opacity(0.035), in: .rect(cornerRadius: 7))
+        .overlay { if level > 1 { RoundedRectangle(cornerRadius: 7).strokeBorder(.white.opacity(0.063)) } }
+        .part(part)
     }
 
-    private var group: Binding<RuleGroup> {
-        Binding { draft.group ?? .allOf } set: { draft.group = $0 }
-    }
-}
+    private var group: RuleGroup { draft.group ?? .allOf }
 
-struct RemoveButton: View {
-    let title: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(title, systemImage: "minus.circle", action: action)
-            .labelStyle(.iconOnly)
-            .buttonStyle(.plain)
-            .help(title)
+    private func choice(_ other: RuleGroup) -> some View {
+        let isOn = other == group
+        return Button { draft.group = other } label: {
+            Text(other.short)
+                .font(.ui(12, .medium))
+                .foregroundStyle(isOn ? Palette.ivory : Palette.quiet)
+                .frame(width: 52, height: 28)
+                .background(isOn ? Color(0x393F3A) : .clear, in: .rect(cornerRadius: 5))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(other.title)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .part("\(part)-\(other.short.lowercased())")
     }
 }
 
 struct ConditionEditor: View {
     @Binding var criterion: RuleCriterion
     let choices: RuleChoices
+    let part: String
     let remove: () -> Void
 
     var body: some View {
-        HStack {
-            Picker("Condition", selection: kind) {
-                ForEach(CriterionKind.allCases) { Text($0.title).tag($0) }
-            }
-            .labelsHidden()
-            .frame(width: 150)
+        HStack(spacing: 8) {
+            Choice(title: "Condition", selection: kind, values: CriterionKind.allCases.map { ($0, $0.title) })
+                .frame(width: 150)
+                .part(part + "-kind")
             value
-            Spacer(minLength: 8)
-            RemoveButton(title: "Remove Condition", action: remove)
+            Spacer(minLength: 0)
+            IconButton(name: "Remove condition", sign: .close, size: 13, action: remove).part(part + "-remove")
         }
+        .frame(height: 34)
+        .part(part)
     }
 
     private var kind: Binding<CriterionKind> {
@@ -182,11 +196,11 @@ struct ConditionEditor: View {
             field("Before, such as 2026", before) { .taken(from: from, before: $0) }
         case .timeOfYear(let from, let to):
             YearDayPicker(title: "From", day: Binding { from } set: { criterion = .timeOfYear(from: $0, to: to) })
-            Text("to")
+            Text("to").foregroundStyle(Palette.quiet)
             YearDayPicker(title: "To", day: Binding { to } set: { criterion = .timeOfYear(from: from, to: $0) })
         case .timeOfDay(let from, let to):
             hours("From", from) { .timeOfDay(from: $0, to: to) }
-            Text("to")
+            Text("to").foregroundStyle(Palette.quiet)
             hours("To", to) { .timeOfDay(from: from, to: $0) }
         }
     }
@@ -210,23 +224,84 @@ struct ConditionEditor: View {
         _ title: String, _ current: Value, _ values: [(Value, String)],
         _ make: @escaping (Value) -> RuleCriterion
     ) -> some View {
-        Picker(title, selection: Binding { current } set: { criterion = make($0) }) {
-            ForEach(values, id: \.0) { Text($0.1).tag($0.0) }
-        }
-        .labelsHidden()
+        Choice(title: title, selection: Binding { current } set: { criterion = make($0) }, values: values)
     }
 
     private func field(
         _ prompt: String, _ current: String, _ make: @escaping (String) -> RuleCriterion
     ) -> some View {
-        TextField(prompt, text: Binding { current } set: { criterion = make($0) })
-            .textFieldStyle(.roundedBorder)
+        Entry(title: prompt, prompt: prompt, text: Binding { current } set: { criterion = make($0) })
     }
 
     private func hours(
         _ title: String, _ current: UInt8, _ make: @escaping (UInt8) -> RuleCriterion
     ) -> some View {
-        choice(title, current, (0..<24).map { (UInt8($0), String(format: "%02d:00", $0)) }, make).fixedSize()
+        choice(title, current, (0..<24).map { (UInt8($0), String(format: "%02d:00", $0)) }, make).frame(width: 84)
+    }
+}
+
+/// One of several values, in a menu.
+private struct Choice<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let values: [(Value, String)]
+
+    private var chosen: String { values.first { $0.0 == selection }?.1 ?? "" }
+
+    var body: some View {
+        Menu {
+            Picker(title, selection: $selection) { ForEach(values, id: \.0) { Text($0.1).tag($0.0) } }
+                .pickerStyle(.inline)
+                .labelsHidden()
+        } label: {
+            HStack(spacing: 6) {
+                Text(chosen).font(.ui(13)).lineLimit(1)
+                Spacer(minLength: 0)
+                Icon(.open, 12).foregroundStyle(Palette.quiet)
+            }
+            .modifier(Box())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .accessibilityLabel(title)
+        .accessibilityValue(chosen)
+    }
+}
+
+/// A short text beside other things.
+private struct Entry: View {
+    let title: String
+    let prompt: String
+    @Binding var text: String
+    var isWrong = false
+    @FocusState private var isTyping: Bool
+
+    var body: some View {
+        TextField(title, text: $text, prompt: Text(verbatim: ""))
+            .textFieldStyle(.plain)
+            .font(.ui(13))
+            .foregroundStyle(isWrong ? Palette.copper : Palette.ivory)
+            .hint(prompt, isShown: text.isEmpty, Color(0x8A968D), 13)
+            .focused($isTyping)
+            .modifier(Box())
+            .overlay {
+                if isTyping { RoundedRectangle(cornerRadius: 8).stroke(Palette.copper, lineWidth: 2).padding(-2) }
+            }
+            .accessibilityLabel(title)
+    }
+}
+
+/// What a value of a condition stands in. It looks like the field for the name.
+private struct Box: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity)
+            .frame(height: 34)
+            .background(Color(0x151A17), in: .rect(cornerRadius: 6))
+            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.133)) }
+            .contentShape(.rect)
     }
 }
 
@@ -236,13 +311,12 @@ struct NumberRange: View {
     let unit: String
 
     var body: some View {
-        HStack {
+        HStack(spacing: 8) {
             NumberField(title: "At least", value: $range.low)
-            Text("to")
+            Text("to").foregroundStyle(Palette.quiet)
             NumberField(title: "At most", value: $range.high)
             Text(unit).foregroundStyle(Palette.quiet)
         }
-        .textFieldStyle(.roundedBorder)
         .frame(maxWidth: 240)
     }
 }
@@ -254,9 +328,7 @@ struct NumberField: View {
     @State private var text = ""
 
     var body: some View {
-        TextField("Any", text: $text)
-            .foregroundStyle((value ?? 0) < 0 ? Palette.copper : Palette.ivory)
-            .accessibilityLabel(title)
+        Entry(title: title, prompt: "Any", text: $text, isWrong: (value ?? 0) < 0)
             .onAppear { text = TypedNumber.text(value) }
             .onChange(of: text) { _, new in
                 // What a field shows is rounded. Only typing changes the rule.
@@ -271,14 +343,11 @@ struct YearDayPicker: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Picker("\(title) day", selection: $day.day) {
-                ForEach(1..<32) { Text("\($0)").tag(UInt8($0)) }
-            }
-            Picker("\(title) month", selection: $day.month) {
-                ForEach(1..<13) { Text(Calendar.current.shortMonthSymbols[$0 - 1]).tag(UInt8($0)) }
-            }
+            Choice(title: "\(title) day", selection: $day.day, values: (1..<32).map { (UInt8($0), "\($0)") })
+                .frame(width: 56)
+            Choice(title: "\(title) month", selection: $day.month,
+                   values: (1..<13).map { (UInt8($0), Calendar.current.shortMonthSymbols[$0 - 1]) })
+                .frame(width: 70)
         }
-        .labelsHidden()
-        .fixedSize()
     }
 }

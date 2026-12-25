@@ -48,22 +48,36 @@ struct Dialog: View {
     let models: Models
 
     var body: some View {
-        if let asking {
-            GeometryReader { space in
-                Layer {
-                    Group {
-                        if case .archive = asking {
-                            ArchiveDialog(asking: $asking, models: models, limit: (space.size.height * 0.91).rounded())
-                        } else {
-                            VStack(alignment: .leading, spacing: 0) { question(asking) }.padding(25)
-                        }
-                    }
+        if let editing = models.albums.editing {
+            // Groups inside groups need more room than a question.
+            box(width: 640) { limit in
+                RuleEditor(model: models.albums, last: editing, limit: limit) { id in
+                    Task { await models.navigator.show(.album(id)) }
+                }
+            }
+        } else if models.importer.picker != nil {
+            box(width: 500) { ItemPicker(model: models.importer, limit: $0) }
+        } else if let asking {
+            box(width: asking == .help ? 820 : 500) { limit in
+                if case .archive = asking {
+                    ArchiveDialog(asking: $asking, models: models, limit: limit)
+                } else {
+                    VStack(alignment: .leading, spacing: 0) { question(asking) }.padding(25)
+                }
+            }
+        }
+    }
+
+    /// The content learns how high it may be.
+    private func box(width: CGFloat, @ViewBuilder _ content: @escaping (CGFloat) -> some View) -> some View {
+        GeometryReader { space in
+            Layer {
+                content((space.size.height * 0.91).rounded())
                     .font(.ui(14))
-                    .frame(width: asking == .help ? 820 : 500)
+                    .frame(width: width)
                     .box(Palette.dialog)
                     .part("dialog")
                     .accessibilityElement(children: .contain)
-                }
             }
         }
     }
@@ -86,7 +100,7 @@ struct Dialog: View {
 }
 
 /// A line of text in a dialog. It has the focus from the start.
-private struct Field: View {
+struct Field: View {
     let name: String
     let prompt: String
     @Binding var text: String

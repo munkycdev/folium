@@ -147,23 +147,6 @@ struct SectionTitle: View {
     }
 }
 
-struct Headline: View {
-    let title: String
-    let detail: String?
-
-    init(_ title: String, _ detail: String?) {
-        self.title = title
-        self.detail = detail
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.display(30)).accessibilityAddTraits(.isHeader)
-            if let detail, !detail.isEmpty { Text(detail).font(.ui(13)).foregroundStyle(Palette.quiet) }
-        }
-    }
-}
-
 /// The buttons of the app: one of them may be the main one.
 struct FoliumButtonStyle: ButtonStyle {
     var isPrimary = false

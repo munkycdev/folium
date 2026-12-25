@@ -1,4 +1,5 @@
 import Foundation
+import FoliumBindings
 import FoliumKit
 import Testing
 
@@ -24,6 +25,12 @@ struct AlbumsModelTests {
         await library.show(scope)
         await library.look(at: 0..<library.total)
         return (0..<library.total).compactMap { library.item(at: $0)?.capture }
+    }
+
+    @Test func aRefusalIsASentence() async throws {
+        #expect(FoliumError.Refused(message: "catalog: an album needs a name").sentence == "An album needs a name.")
+        #expect(FoliumError.Refused(message: "The card is gone.").sentence == "The card is gone.")
+        #expect(FoliumError.Refused(message: "").sentence.isEmpty)
     }
 
     /// ADR 005: a suggestion becomes a Smart Album in one action, with its rule.

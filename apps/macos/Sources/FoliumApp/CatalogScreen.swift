@@ -8,7 +8,7 @@ struct CatalogScreen: View {
 
     var body: some View {
         switch models.navigator.desk {
-        case .importing: ImportScreen(model: models.importer)
+        case .importing: ImportScreen(models: models)
         case nil: PhotoDesk(models: models, asking: $asking) { EmptyView() }
         }
     }

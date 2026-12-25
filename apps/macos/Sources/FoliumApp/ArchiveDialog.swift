@@ -231,7 +231,7 @@ struct ArchiveDialog: View {
 }
 
 /// A line of a dialog: what it is about, a remark below, and something at its end.
-private struct Line<End: View, More: View>: View {
+struct Line<End: View, More: View>: View {
     let title: String
     let detail: String
     @ViewBuilder let end: End

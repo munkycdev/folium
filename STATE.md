@@ -20,8 +20,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   (MacBook Air M5, macOS) and it was compared with the mockup side by side. **Explore
   matches too**, written and checked on the Mac page by page: 115 checks and 78 tests in
   one run. On this day works. **Archive status and album details** are dialogs like the
-  mockup's: 80 tests and 139 of 146 checks pass on the Mac. The other 7 need an unlocked
-  screen; GitHub's Mac has to run them. Places, People & pets, Events & trips, Colours and Recently
+  mockup's. **The rule editor and Import** follow its dialogs, because it shows neither.
+  With the large previews, 83 tests and 167 of 176 checks pass on the Mac and none fails.
+  The other 9 need an unlocked screen; GitHub's Mac has to run them. Places, People & pets, Events & trips, Colours and Recently
   rediscovered are not built and say why, like Edit and Shared. The engine gained ratings, flags, keywords, the Lightbox and pinned views
   (ADR 016).
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
@@ -44,9 +45,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   photos, against a target of 200 ms (ADR 015). The Import menu may not refresh when a
   card arrives. The guard is enforced only by convention until a protected branch
   requires it. No adapter for real media exists, and none is authorised.
-  Large previews (branch `claude/larger-previews`) stop at 20 GB, about 25,000 photos.
-  Photos beyond that show the small picture and say so. Not yet run on a Mac.
-- **Next.** Import and the rule editor, for which the mockup has no page, then a run of the large previews on a Mac. Then propose the working method to Dave as a change to ADR 011. No new
+  Large previews stop at 20 GB, about 25,000 photos. Photos beyond that show the small
+  picture and say so. "Review shoot" opens all photos by date added, because the engine
+  cannot filter for one import. In the rule editor a time of year inside five groups is
+  about 18 points too wide.
+- **Next.** One complete run on GitHub's Mac. Then propose the working method to Dave as a change to ADR 011. No new
   features before that. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source

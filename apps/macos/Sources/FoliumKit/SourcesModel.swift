@@ -29,7 +29,7 @@ public final class SourcesModel {
             let now = try folium.sourceReports()
             if now != sources { sources = now }
         } catch {
-            message = error.localizedDescription
+            message = error.sentence
         }
     }
 
@@ -58,7 +58,7 @@ public final class SourcesModel {
         message = nil
         switch result {
         case .success(let reason): waiting = reason
-        case .failure(let error): message = error.localizedDescription
+        case .failure(let error): message = error.sentence
         }
         refresh()
     }
