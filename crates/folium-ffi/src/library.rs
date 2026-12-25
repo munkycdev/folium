@@ -423,7 +423,11 @@ impl Folium {
             let Some(job) = job.map_err(refused)? else { return Ok(None) };
             // The drive is read without holding the catalog.
             let length = usize::try_from(job.part.end - job.part.start).unwrap_or(usize::MAX);
-            let mut image = vec![0; length.min(MAX_IMAGE)];
+            if length > MAX_IMAGE {
+                self.store_thumbnail(job.asset, None)?;
+                continue;
+            }
+            let mut image = vec![0; length];
             let mut filled = 0;
             let mut drive = self.mac.clone();
             let read = loop {
@@ -437,8 +441,8 @@ impl Folium {
             match read {
                 Ok(true) => return Ok(Some(ThumbnailRequest { asset: job.asset, image })),
                 Err(ArchiveError::Unavailable | ArchiveError::WrongVolume) => return Ok(None),
-                // Too large, changed or unreadable. The tile keeps its placeholder.
-                _ => self.store_thumbnail(job.asset, None)?,
+                // Moved, changed or unreadable now. That may not last.
+                _ => self.engine().catalog_mut().set_thumbnail_aside(job.asset).map_err(refused)?,
             }
         }
     }

@@ -44,13 +44,7 @@ struct MainWindow: View {
             try? await Task.sleep(for: .milliseconds(150))
             if !Task.isCancelled { await library.find(library.searchText) }
         }
-        .task {
-            while !Task.isCancelled {
-                await library.refresh()
-                await library.makeThumbnails()
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
+        .task { await library.follow() }
         .onChange(of: importer.card?.standing) { _, standing in
             // A new card has a question for the photographer.
             if standing == .asking { place = .importing }

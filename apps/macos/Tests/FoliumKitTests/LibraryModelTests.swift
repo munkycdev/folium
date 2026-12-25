@@ -118,6 +118,87 @@ struct LibraryModelTests {
         #expect(try model.folium.nextThumbnail(visible: []) == nil)
     }
 
+    @Test func aSlowAnswerNeverMixesWithANewerOne() async throws {
+        let folium = try await library(connected: true).folium
+        let importer = ImportModel(folium: folium)
+        importer.simulateCardInserted()
+        importer.importNew()
+        await importer.settle()
+        for round in 0..<150 {
+            let model = LibraryModel(folium: folium, shrink: { $0 })
+            // Older photos only, so every position means another day.
+            await model.find("DSCF6")
+            try #require(model.total > 100)
+            async let change: Void = model.find("")
+            // The window asks for more rows at some moment of the change.
+            let moment = ContinuousClock.now + .microseconds(round * 20)
+            while ContinuousClock.now < moment { await Task.yield() }
+            await model.look(at: 100..<101)
+            await change
+            let shown = await names(model)
+            #expect(shown.count == model.total && Set(shown).count == shown.count, "round \(round)")
+        }
+    }
+
+    @Test func aSearchShowsItsPicturesWithoutScrolling() async throws {
+        let folium = try await library().folium
+        let model = LibraryModel(folium: folium, shrink: { $0 })
+        await model.reload()
+        await model.look(at: 0..<20)
+        await model.find("harbour")
+        let found = try #require(model.item(at: 0))
+        #expect(model.thumbnails[found.capture] != nil)
+    }
+
+    @Test func newPhotosAppearWhilePicturesAreBeingMade() async throws {
+        let folium = try Folium.synthetic(catalogPath: nil)
+        folium.simulateSampleLibrary()
+        folium.simulateArchive(volume: "field")
+        _ = try folium.scanArchive()
+        let model = LibraryModel(folium: folium, shrink: { _ in
+            Thread.sleep(forTimeInterval: 0.05)
+            return nil
+        })
+        let following = Task { await model.follow(every: .milliseconds(5)) }
+        while !model.isMakingThumbnails || model.total == 0 {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        let before = model.total
+        let importer = ImportModel(folium: folium)
+        importer.simulateCardInserted()
+        importer.importNew()
+        await importer.settle()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(model.isMakingThumbnails, "there is still much to do")
+        #expect(model.total > before)
+        following.cancel()
+        await following.value
+    }
+
+    @Test func aFileThatCannotBeReadNowGetsItsPictureLater() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "folium-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let place = folder.appending(path: "catalog.db").path
+        do {
+            let folium = try Folium.synthetic(catalogPath: place)
+            folium.simulateSampleLibrary()
+            folium.simulateArchive(volume: "field")
+            _ = try folium.scanArchive()
+            let model = LibraryModel(folium: folium, shrink: { $0 })
+            await model.reload()
+            model.select((0..<model.total).first { model.item(at: $0)?.hasVideo == false })
+            folium.simulateFileVanished(path: try #require(model.details?.files.first?.places.first).path)
+            await model.makeThumbnails()
+            #expect(try folium.nextThumbnail(visible: []) == nil)
+        }
+
+        // The same catalog later, with the file back where it was.
+        let again = try Folium.synthetic(catalogPath: place)
+        again.simulateSampleLibrary()
+        again.simulateArchive(volume: "field")
+        #expect(try again.nextThumbnail(visible: []) != nil)
+    }
+
     @Test func arrowKeysMoveAndStopAtTheEnds() async throws {
         let model = try await library()
         #expect(await model.moveSelection(by: 1) == 0)

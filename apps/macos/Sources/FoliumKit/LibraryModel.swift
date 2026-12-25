@@ -98,7 +98,8 @@ public final class LibraryModel {
     }
 
     private func startOver() async {
-        visible = 0..<0
+        // The grid goes back to its top.
+        visible = 0..<Self.pageSize
         select(nil)
         await reload()
     }
@@ -144,6 +145,8 @@ public final class LibraryModel {
             }
         }.value
         guard mine == generation else { return }
+        // Rows still on their way belong to the answer that this one replaces.
+        generation += 1
         isLoading = false
         switch result {
         case .success(let new):
@@ -156,6 +159,25 @@ public final class LibraryModel {
             findSelectionAgain()
         case .failure(let error):
             message = error.localizedDescription
+        }
+        // The screen may have moved while this was read.
+        await look(at: self.visible)
+    }
+
+    // MARK: Following the catalog
+
+    /// Shows changes and makes pictures until the task is cancelled. Making
+    /// pictures can take hours, and new photos should not have to wait for it.
+    public func follow(every pause: Duration = .seconds(1)) async {
+        async let pictures: Void = repeating(pause) { await $0.makeThumbnails() }
+        await repeating(pause) { await $0.refresh() }
+        await pictures
+    }
+
+    private func repeating(_ pause: Duration, _ step: @MainActor (LibraryModel) async -> Void) async {
+        while !Task.isCancelled {
+            await step(self)
+            try? await Task.sleep(for: pause)
         }
     }
 
