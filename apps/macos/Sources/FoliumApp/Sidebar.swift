@@ -27,7 +27,7 @@ struct Sidebar: View {
                 .padding(.top, 13)
                 .padding(.bottom, 16)
             }
-            if navigator.module == .catalog { DrivePanel(models: models) }
+            if navigator.module == .catalog { DrivePanel(models: models) } else { lightbox }
         }
         .frame(width: 215)
         .frame(maxHeight: .infinity)
@@ -37,6 +37,31 @@ struct Sidebar: View {
         .part("sidebar")
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Places")
+    }
+
+    private var lightbox: some View {
+        Button { Task { await navigator.show(.section(.lightbox)) } } label: {
+            HStack(spacing: 11) {
+                Image(systemName: "rectangle.inset.filled").font(.ui(14)).foregroundStyle(Palette.quiet)
+                    .accessibilityHidden(true)
+                Text("Lightbox").font(.ui(13, .medium))
+                Spacer()
+                if let count = library.tally?.lightbox, count > 0 {
+                    Text(count.formatted()).font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit()
+                }
+                Text("B").font(.ui(11)).foregroundStyle(Palette.quiet).frame(width: 19, height: 20)
+                    .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(.white.opacity(0.12)) }
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 21)
+            .frame(height: 49)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .background(Palette.drive)
+        .overlay(alignment: .top) { Palette.line.frame(height: 1).offset(y: -1) }
+        .padding(.top, 1)
+        .part("sidebar-lightbox-foot")
     }
 
     private var field: some View {
@@ -100,9 +125,7 @@ struct Sidebar: View {
         }
     }
 
-    // MARK: Catalog
-
-    @ViewBuilder private var catalogPlaces: some View {
+    private var pinned: some View {
         section("Pinned") {
             ForEach(Array(library.pins.filter { fits($0.name) }.enumerated()), id: \.element.id) { index, pin in
                 SidebarRow(title: pin.name, symbol: "bookmark.fill", isSelected: false) {
@@ -127,6 +150,12 @@ struct Sidebar: View {
                 .part("pin-view")
             }
         }
+    }
+
+    // MARK: Catalog
+
+    @ViewBuilder private var catalogPlaces: some View {
+        pinned
         section("Library") {
             ForEach(LibrarySection.listed.filter { fits($0.title) }) { section in
                 place(section.title, section.symbol, .section(section),
@@ -239,6 +268,7 @@ struct Sidebar: View {
     // MARK: Explore
 
     @ViewBuilder private var explorePlaces: some View {
+        pinned
         ForEach(ExplorePage.sections, id: \.title) { group in
             section(group.title) {
                 ForEach(group.pages.filter { fits($0.title) }) { page in

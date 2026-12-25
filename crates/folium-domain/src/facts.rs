@@ -637,7 +637,7 @@ mod tests {
     fn only_a_local_capture_time_is_a_capture_time() {
         assert_eq!(captured(MOV).as_deref(), Some("2026-12-20T09:30:00"));
         assert_eq!(facts(MOV).camera.as_deref(), Some("iPhone 17 Pro"));
-        assert_eq!(facts(MOV).duration, None, "the fixture has no movie header");
+        assert_eq!(facts(MOV).duration, Some((200, 1000)));
         // This one has a UTC header time only.
         assert_eq!(captured(ALL[5]), None);
         // A JPEG that was digitised and modified, but not captured.

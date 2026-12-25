@@ -6,6 +6,7 @@ public struct Facet: Identifiable, Sendable {
     public let title: String
     public let detail: String
     public let rule: SmartRule
+    /// How many photos it would leave.
     public internal(set) var photos: UInt32 = 0
     public internal(set) var cover: Data?
     public var id: String { title + detail }
@@ -60,10 +61,18 @@ extension ExplorePage {
 }
 
 extension AlbumsModel {
-    /// The ways in that a page offers. Those without a photo are left out.
-    public func facets(of page: ExplorePage) async -> [Facet] {
+    /// The ways in that a page offers, counted within what the other filters leave.
+    /// Those without a photo anywhere in the library are left out.
+    public func facets(of page: ExplorePage, in view: LibraryView) async -> [Facet] {
         let (folium, today) = (folium, today())
         return await Task.detached {
+            func photos(_ view: LibraryView) -> UInt32 {
+                ((try? folium.libraryDays(filter: view.filter)) ?? []).reduce(0) { $0 + $1.captures }
+            }
+            func cover(_ view: LibraryView) -> Data? {
+                let first = try? folium.libraryPageInOrder(filter: view.filter, order: .rating, skip: 0, limit: 1).first
+                return first.flatMap { try? folium.thumbnail(capture: $0.capture) }.flatMap { $0 }
+            }
             let choices = try? folium.ruleChoices()
             var months: [String] = []
             for day in (try? folium.libraryDays(filter: LibraryFilter())) ?? [] where !day.day.isEmpty {
@@ -72,12 +81,13 @@ extension AlbumsModel {
             }
             let nothing = RuleChoices(cameras: [], lenses: [], keywords: [], sources: [])
             return page.facets(choices ?? nothing, months: months, today: today).compactMap { facet in
-                var facet = facet
-                guard let count = try? folium.ruleCount(rule: facet.rule), count.photos > 0 else { return nil }
-                facet.photos = count.photos
-                let filter = LibraryFilter(rule: facet.rule)
-                let first = try? folium.libraryPageInOrder(filter: filter, order: .rating, skip: 0, limit: 1).first
-                facet.cover = first.flatMap { try? folium.thumbnail(capture: $0.capture) }.flatMap { $0 }
+                let finding = Finding(page: page, title: facet.title, rule: facet.rule)
+                var (facet, alone, narrowed) = (facet, LibraryView(), view)
+                alone.filters.choose(finding, on: page)
+                guard photos(alone) > 0 else { return nil }
+                narrowed.filters.choose(finding, on: page)
+                facet.photos = photos(narrowed)
+                facet.cover = cover(facet.photos > 0 ? narrowed : alone)
                 return facet
             }
         }.value

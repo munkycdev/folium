@@ -1,23 +1,34 @@
 import FoliumKit
 import SwiftUI
 
-/// Filters, photos, timeline, actions and inspector.
+/// The Catalog: the photos of a place, or a desk for importing or the archive.
 struct CatalogScreen: View {
     let models: Models
     @Binding var asking: Asking?
+
+    var body: some View {
+        switch models.navigator.desk {
+        case .importing: ImportScreen(model: models.importer)
+        case .archive: SourcesScreen(models: models)
+        case nil: PhotoDesk(models: models, asking: $asking) { EmptyView() }
+        }
+    }
+}
+
+/// Photos with everything around them: filters, timeline, actions and inspector.
+/// Explore puts its own page above the photos.
+struct PhotoDesk<Head: View>: View {
+    let models: Models
+    @Binding var asking: Asking?
+    @ViewBuilder let head: Head
 
     private var navigator: Navigator { models.navigator }
     private var library: LibraryModel { models.library }
 
     var body: some View {
-        switch navigator.desk {
-        case .importing: ImportScreen(model: models.importer).frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .archive: SourcesScreen(models: models)
-        case nil:
-            HStack(spacing: 0) {
-                main
-                if navigator.showsInspector && !navigator.isFocused { InspectorPanel(models: models, asking: $asking) }
-            }
+        HStack(spacing: 0) {
+            main
+            if navigator.showsInspector && !navigator.isFocused { InspectorPanel(models: models, asking: $asking) }
         }
     }
 
@@ -29,7 +40,7 @@ struct CatalogScreen: View {
                 if !library.view.filters.isEmpty || !library.search.isEmpty { FilterChips(models: models) }
             }
             HStack(alignment: .top, spacing: 0) {
-                PhotoGrid(models: models, asking: $asking)
+                PhotoGrid(models: models, asking: $asking) { head }
                 if navigator.hasTimeline { TimelineStrip(library: library) }
             }
             .padding(.top, navigator.showsFilters ? 10 : 12)
@@ -211,12 +222,33 @@ struct SortRow: View {
             .help(navigator.hasTimeline ? "Hide capture timeline" : "Show capture timeline")
             .accessibilityAddTraits(navigator.hasTimeline ? .isSelected : [])
             .part("timeline-toggle")
-            order
+            OrderMenu(library: library)
         }
         .frame(height: 26)
     }
 
-    private var order: some View {
+    /// The way to related photos, or back.
+    @ViewBuilder private var aside: some View {
+        if case .album(let id, let undecided) = library.scope {
+            if undecided {
+                Text("cannot be decided").foregroundStyle(Palette.quiet)
+                Button("Show Album") { Task { await navigator.show(.album(id)) } }.buttonStyle(.link)
+            } else if let undecided = models.albums.counts[id]?.undecided, undecided > 0 {
+                Button("\(undecided.formatted()) cannot be decided") {
+                    Task { await navigator.show(.album(id, undecided: true)) }
+                }
+                .buttonStyle(.link)
+                .help("The files of these photos do not say enough for the rule.")
+            }
+        }
+    }
+}
+
+/// The order of the photos.
+struct OrderMenu: View {
+    let library: LibraryModel
+
+    var body: some View {
         Menu {
             ForEach(LibraryOrder.all, id: \.self) { order in
                 Button(order.title) { Task { await library.sort(order) } }
@@ -240,47 +272,69 @@ struct SortRow: View {
         .accessibilityValue(library.view.order.title)
         .part("sort")
     }
+}
 
-    /// The way to related photos, or back.
-    @ViewBuilder private var aside: some View {
-        if case .album(let id, let undecided) = library.scope {
-            if undecided {
-                Text("cannot be decided").foregroundStyle(Palette.quiet)
-                Button("Show Album") { Task { await navigator.show(.album(id)) } }.buttonStyle(.link)
-            } else if let undecided = models.albums.counts[id]?.undecided, undecided > 0 {
-                Button("\(undecided.formatted()) cannot be decided") {
-                    Task { await navigator.show(.album(id, undecided: true)) }
+/// What stands above the photos in Explore.
+struct ResultsTitle: View {
+    let models: Models
+
+    var body: some View {
+        let library = models.library
+        HStack(spacing: 6) {
+            Text(library.view == LibraryView() ? "All photos" : "Matches")
+                .font(.ui(16, .medium))
+                .accessibilityAddTraits(.isHeader)
+            Text(library.total.formatted()).font(.ui(12.5)).foregroundStyle(Palette.quiet).monospacedDigit()
+            Spacer()
+            Button { models.navigator.showInCatalog() } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "square.grid.2x2").font(.ui(13))
+                    Text("View in Catalog").font(.ui(12.5, .medium))
                 }
-                .buttonStyle(.link)
-                .help("The files of these photos do not say enough for the rule.")
+                .foregroundStyle(Palette.calm)
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .contentShape(.rect)
             }
+            .buttonStyle(.plain)
+            .part("to-catalog")
+            OrderMenu(library: library)
         }
+        .frame(height: 29)
+        .part("results-title")
     }
 }
 
 // MARK: Photos
 
 /// The photos in a uniform grid, in rows that follow their shapes, or in a list.
-struct PhotoGrid: View {
+struct PhotoGrid<Head: View>: View {
     let models: Models
     @Binding var asking: Asking?
+    @ViewBuilder let head: Head
     @State private var position = ScrollPosition(idType: Int.self)
     @State private var width: CGFloat = 779
 
-    private static let gap: CGFloat = 10
-    private static let rowGap: CGFloat = 13
+    private var isExploring: Bool { navigator.module == .explore }
+    private var gap: CGFloat { isExploring && navigator.layout == .adaptive ? 4 : 10 }
+    private var rowGap: CGFloat { gap == 4 ? 4 : 13 }
 
     private var library: LibraryModel { models.library }
     private var navigator: Navigator { models.navigator }
 
     private var columns: Int {
-        navigator.layout == .list ? 1 : max(1, Int((width + Self.gap) / (navigator.tileWidth + Self.gap)))
+        navigator.layout == .list ? 1 : max(1, Int((width + gap) / (navigator.tileWidth + gap)))
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 9) {
-                SortRow(models: models, asking: $asking)
+                if isExploring {
+                    head.padding(.bottom, 10)
+                    ResultsTitle(models: models)
+                } else {
+                    SortRow(models: models, asking: $asking)
+                }
                 if library.waitingPairs > 0 && library.view == LibraryView() { PairBanner(model: library) }
                 if library.total == 0 { empty } else { photos }
             }
@@ -313,15 +367,15 @@ struct PhotoGrid: View {
     @ViewBuilder private var photos: some View {
         switch navigator.layout {
         case .uniform:
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.gap), count: columns),
-                      spacing: Self.rowGap) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: columns),
+                      spacing: rowGap) {
                 ForEach(0..<library.total, id: \.self) { index in
                     PhotoTile(models: models, index: index)
                 }
             }
             .scrollTargetLayout()
         case .adaptive:
-            LazyVStack(spacing: Self.gap) {
+            LazyVStack(spacing: gap) {
                 ForEach(Array(stride(from: 0, to: library.total, by: columns)), id: \.self) { row in
                     justified(row)
                 }
@@ -342,8 +396,8 @@ struct PhotoGrid: View {
         let indices = Array(row..<min(row + columns, library.total))
         let shapes = indices.map { index in library.item(at: index).flatMap { library.shapes[$0.capture] } ?? 1.5 }
         let sum = shapes.reduce(0, +) + 1.5 * Double(columns - indices.count)
-        let height = max(1, (width - Self.gap * CGFloat(columns - 1)) / sum)
-        return HStack(spacing: Self.gap) {
+        let height = max(1, (width - gap * CGFloat(columns - 1)) / sum)
+        return HStack(spacing: gap) {
             ForEach(Array(zip(indices, shapes)), id: \.0) { index, shape in
                 PhotoTile(models: models, index: index, size: CGSize(width: height * shape, height: height))
             }

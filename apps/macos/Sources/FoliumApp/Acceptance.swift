@@ -33,7 +33,7 @@ extension View {
     }
 }
 
-/// Carries out the steps of an acceptance check with real events and reports what
+/// Carries out the steps of an acceptance check with events posted to the app and reports what
 /// is on the screen. It never says whether that is right.
 @MainActor
 struct Acceptance {

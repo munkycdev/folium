@@ -188,6 +188,7 @@ extension GridFilters {
             let title = DateMark(period: period, index: 0, captures: 0, videos: 0).title()
             chips.append((title, { $0.period = nil }))
         }
+        for finding in findings { chips.append((finding.title, { $0.choose(nil, on: finding.page) })) }
         return chips
     }
 }

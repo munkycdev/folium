@@ -16,7 +16,7 @@ public enum Module: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-public enum GridLayout: String, CaseIterable, Identifiable, Sendable {
+public enum PhotoLayout: String, CaseIterable, Identifiable, Sendable {
     case adaptive, uniform, list
     public var id: Self { self }
 
@@ -59,11 +59,34 @@ public final class Navigator {
     /// The page of Explore.
     public private(set) var page = ExplorePage.home
     public private(set) var desk: Desk?
-    public var layout = GridLayout.uniform
+    /// What surrounds the photos. The Catalog and Explore each keep their own.
+    private struct Frame {
+        var layout = PhotoLayout.uniform
+        var showsFilters = true
+        var showsInspector = true
+    }
+
+    private var catalog = Frame()
+    private var explore = Frame(layout: .adaptive, showsFilters: false, showsInspector: false)
+    private var frame: Frame {
+        get { module == .explore ? explore : catalog }
+        set { if module == .explore { explore = newValue } else { catalog = newValue } }
+    }
+
+    public var layout: PhotoLayout {
+        get { frame.layout }
+        set { frame.layout = newValue }
+    }
+    public var showsFilters: Bool {
+        get { frame.showsFilters }
+        set { frame.showsFilters = newValue }
+    }
+    public var showsInspector: Bool {
+        get { frame.showsInspector }
+        set { frame.showsInspector = newValue }
+    }
     public var tab = InspectorTab.details
     public var showsSidebar = true
-    public var showsFilters = true
-    public var showsInspector = true
     public private(set) var showsTimeline = true
     /// Leaves only the photos on the screen.
     public private(set) var isFocused = false
@@ -104,6 +127,16 @@ public final class Navigator {
         self.module = module
         // The rows are as they were, and the screen has to find its place again.
         if module == .catalog { library.go(to: library.position) }
+    }
+
+    /// Whether photos are on the screen, with everything that can be done with them.
+    public var showsPhotos: Bool { module == .explore || module == .catalog && desk == nil }
+
+    /// Shows what Explore found in the Catalog.
+    public func showInCatalog() {
+        leave()
+        (module, desk) = (.catalog, nil)
+        library.go(to: library.position)
     }
 
     public func open(_ page: ExplorePage) {
@@ -191,7 +224,9 @@ public final class Navigator {
         }
     }
 
-    public var hasTimeline: Bool { desk == nil && showsTimeline && library.view.followsTime && !library.marks.isEmpty }
+    public var hasTimeline: Bool {
+        module == .catalog && desk == nil && showsTimeline && library.view.followsTime && !library.marks.isEmpty
+    }
 
     public func toggleFocus() { isFocused.toggle() }
 

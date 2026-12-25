@@ -1,195 +1,267 @@
 import FoliumKit
 import SwiftUI
 
-/// Ways into the library that do not start from a folder. Nothing here changes it.
+/// Ways into the library that do not start from a folder. A choice narrows the
+/// photos below, and choices from several pages add up. Nothing is saved without a click.
 struct ExploreScreen: View {
     let models: Models
+    @Binding var asking: Asking?
+
+    var body: some View {
+        PhotoDesk(models: models, asking: $asking) { ExploreHead(models: models) }
+    }
+}
+
+/// The page of Explore above the photos.
+private struct ExploreHead: View {
+    let models: Models
     @State private var facets: [Facet]?
+    @State private var featured = 0
 
     private var page: ExplorePage { models.navigator.page }
     private var albums: AlbumsModel { models.albums }
+    private var library: LibraryModel { models.library }
+    private var chosen: Finding? { library.view.filters.finding(on: page) }
 
     /// Asked again when any of this changes.
     private struct Question: Equatable {
         let page: ExplorePage
+        let view: LibraryView
         let revision: UInt64?
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 22) {
-                if let missing = page.missing {
-                    ContentUnavailableView("\(page.title) is not ready", systemImage: page.symbol,
-                                           description: Text(missing))
-                        .frame(maxWidth: .infinity, minHeight: 480)
-                } else if page == .home {
-                    home
-                } else {
-                    tiles
-                }
+        Group {
+            if let missing = page.missing {
+                note("\(page.title) is not ready", missing)
+            } else if page == .home {
+                home
+            } else {
+                tiles
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 12)
-            .padding(.bottom, 24)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Palette.canvas)
-        .part("explore-page")
-        .task(id: Question(page: page, revision: albums.revision)) {
+        .task(id: Question(page: page, view: library.view, revision: albums.revision)) {
             if page == .home {
                 await albums.explore()
-            } else {
-                facets = await albums.facets(of: page)
+            } else if page.missing == nil {
+                facets = await albums.facets(of: page, in: library.view)
             }
         }
         .onChange(of: page) { facets = nil }
+    }
+
+    private func choose(_ title: String, _ rule: SmartRule) {
+        let finding = chosen?.title == title ? nil : Finding(page: page, title: title, rule: rule)
+        Task { await library.narrow { $0.filters.choose(finding, on: page) } }
     }
 
     // MARK: Suggestions
 
     @ViewBuilder private var home: some View {
         if let discoveries = albums.discoveries {
-            if let first = discoveries.first {
-                Feature(discovery: first, models: models)
-                Text("Suggested albums").font(.ui(17, .semibold)).accessibilityAddTraits(.isHeader)
-                LazyVGrid(columns: Self.columns, spacing: 20) {
-                    ForEach(discoveries.dropFirst(), id: \.key) { DiscoveryCard(discovery: $0, models: models) }
-                }
+            if discoveries.isEmpty {
+                note("Nothing to suggest today", "More photos make more suggestions.")
             } else {
-                nothing("Nothing to suggest today", "More photos make more suggestions.")
+                VStack(alignment: .leading, spacing: 0) {
+                    feature(discoveries[featured % discoveries.count], of: discoveries.count)
+                    HStack {
+                        Text("Suggested albums").font(.ui(17, .medium)).accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        Button { models.navigator.open(ExplorePage.subjects) } label: {
+                            HStack(spacing: 9) {
+                                Text("All subjects").font(.ui(12.5, .medium))
+                                Image(systemName: "chevron.right").font(.ui(10))
+                            }
+                            .foregroundStyle(Palette.calm)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .frame(height: 33)
+                    .padding(.top, 17)
+                    .padding(.bottom, 10)
+                    grid {
+                        ForEach(Array(discoveries.enumerated()), id: \.element.key) { index, discovery in
+                            card(discovery, index)
+                        }
+                    }
+                }
             }
         } else {
-            looking
+            looking(height: 500)
         }
     }
 
-    private static let columns = [GridItem(.adaptive(minimum: 260, maximum: 420), spacing: 13)]
+    private func card(_ discovery: DiscoveryInfo, _ index: Int) -> some View {
+        FacetCard(title: discovery.title, detail: discovery.reason, count: discovery.photos,
+                  cover: albums.covers[discovery.key]?.first, isChosen: chosen?.title == discovery.title) {
+            choose(discovery.title, discovery.rule)
+        }
+        .part("facet-\(index)")
+        .overlay(alignment: .topTrailing) { more(discovery).padding(8) }
+        .help(RuleText.text(discovery.rule, albums.choices))
+    }
+
+    /// What else can be done with a suggestion.
+    private func more(_ discovery: DiscoveryInfo) -> some View {
+        Menu {
+            Button("Save as Smart Album") {
+                Task { if let id = await albums.save(discovery) { await models.navigator.show(.album(id)) } }
+            }
+            Button("Change the Rule…") { albums.startEditing(discovery) }
+            Divider()
+            Button("Dismiss") { Task { await albums.dismiss(discovery) } }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.ui(13, .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 28, height: 24)
+                .background(Color(0x121815).opacity(0.72), in: .rect(cornerRadius: 5))
+                .contentShape(.rect)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("More for \(discovery.title)")
+    }
+
+    private func feature(_ discovery: DiscoveryInfo, of count: Int) -> some View {
+        Button { choose(discovery.title, discovery.rule) } label: {
+            Picture(data: albums.covers[discovery.key]?.first)
+                .frame(height: 267)
+                .overlay {
+                    LinearGradient(colors: [.black.opacity(0.1), .black.opacity(0.65)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+                .overlay(alignment: .bottomLeading) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        HStack(spacing: 12) {
+                            Image(systemName: "sparkles").font(.ui(13))
+                            Text("SUGGESTED").font(.ui(10.5, .bold)).kerning(1.35)
+                        }
+                        Text(discovery.title).font(.display(46)).kerning(-1.1).lineLimit(1).minimumScaleFactor(0.5)
+                        HStack(spacing: 14) {
+                            Text(discovery.reason).font(.ui(13))
+                            Image(systemName: "chevron.right").font(.ui(11))
+                        }
+                    }
+                    .foregroundStyle(Color(0xFFF4E4))
+                    .padding(28)
+                    .padding(.trailing, 90)
+                }
+                .clipShape(.rect(cornerRadius: 10))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(discovery.title). \(discovery.reason)")
+        .part("feature")
+        .overlay(alignment: .bottomTrailing) {
+            if count > 1 {
+                HStack(spacing: 6) {
+                    turn("Previous suggestion", "chevron.left", count - 1)
+                    turn("Next suggestion", "chevron.right", 1)
+                }
+                .padding(22)
+            }
+        }
+    }
+
+    private func turn(_ name: String, _ symbol: String, _ step: Int) -> some View {
+        Button { featured += step } label: {
+            Image(systemName: symbol)
+                .font(.ui(13))
+                .foregroundStyle(.white)
+                .frame(width: 32, height: 32)
+                .background(.black.opacity(0.3), in: .circle)
+                .overlay { Circle().strokeBorder(.white.opacity(0.35)) }
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+    }
 
     // MARK: Ways in
 
     @ViewBuilder private var tiles: some View {
         if let facets {
             if facets.isEmpty {
-                nothing("Nothing here yet", page == .subjects
-                    ? "Subjects are your keywords. Add one with Tag in the Catalog."
-                    : "No photo in the library says enough for this page.")
-            }
-            LazyVGrid(columns: Self.columns, spacing: 20) {
-                ForEach(facets) { facet in
-                    Button { Task { await models.navigator.show(.rule(facet.rule, facet.title)) } } label: {
-                        CoverTile(cover: facet.cover, title: facet.title, detail: facet.detail, count: facet.photos)
+                note("Nothing here yet", page == .subjects
+                    ? "Subjects are your keywords. Add one with Tag."
+                    : "No photo says enough for this page.")
+            } else {
+                grid {
+                    ForEach(Array(facets.enumerated()), id: \.element.id) { index, facet in
+                        FacetCard(title: facet.title, detail: facet.detail, count: facet.photos, cover: facet.cover,
+                                  isChosen: chosen?.title == facet.title) { choose(facet.title, facet.rule) }
+                            .part("facet-\(index)")
                     }
-                    .buttonStyle(.plain)
                 }
             }
         } else {
-            looking
+            looking(height: 200)
         }
     }
 
-    private var looking: some View {
-        ProgressView().controlSize(.small).accessibilityLabel("Looking").frame(maxWidth: .infinity, minHeight: 300)
+    private func grid(@ViewBuilder _ content: () -> some View) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 13), count: 3), alignment: .leading,
+                  spacing: 16, content: content)
     }
 
-    private func nothing(_ title: String, _ detail: String) -> some View {
-        ContentUnavailableView(title, systemImage: page.symbol, description: Text(detail))
-            .frame(maxWidth: .infinity, minHeight: 480)
+    private func looking(height: CGFloat) -> some View {
+        ProgressView().controlSize(.small).accessibilityLabel("Looking").frame(maxWidth: .infinity, minHeight: height)
+    }
+
+    private func note(_ title: String, _ detail: String) -> some View {
+        VStack(spacing: 7) {
+            Text(title).font(.display(26)).foregroundStyle(Palette.soft).accessibilityAddTraits(.isHeader)
+            Text(detail).font(.ui(12.5)).foregroundStyle(Palette.quiet)
+        }
+        .frame(maxWidth: .infinity, minHeight: 83)
+        .background(Color(0x262C28), in: .rect(cornerRadius: 8))
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.055)) }
+        .part("explore-note")
     }
 }
 
 /// A wide picture with a name and a number below it.
-struct CoverTile: View {
-    let cover: Data?
+struct FacetCard: View {
     let title: String
     let detail: String
     let count: UInt32
+    let cover: Data?
+    let isChosen: Bool
+    let action: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Picture(data: cover).frame(height: 151).clipShape(.rect(cornerRadius: 8)).padding(.bottom, 6)
-            HStack {
-                Text(title).font(.ui(14, .medium)).lineLimit(1)
-                Spacer()
-                Text(count.formatted()).font(.ui(12.5)).foregroundStyle(Palette.quiet).monospacedDigit()
-            }
-            .padding(.horizontal, 4)
-            if !detail.isEmpty {
-                Text(detail).font(.ui(12)).foregroundStyle(Palette.quiet).padding(.horizontal, 4)
-            }
-        }
-        .contentShape(.rect)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(counted(Int(count), "photo"))
-        .accessibilityAddTraits(.isButton)
-    }
-}
-
-/// The first suggestion, across the page.
-private struct Feature: View {
-    let discovery: DiscoveryInfo
-    let models: Models
-
-    var body: some View {
-        Picture(data: models.albums.covers[discovery.key]?.first)
-            .frame(height: 267)
-            .overlay { LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom) }
-            .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 9) {
-                    Label("SUGGESTED", systemImage: "sparkles").font(.ui(11, .bold)).kerning(1.2)
-                    Text(discovery.title).font(.display(44)).lineLimit(1).minimumScaleFactor(0.5)
-                        .accessibilityAddTraits(.isHeader)
-                    HStack(spacing: 14) {
-                        Text(discovery.reason).font(.ui(13))
-                        Spacer()
-                        SuggestionButtons(discovery: discovery, models: models)
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 0) {
+                Picture(data: cover)
+                    .frame(height: 151)
+                    .clipShape(.rect(cornerRadius: 8))
+                    .overlay {
+                        if isChosen { RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.copper, lineWidth: 2) }
                     }
+                HStack {
+                    Text(title).font(.ui(14, .medium)).lineLimit(1)
+                        .foregroundStyle(isChosen ? Color(0xEFA66B) : Palette.ivory)
+                    Spacer()
+                    Text(count.formatted()).font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit()
                 }
-                .foregroundStyle(.white)
-                .padding(28)
-            }
-            .clipShape(.rect(cornerRadius: 10))
-    }
-}
-
-struct DiscoveryCard: View {
-    let discovery: DiscoveryInfo
-    let models: Models
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button { Task { await models.navigator.show(.rule(discovery.rule, discovery.title)) } } label: {
-                CoverTile(cover: models.albums.covers[discovery.key]?.first, title: discovery.title,
-                          detail: discovery.reason, count: discovery.photos)
-            }
-            .buttonStyle(.plain)
-            .help(RuleText.text(discovery.rule, models.albums.choices))
-            SuggestionButtons(discovery: discovery, models: models).padding(.horizontal, 4)
-        }
-    }
-}
-
-/// What can be done with a suggestion. Nothing is saved without a click.
-private struct SuggestionButtons: View {
-    let discovery: DiscoveryInfo
-    let models: Models
-
-    var body: some View {
-        HStack(spacing: 14) {
-            Button("Show photos") { Task { await models.navigator.show(.rule(discovery.rule, discovery.title)) } }
-            Button("Save as Smart Album") {
-                Task {
-                    if let id = await models.albums.save(discovery) { await models.navigator.show(.album(id)) }
+                .frame(height: 20)
+                .padding(.top, 9)
+                if !detail.isEmpty {
+                    Text(detail).font(.ui(12)).foregroundStyle(Palette.quiet).lineLimit(1).frame(height: 20)
                 }
             }
-            Button("Change the rule…") { models.albums.startEditing(discovery) }
-            Button("Dismiss") { Task { await models.albums.dismiss(discovery) } }
-                .help("It stays away unless many more photos fit it.")
+            .padding(.horizontal, 0)
+            .opacity(count == 0 ? 0.42 : 1)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .font(.ui(12))
-        .foregroundStyle(Palette.soft)
-        .lineLimit(1)
+        .accessibilityLabel(title)
+        .accessibilityValue(counted(Int(count), "photo"))
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
 

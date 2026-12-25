@@ -76,6 +76,17 @@ public enum ArchiveFilter: String, CaseIterable, Identifiable, Codable, Sendable
     public var id: Self { self }
 }
 
+/// What was chosen on a page of Explore. Each page adds at most one.
+public struct Finding: Hashable, Codable, Sendable {
+    public let page: ExplorePage
+    public let title: String
+    public let rule: SmartRule
+
+    public init(page: ExplorePage, title: String, rule: SmartRule) {
+        (self.page, self.title, self.rule) = (page, title, rule)
+    }
+}
+
 /// The filters above the grid. They narrow whatever place is shown.
 public struct GridFilters: Hashable, Codable, Sendable {
     public var format: PhotoFormat?
@@ -85,8 +96,17 @@ public struct GridFilters: Hashable, Codable, Sendable {
     public var archive: ArchiveFilter?
     /// `2025-10-08`, `2025-10` or `2025`.
     public var period: String?
+    public private(set) var findings: [Finding] = []
 
     public init() {}
+
+    public func finding(on page: ExplorePage) -> Finding? { findings.first { $0.page == page } }
+
+    /// Takes the place of what was chosen on the same page.
+    public mutating func choose(_ finding: Finding?, on page: ExplorePage) {
+        findings.removeAll { $0.page == page }
+        if let finding { findings.append(finding) }
+    }
 
     public var isEmpty: Bool { self == GridFilters() }
 
@@ -102,6 +122,7 @@ public struct GridFilters: Hashable, Codable, Sendable {
         case nil: break
         }
         if let period { rules.append(SmartRule.taken(in: period)) }
+        rules += findings.map(\.rule)
         return rules
     }
 }

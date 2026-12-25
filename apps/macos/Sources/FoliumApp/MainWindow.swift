@@ -7,7 +7,7 @@ struct Models {
     let importer: ImportModel
     let sources: SourcesModel
     let albums: AlbumsModel
-    var library: LibraryModel { navigator.library }
+    @MainActor var library: LibraryModel { navigator.library }
 
     /// What the header calls the present place.
     @MainActor var title: String { navigator.title { albums.album($0)?.name } }
@@ -82,7 +82,7 @@ struct MainWindow: View {
     @ViewBuilder private var module: some View {
         switch navigator.module {
         case .catalog: CatalogScreen(models: models, asking: $asking)
-        case .explore: ExploreScreen(models: models)
+        case .explore: ExploreScreen(models: models, asking: $asking)
         case .edit: EditScreen(models: models)
         case .shared: SharedScreen(models: models)
         }
@@ -170,7 +170,6 @@ struct HeaderBar: View {
 
     private var navigator: Navigator { models.navigator }
     private var library: LibraryModel { models.library }
-    private var isInCatalog: Bool { navigator.module == .catalog && navigator.desk == nil }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -183,7 +182,7 @@ struct HeaderBar: View {
                 .accessibilityAddTraits(.isHeader)
                 .part("title")
                 .padding(.leading, 12)
-            if isInCatalog {
+            if navigator.showsPhotos {
                 Text(counted(library.total, "item"))
                     .font(.ui(12))
                     .foregroundStyle(Palette.quiet)
@@ -194,7 +193,7 @@ struct HeaderBar: View {
             }
             Spacer(minLength: 12)
             search
-            if isInCatalog { tools.padding(.leading, 12) }
+            if navigator.showsPhotos { tools.padding(.leading, 12) }
             share.padding(.leading, 12).padding(.trailing, 16)
         }
         .frame(height: Self.height)
@@ -274,7 +273,7 @@ struct HeaderBar: View {
         @Bindable var navigator = navigator
         return HStack(spacing: 5) {
             HStack(spacing: 0) {
-                ForEach(GridLayout.allCases) { layout in
+                ForEach(PhotoLayout.allCases) { layout in
                     IconButton(name: layout.title, symbol: layout.symbol, isOn: navigator.layout == layout,
                                width: 34, height: 28, size: 13) { navigator.layout = layout }
                         .part("layout-\(layout.rawValue)")
@@ -348,7 +347,7 @@ private struct HeaderLabelStyle: LabelStyle {
     }
 }
 
-extension GridLayout {
+extension PhotoLayout {
     var symbol: String {
         switch self {
         case .adaptive: "rectangle.3.group"
@@ -483,7 +482,7 @@ private struct Keys: ViewModifier {
             return true
         }
         if key == "\u{1B}" { return navigator.escape() }
-        guard navigator.module == .catalog, navigator.desk == nil else { return false }
+        guard navigator.showsPhotos else { return false }
         if flags == .shift, key == "f" {
             navigator.toggleFocus()
             return true

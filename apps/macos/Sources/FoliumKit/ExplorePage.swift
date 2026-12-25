@@ -1,5 +1,5 @@
 /// The pages of Explore, in the order of its sidebar.
-public enum ExplorePage: String, CaseIterable, Identifiable, Sendable {
+public enum ExplorePage: String, CaseIterable, Identifiable, Codable, Sendable {
     case home, anniversary, recent
     case places, timeline, people, trips, subjects
     case gear, seasons, hours, colours
