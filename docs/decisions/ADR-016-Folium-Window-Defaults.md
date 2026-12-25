@@ -1,0 +1,34 @@
+# ADR 016 · Window, marks and filter defaults
+
+**25 December 2026** · Chosen while matching the mockup, under ADR 011
+**Status** · Working defaults. Dave has not reviewed them. None blocks further work.
+
+The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy.
+
+## Marks
+
+- **Stars, flags, keywords, the Lightbox and pinned views live in the catalog.** No file and no sidecar is written for them.
+- **A mark belongs to the photo, not to one of its files.** When a RAW and a JPEG are joined, the photo shows the highest rating and any flag that either had. Separating them gives each its own marks back.
+- **Unrated means zero stars.** There is no separate "rejected" mark yet.
+- **Pressing the same star again takes the rating off** when one photo is selected. With several selected, every photo gets that rating.
+- **Every mark can be undone once.** Only the last change is kept for that.
+- **A pinned view that is taken away stays in the catalog**, like an album that is put away.
+
+## Finding
+
+- **Search looks at names, folders and keywords.** Places are not known yet.
+- **Filters stay when you change module and go when you choose another place.** They are part of what a pinned view remembers.
+- **Each page of Explore adds one choice.** Choices from different pages add up, and the photos below narrow at once. A page counts its cards within the choices of the other pages. A card without a match stays and turns pale.
+- **The Catalog and Explore each keep their own** layout, filter bar and inspector.
+
+## Different from the mockup
+
+| Mockup | Folium |
+| --- | --- |
+| Colour swatches among the filters | Left out. There are no colour labels, and a control that does nothing would mislead |
+| A map in the inspector and in Explore | A note that positions are not read yet |
+| Edit and Shared work | Each page says that it is not built |
+| The browser's own font | San Francisco, as PRODUCT.md asks for system typography. Widths of text differ by a few points |
+| No Import or Archive status page | They open in the place of the photos, from the sidebar |
+
+The [checks](../acceptance/README.md) hold the window to everything else.
