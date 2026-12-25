@@ -198,9 +198,9 @@ public struct LibraryView: Hashable, Codable, Sendable {
         return rules.count == 1 ? rules[0] : .allOf(rules: rules)
     }
 
-    var pinned: String? { (try? JSONEncoder().encode(self)).map { String(decoding: $0, as: UTF8.self) } }
+    public var pinned: String? { (try? JSONEncoder().encode(self)).map { String(decoding: $0, as: UTF8.self) } }
 
-    init?(pinned: String) {
+    public init?(pinned: String) {
         guard let view = try? JSONDecoder().decode(Self.self, from: Data(pinned.utf8)) else { return nil }
         self = view
     }

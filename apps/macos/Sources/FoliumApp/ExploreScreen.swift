@@ -81,7 +81,7 @@ private struct ExploreHead: View {
                     .padding(.top, 17)
                     .padding(.bottom, 10)
                     grid {
-                        ForEach(Array(discoveries.enumerated()), id: \.element.key) { index, discovery in
+                        ForEach(Array(discoveries.prefix(3).enumerated()), id: \.element.key) { index, discovery in
                             card(discovery, index)
                         }
                     }
@@ -93,13 +93,14 @@ private struct ExploreHead: View {
     }
 
     private func card(_ discovery: DiscoveryInfo, _ index: Int) -> some View {
-        FacetCard(title: discovery.title, detail: discovery.reason, count: discovery.photos,
+        FacetCard(title: discovery.title, detail: "", count: discovery.photos,
                   cover: albums.covers[discovery.key]?.first, isChosen: chosen?.title == discovery.title) {
             choose(discovery.title, discovery.rule)
         }
         .part("facet-\(index)")
         .overlay(alignment: .topTrailing) { more(discovery).padding(8) }
-        .help(RuleText.text(discovery.rule, albums.choices))
+        .help(discovery.reason + "\n" + RuleText.text(discovery.rule, albums.choices))
+        .accessibilityHint(discovery.reason)
     }
 
     /// What else can be done with a suggestion.

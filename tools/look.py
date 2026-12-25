@@ -118,6 +118,8 @@ def surprises(expected, state, start):
                 good = False
             elif how == "at-least":
                 good = found >= value
+            elif how == "fewer-by-at-least":
+                good = found <= base - value
             else:
                 good = found - base == {"more-by": value, "less-by": -value}[how]
         else:

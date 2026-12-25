@@ -292,4 +292,55 @@ struct CatalogTests {
         await navigator.toggleTimeline()
         #expect(navigator.hasTimeline && model.view.order == .newest)
     }
+
+    // MARK: Explore
+
+    @Test func choicesFromTwoPagesOfExploreAddUp() async throws {
+        let model = try await library()
+        let albums = AlbumsModel(folium: model.folium)
+        let cameras = await albums.facets(of: .gear, in: model.view)
+        #expect(cameras.allSatisfy { $0.photos > 0 })
+        let camera = try #require(cameras.first)
+        await model.narrow {
+            $0.filters.choose(Finding(page: .gear, title: camera.title, rule: camera.rule), on: .gear)
+        }
+        #expect(model.total == Int(camera.photos), "the card says how many photos it leaves")
+
+        let months = await albums.facets(of: .timeline, in: model.view)
+        #expect(months.reduce(0) { $0 + Int($1.photos) } <= model.total)
+        let others = await albums.facets(of: .timeline, in: LibraryView())
+        #expect(months.map(\.title) == others.map(\.title), "a month without a match stays, with a zero")
+        let month = try #require(months.first { $0.photos > 0 })
+        await model.narrow {
+            $0.filters.choose(Finding(page: .timeline, title: month.title, rule: month.rule), on: .timeline)
+        }
+        #expect(model.total == Int(month.photos))
+        #expect(model.view.filters.chips.map(\.name) == [camera.title, month.title])
+        #expect(LibraryView(pinned: try #require(model.view.pinned)) == model.view)
+
+        let again = await albums.facets(of: .gear, in: model.view)
+        #expect(again.map(\.title) == cameras.map(\.title), "a page does not narrow itself")
+        for chip in model.view.filters.chips { await model.narrow { chip.off(&$0.filters) } }
+        #expect(model.view == LibraryView())
+    }
+
+    @Test func pagesThatCannotWorkYetSayWhy() async throws {
+        let model = try await library()
+        let albums = AlbumsModel(folium: model.folium)
+        for page in ExplorePage.allCases where page.missing != nil {
+            #expect(await albums.facets(of: page, in: LibraryView()).isEmpty)
+        }
+    }
+
+    @Test func exploreAndTheCatalogKeepTheirOwnSurroundings() async throws {
+        let navigator = Navigator(library: try await library())
+        navigator.showsInspector = false
+        navigator.open(Module.explore)
+        #expect(navigator.layout == .adaptive && !navigator.showsFilters && !navigator.hasTimeline)
+        navigator.showsInspector = true
+        navigator.showInCatalog()
+        #expect(navigator.layout == .uniform && !navigator.showsInspector && navigator.hasTimeline)
+        await navigator.goBack()
+        #expect(navigator.module == .explore && navigator.showsInspector)
+    }
 }

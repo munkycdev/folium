@@ -43,6 +43,7 @@ struct RuleEditor: View {
         }
         .padding(24)
         .frame(width: 640)
+        .part("rule-editor")
         .background(Palette.inspector)
         .foregroundStyle(Palette.ivory)
         .font(.ui(13))

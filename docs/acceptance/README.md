@@ -10,7 +10,8 @@ check. Without a run the result is `UI NOT VERIFIED`, never a pass.
 | Screen | Checks |
 | --- | --- |
 | Catalog | `catalog.json`: 64 positions, 17 colours, 29 behaviours |
-| Explore, Import, Archive status, albums, rule editor | None yet |
+| Explore | `explore.json`: 56 positions, 11 colours, 9 behaviours |
+| Import, Archive status, albums, rule editor | None yet |
 | Edit, Shared | Not built. Each page says so |
 
 ## PRODUCT.md, line by line
@@ -67,10 +68,12 @@ that it does not exist.
 
 | PRODUCT.md asks for | State |
 | --- | --- |
-| Suggestions that wait for a decision | Built |
-| Time, seasons, time of day, cameras, lenses, keywords | Built |
-| Places and the map, people and pets, trips, colours | Missing. Each page says why |
-| Combining filters, and saving them as a rule | Built |
+| Suggestions that wait for a decision | Checked: `suggestion` |
+| Time, seasons, time of day, cameras, lenses, keywords | Checked in part: `combine` uses two of them |
+| Places and the map, people and pets, trips, colours | Missing. Each page says why: `honest` |
+| A way to items without a position | Missing, with the map |
+| Combining filters, and saving them as a rule | Checked: `combine`, `smart-album` |
+| Keeping what was chosen on the way to the Catalog | Checked: `to-catalog` |
 
 ### Other parts
 

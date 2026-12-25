@@ -182,6 +182,7 @@ struct Acceptance {
             "layout": navigator.layout.rawValue,
             "order": "\(library.view.order)",
             "total": library.total,
+            "chosen": library.view.filters.chips.count,
             "selected": library.selected.count,
             "first-position": library.position,
             "named-buttons": buttons.named,
