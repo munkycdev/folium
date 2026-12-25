@@ -7,7 +7,7 @@ extension SourceReport {
     public func status(now: Date = .now) -> String {
         if !connected { return "Not followed any more" }
         if let failure { return "Cannot be used now: \(failure)" }
-        if listing { return "Not listed to the end yet" }
+        if listing { return "Still being listed" }
         guard let checkedAt else { return "Not checked yet" }
         let checked = Date(timeIntervalSince1970: TimeInterval(checkedAt))
         if now.timeIntervalSince(checked) < 60 { return "Checked just now" }
@@ -22,6 +22,7 @@ extension SourceReport {
     /// What the numbers above cannot show.
     public var limits: [String] {
         var limits: [String] = []
+        if listing { limits.append("Its list has not been read to the end. There may be more files.") }
         if waiting > 0 { limits.append("\(counted(Int(waiting), "file")) waiting to be copied.") }
         if gone > 0 {
             limits.append("\(counted(Int(gone), "file")) no longer there. The archive and the catalog keep what they have.")

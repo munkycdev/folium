@@ -27,6 +27,7 @@ struct SourcesModelTests {
         let drive = try source("OneDrive", in: model)
         #expect(drive.status() == "Cannot be used now: the connection was lost")
         #expect(drive.checkedAt == nil && drive.waiting == 8 && drive.verified == 0)
+        #expect(drive.limits.first == "Its list has not been read to the end. There may be more files.")
     }
 
     @Test func gapsCloseWhenTheMissingFilesArrive() async throws {
