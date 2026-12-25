@@ -68,6 +68,7 @@ struct SourcesScreen: View {
                         Task { await models.navigator.show(.section(.notArchived)) }
                     }
                     .buttonStyle(.folium)
+                    .part("show-missing")
                 }
                 .padding(.top, 4)
             }

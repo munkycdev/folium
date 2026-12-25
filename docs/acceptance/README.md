@@ -11,7 +11,8 @@ check. Without a run the result is `UI NOT VERIFIED`, never a pass.
 | --- | --- |
 | Catalog | `catalog.json`: 64 positions, 17 colours, 29 behaviours |
 | Explore | `explore.json`: 56 positions, 11 colours, 9 behaviours |
-| Import, Archive status, albums, rule editor | None yet |
+| Import | `import.json`: 5 positions, 2 colours, 8 behaviours. The mockup has no such page |
+| Archive status, albums, rule editor | None yet, apart from the way to each |
 | Edit, Shared | Not built. Each page says so |
 
 ## PRODUCT.md, line by line
@@ -79,7 +80,8 @@ that it does not exist.
 
 | PRODUCT.md asks for | State |
 | --- | --- |
-| A card always asks, and nothing is read before the answer | Checked: engine contract. The window's part is built |
+| A card always asks, and nothing is read before the answer | Checked: engine contract, `not-now`, `escape`, `return`, `elsewhere` |
+| Importing everything, or chosen items | Checked: `import-new`. `picker` only opens and closes |
 | Archive coverage apart from source coverage | Built |
 | Start a catalog, or restore one | Missing in the window |
 | Edit: RAW, masks, versions, exports | Missing |

@@ -30,7 +30,7 @@ struct FoliumApp: App {
                 .task {
                     if Acceptance.requested != nil || Snapshot.isRequested { Snapshot.fix() }
                     await (Showcase.requested ?? .library).play(on: models)
-                    if let steps = Acceptance.requested { await Acceptance.play(steps, on: models.navigator) }
+                    if let steps = Acceptance.requested { await Acceptance.play(steps, on: models) }
                     if Snapshot.isRequested { await Snapshot.printAndQuit() }
                 }
         }

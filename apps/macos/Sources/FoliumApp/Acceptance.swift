@@ -37,7 +37,7 @@ extension View {
 /// is on the screen. It never says whether that is right.
 @MainActor
 struct Acceptance {
-    let navigator: Navigator
+    let models: Models
     let window: NSWindow
 
     static var requested: [[Any]]? {
@@ -47,14 +47,14 @@ struct Acceptance {
     }
 
     /// Plays the steps in the main window, and quits.
-    static func play(_ steps: [[Any]], on navigator: Navigator) async {
+    static func play(_ steps: [[Any]], on models: Models) async {
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else {
             print("FOLIUM-PROBLEM there is no window")
             exit(1)
         }
         window.acceptsMouseMovedEvents = true
         window.makeKeyAndOrderFront(nil)
-        await Acceptance(navigator: navigator, window: window).play(steps)
+        await Acceptance(models: models, window: window).play(steps)
         exit(0)
     }
 
@@ -83,7 +83,7 @@ struct Acceptance {
 
     /// Waits until the library has answered and the window has been drawn.
     private func settle() async {
-        repeat { try? await Task.sleep(for: .milliseconds(300)) } while navigator.library.isLoading
+        repeat { try? await Task.sleep(for: .milliseconds(300)) } while models.library.isLoading || models.importer.isWorking
     }
 
     // MARK: Events
@@ -165,7 +165,7 @@ struct Acceptance {
     // MARK: Report
 
     private func report() {
-        let library = navigator.library
+        let (navigator, library, importer) = (models.navigator, models.library, models.importer)
         let tally = library.tally
         let height = window.contentView?.bounds.height ?? 0
         let width = window.contentView?.bounds.width ?? 0
@@ -180,6 +180,9 @@ struct Acceptance {
             "module": navigator.module.rawValue,
             "title": navigator.title { _ in nil },
             "layout": navigator.layout.rawValue,
+            "import": String("\(importer.phase)".prefix { $0 != "(" }),
+            "imported": Int(importer.lastImport?.verified ?? 0),
+            "albums": models.albums.albums.count,
             "order": "\(library.view.order)",
             "total": library.total,
             "chosen": library.view.filters.chips.count,

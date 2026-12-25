@@ -69,11 +69,11 @@ struct ImportScreen: View {
                 Button("Resume Import") { model.resumeImport() }.buttonStyle(.foliumPrimary)
                 Button("Import New") { model.importNew() }
             } else {
-                Button("Import New") { model.importNew() }.buttonStyle(.foliumPrimary)
+                Button("Import New") { model.importNew() }.buttonStyle(.foliumPrimary).part("import-new")
             }
-            Button("Choose Items…") { model.chooseItems() }
+            Button("Choose Items…") { model.chooseItems() }.part("choose-items")
             if model.phase == .asking {
-                Button("Not Now") { model.leaveAlone() }.keyboardShortcut(.cancelAction)
+                Button("Not Now") { model.leaveAlone() }.keyboardShortcut(.cancelAction).part("not-now")
             }
         }
     }
@@ -144,6 +144,7 @@ struct ItemPicker: View {
         .buttonStyle(.folium)
         .padding(24)
         .frame(width: 560, height: 480)
+        .part("picker")
         .background(Palette.inspector)
         .foregroundStyle(Palette.ivory)
         .font(.ui(13))
