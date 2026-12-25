@@ -36,6 +36,8 @@ public final class AlbumsModel {
     public private(set) var discoveries: [DiscoveryInfo]?
     /// The first few pictures of each suggestion.
     public private(set) var covers: [String: [Data]] = [:]
+    /// The photo of the first cover, for showing it large.
+    public private(set) var firstCovers: [String: Int64] = [:]
     public private(set) var choices = RuleChoices(cameras: [], lenses: [], keywords: [], sources: [])
     public private(set) var undo: Undo?
     public private(set) var message: String?
@@ -109,6 +111,7 @@ public final class AlbumsModel {
             Result {
                 let found = try folium.discoveries(today: day)
                 var covers: [String: [Data]] = [:]
+                var firsts: [String: Int64] = [:]
                 for discovery in found {
                     let filter = LibraryFilter(rule: discovery.rule)
                     guard let first = try folium.libraryDays(filter: filter).first else { continue }
@@ -116,16 +119,18 @@ public final class AlbumsModel {
                     // Spread over the photos, so that a series does not fill the cover.
                     let step = max(1, photos.count / 4)
                     let some = stride(from: 0, to: photos.count, by: step).prefix(4)
+                    firsts[discovery.key] = photos.first?.capture
                     covers[discovery.key] = try some.compactMap {
                         try folium.thumbnail(capture: photos[$0].capture)
                     }
                 }
-                return (found, covers)
+                return (found, covers, firsts)
             }
         }.value
         guard now == explored else { return }
         switch result {
-        case .success((let found, let covers)): (discoveries, self.covers) = (found, covers)
+        case .success((let found, let covers, let firsts)):
+            (discoveries, self.covers, firstCovers) = (found, covers, firsts)
         case .failure(let error): message = error.localizedDescription
         }
     }

@@ -184,7 +184,8 @@ private struct ExploreHead: View {
     }
 
     private func feature(_ discovery: DiscoveryInfo, of count: Int) -> some View {
-        FeatureCard(discovery: discovery, cover: albums.covers[discovery.key]?.first) {
+        FeatureCard(library: library, discovery: discovery, cover: albums.covers[discovery.key]?.first,
+                    photo: albums.firstCovers[discovery.key]) {
             choose(discovery.title, discovery.rule)
         }
         .overlay(alignment: .bottomTrailing) {
@@ -313,14 +314,18 @@ private struct ExploreHead: View {
 
 /// The large suggestion at the top.
 private struct FeatureCard: View {
+    let library: LibraryModel
     let discovery: DiscoveryInfo
     let cover: Data?
+    let photo: Int64?
     let action: () -> Void
     @State private var isHovered = false
+    /// The small cover is too soft for this size.
+    @State private var large: (photo: Int64, data: Data)?
 
     var body: some View {
         Button(action: action) {
-            Picture(data: cover)
+            Picture(data: large?.photo == photo ? large?.data ?? cover : cover)
                 .frame(height: 266.6)
                 .grows(isHovered, for: 0.5)
                 .overlay {
@@ -337,6 +342,10 @@ private struct FeatureCard: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
+        .task(id: photo) {
+            guard let photo, let picture = await library.largePicture(photo), !Task.isCancelled else { return }
+            large = (photo, picture.data)
+        }
         .accessibilityLabel("\(discovery.title). \(discovery.reason)")
         .part("feature")
     }

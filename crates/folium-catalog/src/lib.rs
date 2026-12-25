@@ -10,6 +10,7 @@ mod marks;
 #[cfg(test)]
 mod marks_tests;
 mod pairing;
+mod previews;
 mod recovery;
 mod rules;
 mod scans;
@@ -25,6 +26,7 @@ pub use collections::{Choice, Collection, Discovery, Found, Theme};
 pub use feeds::{FeedReport, MissingParts, Provider};
 pub use marks::{Mark, Pin, Tally, Together};
 pub use pairing::{Pairing, Suggestion};
+pub use previews::NextPreview;
 pub use recovery::RecoveryPoint;
 pub use scans::ScanReport;
 pub use thumbnails::ThumbnailJob;
@@ -83,6 +85,7 @@ pub struct SqliteCatalog {
     verified: Option<Notify>,
     join_exact_pairs: bool,
     thumbnail_changes: u64,
+    previews: previews::Progress,
 }
 
 /// A copy that was verified before this catalog existed or by another job.
@@ -147,7 +150,13 @@ impl SqliteCatalog {
             tx.pragma_update(None, "user_version", index + 1).map_err(failed)?;
             tx.commit().map_err(failed)?;
         }
-        Ok(Self { db, verified: None, join_exact_pairs: true, thumbnail_changes: 0 })
+        Ok(Self {
+            db,
+            verified: None,
+            join_exact_pairs: true,
+            thumbnail_changes: 0,
+            previews: previews::Progress::default(),
+        })
     }
 
     /// Changes whenever anything in this catalog does, except thumbnails. For
@@ -158,6 +167,7 @@ impl SqliteCatalog {
 
     /// Records copies that are already verified on a volume.
     pub fn record_verified(&mut self, volume: &VolumeId, copies: &[KnownCopy]) -> Result<()> {
+        self.previews.start_again();
         let tx = self.db.transaction().map_err(failed)?;
         for copy in copies {
             let asset = upsert_asset(&tx, copy.digest, copy.size, copy.path.as_str(), None)?;
@@ -533,6 +543,7 @@ impl Catalog for SqliteCatalog {
                 | CopyState::FoundIdentical
                 | CopyState::NeverCreated
         );
+        self.previews.start_again();
         let tx = self.db.transaction().map_err(failed)?;
         tx.execute(
             "UPDATE archive_copies SET state = ?2, created = max(created, ?3),

@@ -44,8 +44,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   photos, against a target of 200 ms (ADR 015). The Import menu may not refresh when a
   card arrives. The guard is enforced only by convention until a protected branch
   requires it. No adapter for real media exists, and none is authorised.
-  Quick Look and Compare show the small stored previews, which look soft at that size.
-- **Next.** Import and the rule editor, for which the mockup has no page, then previews larger than 480 pixels for Quick Look and Explore. Then propose the working method to Dave as a change to ADR 011. No new
+  Large previews (branch `claude/larger-previews`) stop at 20 GB, about 25,000 photos.
+  Photos beyond that show the small picture and say so. Not yet run on a Mac.
+- **Next.** Import and the rule editor, for which the mockup has no page, then a run of the large previews on a Mac. Then propose the working method to Dave as a change to ADR 011. No new
   features before that. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source

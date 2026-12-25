@@ -220,8 +220,16 @@ struct LargePicture: View {
     let capture: Int64?
     var isVideo = false
 
+    @State private var large: (capture: Int64, picture: LibraryModel.LargePicture)?
+
+    /// The picture of the grid stands in while the large one is read.
+    private var data: Data? {
+        guard let capture else { return nil }
+        return large?.capture == capture ? large?.picture.data
+            : library.thumbnails[capture] ?? (try? library.folium.thumbnail(capture: capture)).flatMap { $0 }
+    }
+
     var body: some View {
-        let data = capture.flatMap { library.thumbnails[$0] ?? (try? library.folium.thumbnail(capture: $0)).flatMap { $0 } }
         Group {
             if let data, let image = NSImage(data: data) {
                 Image(nsImage: image).resizable().interpolation(.high).scaledToFit().accessibilityLabel("Preview")
@@ -233,5 +241,20 @@ struct LargePicture: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .bottom) {
+            if let large, large.capture == capture, large.picture.isSmall, !isVideo {
+                Text("Small preview. A sharp one is made when the archive is connected.")
+                    .font(.ui(12)).foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .frame(height: 26)
+                    .background(Color(0x111111).opacity(0.6), in: .capsule)
+                    .padding(.bottom, 12)
+                    .part("small-preview")
+            }
+        }
+        .task(id: capture) {
+            guard let capture, let picture = await library.largePicture(capture), !Task.isCancelled else { return }
+            large = (capture, picture)
+        }
     }
 }

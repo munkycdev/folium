@@ -13,7 +13,7 @@ picture of what each check ends with, to be compared with the mockup before a sc
 
 | Screen | Checks |
 | --- | --- |
-| Catalog | `catalog.json`: 65 positions, 18 colours, 72 checks of what clicks and keys do |
+| Catalog | `catalog.json`: 65 positions, 18 colours, 73 checks of what clicks and keys do |
 | Explore | `explore.json`: 60 positions, 11 colours, 29 checks of what clicks and keys do |
 | Import | `import.json`: 5 positions, 2 colours, 8 behaviours. The mockup has no such page |
 | Archive status | `archive.json`: 11 positions, 6 colours, 18 checks of what clicks and keys do |

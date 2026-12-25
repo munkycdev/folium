@@ -1,0 +1,147 @@
+//! Pictures large enough for a whole screen, for as many photos as there is room.
+//!
+//! They share the file of the thumbnails and its rules: they can be made again,
+//! and they never count as a copy of anything. When the room is used up no more
+//! are made. None is removed for another.
+
+use crate::{Result, SqliteCatalog, ThumbnailJob, failed};
+use folium_domain::VolumeId;
+use rusqlite::{OptionalExtension, Row, params};
+
+/// The most that the pictures beside the catalog may take, in bytes.
+const ROOM: u64 = 20_000_000_000;
+
+/// How many captures one question looks at, so that nobody waits long for the catalog.
+const STEP: i64 = 4096;
+
+/// How far down the captures the previews have been made in this session. A copy that
+/// becomes verified starts it again.
+#[derive(Default)]
+pub(crate) struct Progress {
+    below: Option<i64>,
+    volume: Option<VolumeId>,
+}
+
+impl Progress {
+    /// A file can be read now that may belong above the place that was reached.
+    pub(crate) fn start_again(&mut self) {
+        self.below = None;
+    }
+}
+
+/// What to do for the previews next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NextPreview {
+    /// Make this one.
+    Make(ThumbnailJob),
+    /// Ask again. There are more photos to look at.
+    Look,
+    /// There is nothing to do, or no room.
+    Nothing,
+}
+
+/// The file whose picture a capture shows, if it is a photo that can be read from
+/// the volume `?1`. `c` is the capture.
+const SHOWN: &str = "JOIN assets a ON a.id =
+         (SELECT b.id FROM captures m JOIN assets b ON b.capture_id = m.id
+              JOIN archive_copies h ON h.asset_id = b.id AND h.volume = ?1
+                   AND h.state IN ('verified', 'found-identical')
+          WHERE (m.id = c.id OR m.lead_id = c.id) AND b.kind IN (1, 2)
+          ORDER BY b.kind DESC LIMIT 1)
+     JOIN archive_copies k ON k.asset_id = a.id AND k.volume = ?1
+          AND k.state IN ('verified', 'found-identical')
+     WHERE NOT EXISTS (SELECT 1 FROM thumbnails.previews p
+                       WHERE p.asset_id = a.id AND p.sha256 = a.sha256)
+          AND a.id NOT IN (SELECT asset_id FROM temp.set_aside)";
+const JOB: &str = "SELECT a.id, k.path, coalesce(a.embedded_at, 0),
+     coalesce(a.embedded_size, a.size), c.id FROM captures c";
+
+fn job(r: &Row<'_>) -> rusqlite::Result<(ThumbnailJob, i64)> {
+    let start: u64 = r.get(2)?;
+    let part = start..start + r.get::<_, u64>(3)?;
+    let job = ThumbnailJob { asset: r.get(0)?, path: r.get(1)?, is_video: false, part };
+    Ok((job, r.get(4)?))
+}
+
+impl SqliteCatalog {
+    /// What to read for the preview of one photo. `None` means that there is one
+    /// already or that the volume cannot give it.
+    pub fn preview_job(&self, volume: &VolumeId, capture: i64) -> Result<Option<ThumbnailJob>> {
+        self.db
+            .prepare_cached(&format!("{JOB} {SHOWN} AND c.id = ?2 LIMIT 1"))
+            .and_then(|mut s| s.query_row(params![volume.as_str(), capture], job).optional())
+            .map(|found| found.map(|(job, _)| job))
+            .map_err(failed)
+    }
+
+    /// The next preview to make while nothing else is wanted, with the photos that
+    /// came last first. `free` is what the disk has left.
+    pub fn next_preview(&mut self, volume: &VolumeId, free: u64) -> Result<NextPreview> {
+        if !self.has_room(free)? {
+            return Ok(NextPreview::Nothing);
+        }
+        if self.previews.volume.as_ref() != Some(volume) {
+            self.previews = Progress { below: None, volume: Some(volume.clone()) };
+        }
+        let below = match self.previews.below {
+            Some(below) => below,
+            None => self
+                .db
+                .query_row("SELECT coalesce(max(id), 0) + 1 FROM captures", [], |r| r.get(0))
+                .map_err(failed)?,
+        };
+        let found = self
+            .db
+            .prepare_cached(&format!(
+                "{JOB} {SHOWN} AND c.id < ?2 AND c.id >= ?2 - {STEP} AND c.lead_id IS NULL
+                 ORDER BY c.id DESC LIMIT 1"
+            ))
+            .and_then(|mut s| s.query_row(params![volume.as_str(), below], job).optional())
+            .map_err(failed)?;
+        let (below, next) = match found {
+            Some((job, capture)) => (capture, NextPreview::Make(job)),
+            None if below > STEP => (below - STEP, NextPreview::Look),
+            None => (0, NextPreview::Nothing),
+        };
+        self.previews.below = Some(below);
+        Ok(next)
+    }
+
+    /// Whether another preview may be kept. The pictures take at most a quarter of
+    /// what the disk could give them.
+    pub fn has_room(&self, free: u64) -> Result<bool> {
+        let size = |name| {
+            self.db
+                .query_row(&format!("PRAGMA thumbnails.{name}"), [], |r| r.get::<_, u64>(0))
+                .map_err(failed)
+        };
+        let used = size("page_count")? * size("page_size")?;
+        Ok(used < ROOM.min((used + free) / 4))
+    }
+
+    /// Keeps a preview, or records that the file cannot be shown.
+    pub fn store_preview(&mut self, asset: i64, jpeg: Option<&[u8]>) -> Result<()> {
+        let before = self.db.total_changes();
+        self.run(
+            "INSERT INTO thumbnails.previews (asset_id, sha256, jpeg)
+             SELECT id, sha256, ?2 FROM assets WHERE id = ?1
+             ON CONFLICT DO UPDATE SET sha256 = excluded.sha256, jpeg = excluded.jpeg",
+            params![asset, jpeg],
+        )?;
+        self.thumbnail_changes += self.db.total_changes() - before;
+        Ok(())
+    }
+
+    /// The preview that is kept for a photo.
+    pub fn preview(&self, capture: i64) -> Result<Option<Vec<u8>>> {
+        self.db
+            .prepare_cached(
+                "SELECT p.jpeg FROM captures m JOIN assets a ON a.capture_id = m.id
+                 JOIN thumbnails.previews p ON p.asset_id = a.id AND p.sha256 = a.sha256
+                 WHERE (m.id = ?1 OR m.lead_id = ?1) AND p.jpeg IS NOT NULL
+                 ORDER BY a.kind DESC LIMIT 1",
+            )
+            .and_then(|mut s| s.query_row([capture], |r| r.get(0)).optional())
+            .map_err(failed)
+    }
+}

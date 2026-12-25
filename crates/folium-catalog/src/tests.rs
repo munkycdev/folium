@@ -429,6 +429,61 @@ mod browse {
     }
 
     #[test]
+    fn a_photo_has_one_preview_that_stays_without_the_drive() {
+        use NextPreview::{Make, Nothing};
+        const FREE: u64 = 1_000_000_000_000;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("catalog.db");
+        let mut catalog = SqliteCatalog::open(&file).unwrap();
+        // A pair is one photo and has one preview, from the camera's JPEG.
+        import(
+            &mut catalog,
+            "a",
+            &[
+                ("DSCF1.RAF", "raw", DAY1, true),
+                ("DSCF1.JPG", "jpeg", DAY1, true),
+                ("DSCF2.JPG", "two", DAY2, true),
+                ("DSCF3.MOV", "film", DAY2, true),
+                ("DSCF4.JPG", "not archived", DAY2, false),
+            ],
+        );
+        let page = catalog.page(&Filter::default(), None, 9).unwrap();
+        let of = |name: &str| page.iter().find(|e| e.name.starts_with(name)).unwrap().capture;
+        assert_eq!(catalog.next_preview(&volume(), 0).unwrap(), Nothing, "the disk is full");
+        assert_eq!(catalog.next_preview(&VolumeId::new("other"), FREE).unwrap(), Nothing);
+
+        let revision = catalog.revision();
+        let mut made = vec![];
+        while let Make(job) = catalog.next_preview(&volume(), FREE).unwrap() {
+            catalog.store_preview(job.asset, Some(job.path.as_bytes())).unwrap();
+            made.push(job.path);
+        }
+        made.sort();
+        assert_eq!(made, ["2026/DSCF1.JPG", "2026/DSCF2.JPG"]);
+        assert_eq!(catalog.revision(), revision, "a picture is no news about the photos");
+        assert_eq!(catalog.preview_job(&volume(), of("DSCF1")).unwrap(), None, "it is there");
+        assert_eq!(catalog.preview_job(&volume(), of("DSCF3")).unwrap(), None);
+        assert_eq!(catalog.preview_job(&volume(), of("DSCF4")).unwrap(), None);
+
+        // Something new is found although the end was reached.
+        import(&mut catalog, "a", &[("DSCF5.JPG", "five", DAY2, true)]);
+        let Make(job) = catalog.next_preview(&volume(), FREE).unwrap() else { panic!() };
+        assert_eq!(job.path, "2026/DSCF5.JPG");
+        catalog.store_preview(job.asset, None).unwrap();
+        assert_eq!(catalog.next_preview(&volume(), FREE).unwrap(), Nothing, "no endless retries");
+        drop(catalog);
+
+        let catalog = SqliteCatalog::open(&file).unwrap();
+        let kept = catalog.preview(of("DSCF1")).unwrap();
+        assert_eq!(kept.as_deref(), Some(&b"2026/DSCF1.JPG"[..]));
+        assert_eq!(catalog.preview(of("DSCF4")).unwrap(), None);
+        let point = catalog.save_recovery_point(dir.path()).unwrap();
+        let restored = SqliteCatalog::restore(&point.path, &dir.path().join("new.db")).unwrap();
+        assert_eq!(restored.preview(of("DSCF1")).unwrap(), None);
+        assert!(restored.preview_job(&volume(), of("DSCF1")).unwrap().is_some(), "made again");
+    }
+
+    #[test]
     fn a_video_gets_its_picture_after_the_photos() {
         let mut catalog = SqliteCatalog::in_memory().unwrap();
         import(&mut catalog, "a", &[("1.JPG", "one", DAY1, true), ("2.MOV", "film", DAY2, true)]);

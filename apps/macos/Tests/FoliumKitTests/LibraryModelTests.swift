@@ -39,6 +39,45 @@ struct LibraryModelTests {
         #expect(stills.allSatisfy { model.thumbnails[$0.capture] != nil })
     }
 
+    @Test func aPhotoStaysSharpWithoutTheDrive() async throws {
+        let sharp: @Sendable (Data) -> Data? = { _ in Data("sharp".utf8) }
+        let folium = try Folium.synthetic(catalogPath: nil)
+        folium.simulateSampleLibrary()
+        folium.simulateArchive(volume: "field")
+        let model = LibraryModel(folium: folium, shrink: { _ in Data("small".utf8) }, enlarge: sharp)
+        await model.scanArchive()
+        await model.look(at: 0..<model.total)
+        let photos = (0..<model.total).compactMap { model.item(at: $0) }.filter { !$0.hasVideo }.map(\.capture)
+
+        // One that is opened is made at once and kept.
+        let first = try #require(await model.largePicture(photos[0]))
+        #expect(first.data == Data("sharp".utf8) && !first.isSmall)
+        folium.simulateArchive(volume: nil)
+        #expect(await model.largePicture(photos[0])?.isSmall == false)
+        let second = try #require(await model.largePicture(photos[1]))
+        #expect(second.data == Data("small".utf8) && second.isSmall)
+
+        // The rest follow while the drive is there.
+        await model.makePreviews()
+        #expect(await model.largePicture(photos[1])?.isSmall == true)
+        folium.simulateArchive(volume: "field")
+        await model.makePreviews()
+        folium.simulateArchive(volume: nil)
+        for photo in photos { #expect(await model.largePicture(photo)?.isSmall == false) }
+    }
+
+    @Test func aFullDiskKeepsNoPreviews() async throws {
+        let model = try await library(connected: true)
+        #expect(try model.folium.nextPreview(free: 0) == nil)
+        await model.look(at: 0..<model.total)
+        let photo = try #require((0..<model.total).compactMap { model.item(at: $0) }.first { !$0.hasVideo }).capture
+        let request = try #require(try model.folium.requestPreview(capture: photo))
+        try model.folium.storePreview(asset: request.asset, jpeg: request.image, free: 0)
+        #expect(try model.folium.preview(capture: photo) == nil)
+        try model.folium.storePreview(asset: request.asset, jpeg: request.image, free: 1 << 40)
+        #expect(try model.folium.preview(capture: photo) == request.image)
+    }
+
     @Test func everyMarkLeadsToItsFirstPhoto() async throws {
         let model = try await library()
         #expect(model.marks.reduce(0) { $0 + $1.captures } == model.total)

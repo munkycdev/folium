@@ -34,6 +34,11 @@ pub(crate) fn attach(db: &Connection, catalog: Option<&Path>) -> Result<()> {
                  asset_id INTEGER PRIMARY KEY,
                  sha256   TEXT NOT NULL,
                  jpeg     BLOB NOT NULL
+             ) STRICT;
+             CREATE TABLE IF NOT EXISTS thumbnails.previews (
+                 asset_id INTEGER PRIMARY KEY,
+                 sha256   TEXT NOT NULL,
+                 jpeg     BLOB
              ) STRICT;",
         )
     };

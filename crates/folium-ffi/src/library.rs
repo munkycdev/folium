@@ -4,7 +4,8 @@
 use crate::collections::SmartRule;
 use crate::{ARCHIVE, ARCHIVE_NAME, Folium, FoliumError, count, refused};
 use folium_catalog::{
-    Bucket, FileEvidence, GridEntry, Order, Pairing, Set, SqliteCatalog, Unit, Within,
+    Bucket, FileEvidence, GridEntry, NextPreview, Order, Pairing, Set, SqliteCatalog, ThumbnailJob,
+    Unit, Within,
 };
 use folium_domain::{MediaKind, VolumeId};
 use folium_engine::inventory::{DriveReader, Finding, Known, OpenScan, ScanEnd, ScanStore, scan};
@@ -598,32 +599,77 @@ impl Folium {
                     movie: Some(movie),
                 }));
             }
-            // The drive is read without holding the catalog.
-            let length = usize::try_from(job.part.end - job.part.start).unwrap_or(usize::MAX);
-            if length > MAX_IMAGE {
-                self.store_thumbnail(job.asset, None)?;
-                continue;
-            }
-            let mut image = vec![0; length];
-            let mut filled = 0;
-            let mut drive = self.mac.clone();
-            let read = loop {
-                let at = job.part.start + filled as u64;
-                match drive.read_at(&volume, &job.path, at, &mut image[filled..]) {
-                    Ok(0) => break Ok(filled == length),
-                    Ok(more) => filled += more,
-                    Err(error) => break Err(error),
-                }
-            };
-            match read {
-                Ok(true) => {
+            match self.read_image(&volume, &job) {
+                Image::Read(image) => {
                     return Ok(Some(ThumbnailRequest { asset: job.asset, image, movie: None }));
                 }
-                Err(ArchiveError::Unavailable | ArchiveError::WrongVolume) => return Ok(None),
-                // Moved, changed or unreadable now. That may not last.
-                _ => self.engine().catalog_mut().set_thumbnail_aside(job.asset).map_err(refused)?,
+                Image::TooLarge => self.store_thumbnail(job.asset, None)?,
+                Image::NoDrive => return Ok(None),
+                Image::Unreadable => self.pass_over_thumbnail(job.asset)?,
             }
         }
+    }
+
+    /// The picture of a photo that is large enough for a whole screen, as a JPEG. `None` until
+    /// one was made.
+    pub fn preview(&self, capture: i64) -> Result<Option<Vec<u8>>, FoliumError> {
+        self.engine().catalog_mut().preview(capture).map_err(refused)
+    }
+
+    /// The image to make the preview of one photo from. `None` if there is a preview already or
+    /// the image cannot be read now.
+    pub fn request_preview(&self, capture: i64) -> Result<Option<ThumbnailRequest>, FoliumError> {
+        let volume = VolumeId::new(ARCHIVE);
+        if !self.mac.is_mounted(ARCHIVE) {
+            return Ok(None);
+        }
+        let job = self.engine().catalog_mut().preview_job(&volume, capture).map_err(refused)?;
+        let Some(job) = job else { return Ok(None) };
+        Ok(match self.read_image(&volume, &job) {
+            Image::Read(image) => Some(ThumbnailRequest { asset: job.asset, image, movie: None }),
+            _ => None,
+        })
+    }
+
+    /// The next image to make a preview from while nobody waits for one. `None` once every photo
+    /// that can be read has one, or the room for them is used up. `free` is what the disk of the
+    /// catalog has left, in bytes.
+    pub fn next_preview(&self, free: u64) -> Result<Option<ThumbnailRequest>, FoliumError> {
+        let volume = VolumeId::new(ARCHIVE);
+        if !self.mac.is_mounted(ARCHIVE) {
+            return Ok(None);
+        }
+        loop {
+            let job = self.engine().catalog_mut().next_preview(&volume, free).map_err(refused)?;
+            let job = match job {
+                NextPreview::Make(job) => job,
+                NextPreview::Look => continue,
+                NextPreview::Nothing => return Ok(None),
+            };
+            match self.read_image(&volume, &job) {
+                Image::Read(image) => {
+                    return Ok(Some(ThumbnailRequest { asset: job.asset, image, movie: None }));
+                }
+                Image::TooLarge => self.store_preview(job.asset, None, free)?,
+                Image::NoDrive => return Ok(None),
+                Image::Unreadable => self.pass_over_thumbnail(job.asset)?,
+            }
+        }
+    }
+
+    /// Keeps a preview made by the app if there is room, or notes that none can be made.
+    pub fn store_preview(
+        &self,
+        asset: i64,
+        jpeg: Option<Vec<u8>>,
+        free: u64,
+    ) -> Result<(), FoliumError> {
+        let mut engine = self.engine();
+        let catalog = engine.catalog_mut();
+        if jpeg.is_some() && !catalog.has_room(free).map_err(refused)? {
+            return Ok(());
+        }
+        catalog.store_preview(asset, jpeg.as_deref()).map_err(refused)
     }
 
     /// Part of a video on the archive, at most 4 MB. A video can be larger than the memory.
@@ -665,4 +711,38 @@ impl Folium {
 
 /// Larger images are left without a thumbnail for now.
 const MAX_IMAGE: usize = 256 << 20;
+
+/// What came of reading an image from the archive.
+enum Image {
+    Read(Vec<u8>),
+    TooLarge,
+    NoDrive,
+    /// Moved, changed or unreadable now. That may not last.
+    Unreadable,
+}
+
+impl Folium {
+    /// Reads without holding the catalog.
+    fn read_image(&self, volume: &VolumeId, job: &ThumbnailJob) -> Image {
+        let length = usize::try_from(job.part.end - job.part.start).unwrap_or(usize::MAX);
+        if length > MAX_IMAGE {
+            return Image::TooLarge;
+        }
+        let mut image = vec![0; length];
+        let mut filled = 0;
+        let mut drive = self.mac.clone();
+        loop {
+            let at = job.part.start + filled as u64;
+            match drive.read_at(volume, &job.path, at, &mut image[filled..]) {
+                Ok(0) if filled == length => return Image::Read(image),
+                Ok(0) => return Image::Unreadable,
+                Ok(more) => filled += more,
+                Err(ArchiveError::Unavailable | ArchiveError::WrongVolume) => {
+                    return Image::NoDrive;
+                }
+                Err(_) => return Image::Unreadable,
+            }
+        }
+    }
+}
 const MAX_PART: usize = 4 << 20;

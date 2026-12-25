@@ -13,7 +13,8 @@ struct FoliumApp: App {
             // The engine has no other constructor. This build cannot open real media.
             let importer = ImportModel(folium: try Folium.synthetic(catalogPath: nil), paceMilliseconds: 4)
             importer.folium.simulateArchive(volume: "field")
-            let library = LibraryModel(folium: importer.folium, shrink: shrink, poster: poster)
+            let library = LibraryModel(folium: importer.folium, shrink: { shrink($0) }, poster: poster,
+                                       enlarge: { shrink($0, to: 2560) })
             _models = State(initialValue: Models(navigator: Navigator(library: library), importer: importer,
                                                  sources: SourcesModel(folium: importer.folium),
                                                  albums: AlbumsModel(
@@ -121,6 +122,16 @@ enum Showcase: String {
         }
     }
 
+    /// What a check looks at large. All previews would take seconds at each start.
+    @MainActor
+    private func prepareLargePictures(_ models: Models) async {
+        await models.albums.explore()
+        await models.library.look(at: 0..<8)
+        for photo in Set(models.albums.firstCovers.values).union(models.library.visibleCaptures) {
+            _ = await models.library.largePicture(photo)
+        }
+    }
+
     /// A drive that already holds a library is scanned, and then disconnected.
     @MainActor
     private func play(in models: Models) async {
@@ -132,6 +143,7 @@ enum Showcase: String {
             await library.makeThumbnails()
             try? await Task.sleep(for: .milliseconds(20))
         } while library.isMakingThumbnails
+        await prepareLargePictures(models)
         if self == .gap {
             library.folium.simulateFileVanished(path: "2026/2026-12-20/DSCF6069.RAF")
             await library.scanArchive()
@@ -266,11 +278,11 @@ enum Snapshot {
 }
 
 /// Makes a small JPEG with the system's decoders. Runs away from the main thread.
-@Sendable func shrink(_ image: Data) -> Data? {
+@Sendable func shrink(_ image: Data, to pixels: Int = 480) -> Data? {
     let options: [CFString: Any] = [
         kCGImageSourceCreateThumbnailFromImageAlways: true,
         kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceThumbnailMaxPixelSize: 480,
+        kCGImageSourceThumbnailMaxPixelSize: pixels,
     ]
     guard let source = CGImageSourceCreateWithData(image as CFData, nil),
           let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)

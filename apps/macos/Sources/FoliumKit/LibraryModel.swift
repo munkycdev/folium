@@ -73,6 +73,7 @@ public final class LibraryModel {
     public let folium: Folium
     private let shrink: @Sendable (Data) -> Data?
     private let poster: Poster
+    private let enlarge: @Sendable (Data) -> Data?
     private var days: [LibraryDay] = []
     private var starts: [Int] = []
     private var pages: [Int: [GridPhoto]] = [:]
@@ -94,11 +95,14 @@ public final class LibraryModel {
 
     /// `shrink` turns an encoded image into a small JPEG, away from the main thread.
     /// `poster` does the same with a video, whose content it asks for in parts.
+    /// `enlarge` makes a JPEG that fills a screen.
     public init(folium: Folium, shrink: @escaping @Sendable (Data) -> Data?,
-                poster: @escaping Poster = { _, _ in nil }) {
+                poster: @escaping Poster = { _, _ in nil },
+                enlarge: @escaping @Sendable (Data) -> Data? = { $0 }) {
         self.folium = folium
         self.shrink = shrink
         self.poster = poster
+        self.enlarge = enlarge
     }
 
     // MARK: What to show
@@ -248,7 +252,10 @@ public final class LibraryModel {
     /// Shows changes and makes pictures until the task is cancelled. Making
     /// pictures can take hours, and new photos should not have to wait for it.
     public func follow(every pause: Duration = .seconds(1)) async {
-        async let pictures: Void = repeating(pause) { await $0.makeThumbnails() }
+        async let pictures: Void = repeating(pause) {
+            await $0.makeThumbnails()
+            await $0.makePreviews()
+        }
         await repeating(pause) { await $0.refresh() }
         await pictures
     }
@@ -828,6 +835,63 @@ public final class LibraryModel {
                 return
             }
         }
+    }
+}
+
+// MARK: Previews
+
+extension LibraryModel {
+    /// A photo in the size of a screen, and whether it is only the small picture of the grid.
+    public struct LargePicture: Equatable, Sendable {
+        public let data: Data
+        public let isSmall: Bool
+    }
+
+    /// The best picture there is. While the archive is connected a missing preview is made now.
+    public func largePicture(_ capture: Int64) async -> LargePicture? {
+        let (folium, enlarge) = (folium, enlarge)
+        return await Task.detached {
+            if let kept = (try? folium.preview(capture: capture)).flatMap({ $0 }) {
+                return LargePicture(data: kept, isSmall: false)
+            }
+            if let request = (try? folium.requestPreview(capture: capture)).flatMap({ $0 }) {
+                let made = enlarge(request.image)
+                // It can be shown even if it cannot be kept.
+                try? folium.storePreview(asset: request.asset, jpeg: made, free: Self.freeSpace())
+                if let made { return LargePicture(data: made, isSmall: false) }
+            }
+            return (try? folium.thumbnail(capture: capture)).flatMap { $0 }.map { LargePicture(data: $0, isSmall: true) }
+        }.value
+    }
+
+    /// Makes previews for as many photos as there is room for, the latest first. Pictures for
+    /// the grid go before them. Returns when there is nothing left to make.
+    public func makePreviews() async {
+        let (folium, enlarge) = (folium, enlarge)
+        while !Task.isCancelled {
+            let made: Result<Bool, any Error> = await Task.detached(priority: .utility) {
+                Result {
+                    guard try folium.nextThumbnail(visible: []) == nil,
+                          let request = try folium.nextPreview(free: Self.freeSpace()) else { return false }
+                    try folium.storePreview(asset: request.asset, jpeg: enlarge(request.image), free: Self.freeSpace())
+                    return true
+                }
+            }.value
+            switch made {
+            case .success(true): continue
+            case .success(false): return
+            case .failure(let error):
+                message = error.localizedDescription
+                return
+            }
+        }
+    }
+
+    /// What the disk has left. The catalog is in the home folder. Unknown counts as full.
+    nonisolated static func freeSpace() -> UInt64 {
+        let home = NSHomeDirectory()
+        let facts = try? FileManager.default.attributesOfFileSystem(forPath: home)
+        return (facts?[.systemFreeSize] as? NSNumber)?.uint64Value ?? 0
     }
 }
 
