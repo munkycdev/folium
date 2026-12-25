@@ -83,6 +83,8 @@ struct Acceptance {
         // So that nothing that belongs to coming to the front happens during the first step.
         try? await Task.sleep(for: .milliseconds(200))
         await Acceptance(models: models, window: window).play(steps)
+        // Without this line the app stopped on the way.
+        print("FOLIUM-DONE all steps")
         exit(0)
     }
 
