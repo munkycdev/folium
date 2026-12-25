@@ -228,6 +228,17 @@ struct CatalogTests {
         #expect(model.span?.contains("2023") == true)
     }
 
+    /// The pointer can rest on the timeline while a search takes its photos away.
+    @Test func aMarkWithoutPhotosHasNoPreview() async throws {
+        let model = try await library()
+        let last = try #require(model.marks.last)
+        await model.narrow { $0.filters.period = "2026-07-19" }
+        #expect(await model.preview(of: last).isEmpty)
+        await model.narrow { $0.filters.period = "1999" }
+        #expect(model.total == 0)
+        #expect(await model.preview(of: last).isEmpty)
+    }
+
     @Test func oneDayIsToldApartByItsHours() async throws {
         let model = try await library()
         await model.narrow { $0.filters.period = "2026-07-19" }

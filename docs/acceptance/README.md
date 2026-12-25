@@ -13,10 +13,12 @@ so that it counts as not verified behind a locked one.
 
 Numbers can all be right while a page looks wrong. `--shots` with `--look` therefore keeps a
 picture of what each check ends with, to be compared with the mockup before a screen is shown.
+These pictures leave out that the window is blurred behind a dialog. A picture of the whole
+screen on GitHub's Mac showed that it is.
 
 | Screen | Checks |
 | --- | --- |
-| Catalog | `catalog.json`: 65 positions, 18 colours, 73 checks of what clicks and keys do |
+| Catalog | `catalog.json`: 65 positions, 18 colours, 74 checks of what clicks and keys do |
 | Explore | `explore.json`: 60 positions, 11 colours, 29 checks of what clicks and keys do |
 | Import | `import.json`: 5 positions, 2 colours, 8 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 13 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
 | Archive status | `archive.json`: 11 positions, 6 colours, 18 checks of what clicks and keys do |
@@ -65,7 +67,7 @@ that it does not exist.
 | --- | --- |
 | Follows capture time, hides for other orders, comes back on request | Checked: `sort` |
 | Groups by day, month or year, and by hour for one day | Checked: Swift tests |
-| A preview with pictures, date, videos and flags | Checked in part: `timeline-hover` proves that it appears |
+| A preview with pictures, date, videos and flags | Checked in part: `timeline-hover` proves that it appears, `timeline-gone` that a search may take its photos away |
 | Dragging moves the grid and keeps the selection | Checked: `timeline-drag` |
 | Home and End | Checked: `timeline-keys` |
 | Arrow keys on the timeline | Checked: `timeline-steps` |

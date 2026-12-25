@@ -312,6 +312,8 @@ public final class LibraryModel {
             return try folium.libraryPageInOrder(filter: filter, order: view.order, skip: UInt32(first),
                                                  limit: UInt32(pageSize))
         }
+        // Something can still ask about photos that a search has just taken away.
+        guard !days.isEmpty else { return [] }
         let day = place(of: first, in: starts)
         return try folium.libraryPage(filter: filter, day: days[day].day,
                                       skip: UInt32(first - starts[day]), limit: UInt32(pageSize))

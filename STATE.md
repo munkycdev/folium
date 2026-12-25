@@ -22,7 +22,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   one run. On this day works. **Archive status and album details** are dialogs like the
   mockup's. **The rule editor and Import** follow its dialogs, because it shows neither.
   With the large previews, 83 tests and 167 of 176 checks pass on the Mac and none fails.
-  The other 9 need an unlocked screen; GitHub's Mac has to run them. Places, People & pets, Events & trips, Colours and Recently
+  The other 9 need an unlocked screen and pass on GitHub's Mac. There 174 of 176 passed,
+  one could not be done, and one found that Folium stopped when a search took away the
+  photos under the pointer on the timeline. Repaired, with a test. Places, People & pets, Events & trips, Colours and Recently
   rediscovered are not built and say why, like Edit and Shared. The engine gained ratings, flags, keywords, the Lightbox and pinned views
   (ADR 016).
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each

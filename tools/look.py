@@ -42,6 +42,7 @@ if os.environ.get("CI"):
 
 NEEDS_FRONT = {"drag", "drag-across", "drag-by", "drag-hold", "hover"}
 NOT_DONE = "NOT VERIFIED: "
+NOT_IN_FRONT = "Folium was not in front"
 BEHIND = False
 KEEP = None
 
@@ -68,6 +69,12 @@ def in_front(options):
 
 
 def ask(screen, steps):
+    """Like `once`. When something else took the front for a moment, it is done again."""
+    answer = once(screen, steps)
+    return once(screen, steps) if any(NOT_IN_FRONT in problem for problem in answer[2]) else answer
+
+
+def once(screen, steps):
     """Runs the app once and returns its reports, its picture and its problems."""
     options = CALM + ["--show", screen, "--accept", json.dumps(steps)]
     needs_front = any(step[0] in NEEDS_FRONT for step in steps)
@@ -95,8 +102,8 @@ def ask(screen, steps):
     pictures = [base64.b64decode(text) for tag, text in tagged if tag == "FOLIUM-SNAPSHOT"]
     if not reports:
         problems.append("the app did not report")
-    if is_front and not all(report["front"] for report in reports):
-        problems = [NOT_DONE + "Folium was not in front (%s)" % "; ".join(
+    if is_front and not problems and not all(report["front"] for report in reports):
+        problems = [NOT_DONE + NOT_IN_FRONT + " (%s)" % "; ".join(
             sorted({report["in-front"] for report in reports if not report["front"]}))]
     return reports, pictures, problems
 
