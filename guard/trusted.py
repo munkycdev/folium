@@ -45,9 +45,13 @@ def main():
                 verify += ["--" + option, os.path.abspath(getattr(args, option))]
         runs = [python + [os.path.join(guard, "boundaries.py"), "--tree", TREE], verify]
         codes = [subprocess.run(run).returncode for run in runs]
-    changed = git("diff", "--name-only", revision, "--", *PROTECTED).decode().split()
-    changed += git("ls-files", "--others", "--exclude-standard", "--", *PROTECTED).decode().split()
-    for path in changed:
+    # The commits are compared too. Someone who runs a trusted copy of this script
+    # may have put it over the edited one, which would hide that edit.
+    changed = set()
+    for query in (["diff", "--name-only", revision, "HEAD"], ["diff", "--name-only", revision],
+                  ["ls-files", "--others", "--exclude-standard"]):
+        changed.update(git(*query, "--", *PROTECTED).decode().splitlines())
+    for path in sorted(changed):
         print("Protected file differs from the trusted revision: " + path)
     if any(codes):
         sys.exit(1)
