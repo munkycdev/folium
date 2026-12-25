@@ -18,6 +18,23 @@ public enum LibrarySection: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// What the grid is about: a part of the library, an album, or what a rule finds.
+public enum LibraryScope: Hashable, Sendable {
+    case section(LibrarySection)
+    /// An album. `undecided` shows the photos its rule cannot judge.
+    case album(Int64, undecided: Bool = false)
+    /// A suggestion, or a rule that is being written.
+    case rule(SmartRule)
+
+    var filter: LibraryFilter {
+        switch self {
+        case .section(let section): section.filter
+        case .album(let id, let undecided): LibraryFilter(album: id, undecided: undecided)
+        case .rule(let rule): LibraryFilter(rule: rule)
+        }
+    }
+}
+
 /// One mark on the date strip. It covers a day, a month or a year, depending on
 /// how much there is to show.
 public struct DateMark: Identifiable, Equatable, Sendable {
@@ -39,7 +56,7 @@ public struct DateMark: Identifiable, Equatable, Sendable {
 @MainActor
 @Observable
 public final class LibraryModel {
-    public private(set) var section = LibrarySection.all
+    public private(set) var scope = LibraryScope.section(.all)
     public private(set) var search = ""
     /// What the photographer is typing. It takes effect after a pause.
     public var searchText = ""
@@ -72,7 +89,7 @@ public final class LibraryModel {
     private var revision: UInt64?
     private var generation = 0
     private var filter: LibraryFilter {
-        var filter = section.filter
+        var filter = scope.filter
         filter.name = search
         return filter
     }
@@ -86,8 +103,12 @@ public final class LibraryModel {
     // MARK: What to show
 
     public func show(_ section: LibrarySection) async {
-        guard section != self.section else { return }
-        self.section = section
+        await show(.section(section))
+    }
+
+    public func show(_ scope: LibraryScope) async {
+        guard scope != self.scope else { return }
+        self.scope = scope
         await startOver()
     }
 
@@ -158,6 +179,8 @@ public final class LibraryModel {
             message = nil
             findSelectionAgain()
         case .failure(let error):
+            // What was here belongs to another question.
+            (days, starts, pages, marks, total) = ([], [], [:], [], 0)
             message = error.localizedDescription
         }
         // The screen may have moved while this was read.

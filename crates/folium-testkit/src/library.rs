@@ -36,6 +36,16 @@ const DAYS: [(&str, u32); 9] = [
     ("2026-12-20", 5),
 ];
 
+/// Earlier days, for looking back: the first number, the day, the hour and the
+/// number of captures. Those from 5100 on are long exposures, and the others were
+/// taken with another lens.
+const EARLIER: [(u32, &str, u32, u32); 4] = [
+    (5001, "2023-12-19", 10, 4),
+    (5011, "2024-12-22", 11, 3),
+    (5021, "2025-12-21", 9, 5),
+    (5101, "2024-08-12", 23, 6),
+];
+
 /// The library. One in five photos has a RAW only, one in five a JPEG only, and
 /// the rest have both. Two scans have no capture date.
 pub fn sample_library() -> Vec<DriveFile> {
@@ -58,6 +68,13 @@ pub fn sample_library() -> Vec<DriveFile> {
             if number % 5 != 1 {
                 files.push((format!("{folder}/DSCF{number}.JPG"), jpeg));
             }
+        }
+    }
+    for (first, day, hour, count) in EARLIER {
+        for index in 0..count {
+            let time = format!("{day}T{hour:02}:{:02}:00", index * 7);
+            let name = format!("{}/{day}/DSCF{}.JPG", &day[..4], first + index);
+            files.push((name, photo(first + index, Some(&time))));
         }
     }
     files.push(("Scans/Harbour 1987.jpg".into(), photo(7001, None)));
@@ -112,13 +129,19 @@ fn exif(number: u32, time: &str) -> Vec<u8> {
     let short = |n: u32| [&(n as u16).to_be_bytes()[..], &[0, 0]].concat();
     let ratio = |a: u32, b: u32| [a.to_be_bytes(), b.to_be_bytes()].concat();
     let shutter = [60, 125, 250, 500, 1000][number as usize % 5];
+    let exposure = if (5100..6000).contains(&number) { ratio(8, 1) } else { ratio(1, shutter) };
+    let lens: &[u8] = if (5000..5100).contains(&number) {
+        b"XF90mmF2 R LM WR\0"
+    } else {
+        b"XF16-55mmF2.8 R LM WR\0"
+    };
     let details = [
-        (0x829A, 5, ratio(1, shutter)),
+        (0x829A, 5, exposure),
         (0x829D, 5, ratio([28, 40, 56, 80][number as usize % 4], 10)),
         (0x8827, 3, short([125, 200, 400, 1600][number as usize % 4])),
         (0x9003, 2, taken.into_bytes()),
         (0x920A, 5, ratio([160, 230, 350, 550][number as usize % 4], 10)),
-        (0xA434, 2, b"XF16-55mmF2.8 R LM WR\0".to_vec()),
+        (0xA434, 2, lens.to_vec()),
     ];
     let camera = [(0x010F, 2, b"FUJIFILM\0".to_vec()), (0x0110, 2, b"X-T5\0".to_vec())];
     // The first directory is followed by its text, then the second directory.

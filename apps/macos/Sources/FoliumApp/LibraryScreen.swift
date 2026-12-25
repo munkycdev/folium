@@ -13,7 +13,7 @@ struct LibraryScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if model.waitingPairs > 0 && model.section == .all && model.search.isEmpty {
+            if model.waitingPairs > 0 && model.scope == .section(.all) && model.search.isEmpty {
                 PairBanner(model: model)
             }
             if let message = model.message {
@@ -48,14 +48,23 @@ struct LibraryScreen: View {
 
     private var title: String {
         if !model.search.isEmpty { return "No file name contains “\(model.search)”" }
-        return model.section == .notArchived ? "Nothing is missing" : "No photos yet"
+        return switch model.scope {
+        case .section(.notArchived): "Nothing is missing"
+        case .section: "No photos yet"
+        case .album(_, undecided: true): "Everything could be decided"
+        case .album, .rule: "No photos here"
+        }
     }
 
     private var explanation: String {
         if !model.search.isEmpty { return "Folium searches file names for now." }
-        return model.section == .notArchived
-            ? "Every file Folium knows about has a verified copy on the archive."
-            : "Import a card, or scan an archive drive that already holds photos."
+        return switch model.scope {
+        case .section(.notArchived): "Every file Folium knows about has a verified copy on the archive."
+        case .section: "Import a card, or scan an archive drive that already holds photos."
+        case .album(_, undecided: true): "The files say enough for this rule."
+        case .album: "A Smart Album fills itself. For any other album, select a photo and use Add to Album in the inspector."
+        case .rule: "No photo matches the rule."
+        }
     }
 
     private var grid: some View {
@@ -78,7 +87,7 @@ struct LibraryScreen: View {
         }
         .frame(maxWidth: .infinity)
         .scrollPosition($position)
-        .onChange(of: model.section) { position.scrollTo(edge: .top) }
+        .onChange(of: model.scope) { position.scrollTo(edge: .top) }
         .onChange(of: model.search) { position.scrollTo(edge: .top) }
         .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.05) { shown in
             guard let first = shown.min(), let last = shown.max() else { return }
@@ -228,6 +237,7 @@ struct PairBanner: View {
 
 struct Inspector: View {
     let model: LibraryModel
+    let albums: AlbumsModel
 
     var body: some View {
         ScrollView {
@@ -240,6 +250,9 @@ struct Inspector: View {
                             .foregroundStyle(Palette.copper)
                     }
                     ForEach(details.pairs, id: \.pairing) { pair in PairChoice(model: model, pair: pair) }
+                    if let capture = model.selection {
+                        AlbumMembership(model: albums, scope: model.scope, capture: capture)
+                    }
                     VStack(alignment: .leading, spacing: 14) {
                         SectionTitle("Files")
                         ForEach(details.files, id: \.name) { FileRow(file: $0) }
