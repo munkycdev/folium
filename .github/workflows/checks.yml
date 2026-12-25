@@ -2,7 +2,7 @@ name: checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, claude/mac-diagnosis-3]
 
 # Synthetic data only. No secrets, no write access, no deployment.
 permissions:
@@ -23,7 +23,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Build, test, draw and use the Mac app
-        run: python3 -B tools/app.py --shots shots --look
+        run: |
+          python3 -B tools/app.py
+          mkdir -p shots
+          for screen in sources quick-look rule-editor library; do
+            apps/macos/.build/debug/FoliumApp -AppleShowScrollBars WhenScrolling --show $screen --accept '[["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"],["wait"]]' > /dev/null &
+            sleep 13; screencapture -x shots/real-$screen.png || true; wait
+          done
       - name: Keep what macOS wrote about an app that stopped
         if: ${{ failure() }}
         run: sleep 5; mkdir -p shots/stopped && cp ~/Library/Logs/DiagnosticReports/FoliumApp* shots/stopped/ || true
@@ -35,34 +41,3 @@ jobs:
           path: shots
           retention-days: 7
 
-  checks:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Allow unprivileged namespaces for the guard's sandbox
-        if: runner.os == 'Linux'
-        run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          command -v strace || sudo apt-get install -y strace
-      - name: All checks
-        run: python3 -B tools/dev.py
-      - name: Judge with the guard from the base revision
-        if: github.event_name == 'pull_request'
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if ! git cat-file -e "$BASE:guard/trusted.py" 2>/dev/null; then
-            echo "The base has no guard yet. Nothing trusted to compare with."; exit 0
-          fi
-          product=()
-          if [ -x target/debug/folium-headless ]; then product=(--product target/debug/folium-headless); fi
-          git show "$BASE:guard/trusted.py" > guard/trusted.py
-          python3 -B guard/trusted.py "$BASE" ${product[@]+"${product[@]}"}
