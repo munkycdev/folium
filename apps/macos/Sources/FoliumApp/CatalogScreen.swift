@@ -345,16 +345,9 @@ struct PhotoGrid<Head: View>: View {
         }
         .scrollIndicators(navigator.hasTimeline ? .hidden : .automatic)
         .scrollPosition($position)
-        .onChange(of: library.destination) { _, destination in
-            guard let destination else { return }
-            if destination.index == 0 {
-                position.scrollTo(edge: .top)
-            } else if navigator.layout == .adaptive {
-                position.scrollTo(id: destination.index / columns * columns, anchor: destination.onTop ? .top : nil)
-            } else {
-                position.scrollTo(id: destination.index, anchor: destination.onTop ? .top : nil)
-            }
-        }
+        .onChange(of: library.destination) { follow() }
+        // A grid that comes back finds its place again. Explore starts with its page.
+        .onAppear { if !isExploring { follow() } }
         .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.05) { shown in
             guard let first = shown.min(), let last = shown.max() else { return }
             let more = navigator.layout == .adaptive ? columns : 1
@@ -362,6 +355,16 @@ struct PhotoGrid<Head: View>: View {
         }
         .onChange(of: columns, initial: true) { navigator.columns = columns }
         .accessibilityLabel("Photos")
+    }
+
+    private func follow() {
+        guard let destination = library.destination else { return }
+        if destination.index == 0 {
+            position.scrollTo(edge: .top)
+        } else {
+            let row = navigator.layout == .adaptive ? destination.index / columns * columns : destination.index
+            position.scrollTo(id: row, anchor: destination.onTop ? .top : nil)
+        }
     }
 
     @ViewBuilder private var photos: some View {
@@ -401,8 +404,8 @@ struct PhotoGrid<Head: View>: View {
             ForEach(Array(zip(indices, shapes)), id: \.0) { index, shape in
                 PhotoTile(models: models, index: index, size: CGSize(width: height * shape, height: height))
             }
-            Spacer(minLength: 0)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var empty: some View {
