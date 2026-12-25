@@ -13,12 +13,14 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   M4, without map or models: albums, Smart Albums with nested rules, Explore, and the
   reasons why a photo belongs. Summaries in `docs/reviews/`.
   An exact RAW and JPEG match counts as one photo (ADR 013, item 1).
-- **In progress: the interface.** The window was rebuilt after the mockup on
-  `claude/match-mockup` (draft PR 7). `docs/acceptance/` holds its finish line: positions,
-  colours and behaviours, judged by `tools/look.py` in the running app. **UI NOT VERIFIED**
-  until that says otherwise. `docs/acceptance/README.md` lists every line of PRODUCT.md as
-  checked, built or missing. Edit and Shared are not built and say so. The engine gained
-  ratings, flags, keywords, the Lightbox and pinned views (ADR 016).
+- **In progress: the interface**, on `claude/match-mockup` (draft PR 7). `docs/acceptance/`
+  holds its finish line: positions, colours and behaviours, judged by `tools/look.py` in
+  the running app. `docs/acceptance/README.md` lists every line of PRODUCT.md as checked,
+  built or missing. **The Catalog matches**: all 95 checks passed in one run on Dave's Mac
+  (MacBook Air M5, macOS) and it was compared with the mockup side by side. Explore is
+  next, one page at a time, written and checked on the Mac. Edit and Shared are not built
+  and say so. The engine gained ratings, flags, keywords, the Lightbox and pinned views
+  (ADR 016).
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
   with a regression test except the scroll position. None could remove a file. M0's
   guard became stricter: `guard/trusted.py`, `guard/isolation.py`, `guard/verify.py`.
@@ -39,9 +41,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   photos, against a target of 200 ms (ADR 015). The Import menu may not refresh when a
   card arrives. The guard is enforced only by convention until a protected branch
   requires it. No adapter for real media exists, and none is authorised.
-- **Next.** Run `tools/look.py` on a Mac and fix the window until every check passes. Then
-  propose the working method to Dave as a change to ADR 011. No new features before that.
-  A first real source for M3 still needs Dave's choice.
+  Quick Look and Compare show the small stored previews, which look soft at that size.
+- **Next.** Hold Explore to its mockup page by page, then Import, Archive status, albums and
+  the rule editor. Then propose the working method to Dave as a change to ADR 011. No new
+  features before that. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,
