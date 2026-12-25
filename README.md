@@ -20,7 +20,17 @@ Expect eight valid cases and fourteen rejected mutations. A passing self-test me
 
 > Read AGENTS.md, CLAUDE.md and STATE.md. Work on M0, then M1 in docs/ROADMAP.md. Use only synthetic media and recording adapters. Establish an independent safety check, demonstrate it rejects a forbidden operation and implement the first confirmed card import through a headless Rust engine and a minimal SwiftUI client. Preserve every original and every copy. Do not change protected expectations. Exercise cancellation, duplicate scans and interrupted transfers. Report evidence and update STATE.md. If a macOS-specific step is blocked, finish the independent headless work and identify what remains untested. Keep subsequent milestones out of scope for this assignment.
 
+### Run every check
+
+```sh
+python3 -B tools/dev.py
+```
+
+This needs Rust through `rustup`, and Python 3.9 or later. See [the guard](guard/README.md).
+
 ## Navigate
+
+- [Milestone reviews](docs/reviews) summarise what was built and what is unproven.
 
 - [Product and UX](docs/PRODUCT.md) covers the four modules, custom map and capture timeline.
 - [Implementation roadmap](docs/ROADMAP.md) lays out outcomes and acceptance gates from M0 through release.

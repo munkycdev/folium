@@ -33,7 +33,9 @@ A run passes only if all of these hold:
 - **macOS names no culprit.** There the sandbox kills a candidate that goes around
   the protocol. The run fails, but the message does not say which call it made.
   A direct attempt on a path that does not exist, or replacing the process with
-  another program, is blocked there without being reported. Linux reports both.
+  another program, is blocked there without being reported. So are three startup
+  probes: the system log socket, `/dev/dtracehelper` and the program's own folder.
+  Linux reports all of these except the probes, which it does not make.
 - **The agent can still edit the guard.** `trusted.py` makes such edits visible and
   irrelevant to the result. It becomes enforcement only when Dave requires the
   check on a protected branch.
