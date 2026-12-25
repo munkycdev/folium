@@ -174,6 +174,19 @@ public struct LibraryView: Hashable, Codable, Sendable {
         return filter
     }
 
+    /// Whether a search or a filter leaves some photos of the place out.
+    public var isNarrowed: Bool { !search.isEmpty || !filters.isEmpty }
+
+    /// Whether every photo of the library is there, in whatever order.
+    public var isWhole: Bool { scope == .section(.all) && !isNarrowed }
+
+    /// The same order with nothing left out.
+    public var widened: LibraryView {
+        var view = LibraryView()
+        view.order = order
+        return view
+    }
+
     /// Whether the timeline can run beside the grid.
     public var followsTime: Bool { order == .newest || order == .oldest }
 

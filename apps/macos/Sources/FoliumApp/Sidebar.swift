@@ -279,7 +279,8 @@ struct Sidebar: View {
         ForEach(ExplorePage.sections, id: \.title) { group in
             section(group.title) {
                 ForEach(group.pages.filter { fits($0.title) }) { page in
-                    SidebarRow(title: page.title, sign: page.sign, isSelected: navigator.page == page) {
+                    SidebarRow(title: page.title, sign: page.sign, isSelected: navigator.page == page,
+                               isMarked: library.view.filters.finding(on: page) != nil) {
                         navigator.open(page)
                     }
                     .part("explore-\(page.rawValue)")
@@ -343,6 +344,8 @@ struct SidebarRow: View {
     /// Whether the rows below it are shown, for a row that has some.
     var opens: Bool?
     var picture: Data?
+    /// Whether something was chosen there.
+    var isMarked = false
     let action: () -> Void
     @State private var isHovered = false
 
@@ -365,6 +368,7 @@ struct SidebarRow: View {
                         .foregroundStyle(isSelected ? Palette.soft : Color(0x9FADA3))
                         .monospacedDigit()
                 }
+                if isMarked { Circle().fill(Palette.copper).frame(width: 6, height: 6).padding(.trailing, 1) }
                 if let opens {
                     Icon(.forward, 13)
                         .foregroundStyle(Palette.quiet)
@@ -380,7 +384,7 @@ struct SidebarRow: View {
         .onHover { isHovered = $0 }
         .padding(.bottom, 1)
         .accessibilityLabel(title)
-        .accessibilityValue(count.map { counted(Int($0), "photo") } ?? "")
+        .accessibilityValue(isMarked ? "Something is chosen" : count.map { counted(Int($0), "photo") } ?? "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

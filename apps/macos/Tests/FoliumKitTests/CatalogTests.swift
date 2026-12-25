@@ -559,6 +559,60 @@ struct CatalogTests {
         #expect(model.view == LibraryView())
     }
 
+    @Test func theTimelineOfExploreHasAHeadingForEachYear() async throws {
+        let model = try await library()
+        let facets = await AlbumsModel(folium: model.folium).facets(of: .timeline, in: LibraryView())
+        let years = YearOfFacets.years(of: facets)
+        #expect(years.map(\.id) == years.map(\.id).sorted(by: >) && Set(years.map(\.id)).count == years.count)
+        #expect(years.flatMap(\.months).count == facets.count, "no month is lost")
+        for year in years {
+            let periods = year.months.compactMap(\.period)
+            #expect(periods == periods.sorted() && periods.allSatisfy { $0.hasPrefix(year.id) })
+        }
+        let one = try #require(years.first { $0.months.count > 1 })
+        let english = Locale(identifier: "en_US")
+        #expect(one.span(locale: english).contains(" – "))
+        #expect(!one.months[0].month(locale: english).contains(one.id), "the year stands above")
+    }
+
+    @Test func onThisDayLeadsFromDateToDate() async throws {
+        let model = try await library()
+        let albums = AlbumsModel(folium: model.folium, today: { DayOfYear(month: 12, day: 25) })
+        let all = await albums.anniversaries(in: LibraryView())
+        #expect(!all.contains { $0.day == albums.thisDay }, "nothing was taken then")
+        let days = Set(model.marks.map { String($0.period.dropFirst(5)) }.filter { $0.count == 5 })
+        #expect(all.count == days.count)
+
+        // Forward from each date comes every other date once, and back again.
+        var day = try #require(all.last).day
+        for expected in all {
+            let next = try #require(Anniversary.neighbour(of: day, in: all, forward: true))
+            #expect(next == expected)
+            #expect(Anniversary.neighbour(of: next.day, in: all, forward: false)?.day == day)
+            day = next.day
+        }
+        let first = try #require(Anniversary.neighbour(of: albums.thisDay, in: all, forward: true))
+        #expect(first == all[0], "over New Year")
+        await model.narrow { $0.filters.choose(first.finding, on: .anniversary) }
+        #expect(model.total > 0)
+        #expect(Anniversary.day(of: model.view.filters.finding(on: .anniversary)) == first.day)
+        #expect(await albums.anniversaries(in: model.view) == all, "the page does not narrow itself")
+        #expect(Anniversary.neighbour(of: first.day, in: [first], forward: true) == nil)
+        #expect(Anniversary(day: first.day, years: ["2024", "2025"]).detail(locale: Locale(identifier: "en_US"))
+            == "Taken in 2024 and 2025")
+    }
+
+    @Test func anotherOrderLeavesNothingOut() async throws {
+        let model = try await library()
+        await model.sort(.oldest)
+        #expect(model.view.isWhole)
+        await model.narrow { $0.filters.stars = 5 }
+        #expect(model.view.isNarrowed && !model.view.isWhole)
+        #expect(model.view.widened.isWhole && model.view.widened.order == .oldest)
+        await model.show(.section(.raw))
+        #expect(!model.view.isWhole && !model.view.isNarrowed)
+    }
+
     @Test func pagesThatCannotWorkYetSayWhy() async throws {
         let model = try await library()
         let albums = AlbumsModel(folium: model.folium)

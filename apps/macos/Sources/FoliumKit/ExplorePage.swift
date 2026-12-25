@@ -12,6 +12,9 @@ public enum ExplorePage: String, CaseIterable, Identifiable, Codable, Sendable {
         ("Photography", [.gear, .seasons, .hours, .colours]),
     ]
 
+    /// What the way back to its cards is called.
+    public var everything: String { self == .hours ? "All times of day" : "All " + title.lowercased() }
+
     public var title: String {
         switch self {
         case .home: "For you"

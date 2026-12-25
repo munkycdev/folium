@@ -12,6 +12,12 @@ struct Models {
     /// What the header calls the present place.
     @MainActor var title: String { navigator.title { albums.album($0)?.name } }
 
+    /// What the place is called that the photos are from.
+    @MainActor var placeName: String {
+        if case .album(let id, _) = library.scope { return albums.album(id)?.name ?? "Album" }
+        return library.scope.title ?? ""
+    }
+
     /// A pinned view is called after its place and what narrows it.
     @MainActor var pinName: String {
         let narrowed = (library.search.isEmpty ? [] : ["“\(library.search)”"]) + library.view.filters.chips.map(\.name)
@@ -368,7 +374,7 @@ struct HeaderBar: View {
             .background(.white.opacity(0.024), in: .capsule(style: .circular))
             .overlay { Capsule(style: .circular).strokeBorder(.white.opacity(0.063)) }
             .padding(.trailing, 6)
-            IconButton(name: "Filters · F", sign: .filter, isOn: navigator.showsFilters,
+            IconButton(name: "Filters · F", sign: .filter, isOn: navigator.showsFilters || library.view.isNarrowed,
                        width: 31, size: 17) { navigator.showsFilters.toggle() }
                 .part("filters-toggle")
             IconButton(name: "Compare two photos · C", sign: .compare,

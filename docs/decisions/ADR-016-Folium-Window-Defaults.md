@@ -18,7 +18,9 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 - **Search looks at names, folders and keywords.** Places are not known yet.
 - **Filters stay when you change module and go when you choose another place.** They are part of what a pinned view remembers.
-- **Each page of Explore adds one choice.** Choices from different pages add up, and the photos below narrow at once. A page counts its cards within the choices of the other pages. A card without a match stays and turns pale.
+- **Each page of Explore adds one choice.** Choices from different pages add up, and the photos below narrow at once. A page counts its cards within the choices of the other pages. A card without a match stays, turns pale and cannot be chosen.
+- **Seasons have the names of the northern half of the world.** The months below each name say what it means.
+- **A chosen card gives way to its photos.** A line above them leads back to all cards.
 - **The Catalog and Explore each keep their own** layout, filter bar and inspector.
 
 ## Different from the mockup
@@ -29,6 +31,11 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 | A map in the inspector and in Explore | A note that positions are not read yet |
 | Edit and Shared work | Each page says that it is not built |
 | The browser's own font | San Francisco, as PRODUCT.md asks for system typography. Widths of text differ by a few points |
+| The timeline of Explore has a tile for each day | A tile for each month, with a heading for each year. Once a month is chosen, only its year stays above the photos |
+| Night starts at 8 pm and ends at midnight | It ends at 5 am, so that no photo from two o'clock counts as morning |
+| On this day opens at the day of the selected photo | It opens at today, and the arrows lead to dates with photos |
+| A lens is the second line of its camera | Cameras and lenses are cards of their own |
+| The first suggestion is a trip | It is any suggestion. Its photos stay on "For you", because it has no page of its own |
 | No Import or Archive status page | They open in the place of the photos, from the sidebar |
 
 The [checks](../acceptance/README.md) hold the window to everything else.

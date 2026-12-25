@@ -17,9 +17,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   holds its finish line: positions, colours and behaviours, judged by `tools/look.py` in
   the running app. `docs/acceptance/README.md` lists every line of PRODUCT.md as checked,
   built or missing. **The Catalog matches**: all 95 checks passed in one run on Dave's Mac
-  (MacBook Air M5, macOS) and it was compared with the mockup side by side. Explore is
-  next, one page at a time, written and checked on the Mac. Edit and Shared are not built
-  and say so. The engine gained ratings, flags, keywords, the Lightbox and pinned views
+  (MacBook Air M5, macOS) and it was compared with the mockup side by side. **Explore
+  matches too**, written and checked on the Mac page by page: 115 checks and 78 tests in
+  one run. On this day works. Places, People & pets, Events & trips, Colours and Recently
+  rediscovered are not built and say why, like Edit and Shared. The engine gained ratings, flags, keywords, the Lightbox and pinned views
   (ADR 016).
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
   with a regression test except the scroll position. None could remove a file. M0's
@@ -28,7 +29,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   and 21 scenarios pass. `evidence/M2` has speed at one million photos,
   `evidence/M3` maps ADR 006's first tests to scenarios, and `evidence/M4` maps
   ADR 005's checks and lists 34 planted faults.
-- **Skipped.** Input by a person: clicks, keys, scrolling and VoiceOver on a real Mac. The
+- **Skipped.** Input by a person: clicks, keys, right clicks, scrolling and VoiceOver on a real Mac. The
   checks create their events inside the app, which cannot show that macOS delivers them.
 - **Owner decisions.** Dave allowed pushing branches. Merging and deploying are not
   allowed. Exact RAW and JPEG pairs join without asking. The app must match the
@@ -42,8 +43,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   card arrives. The guard is enforced only by convention until a protected branch
   requires it. No adapter for real media exists, and none is authorised.
   Quick Look and Compare show the small stored previews, which look soft at that size.
-- **Next.** Hold Explore to its mockup page by page, then Import, Archive status, albums and
-  the rule editor. Then propose the working method to Dave as a change to ADR 011. No new
+- **Next.** Archive status and album details after the mockup, then Import and the rule editor. Then propose the working method to Dave as a change to ADR 011. No new
   features before that. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source

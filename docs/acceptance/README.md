@@ -11,7 +11,7 @@ that could not be done, because the screen was locked or another app was in fron
 | Screen | Checks |
 | --- | --- |
 | Catalog | `catalog.json`: 65 positions, 18 colours, 72 checks of what clicks and keys do |
-| Explore | `explore.json`: 56 positions, 11 colours, 9 behaviours |
+| Explore | `explore.json`: 60 positions, 11 colours, 29 checks of what clicks and keys do |
 | Import | `import.json`: 5 positions, 2 colours, 8 behaviours. The mockup has no such page |
 | Archive status, albums, rule editor | None yet, apart from the way to each |
 | Edit, Shared | Not built. Each page says so |
@@ -72,7 +72,8 @@ that it does not exist.
 | PRODUCT.md asks for | State |
 | --- | --- |
 | Suggestions that wait for a decision | Checked: `suggestion` |
-| Time, seasons, time of day, cameras, lenses, keywords | Checked in part: `combine` uses two of them |
+| Time, seasons, time of day, cameras, lenses, keywords | Checked: `timeline-look`, `timeline-choose`, `seasons`, `hours`, `gear`, `subjects` |
+| Photos of this day in other years | Checked: `anniversary` |
 | Places and the map, people and pets, trips, colours | Missing. Each page says why: `honest` |
 | A way to items without a position | Missing, with the map |
 | Combining filters, and saving them as a rule | Checked: `combine`, `smart-album` |

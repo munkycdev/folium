@@ -16,6 +16,8 @@ enum Palette {
     static let inspector = Color(0x1F2320)
     static let card = Color(0x242725)
     static let drive = Color(0x18211C)
+    /// The ground of a remark above the photos.
+    static let note = Color(0x272D29)
     static let timeline = Color(0x1B201D)
     static let sunken = Color(0x171B19)
     /// Text on a row that is not chosen.

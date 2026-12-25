@@ -32,18 +32,23 @@ struct PhotoDesk<Head: View>: View {
         }
     }
 
+    /// Explore names the place it is in, because its sidebar does not.
+    private var hasChips: Bool {
+        library.view.isNarrowed || navigator.module == .explore && library.scope != .section(.all)
+    }
+
     private var main: some View {
         VStack(spacing: 0) {
             if !navigator.isFocused {
                 if navigator.showsFilters { FilterBar(models: models) }
                 notices
-                if !library.view.filters.isEmpty || !library.search.isEmpty { FilterChips(models: models, asking: $asking) }
+                if hasChips { FilterChips(models: models, asking: $asking) }
             }
             HStack(alignment: .top, spacing: 0) {
                 PhotoGrid(models: models, asking: $asking) { head }
                 if navigator.hasTimeline { TimelineStrip(models: models, asking: $asking) }
             }
-            .padding(.top, navigator.isFocused ? 0 : navigator.showsFilters ? 10 : 12)
+            .padding(.top, navigator.isFocused ? 0 : navigator.showsFilters || hasChips ? 10 : 12)
             .frame(maxHeight: .infinity)
             if !navigator.isFocused { ActionBar(models: models, asking: $asking) }
         }
@@ -137,53 +142,63 @@ struct FilterChips: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            if !library.search.isEmpty {
-                chip("“\(library.search)”") { Task { await library.find("") } }
+            if models.navigator.module == .explore && library.scope != .section(.all) {
+                chip(models.placeName, "place") { Task { await library.narrow { $0.scope = .section(.all) } } }
             }
-            ForEach(Array(library.view.filters.chips.enumerated()), id: \.offset) { _, chip in
-                self.chip(chip.name) { Task { await library.narrow { chip.off(&$0.filters) } } }
+            if !library.search.isEmpty {
+                chip("“\(library.search)”", "search") { Task { await library.find("") } }
+            }
+            ForEach(Array(library.view.filters.chips.enumerated()), id: \.offset) { index, chip in
+                self.chip(chip.name, "\(index)") { Task { await library.narrow { chip.off(&$0.filters) } } }
             }
             Spacer()
-            Button("Clear filters") {
-                Task { await library.narrow { ($0.filters, $0.search) = (GridFilters(), "") } }
+            if library.view.isNarrowed {
+                Button { Task { await library.narrow { ($0.filters, $0.search) = (GridFilters(), "") } } } label: {
+                    Text("Clear filters").padding(.horizontal, 5).frame(height: 27).contentShape(.rect)
+                }
+                .part("clear-filters")
             }
-            .part("clear-filters")
             if library.view.rule != nil && library.total > 0 {
                 Button { asking = .album(.smart) } label: {
                     HStack(spacing: 6) {
                         Icon(.sparkle, 14)
                         Text("Smart album")
                     }
-                    .foregroundStyle(Palette.soft)
+                    .foregroundStyle(Palette.lit)
+                    .padding(.horizontal, 5)
+                    .frame(height: 27)
+                    .contentShape(.rect)
                 }
-                .padding(.leading, 14)
+                .padding(.leading, 2)
                 .help("Save these filters as a Smart Album")
                 .part("save-smart-album")
             }
-            PinButton(models: models, size: 16).padding(.leading, 5)
+            PinButton(models: models, size: 16).padding(.leading, 3)
         }
         .buttonStyle(.plain)
-        .font(.ui(12.5))
+        .font(.ui(12, .medium))
         .foregroundStyle(Palette.quiet)
-        .frame(height: 26)
+        .frame(height: 27)
         .padding(.leading, 18)
-        .padding(.trailing, 17)
-        .padding(.top, 10)
+        .padding(.trailing, 18)
+        .padding(.top, models.navigator.showsFilters ? 10 : 12)
     }
 
-    private func chip(_ name: String, _ off: @escaping () -> Void) -> some View {
+    private func chip(_ name: String, _ part: String, _ off: @escaping () -> Void) -> some View {
         Button(action: off) {
-            HStack(spacing: 9) {
-                Icon(.close, 12)
-                Text(name).font(.ui(12.5))
+            HStack(spacing: 7) {
+                Icon(.close)
+                Text(name).font(.ui(12)).lineLimit(1)
             }
-            .foregroundStyle(Palette.soft)
-            .padding(.horizontal, 9)
-            .frame(height: 26)
+            .foregroundStyle(Color(0xC5DFCA))
+            .padding(.leading, 14)
+            .padding(.trailing, 8)
+            .frame(height: 24.8)
             .background(Palette.chip, in: .rect(cornerRadius: 5))
             .contentShape(.rect)
         }
         .accessibilityLabel("Take off the filter \(name)")
+        .part("chip-" + part)
     }
 }
 
@@ -326,20 +341,18 @@ struct ResultsTitle: View {
     var body: some View {
         let library = models.library
         HStack(spacing: 6) {
-            Text(library.view == LibraryView() ? "All photos" : "Matches")
+            Text(library.view.isNarrowed ? "Matches" : models.placeName)
                 .font(.ui(16, .medium))
                 .accessibilityAddTraits(.isHeader)
             Text(library.total.formatted()).font(.ui(12.5)).foregroundStyle(Palette.quiet).monospacedDigit()
             Spacer()
             Button { models.navigator.showInCatalog() } label: {
-                HStack(spacing: 8) {
-                    Icon(.uniform)
-                    Text("View in Catalog").font(.ui(12.5, .medium))
-                }
-                .foregroundStyle(Palette.calm)
-                .padding(.horizontal, 10)
-                .frame(height: 28)
-                .contentShape(.rect)
+                Signed("View in Catalog", .uniform)
+                    .font(.ui(12, .medium))
+                    .foregroundStyle(Palette.quiet)
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .part("to-catalog")
@@ -514,7 +527,7 @@ struct PhotoGrid<Head: View>: View {
         }
     }
 
-    private var isNarrowed: Bool { !library.search.isEmpty || !library.view.filters.isEmpty }
+    private var isNarrowed: Bool { library.view.isNarrowed }
 
     private var title: String {
         if isNarrowed { return "No matches here" }

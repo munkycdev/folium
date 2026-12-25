@@ -16,7 +16,11 @@ struct FoliumApp: App {
             let library = LibraryModel(folium: importer.folium, shrink: shrink, poster: poster)
             _models = State(initialValue: Models(navigator: Navigator(library: library), importer: importer,
                                                  sources: SourcesModel(folium: importer.folium),
-                                                 albums: AlbumsModel(folium: importer.folium)))
+                                                 albums: AlbumsModel(
+                                                    folium: importer.folium,
+                                                    // What today suggests must not change what a check finds.
+                                                    today: Showcase.requested == nil ? AlbumsModel.thisDay
+                                                        : { DayOfYear(month: 7, day: 19) })))
         } catch {
             fatalError("The synthetic catalog could not be created: \(error.localizedDescription)")
         }
