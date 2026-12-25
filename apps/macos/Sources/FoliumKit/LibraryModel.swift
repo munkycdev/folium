@@ -86,6 +86,9 @@ public final class LibraryModel {
     /// The state of the catalog that is shown.
     public private(set) var revision: UInt64?
     private var generation = 0
+    /// What to select once the photos are known: what was selected before, as far as it is
+    /// still on the first pages, or else the first photo.
+    private var wanted: (photos: Set<Int64>, lead: Int64?)? = ([], nil)
 
     /// `shrink` turns an encoded image into a small JPEG, away from the main thread.
     /// `poster` does the same with a video, whose content it asks for in parts.
@@ -125,6 +128,8 @@ public final class LibraryModel {
     public func show(_ next: LibraryView, selecting photos: Set<Int64> = [], lead: Int64? = nil,
                      at position: Int = 0) async {
         if next != view {
+            // Filters and orders keep what is selected. Another place starts anew.
+            wanted = !photos.isEmpty ? nil : next.scope == view.scope ? (selected, selection) : ([], nil)
             (view, pageShapes) = (next, [:])
             searchText = next.search
             visible = position..<position + Self.pageSize
@@ -222,6 +227,10 @@ public final class LibraryModel {
             waitingPairs = new.waitingPairs
             archive = new.archive
             message = nil
+            if let wanted, total > 0 {
+                self.wanted = nil
+                if selected.isEmpty { begin(with: wanted.photos, wanted.lead) }
+            }
             findSelectionAgain()
         case .failure(let error):
             // What was here belongs to another question.
@@ -512,6 +521,15 @@ public final class LibraryModel {
         if item(at: next) == nil { await look(at: next..<next + 1) }
         select(next)
         return next
+    }
+
+    /// Selects what is still there, or the first photo. A photo that cannot be found is let
+    /// go, so that no mark is given to one that is not shown.
+    private func begin(with photos: Set<Int64>, _ lead: Int64?) {
+        let here = photos.intersection(pages.values.joined().map(\.capture))
+        guard !here.isEmpty else { return select(0) }
+        selected = here
+        selection = lead.flatMap { here.contains($0) ? $0 : nil } ?? firstSelected(1).first
     }
 
     private func findSelectionAgain() {

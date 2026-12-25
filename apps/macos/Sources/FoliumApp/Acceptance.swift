@@ -25,13 +25,22 @@ enum Parts {
 }
 
 private struct Part: ViewModifier {
+    private struct Place: Equatable, Sendable {
+        let name: String
+        let frame: CGRect
+    }
+
     let name: String
     @State private var owner = UUID()
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                Parts.place(name, owner, frame)
+            .onGeometryChange(for: Place.self) { [name] in
+                Place(name: name, frame: $0.frame(in: .global))
+            } action: { old, new in
+                // A part can take another name and stay where it is.
+                if old.name != new.name { Parts.remove(old.name, owner) }
+                Parts.place(new.name, owner, new.frame)
             }
             .onDisappear { Parts.remove(name, owner) }
     }

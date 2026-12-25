@@ -199,6 +199,8 @@ extension LibraryModel {
         let dated = marks.filter { !$0.period.isEmpty }
         guard let one = dated.first, let other = dated.last else { return nil }
         let (last, first) = one.period >= other.period ? (one, other) : (other, one)
+        // One day is told apart by its hours, and is still one day.
+        if first.period.count > 10 { return DateMark(period: String(first.period.prefix(10)), index: 0, captures: 0, videos: 0).title() }
         if first == last { return first.title() }
         let sameYear = first.period.prefix(4) == last.period.prefix(4) && first.period.count == 10
         return "\(sameYear ? first.stamp() : first.title()) – \(last.title())"

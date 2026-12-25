@@ -282,7 +282,7 @@ struct CatalogTests {
         model.select(42)
         let photo = model.selection
         await navigator.show(.section(.videos))
-        #expect(model.selection == nil && model.position == 0)
+        #expect(model.selection != photo && model.selectedIndex == 0 && model.position == 0)
         navigator.open(.explore)
         navigator.open(ExplorePage.trips)
         navigator.open(.importing)
@@ -355,6 +355,7 @@ struct CatalogTests {
     @Test func quickLookIsAboutOnePhoto() async throws {
         let model = try await library()
         let navigator = Navigator(library: model)
+        model.select(nil)
         navigator.toggleQuickLook()
         #expect(navigator.overlay == nil)
         model.select(0)
@@ -479,6 +480,26 @@ struct CatalogTests {
         #expect(Navigator.width(500, in: Navigator.inspectorWidths, window: 1400) == 380)
         #expect(Navigator.width(10, in: Navigator.inspectorWidths, window: 1400) == 228)
         #expect(Navigator.width(500, in: Navigator.inspectorWidths, window: 1000) == 280)
+    }
+
+    @Test func ordersAndFiltersKeepWhatIsSelected() async throws {
+        let model = try await library()
+        let raw = try #require((0..<model.total).first { model.item(at: $0)?.hasRaw == true })
+        let other = try #require((0..<model.total).first { model.item(at: $0)?.hasRaw == false })
+        model.select(other)
+        model.toggle(raw)
+        let photo = model.selection
+        await model.sort(.name)
+        #expect(model.selected.count == 2 && model.selection == photo)
+        await model.narrow { $0.filters.format = .raw }
+        #expect(model.selected == [photo], "a photo that is not shown is let go")
+        await model.find("no such name")
+        #expect(model.selected.isEmpty && model.details == nil)
+        await model.show(LibraryView())
+        #expect(model.selectedIndex == 0, "nothing was left, so it starts at the first")
+        model.select(nil)
+        await model.reload()
+        #expect(model.selected.isEmpty, "only another view selects by itself")
     }
 
     // MARK: Explore

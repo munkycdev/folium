@@ -38,9 +38,11 @@ struct InspectorPanel: View {
                 Text("Select an item to inspect its files.")
                     .foregroundStyle(Palette.quiet)
                     .multilineTextAlignment(.center)
-                    .padding(18)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal, 18)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 127.6)
                     .part("inspector-empty")
+                Spacer(minLength: 0)
             }
         }
         .frame(width: Navigator.width(width, in: Navigator.inspectorWidths, window: window) - 1)
@@ -249,7 +251,7 @@ private struct SeveralTab: View {
                 }
             }
         }
-        VStack(spacing: 10) {
+        VStack(spacing: 19) {
             Button { Task { await models.navigator.toggleCompare() } } label: { Signed("Compare first two", .compare) }
                 .buttonStyle(FoliumButtonStyle(isWide: true))
                 .part("compare-first")
@@ -501,8 +503,8 @@ private struct VersionsTab: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: 34)
                     .background(Palette.tint, in: .rect(cornerRadius: 6))
-                    .padding(.top, 12)
                     .part("version-original")
+                    .padding(.top, 12)
                 Text("Originals stay unchanged. Other versions appear here once Folium can edit.")
                     .font(.ui(12))
                     .foregroundStyle(Palette.quiet)
@@ -588,6 +590,7 @@ struct FileRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: "\(place.storage) / \(place.path)").fixedSize(horizontal: false, vertical: true)
                     Text(proof(place))
+                    if file.places.count == 1 { only }
                 }
                 .font(.ui(12))
                 .foregroundStyle(Palette.quiet)
@@ -596,12 +599,14 @@ struct FileRow: View {
                 .background(Palette.well, in: .rect(cornerRadius: 7))
                 .padding(.top, 10)
             }
-            if file.places.count == 1 {
-                Text("Only known location").font(.ui(12, .bold)).foregroundStyle(Palette.copper).padding(.top, 12)
-            }
+            if file.places.count == 1 && !file.places[0].onArchive { only.padding(.top, 12) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+
+    private var only: some View {
+        Text("Only known location").font(.ui(12, .bold)).foregroundStyle(Palette.copper)
     }
 
     private var kind: String {

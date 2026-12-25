@@ -254,6 +254,8 @@ struct LibraryModelTests {
 
     @Test func arrowKeysMoveAndStopAtTheEnds() async throws {
         let model = try await library()
+        #expect(model.selectedIndex == 0, "the first photo is selected from the start")
+        model.select(nil)
         #expect(await model.moveSelection(by: 1) == 0)
         #expect(await model.moveSelection(by: -5) == 0)
         #expect(await model.moveSelection(by: 1_000_000) == model.total - 1)

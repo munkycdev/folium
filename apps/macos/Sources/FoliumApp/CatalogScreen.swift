@@ -148,7 +148,7 @@ struct FilterChips: View {
                 Task { await library.narrow { ($0.filters, $0.search) = (GridFilters(), "") } }
             }
             .part("clear-filters")
-            if library.view.rule != nil {
+            if library.view.rule != nil && library.total > 0 {
                 Button { asking = .album(.smart) } label: {
                     HStack(spacing: 6) {
                         Icon(.sparkle, 14)
@@ -160,12 +160,14 @@ struct FilterChips: View {
                 .help("Save these filters as a Smart Album")
                 .part("save-smart-album")
             }
+            PinButton(models: models, size: 16).padding(.leading, 5)
         }
         .buttonStyle(.plain)
         .font(.ui(12.5))
         .foregroundStyle(Palette.quiet)
         .frame(height: 26)
-        .padding(.horizontal, 18)
+        .padding(.leading, 18)
+        .padding(.trailing, 17)
         .padding(.top, 10)
     }
 
@@ -182,6 +184,28 @@ struct FilterChips: View {
             .contentShape(.rect)
         }
         .accessibilityLabel("Take off the filter \(name)")
+    }
+}
+
+/// Keeps the view in the sidebar, or takes it off.
+struct PinButton: View {
+    let models: Models
+    let size: CGFloat
+
+    var body: some View {
+        let isPinned = models.library.pin != nil
+        Button { Task { await models.library.togglePin(named: models.pinName) } } label: {
+            Icon(.bookmark, size)
+                .foregroundStyle(isPinned ? Palette.lit : Palette.quiet)
+                .frame(width: 26, height: 26)
+                .background(isPinned ? Palette.tint : .clear, in: .rect(cornerRadius: 6))
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(isPinned ? "Unpin this view" : "Pin this view")
+        .accessibilityLabel(isPinned ? "Unpin this view" : "Pin this view")
+        .accessibilityAddTraits(isPinned ? .isSelected : [])
+        .part("bookmark")
     }
 }
 
@@ -202,18 +226,8 @@ struct SortRow: View {
                 .lineLimit(1)
             aside
             Spacer(minLength: 4)
-            Button { Task { await library.togglePin(named: models.pinName) } } label: {
-                Icon(.bookmark, 15)
-                    .foregroundStyle(library.pin == nil ? Palette.quiet : Palette.lit)
-                    .frame(width: 26, height: 26)
-                    .background(library.pin == nil ? .clear : Palette.tint, in: .rect(cornerRadius: 6))
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .help(library.pin == nil ? "Pin this view" : "Unpin this view")
-            .accessibilityLabel(library.pin == nil ? "Pin this view" : "Unpin this view")
-            .accessibilityAddTraits(library.pin == nil ? [] : .isSelected)
-            .part("bookmark")
+            // With filters it stands beside them.
+            if library.view.filters.isEmpty && library.search.isEmpty { PinButton(models: models, size: 15) }
             if library.total > 0 { timeline }
             OrderMenu(library: library)
         }
@@ -377,6 +391,7 @@ struct PhotoGrid<Head: View>: View {
                     if !isFocused { top }
                     if library.total == 0 { empty } else { photos(arrangement) }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, margins.leading)
                 .padding(.trailing, margins.trailing)
                 .padding(.top, isFocused ? 5 : 0)
@@ -414,7 +429,7 @@ struct PhotoGrid<Head: View>: View {
             head.padding(.bottom, 10)
             ResultsTitle(models: models)
         } else {
-            if library.scope == .section(.lightbox) { LightboxBar(models: models, asking: $asking).padding(.bottom, 3) }
+            if library.scope == .section(.lightbox) { LightboxBar(models: models, asking: $asking).padding(.bottom, 2.4) }
             SortRow(models: models, asking: $asking)
         }
     }
@@ -470,6 +485,7 @@ struct PhotoGrid<Head: View>: View {
                     .part("empty-title")
                 Text(explanation).font(.ui(14)).foregroundStyle(Palette.quiet)
                     .multilineTextAlignment(.center)
+                    .frame(minHeight: 19.6)
                     .frame(maxWidth: 350)
                     .padding(.top, 9)
                 HStack(spacing: 6) {
@@ -490,7 +506,7 @@ struct PhotoGrid<Head: View>: View {
                 .padding(.top, 16)
             }
             .frame(maxWidth: .infinity)
-            .padding(.top, 56)
+            .padding(.top, 55)
         }
     }
 
@@ -787,9 +803,33 @@ struct ListRow: View {
         let library = models.library
         let item = library.item(at: index)
         let isSelected = item.map { library.selected.contains($0.capture) } ?? false
+        Button { models.click(index) } label: { columns(item) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(item?.name ?? "Loading")
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            // The stars can be clicked by themselves.
+            .overlay(alignment: .trailing) {
+                Stars(rating: Int(item?.rating ?? 0)) { stars in
+                    library.select(index)
+                    Task { await library.rate(stars) }
+                }
+                .padding(.leading, 8)
+                .frame(width: listColumns[2].width, alignment: .leading)
+                .padding(.trailing, listColumns[3].width + listColumns[4].width)
+            }
+            .background(isSelected ? Color(0x3B3229) : .white.opacity(isHovered ? 0.027 : 0))
+            .overlay(alignment: .leading) { if isSelected { Palette.copper.frame(width: 3) } }
+            .overlay(alignment: .bottom) { Palette.line.frame(height: 1) }
+            .onHover { isHovered = $0 }
+            .contextMenu { PhotoMenu(models: models, asking: $asking, index: index) }
+            .part("row-\(index)")
+            .accessibilityElement(children: .contain)
+    }
+
+    private func columns(_ item: GridPhoto?) -> some View {
         HStack(spacing: 0) {
             HStack(spacing: 6) {
-                Picture(data: item.flatMap { library.thumbnails[$0.capture] }, isVideo: item?.hasVideo == true)
+                Picture(data: item.flatMap { models.library.thumbnails[$0.capture] }, isVideo: item?.hasVideo == true)
                     .frame(width: 52, height: 39)
                     .clipShape(.rect(cornerRadius: 4))
                 Text(item?.stem ?? " ").lineLimit(1).truncationMode(.middle)
@@ -800,12 +840,7 @@ struct ListRow: View {
             column(0, item.map { $0.hasVideo && !$0.hasRaw && !$0.hasImage ? "Video" : $0.badge } ?? "")
                 .part("format-\(index)")
             column(1, item?.captured.map { DateMark(period: String($0.prefix(10)), index: 0, captures: 0, videos: 0).title() } ?? "No date")
-            Stars(rating: Int(item?.rating ?? 0)) { stars in
-                library.select(index)
-                Task { await library.rate(stars) }
-            }
-            .padding(.leading, 8)
-            .frame(width: listColumns[2].width, alignment: .leading)
+            Color.clear.frame(width: listColumns[2].width, height: 1)
             column(3, item?.source ?? "")
             column(4, item?.archived == true ? "Verified" : "Not yet",
                    item?.archived == true ? Palette.sage : Palette.copper)
@@ -814,17 +849,7 @@ struct ListRow: View {
         .foregroundStyle(Palette.ivory)
         .padding(.leading, 8)
         .frame(height: 52)
-        .background(isSelected ? Color(0x3B3229) : .white.opacity(isHovered ? 0.027 : 0))
-        .overlay(alignment: .leading) { if isSelected { Palette.copper.frame(width: 3) } }
-        .overlay(alignment: .bottom) { Palette.line.frame(height: 1) }
         .contentShape(.rect)
-        .onTapGesture { models.click(index) }
-        .onHover { isHovered = $0 }
-        .contextMenu { PhotoMenu(models: models, asking: $asking, index: index) }
-        .part("row-\(index)")
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(item?.name ?? "Loading")
-        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 
     private func column(_ index: Int, _ text: String, _ colour: Color = Palette.ivory) -> some View {
@@ -853,7 +878,7 @@ struct ActionBar: View {
                     .overlay {
                         if count > 0 && count == library.total {
                             Icon(.check, 11)
-                        } else if count > 0 {
+                        } else if count > 1 {
                             Capsule().fill(Palette.quiet).frame(width: 7, height: 1.5)
                         }
                     }

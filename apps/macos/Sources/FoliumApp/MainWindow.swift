@@ -77,7 +77,7 @@ struct MainWindow: View {
             .font(.ui(13))
             .tint(Palette.sage)
             .ignoresSafeArea()
-            .background { WindowSetup(isFocused: navigator.isFocused) }
+            .background { WindowSetup(isFocused: navigator.isFocused || navigator.isDark) }
             .modifier(Keys(models: models, asking: $asking, searching: $searching))
             .modifier(Upkeep(models: models))
             .sheet(isPresented: ruleShown) {
@@ -421,6 +421,8 @@ struct HeaderBar: View {
                 .contentShape(.capsule(style: .circular))
         }
         .buttonStyle(.plain)
+        .disabled(library.total == 0)
+        .opacity(library.total == 0 ? 0.4 : 1)
         .help("Shared albums")
         .part("share")
     }
@@ -453,6 +455,8 @@ struct Rail: View {
                 ForEach(Module.allCases) { module in
                     RailButton(name: module.title, part: "rail-\(module.rawValue)",
                                isOn: navigator.module == module) { navigator.open(module) } icon: { Icon(module.sign, 20) }
+                        .disabled(module == .edit && navigator.library.total == 0)
+                        .opacity(module == .edit && navigator.library.total == 0 ? 0.4 : 1)
                 }
             }
             Spacer()
@@ -488,9 +492,9 @@ struct Rail: View {
                 .padding(.horizontal, 4)
                 .frame(minWidth: 15, minHeight: 15)
                 .background(Palette.copper, in: .capsule)
+                .part("lightbox-count")
                 .offset(x: 32, y: 23)
                 .allowsHitTesting(false)
-                .part("lightbox-count")
                 .accessibilityHidden(true)
         }
     }

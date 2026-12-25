@@ -137,6 +137,7 @@ struct QuickLook: View {
         .help(name)
         .accessibilityLabel(name)
         .part(offset < 0 ? "quick-look-previous" : "quick-look-next")
+        .offset(y: 2.2)
     }
 }
 

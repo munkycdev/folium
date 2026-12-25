@@ -104,12 +104,20 @@ private struct Field: View {
 /// A sentence of a dialog.
 private struct Words: View {
     let text: String
-    var size: CGFloat = 14
-    init(_ text: String, size: CGFloat = 14) { (self.text, self.size) = (text, size) }
+    let size: CGFloat
+    /// How high a line is, for the size of its text.
+    let line: CGFloat
+    init(_ text: String, size: CGFloat = 14, line: CGFloat = 1.55) {
+        (self.text, self.size, self.line) = (text, size, line)
+    }
+
+    /// What a line of the mockup has more than one of macOS, which adds it only between lines.
+    private var extra: CGFloat { size * line - (size * 1.2).rounded(.up) }
 
     var body: some View {
-        Text(text).font(.ui(size)).foregroundStyle(Palette.quiet).lineSpacing(size * 0.35)
+        Text(text).font(.ui(size)).foregroundStyle(Palette.quiet).lineSpacing(extra)
             .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, extra / 2)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -129,11 +137,10 @@ private struct Covers: View {
     }
 }
 
-/// The one thing a dialog is for, at its foot.
+/// The one thing a dialog is for, at its foot. It looks the same before anything is typed.
 private struct Finish: View {
     let title: String
     let sign: Glyph
-    var isReady = true
     let action: () -> Void
 
     var body: some View {
@@ -141,7 +148,6 @@ private struct Finish: View {
             Spacer()
             Button(action: action) { Signed(title, sign) }
                 .buttonStyle(.foliumPrimary)
-                .disabled(!isReady)
                 .part("dialog-done")
         }
     }
@@ -180,7 +186,7 @@ private struct KeywordsDialog: View {
         .padding(.top, 16)
         .part("dialog-suggestions")
         Words("Keywords are stored in the catalog. Source files stay untouched.", size: 12).padding(.top, 11)
-        Finish(title: "Apply keywords", sign: .check, isReady: !words.isEmpty, action: save).padding(.top, 20)
+        Finish(title: "Apply keywords", sign: .check, action: save).padding(.top, 20)
     }
 
     private var words: [String] { LibraryModel.keywords(in: text) }
@@ -239,7 +245,7 @@ private struct AlbumDialog: View {
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        DialogHead(eyebrow: "Private library", title: tab == .existing ? "Add to album" : "Save an album", close: close)
+        DialogHead(eyebrow: "Private library", title: "Add to album", close: close)
         HStack(spacing: 0) {
             ForEach(AlbumTab.allCases) { tab in
                 let isOn = tab == self.tab
@@ -313,7 +319,7 @@ private struct AlbumDialog: View {
             : "Keep \(several) together.").padding(.top, 11)
         if !library.selected.isEmpty { Covers(library: library).padding(.top, 30) }
         Field(name: "Name", prompt: "Album name", text: $name, done: create).padding(.top, 16)
-        Finish(title: "Create album", sign: .plus, isReady: !trimmed.isEmpty, action: create).padding(.top, 36)
+        Finish(title: "Create album", sign: .plus, action: create).padding(.top, 36)
     }
 
     @ViewBuilder private var smart: some View {
@@ -328,7 +334,7 @@ private struct AlbumDialog: View {
             .background(Palette.well, in: .rect(cornerRadius: 7))
             .padding(.top, 15)
             Field(name: "Name", prompt: "Album name", text: $name) { save(rule) }.padding(.top, 15)
-            Finish(title: "Save smart album", sign: .sparkle, isReady: !trimmed.isEmpty) { save(rule) }
+            Finish(title: "Save smart album", sign: .sparkle) { save(rule) }
                 .overlay(alignment: .leading) {
                     QuietButton("Change the rule…", .adjust) {
                         albums.startEditing(rule: rule, name: trimmed)
@@ -378,7 +384,7 @@ private struct RenameDialog: View {
         DialogHead(eyebrow: "Private library", title: "Rename album", close: close)
         Field(name: "Name", prompt: "Album name", text: $name, done: save).padding(.top, 15)
             .onAppear { name = models.albums.album(album)?.name ?? "" }
-        Finish(title: "Save name", sign: .check, isReady: !trimmed.isEmpty, action: save).padding(.top, 36)
+        Finish(title: "Save name", sign: .check, action: save).padding(.top, 36)
     }
 
     private func save() {
@@ -491,14 +497,16 @@ private struct Guide: View {
                 }
             }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.top, 15)
         Words(Self.keys, size: 12).padding(.top, 11)
     }
 
     private func topic(_ topic: (title: String, text: String)) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(topic.title).font(.ui(15, .medium)).foregroundStyle(Palette.lit).accessibilityAddTraits(.isHeader)
-            Words(topic.text, size: 12)
+            Text(topic.title).font(.ui(15, .medium)).foregroundStyle(Palette.lit).frame(height: 19.5)
+                .accessibilityAddTraits(.isHeader)
+            Words(topic.text, size: 12, line: 1.4)
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -391,10 +391,17 @@ private struct PinRow: View {
     let index: Int
     @State private var isHovered = false
 
+    private var sign: Glyph {
+        guard let view = LibraryView(pinned: pin.view) else { return .bookmark }
+        if !view.filters.isEmpty || !view.search.isEmpty { return .search }
+        if case .album = view.scope { return .album }
+        return .photo
+    }
+
     var body: some View {
         let isSelected = models.navigator.showsPhotos && models.library.pin == pin
         HStack(spacing: 0) {
-            SidebarRow(title: pin.name, sign: LibraryView(pinned: pin.view)?.scope.sign ?? .bookmark,
+            SidebarRow(title: pin.name, sign: sign,
                        isSelected: isSelected) {
                 Task { await models.navigator.open(pin) }
             }
