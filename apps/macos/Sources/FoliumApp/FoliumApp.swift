@@ -7,6 +7,7 @@ struct FoliumApp: App {
     @State private var model: ImportModel
     @State private var library: LibraryModel
     @State private var sources: SourcesModel
+    @State private var albums: AlbumsModel
     @State private var place: Place
 
     init() {
@@ -17,6 +18,7 @@ struct FoliumApp: App {
             _model = State(initialValue: model)
             _library = State(initialValue: LibraryModel(folium: model.folium, shrink: shrink))
             _sources = State(initialValue: SourcesModel(folium: model.folium))
+            _albums = State(initialValue: AlbumsModel(folium: model.folium))
             _place = State(initialValue: Showcase.requested?.place ?? .library(.all))
         } catch {
             fatalError("The synthetic catalog could not be created: \(error.localizedDescription)")
@@ -25,11 +27,11 @@ struct FoliumApp: App {
 
     var body: some Scene {
         Window("Folium", id: "main") {
-            MainWindow(library: library, importer: model, sources: sources, place: $place)
+            MainWindow(library: library, importer: model, sources: sources, albums: albums, place: $place)
                 .frame(minWidth: 940, minHeight: 560)
                 .preferredColorScheme(.dark)
                 .task {
-                    await (Showcase.requested ?? .library).play(on: model, library, sources)
+                    await (Showcase.requested ?? .library).play(on: model, library, sources, albums) { place = $0 }
                     if CommandLine.arguments.contains("--snapshot") { await Snapshot.printAndQuit() }
                 }
         }
@@ -73,13 +75,15 @@ struct ImportCommands: Commands {
 
 /// Opens the app in a given state, so a screen can be checked repeatably.
 /// Use `--show library`, `inspector`, `paired`, `search`, `gap`, `empty`,
-/// `sources` or `sources-filled`, or for
+/// `sources`, `sources-filled`, `explore`, `smart-album` or `rule-editor`, or for
 /// importing `asking`, `importing`, `picker`, `wrong-drive`, `needs-card`,
 /// `resume`, `problem` or `finished`.
 enum Showcase: String {
     case library, inspector, paired, search, gap, empty
     case asking, importing, picker, finished, resume, problem
-    case sources
+    case sources, explore
+    case smartAlbum = "smart-album"
+    case ruleEditor = "rule-editor"
     case sourcesFilled = "sources-filled"
     case wrongDrive = "wrong-drive"
     case needsCard = "needs-card"
@@ -93,7 +97,7 @@ enum Showcase: String {
     /// Where the window starts.
     var place: Place {
         switch self {
-        case .library, .inspector, .paired, .search, .empty: .library(.all)
+        case .library, .inspector, .paired, .search, .empty, .explore, .smartAlbum, .ruleEditor: .library(.all)
         case .gap: .library(.notArchived)
         case .sources, .sourcesFilled: .sources
         default: .importing
@@ -101,12 +105,19 @@ enum Showcase: String {
     }
 
     @MainActor
-    func play(on model: ImportModel, _ library: LibraryModel, _ sources: SourcesModel) async {
+    func play(on model: ImportModel, _ library: LibraryModel, _ sources: SourcesModel, _ albums: AlbumsModel,
+              open: (Place) -> Void) async {
         if place == .sources {
             await sources.simulateSources()
             if self == .sourcesFilled { await sources.simulateGapsFilled() }
         } else if case .library = place {
             await play(in: library)
+            switch self {
+            case .explore: open(.explore)
+            case .smartAlbum: await makeAlbums(albums, library, open)
+            case .ruleEditor: albums.startEditing(Self.dusk)
+            default: break
+            }
         } else {
             await play(on: model)
         }
@@ -133,9 +144,40 @@ enum Showcase: String {
             await library.find(library.searchText)
         }
         await library.reload()
-        if self == .library { return }
+        if [.library, .explore, .smartAlbum, .ruleEditor].contains(self) { return }
         await library.look(at: 0..<min(library.total, 100))
         library.select((0..<library.total).first { library.item(at: $0)?.hasRaw == true })
+    }
+
+    /// A rule with a group inside a group.
+    private static let dusk = DiscoveryInfo(
+        key: "showcase", theme: .longExposures,
+        rule: .allOf(rules: [
+            .condition(criterion: .kind(kind: .image)),
+            .anyOf(rules: [
+                .condition(criterion: .timeOfDay(from: 21, to: 5)),
+                .condition(criterion: .exposure(range: ValueRange(low: 1, high: nil))),
+            ]),
+            .noneOf(rules: [.condition(criterion: .name(text: "Scans"))]),
+        ]), photos: 0)
+
+    /// One album, and a Smart Album with an exception.
+    @MainActor
+    private func makeAlbums(_ albums: AlbumsModel, _ library: LibraryModel, _ open: (Place) -> Void) async {
+        await library.look(at: 0..<min(library.total, 100))
+        let some = (0..<3).compactMap { library.item(at: $0)?.capture }
+        await albums.createAlbum("For the wall", with: some)
+        albums.startEditing(Self.dusk)
+        albums.editing?.name = "RAW at ISO 1600"
+        albums.editing?.draft = RuleDraft(editing: .allOf(rules: [
+            .condition(criterion: .kind(kind: .raw)),
+            .condition(criterion: .iso(range: ValueRange(low: 1600, high: nil))),
+        ]))
+        guard let id = await albums.saveDraft(), let album = albums.album(id) else { return }
+        await albums.choose(.include, for: Array(some.prefix(1)), in: album)
+        open(.album(id))
+        await library.show(.album(id))
+        library.select(1)
     }
 
     @MainActor
@@ -148,7 +190,8 @@ enum Showcase: String {
         await model.settle()
         switch self {
         // The library's own screens are played above.
-        case .library, .inspector, .paired, .search, .gap, .empty, .sources, .sourcesFilled, .asking: break
+        case .library, .inspector, .paired, .search, .gap, .empty, .sources, .sourcesFilled, .explore, .smartAlbum,
+             .ruleEditor, .asking: break
         case .importing, .wrongDrive: model.importNew()
         case .finished:
             model.importNew()

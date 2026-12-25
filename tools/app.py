@@ -20,7 +20,8 @@ PACKAGE = os.path.join(TREE, "apps", "macos")
 CONTRACT = [sys.executable, "-B", os.path.join(TREE, "checks", "import_contract.py")]
 
 
-SHOTS = ("library inspector paired search gap empty sources sources-filled asking importing picker wrong-drive "
+SHOTS = ("library inspector paired search gap empty sources sources-filled explore smart-album "
+         "rule-editor asking importing picker wrong-drive "
          "needs-card resume problem finished").split()
 
 

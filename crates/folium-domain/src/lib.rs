@@ -13,6 +13,7 @@ mod content;
 mod facts;
 mod media;
 mod path;
+mod rules;
 
 pub use consent::{
     CardDesk, CardId, Denied, ItemId, ListingPass, MountId, ReadPass, Standing, VolumeId,
@@ -23,3 +24,6 @@ pub use media::{
     CaptureTime, MediaKind, ParseCaptureTimeError, ShootCount, archive_candidate, count_shoot,
 };
 pub use path::{ArchivePath, ArchivePathError};
+pub use rules::{
+    Answer, Bounds, CaptureFacts, Criterion, FileFacts, Reason, Rule, RuleError, YearDay,
+};
