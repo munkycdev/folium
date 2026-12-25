@@ -41,6 +41,25 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/004_collections.sql"),
 ];
 
+/// For migrations: the same classification the engine uses.
+fn add_functions(db: &Connection) -> rusqlite::Result<()> {
+    db.create_scalar_function(
+        "folium_kind",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |call| Ok(browse::kind_bit(MediaKind::of(&call.get::<String>(0)?))),
+    )?;
+    db.create_scalar_function(
+        "folium_stem",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |call| {
+            let path = call.get::<String>(0)?;
+            Ok(path.rsplit_once('.').map_or(path.clone(), |(stem, _)| stem.to_owned()))
+        },
+    )
+}
+
 type Notify = Box<dyn FnMut(&ItemId) + Send>;
 
 /// An open catalog. Only one may write at a time, and the lock enforces that.
@@ -94,24 +113,7 @@ impl SqliteCatalog {
              PRAGMA trusted_schema = OFF;",
         )
         .map_err(failed)?;
-        // For migrations: the same classification the engine uses.
-        db.create_scalar_function(
-            "folium_kind",
-            1,
-            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
-            |call| Ok(browse::kind_bit(MediaKind::of(&call.get::<String>(0)?))),
-        )
-        .map_err(failed)?;
-        db.create_scalar_function(
-            "folium_stem",
-            1,
-            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
-            |call| {
-                let path = call.get::<String>(0)?;
-                Ok(path.rsplit_once('.').map_or(path.clone(), |(stem, _)| stem.to_owned()))
-            },
-        )
-        .map_err(failed)?;
+        add_functions(&db).map_err(failed)?;
         let version: usize =
             db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(failed)?;
         if version > MIGRATIONS.len() {

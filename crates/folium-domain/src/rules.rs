@@ -469,6 +469,10 @@ mod tests {
         let reasons = Rule::All(vec![raw(), is(Archived(true))]);
         let answers: Vec<_> = reasons.reasons(&pair).iter().map(|r| (r.answer, r.file)).collect();
         assert_eq!(answers, [(Answer::Yes, Some(0)), (Answer::No, Some(0))]);
+        // The file that speaks best is named, wherever it stands.
+        let safe = is(Archived(true));
+        assert_eq!(safe.reasons(&pair)[0].file, Some(1));
+        assert_eq!(is(Archived(false)).reasons(&pair)[0].file, Some(0));
     }
 
     #[test]
@@ -528,6 +532,7 @@ mod tests {
         let bounds = Bounds { low: Some(0.004), high: Some(0.004) };
         assert!(bounds.holds(1.0 / 250.0));
         assert!(Bounds { low: Some(0.3333), high: None }.holds(1.0 / 3.0));
+        assert!(Bounds { low: None, high: Some(2.8) }.holds(28.000_1 / 10.0));
         assert!(!Bounds { low: Some(2.8), high: None }.holds(2.7));
     }
 

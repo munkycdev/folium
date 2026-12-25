@@ -4,7 +4,7 @@ A Mac photo catalog for finding, preserving, editing and selectively sharing a c
 
 **NEVER delete photos.** Read [AGENTS.md](AGENTS.md) before starting. It includes the complete preservation rule, the owner-only double-confirmation process and the card import decision. All development here starts with synthetic media.
 
-M0 and M1 are built, on synthetic media only. See the [milestone reviews](docs/reviews) and [project state](STATE.md). Adapters for real cards and drives, provider integrations and a hosted gallery still need implementation.
+M0, M1 and M2 are built, and the parts of M3 and M4 that work without real accounts, map keys or models. All of it uses synthetic media only. See the [milestone reviews](docs/reviews) and [project state](STATE.md). Adapters for real cards and drives, provider integrations and a hosted gallery still need implementation.
 
 ## Start here
 
@@ -58,3 +58,4 @@ This needs Rust through `rustup`, and Python 3.9 or later. See [the guard](guard
 - [ADR 012 · Import engine defaults](docs/decisions/ADR-012-Folium-Import-Engine-Defaults.md)
 - [ADR 013 · Catalog browsing defaults](docs/decisions/ADR-013-Folium-Catalog-Browsing-Defaults.md)
 - [ADR 014 · Connected source defaults](docs/decisions/ADR-014-Folium-Connected-Source-Defaults.md)
+- [ADR 015 · Album, rule and discovery defaults](docs/decisions/ADR-015-Folium-Discovery-Defaults.md)

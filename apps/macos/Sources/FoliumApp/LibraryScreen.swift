@@ -82,10 +82,11 @@ struct LibraryScreen: View {
                 }
             }
             .scrollTargetLayout()
-            .padding(16)
             .frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity)
+        // A margin and not padding, so that going to a photo keeps it.
+        .contentMargins(16, for: .scrollContent)
         .scrollPosition($position)
         .onChange(of: model.scope) { position.scrollTo(edge: .top) }
         .onChange(of: model.search) { position.scrollTo(edge: .top) }
@@ -278,7 +279,7 @@ struct Inspector: View {
         let index = model.selectedIndex
         return VStack(alignment: .leading, spacing: 8) {
             Text(index.flatMap { model.item(at: $0)?.name } ?? first.name).font(.title3).fontWeight(.semibold).accessibilityAddTraits(.isHeader)
-            if let captured = index.flatMap({ model.item(at: $0)?.captured }) {
+            if let captured = details.captured {
                 Text(Self.time(captured)).foregroundStyle(.secondary)
             } else {
                 Label("No capture date in the file", systemImage: "calendar.badge.exclamationmark")

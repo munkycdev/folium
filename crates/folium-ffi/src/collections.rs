@@ -411,7 +411,7 @@ fn info(collection: Collection) -> AlbumInfo {
     AlbumInfo { id, name, smart, put_away }
 }
 
-fn archive() -> VolumeId {
+pub(crate) fn archive() -> VolumeId {
     VolumeId::new(ARCHIVE)
 }
 

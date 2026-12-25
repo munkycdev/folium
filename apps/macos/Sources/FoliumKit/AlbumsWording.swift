@@ -50,6 +50,14 @@ extension DayOfYear {
     }
 }
 
+/// Whether the second date is the day after the first.
+private func isNextDay(_ from: String, _ before: String) -> Bool {
+    guard from.count == 10, before.count == 10 else { return false }
+    let style = Date.ISO8601FormatStyle(timeZone: .gmt).year().month().day()
+    guard let from = try? style.parse(from), let before = try? style.parse(before) else { return false }
+    return before.timeIntervalSince(from) == 86_400
+}
+
 private func moment(_ text: String, _ locale: Locale) -> String {
     let day = DateMark(period: String(text.prefix(10)), index: 0, captures: 0, videos: 0).title(locale: locale)
     return text.count > 10 ? "\(day), \(text.dropFirst(11))" : day
@@ -88,6 +96,7 @@ extension RuleCriterion {
         case .source(let id): "Seen in \(choices.sources.first { $0.id == id }?.label ?? id)"
         case .taken(let from, let before):
             switch (from.isEmpty, before.isEmpty) {
+            case (false, false) where isNextDay(from, before): "Taken on \(moment(from, locale))"
             case (false, false): "Taken from \(moment(from, locale)) until before \(moment(before, locale))"
             case (false, true): "Taken from \(moment(from, locale)) on"
             case (true, false): "Taken before \(moment(before, locale))"

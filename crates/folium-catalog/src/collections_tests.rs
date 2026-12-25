@@ -167,6 +167,7 @@ fn random_criterion(chance: &mut Chance) -> Criterion {
             let (from, before) = chance.pick(&[
                 ("2026", ""),
                 ("", "2026-06-15"),
+                ("2025-12-31T23:10:00", "2026-06-15T04:00:00"),
                 ("2025-12-31", "2026-06-15T05"),
                 ("2026-02", "2026-03"),
             ]);
@@ -314,6 +315,62 @@ fn a_pair_with_a_missing_raw_is_still_a_gap() {
     assert_eq!(copies(&catalog), before, "asking changes no verification");
 }
 
+/// Only a verified copy on the archive drive is an archived file, and only a source
+/// that still has a file is where it is.
+#[test]
+fn a_rule_believes_only_what_is_established() {
+    let catalog = SqliteCatalog::in_memory().unwrap();
+    let file = |name| File { source: Some("card-a"), archived: true, ..named(name) };
+    let [safe, unread, elsewhere, gone] =
+        ["a.RAF", "b.RAF", "c.RAF", "d.RAF"].map(|name| add(&catalog, "", &[file(name)]));
+    let change = |sql: &str, capture: i64| {
+        let of = format!("{sql} WHERE asset_id = (SELECT id FROM assets WHERE capture_id = ?1)");
+        assert_eq!(catalog.db.execute(&of, [capture]).unwrap(), 1);
+    };
+    change("UPDATE archive_copies SET state = 'awaiting-verification'", unread);
+    change("UPDATE archive_copies SET volume = 'other'", elsewhere);
+    change("UPDATE source_copies SET available = 0", gone);
+    let archived = |wanted| Set::Rule(is(Criterion::Archived(wanted)));
+    assert_eq!(members(&catalog, &archived(true), false), [safe, gone]);
+    assert_eq!(members(&catalog, &archived(false), false), [unread, elsewhere]);
+    let on_card = Set::Rule(is(Criterion::Source("card-a".into())));
+    assert_eq!(members(&catalog, &on_card, false), [safe, unread, elsewhere]);
+}
+
+/// Files find their photo however they came to it: in a catalog from an earlier
+/// version, by moving to another photo, and by a pair being joined or separated.
+#[test]
+fn files_are_judged_with_the_photo_they_belong_to() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("catalog.db");
+    let old = rusqlite::Connection::open(&path).unwrap();
+    crate::add_functions(&old).unwrap();
+    crate::MIGRATIONS[..3].iter().for_each(|migration| old.execute_batch(migration).unwrap());
+    old.execute_batch(
+        "PRAGMA user_version = 3;
+         INSERT INTO captures (id, captured, kinds) VALUES (1, '', 3);
+         INSERT INTO captures (id, captured, kinds, lead_id) VALUES (2, '', 2, 1);
+         INSERT INTO captures (id, captured, kinds) VALUES (3, '', 2);
+         INSERT INTO assets (sha256, size, capture_id, name, kind) VALUES
+             (1, 1, 1, 'a.RAF', 1), (2, 1, 2, 'old.JPG', 2), (3, 1, 3, 'other.JPG', 2);",
+    )
+    .unwrap();
+    drop(old);
+    let catalog = SqliteCatalog::open(&path).unwrap();
+    let find = |name: &str| {
+        let rule = Rule::All(vec![is(Criterion::Name(name.into()))]);
+        members(&catalog, &Set::Rule(rule), false)
+    };
+    assert_eq!(find("old"), [1], "known before the upgrade");
+    let change = |sql: &str| assert_eq!(catalog.db.execute(sql, []).unwrap(), 1);
+    change("UPDATE captures SET lead_id = NULL WHERE id = 2");
+    assert_eq!(find("old"), [2], "separated");
+    change("UPDATE captures SET lead_id = 3 WHERE id = 2");
+    assert_eq!(find("old"), [3], "joined with another");
+    change("UPDATE assets SET capture_id = 1 WHERE name = 'other.JPG'");
+    assert_eq!(find("other"), [1], "moved");
+}
+
 #[test]
 fn an_album_holds_what_was_put_there() {
     let mut catalog = SqliteCatalog::in_memory().unwrap();
@@ -356,6 +413,13 @@ fn a_rule_from_a_newer_folium_is_refused_and_kept() {
     let within = Within { set: Set::Collection(id), undecided: false, archive: archive() };
     let filter = Filter { within: Some(within), ..Filter::default() };
     assert!(catalog.page(&filter, None, 9).is_err(), "it does not guess");
+    // One condition of several is no better.
+    let known = is(Criterion::Archived(true));
+    let id = catalog
+        .create_smart_album("Her", &Rule::All(vec![camera("y"), known.clone(), known]), None)
+        .unwrap();
+    catalog.db.execute("UPDATE rule_parts SET part = 'person' WHERE text = 'y'", []).unwrap();
+    assert!(catalog.rule(id).is_err());
 }
 
 /// ADR 005: save a discovery, inspect its rule, and see a new match join once. A

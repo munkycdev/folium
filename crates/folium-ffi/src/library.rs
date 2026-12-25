@@ -183,6 +183,8 @@ pub struct PossiblePair {
 /// Everything the inspector shows.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct LibraryDetails {
+    /// `YYYY-MM-DDTHH:MM:SS` by the camera's clock, if known.
+    pub captured: Option<String>,
     /// Its files, in the order they became known.
     pub files: Vec<LibraryFile>,
     /// RAW and image files that look like the same shutter release.
@@ -366,7 +368,14 @@ impl Folium {
             pairs.push(PossiblePair { pairing: pair.id, other_name: file_name(&name), together });
         }
         let lacks_motion = catalog.lacks_motion(capture).map_err(refused)?;
-        Ok(LibraryDetails { files: files.into_iter().map(file).collect(), pairs, lacks_motion })
+        let captured =
+            catalog.facts(capture, &crate::collections::archive()).map_err(refused)?.captured;
+        Ok(LibraryDetails {
+            captured: Some(captured).filter(|time| !time.is_empty()),
+            files: files.into_iter().map(file).collect(),
+            pairs,
+            lacks_motion,
+        })
     }
 
     /// Says whether two files are one photo. The answer can be changed.
