@@ -1,3 +1,6 @@
+#if canImport(CoreGraphics)
+    import CoreGraphics
+#endif
 import Foundation
 
 /// The signs of Folium, drawn with one line on a square of 24 units. The system's

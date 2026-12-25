@@ -125,14 +125,10 @@ struct Sidebar: View {
     private var pinned: some View {
         section("Pinned") {
             ForEach(Array(library.pins.filter { fits($0.name) }.enumerated()), id: \.element.id) { index, pin in
-                SidebarRow(title: pin.name, sign: .bookmark, isSelected: false) {
-                    Task { await navigator.open(pin) }
-                }
-                .part("pin-\(index)")
-                .contextMenu { Button("Unpin") { Task { await library.unpin(pin) } } }
+                PinRow(models: models, pin: pin, index: index)
             }
-            if wanted.isEmpty {
-                Button { asking = .pinName } label: {
+            if wanted.isEmpty && library.pins.isEmpty {
+                Button { pinView() } label: {
                     HStack(spacing: 8) {
                         Icon(.bookmark, 14)
                         Text("Pin current view").font(.ui(12.5))
@@ -146,7 +142,13 @@ struct Sidebar: View {
                 .buttonStyle(.plain)
                 .part("pin-view")
             }
+        } accessory: {
+            if !library.pins.isEmpty { addButton("Pin current view", "add-pin", pinView) }
         }
+    }
+
+    private func pinView() {
+        if library.pin == nil { Task { await library.togglePin(named: models.pinName) } }
     }
 
     // MARK: Catalog
@@ -293,6 +295,19 @@ extension LibrarySection {
     }
 }
 
+extension LibraryScope {
+    var sign: Glyph {
+        switch self {
+        case .section(let section): section.sign
+        case .source(_, let name): Sidebar.sign(for: name)
+        case .archive: .drive
+        case .folder: .calendar
+        case .album: .photo
+        case .rule: .sparkle
+        }
+    }
+}
+
 extension ExplorePage {
     var sign: Glyph {
         switch self {
@@ -335,7 +350,7 @@ struct SidebarRow: View {
                     .font(.ui(13, isSelected ? .medium : .regular))
                     .foregroundStyle(isSelected ? Palette.ivory : Palette.calm)
                     .lineLimit(1)
-                Spacer(minLength: 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 if let count {
                     Text(count.formatted())
                         .font(.ui(11.5, isSelected ? .medium : .regular))
@@ -362,13 +377,36 @@ struct SidebarRow: View {
     }
 }
 
+private struct PinRow: View {
+    let models: Models
+    let pin: PinnedView
+    let index: Int
+    @State private var isHovered = false
+
+    var body: some View {
+        let isSelected = models.navigator.showsPhotos && models.library.pin == pin
+        HStack(spacing: 0) {
+            SidebarRow(title: pin.name, sign: LibraryView(pinned: pin.view)?.scope.sign ?? .bookmark,
+                       isSelected: isSelected) {
+                Task { await models.navigator.open(pin) }
+            }
+            .part("pin-\(index)")
+            IconButton(name: "Unpin \(pin.name)", sign: .close, width: 24, height: 32, size: 13) {
+                Task { await models.library.unpin(pin) }
+            }
+            .opacity(isSelected || isHovered ? 1 : 0)
+        }
+        .onHover { isHovered = $0 }
+    }
+}
+
 private struct AlbumRow: View {
     let album: AlbumInfo
     let models: Models
     @Binding var asking: Asking?
 
     var body: some View {
-        SidebarRow(title: album.name, sign: .sparkle, count: models.albums.counts[album.id]?.photos,
+        SidebarRow(title: album.name, sign: album.smart ? .sparkle : .photo, count: models.albums.counts[album.id]?.photos,
                    isSelected: isShown, picture: album.smart ? nil : models.albums.albumCovers[album.id]) {
             Task { await models.navigator.show(.album(album.id)) }
         }
@@ -437,28 +475,34 @@ struct DrivePanel: View {
 /// Stands in for the real devices. A shipping build has nothing like it.
 struct SyntheticMacPanel: View {
     let models: Models
+    @State private var isOpen = false
 
     var body: some View {
         let (importer, sources) = (models.importer, models.sources)
-        DisclosureGroup("Synthetic Mac") {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("No real card, drive or photo is used.").foregroundStyle(Palette.quiet)
-                Button("Insert Card") { importer.simulateCardInserted() }.disabled(importer.card != nil)
-                Button("Remove Card") { importer.simulateCardRemoved() }.disabled(importer.card == nil)
-                Button("Connect Archive") { connect("field") }
-                Button("Connect Another Drive") { connect("other") }
-                Button("Disconnect Drive") { connect(nil) }
-                Button("Connect Sources") { Task { await sources.simulateSources() } }
-                    .disabled(!sources.sources.isEmpty)
-                Button("Deliver Missing Files") { Task { await sources.simulateGapsFilled() } }
-                    .disabled(sources.sources.isEmpty)
-            }
-            .buttonStyle(.link)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 6)
+        VStack(spacing: 0) {
+            SidebarRow(title: "Synthetic Mac", sign: .adjust, isSelected: false, opens: isOpen) { isOpen.toggle() }
+            if isOpen { switches(importer, sources) }
         }
+    }
+
+    private func switches(_ importer: ImportModel, _ sources: SourcesModel) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("No real card, drive or photo is used.").foregroundStyle(Palette.quiet)
+            Button("Insert Card") { importer.simulateCardInserted() }.disabled(importer.card != nil)
+            Button("Remove Card") { importer.simulateCardRemoved() }.disabled(importer.card == nil)
+            Button("Connect Archive") { connect("field") }
+            Button("Connect Another Drive") { connect("other") }
+            Button("Disconnect Drive") { connect(nil) }
+            Button("Connect Sources") { Task { await sources.simulateSources() } }
+                .disabled(!sources.sources.isEmpty)
+            Button("Deliver Missing Files") { Task { await sources.simulateGapsFilled() } }
+                .disabled(sources.sources.isEmpty)
+        }
+        .buttonStyle(.link)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .font(.ui(11))
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 6)
     }
 
     private func connect(_ volume: String?) {

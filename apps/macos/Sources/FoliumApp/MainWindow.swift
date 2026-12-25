@@ -11,6 +11,13 @@ struct Models {
 
     /// What the header calls the present place.
     @MainActor var title: String { navigator.title { albums.album($0)?.name } }
+
+    /// A pinned view is called after its place and what narrows it.
+    @MainActor var pinName: String {
+        let narrowed = (library.search.isEmpty ? [] : ["“\(library.search)”"]) + library.view.filters.chips.map(\.name)
+        let place = library.scope == .section(.all) && !narrowed.isEmpty ? [] : [library.scope.title ?? title]
+        return (place + narrowed).joined(separator: " · ")
+    }
 }
 
 /// What the window asks for in a dialog.
@@ -18,7 +25,6 @@ enum Asking: Identifiable {
     case newAlbum(with: [Int64])
     case albumName(AlbumInfo)
     case keyword
-    case pinName
     case sources
     case help
 
@@ -27,7 +33,6 @@ enum Asking: Identifiable {
         case .newAlbum: "new"
         case .albumName: "name"
         case .keyword: "keyword"
-        case .pinName: "pin"
         case .sources: "sources"
         case .help: "help"
         }
@@ -190,6 +195,7 @@ struct HeaderBar: View {
                 .font(.ui(17, .semibold))
                 .kerning(-0.25)
                 .lineLimit(1)
+                .frame(height: 23.8)
                 .accessibilityAddTraits(.isHeader)
                 .part("title")
                 .padding(.leading, 12)

@@ -15,7 +15,7 @@ struct Icon: View {
         let shape = GlyphShape(glyph: glyph)
         ZStack {
             if isFilled { shape.fill() }
-            shape.stroke(style: StrokeStyle(lineWidth: Glyph.line * size / Glyph.square))
+            shape.stroke(style: StrokeStyle(lineWidth: Glyph.line * size / Glyph.square, lineCap: .round, lineJoin: .round))
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
@@ -61,7 +61,8 @@ struct ApertureMark: View {
             Canvas { context, size in
                 let scale = size.width / 32
                 context.scaleBy(x: scale, y: scale)
-                context.stroke(Self.lines, with: .color(Palette.lit), lineWidth: 1.7)
+                context.stroke(Self.lines, with: .color(Palette.lit),
+                               style: StrokeStyle(lineWidth: 1.7, lineCap: .round, lineJoin: .round))
             }
         }
         .accessibilityHidden(true)

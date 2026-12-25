@@ -7,7 +7,21 @@ import SwiftUI
 @MainActor
 enum Parts {
     static let areWatched = CommandLine.arguments.contains("--accept")
-    fileprivate(set) static var frames: [String: (owner: UUID, frame: CGRect)] = [:]
+    /// While one screen replaces another, both may have a part of the same name.
+    private static var owners: [String: [(owner: UUID, frame: CGRect)]] = [:]
+
+    /// The part that came last is the one on the screen.
+    static var frames: [String: CGRect] { owners.compactMapValues(\.last?.frame) }
+
+    fileprivate static func place(_ name: String, _ owner: UUID, _ frame: CGRect) {
+        if let index = owners[name]?.firstIndex(where: { $0.owner == owner }) {
+            owners[name]?[index].frame = frame
+        } else {
+            owners[name, default: []].append((owner, frame))
+        }
+    }
+
+    fileprivate static func remove(_ name: String, _ owner: UUID) { owners[name]?.removeAll { $0.owner == owner } }
 }
 
 private struct Part: ViewModifier {
@@ -17,12 +31,9 @@ private struct Part: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                Parts.frames[name] = (owner, frame)
+                Parts.place(name, owner, frame)
             }
-            .onDisappear {
-                // Another view may have taken the name already.
-                if Parts.frames[name]?.owner == owner { Parts.frames[name] = nil }
-            }
+            .onDisappear { Parts.remove(name, owner) }
     }
 }
 
@@ -89,7 +100,7 @@ struct Acceptance {
     // MARK: Events
 
     private func point(_ part: String, _ x: Double, _ y: Double) -> NSPoint? {
-        guard let frame = Parts.frames[part]?.frame, let view = window.contentView else {
+        guard let frame = Parts.frames[part], let view = window.contentView else {
             problem("\(part) is not on the screen")
             return nil
         }
@@ -122,7 +133,18 @@ struct Acceptance {
         await mouse(.leftMouseUp, end)
     }
 
+    /// macOS passes on that the pointer moved only while the real one is in the window,
+    /// so the window goes to where the pointer is.
+    private func bringUnderPointer() {
+        let (pointer, size) = (NSEvent.mouseLocation, window.frame.size)
+        guard !window.frame.contains(pointer),
+              let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) })?.frame else { return }
+        window.setFrameOrigin(NSPoint(x: max(screen.minX, min(pointer.x - size.width / 2, screen.maxX - size.width)),
+                                      y: max(screen.minY, min(pointer.y - size.height / 2, screen.maxY - size.height))))
+    }
+
     private func hover(_ part: String, _ height: Double) async {
+        bringUnderPointer()
         for nudge in [0.0, 0.01, 0.0] {
             if let place = point(part, 0.5, height + nudge) { await mouse(.mouseMoved, place) }
         }
@@ -170,7 +192,7 @@ struct Acceptance {
         let height = window.contentView?.bounds.height ?? 0
         let width = window.contentView?.bounds.width ?? 0
         // A lazy grid keeps some tiles that have just left the screen.
-        let shown = Parts.frames.mapValues(\.frame).filter {
+        let shown = Parts.frames.filter {
             $0.value.intersects(CGRect(x: 0, y: 0, width: width, height: height)) && $0.value.width > 0
         }
         let buttons = Self.buttons(in: window)
@@ -205,6 +227,18 @@ struct Acceptance {
         print("FOLIUM-REPORT " + String(decoding: text, as: UTF8.self))
     }
 
+    /// SwiftUI describes its views only once macOS has asked for them, as VoiceOver does.
+    private static func wakeAccessibility() {
+        func ask(_ element: AXUIElement, _ attribute: String) -> [AXUIElement] {
+            var answer: CFTypeRef?
+            AXUIElementCopyAttributeValue(element, attribute as CFString, &answer)
+            return answer as? [AXUIElement] ?? []
+        }
+        for window in ask(AXUIElementCreateApplication(getpid()), kAXWindowsAttribute) {
+            for part in ask(window, kAXChildrenAttribute) { _ = ask(part, kAXChildrenAttribute) }
+        }
+    }
+
     /// Counts the buttons that VoiceOver finds, and lists those without a name.
     ///
     /// The elements that SwiftUI makes answer the calls of NSAccessibility without
@@ -214,6 +248,7 @@ struct Acceptance {
             let call = Selector(call)
             return element.responds(to: call) ? element.perform(call)?.takeUnretainedValue() : nil
         }
+        wakeAccessibility()
         var (named, unnamed): (Int, [String]) = (0, [])
         var waiting: [(element: NSObject, path: String)] = window.contentView.map { [($0, "window")] } ?? []
         var kinds: [String: Int] = [:]
@@ -221,6 +256,8 @@ struct Acceptance {
             let label = ask(element, "accessibilityLabel") as? String ?? ""
             let role = ask(element, "accessibilityRole") as? String ?? "none"
             kinds["\(type(of: element)) \(role)", default: 0] += 1
+            // The parts of a scroll bar are macOS's own.
+            guard role != NSAccessibility.Role.scrollBar.rawValue else { continue }
             let inner = label.isEmpty ? path : "\(path) > \(label)"
             waiting += (ask(element, "accessibilityChildren") as? [NSObject] ?? []).map { ($0, inner) }
             guard role == NSAccessibility.Role.button.rawValue else { continue }

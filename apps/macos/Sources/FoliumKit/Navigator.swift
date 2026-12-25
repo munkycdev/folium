@@ -111,6 +111,8 @@ public final class Navigator {
         let position: Int
     }
 
+    /// Where the Catalog was. Explore shows the same photos from their start.
+    private var catalogPlace: (view: LibraryView, position: Int)?
     private var before: [Stop] = []
     private var after: [Stop] = []
 
@@ -126,7 +128,9 @@ public final class Navigator {
         leave()
         self.module = module
         // The rows are as they were, and the screen has to find its place again.
-        if module == .catalog { library.go(to: library.position) }
+        if module == .catalog {
+            library.go(to: catalogPlace.flatMap { $0.view == library.view ? $0.position : nil } ?? library.position)
+        }
     }
 
     /// Whether photos are on the screen, with everything that can be done with them.
@@ -190,6 +194,7 @@ public final class Navigator {
 
     private func leave() {
         overlay = nil
+        if module == .catalog { catalogPlace = (library.view, library.position) }
         before.append(here)
         if before.count > 100 { before.removeFirst() }
         after = []

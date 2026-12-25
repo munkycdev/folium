@@ -97,7 +97,8 @@ struct Stars: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(1...5, id: \.self) { star in
+            // Numbers are the names of the photos when the grid scrolls to one.
+            ForEach(1...5, id: \.description) { star in
                 Button { rate(star) } label: {
                     Icon(.star, size, isFilled: star <= rating)
                         .foregroundStyle(star <= rating ? Palette.copper : Color(0x646E67))

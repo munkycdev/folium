@@ -181,11 +181,11 @@ struct CatalogTests {
         let timeline = model.timeline(height: 656)
         #expect(timeline.marks.count > 5 && timeline.index(at: -5) == 0)
         #expect(timeline.index(at: 9999) == model.total - 1)
-        for index in stride(from: 0, to: model.total, by: 7) {
-            #expect(timeline.index(at: timeline.y(of: index) + 0.001) == index)
-        }
+        let found = stride(from: 0, to: 656, by: 0.5).compactMap { timeline.index(at: $0) }
+        #expect(Set(found).count == model.total && found == found.sorted())
         for mark in timeline.marks {
-            #expect(timeline.mark(at: timeline.y(of: mark.index) + 1) == mark)
+            #expect(timeline.mark(at: timeline.middle(of: mark)) == mark)
+            #expect(timeline.index(at: timeline.middle(of: mark) - timeline.share / 2 + 0.001) == mark.index)
             #expect((1...mark.captures).contains(timeline.lines(of: mark)))
         }
         #expect(await model.preview(of: timeline.marks[2]).count == 3)

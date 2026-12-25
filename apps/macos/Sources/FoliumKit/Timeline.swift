@@ -79,11 +79,9 @@ public struct Timeline: Equatable, Sendable {
         return min(marks[mark].index + Int(within * Double(marks[mark].captures)), max(total - 1, 0))
     }
 
-    /// The height of a photo.
-    public func y(of index: Int) -> Double {
-        guard let at = marks.lastIndex(where: { $0.index <= index }) else { return 0 }
-        let within = Double(index - marks[at].index) / Double(max(marks[at].captures, 1))
-        return (Double(at) + min(within, 1)) * share
+    /// The middle of the room that a mark has.
+    public func middle(of mark: DateMark) -> Double {
+        (Double(marks.firstIndex(of: mark) ?? 0) + 0.5) * share
     }
 
     /// One line for each photo, as far as they fit.

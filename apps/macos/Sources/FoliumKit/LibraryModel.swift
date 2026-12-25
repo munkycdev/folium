@@ -454,6 +454,14 @@ public final class LibraryModel {
         }
     }
 
+    /// The pin of the present view.
+    public var pin: PinnedView? { pins.first { LibraryView(pinned: $0.view) == view } }
+
+    /// Pins the present view, or takes its pin away.
+    public func togglePin(named name: String) async {
+        if let pin { await unpin(pin) } else { await pinView(named: name) }
+    }
+
     public func unpin(_ pin: PinnedView) async {
         await change { folium in
             try folium.putPinAway(id: pin.id, away: true)

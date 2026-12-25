@@ -119,7 +119,7 @@ struct FilterBar: View {
                 Icon(.open, 12).foregroundStyle(Palette.quiet)
             }
             .foregroundStyle(chosen == nil ? Palette.calm : Palette.soft)
-            .padding(.horizontal, 11)
+            .padding(.horizontal, 10)
             .frame(height: 29)
             .background(chosen == nil ? .clear : Palette.chip, in: .rect(cornerRadius: 8))
             .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.137)) }
@@ -208,8 +208,12 @@ struct SortRow: View {
                 .lineLimit(1)
             aside
             Spacer(minLength: 4)
-            IconButton(name: "Pin this view", sign: .bookmark, width: 26, height: 26, size: 15) { asking = .pinName }
-                .part("bookmark")
+            IconButton(name: library.pin == nil ? "Pin this view" : "Unpin this view", sign: .bookmark,
+                       isOn: library.pin != nil, width: 26, height: 26, size: 15) {
+                Task { await library.togglePin(named: models.pinName) }
+            }
+            .background(library.pin == nil ? .clear : Palette.tint, in: .rect(cornerRadius: 6))
+            .part("bookmark")
             Button { Task { await navigator.toggleTimeline() } } label: {
                 HStack(spacing: 7) {
                     Icon(.calendar, 14)
@@ -349,6 +353,31 @@ struct PhotoGrid<Head: View>: View {
     }
 
     var body: some View {
+        if isExploring {
+            // A scroll position holds on to the first photo, and would push the choices
+            // above it off the screen whenever they change.
+            ScrollViewReader { scroller in
+                scroll.onChange(of: library.destination) {
+                    guard let destination = library.destination else { return }
+                    if destination.index == 0 {
+                        scroller.scrollTo("page", anchor: .top)
+                    } else {
+                        scroller.scrollTo(row(of: destination), anchor: destination.onTop ? .top : nil)
+                    }
+                }
+            }
+        } else {
+            scroll
+                .scrollPosition($position)
+                .onChange(of: library.destination) { follow() }
+                // The first photo keeps its place on the screen otherwise, and hides what stands above it.
+                .onChange(of: navigator.layout) { if library.position == 0 { position.scrollTo(point: .zero) } }
+                // A grid that comes back finds its place again. Explore starts with its page.
+                .onAppear { follow() }
+        }
+    }
+
+    private var scroll: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 9) {
                 if isExploring {
@@ -362,13 +391,10 @@ struct PhotoGrid<Head: View>: View {
             .padding(.leading, 18)
             .padding(.trailing, navigator.hasTimeline ? 8 : 18)
             .padding(.bottom, 14)
+            .id("page")
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 - (navigator.hasTimeline ? 26 : 36) }
         }
         .scrollIndicators(navigator.hasTimeline ? .hidden : .automatic)
-        .scrollPosition($position)
-        .onChange(of: library.destination) { follow() }
-        // A grid that comes back finds its place again. Explore starts with its page.
-        .onAppear { if !isExploring { follow() } }
         .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.05) { shown in
             guard let first = shown.min(), let last = shown.max() else { return }
             let more = navigator.layout == .adaptive ? columns : 1
@@ -381,11 +407,14 @@ struct PhotoGrid<Head: View>: View {
     private func follow() {
         guard let destination = library.destination else { return }
         if destination.index == 0 {
-            position.scrollTo(edge: .top)
+            position.scrollTo(point: .zero)
         } else {
-            let row = navigator.layout == .adaptive ? destination.index / columns * columns : destination.index
-            position.scrollTo(id: row, anchor: destination.onTop ? .top : nil)
+            position.scrollTo(id: row(of: destination), anchor: destination.onTop ? .top : nil)
         }
+    }
+
+    private func row(of destination: LibraryModel.Destination) -> Int {
+        navigator.layout == .adaptive ? destination.index / columns * columns : destination.index
     }
 
     @ViewBuilder private var photos: some View {
@@ -474,6 +503,9 @@ struct PhotoTile: View {
     private var library: LibraryModel { models.library }
     private var item: GridPhoto? { library.item(at: index) }
     private var isSelected: Bool { item.map { library.selected.contains($0.capture) } ?? false }
+    private var radius: CGFloat { size == nil ? 7 : 3 }
+    /// The adaptive grid shows photos alone until one is pointed at or selected.
+    private var showsMarks: Bool { size == nil || isHovered || isSelected }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -484,10 +516,10 @@ struct PhotoTile: View {
                 .overlay(alignment: .bottomLeading) { check }
             if size == nil { footer }
         }
-        .background(Palette.card)
-        .clipShape(.rect(cornerRadius: 7))
+        .background(isSelected ? Color(0x3E322A) : Palette.card)
+        .clipShape(.rect(cornerRadius: radius))
         .overlay {
-            RoundedRectangle(cornerRadius: 7)
+            RoundedRectangle(cornerRadius: radius)
                 .strokeBorder(isSelected ? Palette.copper : .white.opacity(0.055), lineWidth: isSelected ? 2 : 1)
                 .allowsHitTesting(false)
         }
@@ -519,7 +551,7 @@ struct PhotoTile: View {
                 picture.aspectRatio(1 / 0.67, contentMode: .fit)
             }
         }
-        .overlay(alignment: .topLeading) { badge }
+        .overlay(alignment: .topLeading) { if showsMarks || item?.hasVideo == true { badge } }
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 4) {
                 if item?.inLightbox == true { Icon(.lightbox, 14) }
@@ -527,6 +559,7 @@ struct PhotoTile: View {
             }
             .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
             .padding(8)
+            .opacity(showsMarks ? 1 : 0)
         }
         .foregroundStyle(.white)
         .contentShape(.rect)

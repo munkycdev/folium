@@ -85,9 +85,9 @@ struct TimelineStrip: View {
                             .padding(.bottom, 2)
                         ForEach(0..<timeline.lines(of: mark), id: \.self) { _ in
                             Rectangle()
-                                .fill(isCurrent ? Palette.glow : Palette.sage)
-                                .opacity(isCurrent ? 1 : 0.55 + 0.4 * share(mark))
-                                .frame(width: 28 + 15 * share(mark), height: 2)
+                                .fill(isCurrent ? Color(0xEFA86D) : Color(0x94BB9E))
+                                .opacity(isCurrent ? 1 : 0.16 + 0.82 * share(mark))
+                                .frame(width: 13 + 29 * share(mark), height: 2)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -95,17 +95,21 @@ struct TimelineStrip: View {
                 }
             }
             .padding(.trailing, 10)
-            RoundedRectangle(cornerRadius: 3)
-                .fill(Palette.glow)
-                .frame(width: 8, height: 20)
-                .padding(.trailing, 3)
-                .offset(y: min(max(timeline.y(of: library.position) - 10, 0), timeline.height - 20))
+            // It stands beside the lines of its date, where it hides nothing.
+            if let mark = library.currentMark {
+                Capsule(style: .circular)
+                    .fill(Color(0xEDAA74))
+                    .shadow(color: Color(0x0D100F), radius: 2, y: 1)
+                    .frame(width: 7, height: 20)
+                    .padding(.trailing, 4)
+                    .offset(y: timeline.middle(of: mark) - 2)
+            }
         }
     }
 
     /// How busy a mark is, from 0 to 1.
     private func share(_ mark: DateMark) -> CGFloat {
-        CGFloat(mark.captures) / CGFloat(library.marks.map(\.captures).max() ?? 1)
+        (CGFloat(mark.captures) / CGFloat(library.marks.map(\.captures).max() ?? 1)).squareRoot()
     }
 
     private func point(at y: CGFloat, _ timeline: Timeline) {

@@ -33,7 +33,6 @@ struct Dialog: View {
         case .newAlbum: "New album"
         case .albumName: "Rename album"
         case .keyword: "Add a keyword"
-        case .pinName: "Pin this view"
         case .sources: "Add a source"
         case .help: "Guide and shortcuts"
         }
@@ -66,7 +65,6 @@ struct Dialog: View {
         .onAppear {
             switch asking {
             case .albumName(let album): text = album.name
-            case .pinName: text = models.title
             default: break
             }
             isTyping = true
@@ -95,7 +93,6 @@ struct Dialog: View {
                 }
             case .albumName(let album): await models.albums.changeName(of: album, to: name)
             case .keyword: await library.setKeyword(name)
-            case .pinName: await library.pinView(named: name)
             case .sources, .help: break
             }
         }
