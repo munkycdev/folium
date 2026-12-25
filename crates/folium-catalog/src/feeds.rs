@@ -2,7 +2,7 @@
 
 use crate::text::item_state;
 use crate::{ITEM, Result, SqliteCatalog, failed, item, pairing};
-use folium_domain::MediaKind;
+use folium_domain::{MediaKind, VolumeId};
 use folium_engine::feeds::{
     FeedChange, FeedEntry, FeedId, FeedItem, FeedPage, FeedScope, FeedState, FeedStore,
 };
@@ -63,6 +63,8 @@ pub struct FeedReport {
     pub failure: Option<String>,
     /// Files it has, as far as it said.
     pub files: u64,
+    /// How many of those have a verified copy on the archive.
+    pub verified: u64,
     /// Files it had and has no longer.
     pub gone: u64,
     /// Files waiting to be fetched.
@@ -503,8 +505,9 @@ impl SqliteCatalog {
         )
     }
 
-    /// The coverage of every source that was ever connected.
-    pub fn feed_reports(&self) -> Result<Vec<FeedReport>> {
+    /// The coverage of every source that was ever connected, and how much of it
+    /// has reached the archive.
+    pub fn feed_reports(&self, archive: &VolumeId) -> Result<Vec<FeedReport>> {
         let found = self.all(
             "SELECT f.source_id, s.identity, s.label, f.provider, f.scope = 'whole', f.connected,
                  f.due, f.checked_at, f.failure,
@@ -512,9 +515,13 @@ impl SqliteCatalog {
                  (SELECT count(*) FROM feed_files x WHERE x.source_id = f.source_id
                   AND NOT x.available),
                  (SELECT count(*) FROM batch_items i JOIN batches b ON b.id = i.batch_id
-                  WHERE b.source_id = f.source_id AND i.state = 'pending')
+                  WHERE b.source_id = f.source_id AND i.state = 'pending'),
+                 (SELECT count(*) FROM feed_files x WHERE x.source_id = f.source_id
+                  AND x.available AND EXISTS (SELECT 1 FROM archive_copies c
+                      WHERE c.asset_id = x.asset_id AND c.volume = ?1
+                      AND c.state IN ('verified', 'found-identical')))
              FROM feeds f JOIN sources s ON s.id = f.source_id ORDER BY f.source_id",
-            [],
+            [archive.as_str()],
             |r| {
                 let provider: String = r.get(3)?;
                 let known = PROVIDERS.iter().find(|(_, name)| *name == provider);
@@ -528,6 +535,7 @@ impl SqliteCatalog {
                     checked_at: r.get(7)?,
                     failure: r.get(8)?,
                     files: r.get(9)?,
+                    verified: r.get(12)?,
                     gone: r.get(10)?,
                     waiting: r.get(11)?,
                     attention: Vec::new(),

@@ -7,11 +7,13 @@ import UniformTypeIdentifiers
 enum Place: Hashable {
     case library(LibrarySection)
     case importing
+    case sources
 }
 
 struct MainWindow: View {
     @Bindable var library: LibraryModel
     let importer: ImportModel
+    let sources: SourcesModel
     @Binding var place: Place
     @State private var showsInspector = true
 
@@ -30,6 +32,8 @@ struct MainWindow: View {
                     }
                 case .importing:
                     ImportScreen(model: importer).frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .sources:
+                    SourcesScreen(model: sources)
                 }
             }
         }
@@ -47,6 +51,7 @@ struct MainWindow: View {
         .task {
             while !Task.isCancelled {
                 await library.refresh()
+                sources.refresh()
                 await library.makeThumbnails()
                 try? await Task.sleep(for: .seconds(1))
             }
@@ -88,8 +93,11 @@ struct MainWindow: View {
                 place = .importing
             }
             .padding(.top, 10)
+            SidebarRow(title: "Sources", symbol: "tray.2", isSelected: place == .sources) {
+                place = .sources
+            }
             Spacer()
-            SyntheticMacPanel(library: library, importer: importer)
+            SyntheticMacPanel(library: library, importer: importer, sources: sources)
             Divider()
             ArchiveStatus(model: library).padding(10)
         }
@@ -163,6 +171,7 @@ struct ArchiveStatus: View {
 struct SyntheticMacPanel: View {
     let library: LibraryModel
     let importer: ImportModel
+    let sources: SourcesModel
 
     var body: some View {
         DisclosureGroup("Synthetic Mac") {
@@ -173,6 +182,10 @@ struct SyntheticMacPanel: View {
                 Button("Connect Archive") { connect("field") }
                 Button("Connect Another Drive") { connect("other") }
                 Button("Disconnect Drive") { connect(nil) }
+                Button("Connect Sources") { Task { await sources.simulateSources() } }
+                    .disabled(!sources.sources.isEmpty)
+                Button("Deliver Missing Files") { Task { await sources.simulateGapsFilled() } }
+                    .disabled(sources.sources.isEmpty)
             }
             .buttonStyle(.link)
             .frame(maxWidth: .infinity, alignment: .leading)

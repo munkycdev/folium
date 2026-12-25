@@ -4,11 +4,13 @@
 //! handle or a pass. The only constructor builds a synthetic Mac.
 
 mod library;
+mod sources;
 
 use folium_catalog::{KnownCopy, SqliteCatalog};
 use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MediaKind, MountId, VolumeId};
 use folium_engine::ports::Attention;
 use folium_engine::{Decision, Engine, Step};
+use folium_testkit::providers::SyntheticServices;
 use folium_testkit::synthetic::{SyntheticMac, contract_shoot};
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -184,13 +186,14 @@ pub struct PickerItem {
     pub is_video: bool,
 }
 
-type SyntheticEngine = Engine<SyntheticMac, SyntheticMac, SqliteCatalog>;
+type SyntheticEngine = Engine<SyntheticMac, SyntheticMac, SqliteCatalog, SyntheticServices>;
 
 /// One engine and the synthetic Mac around it.
 #[derive(uniffi::Object)]
 pub struct Folium {
     engine: Mutex<SyntheticEngine>,
     mac: SyntheticMac,
+    services: SyntheticServices,
     /// Commands waiting for the engine. The worker steps aside for them, so that
     /// Stop takes effect between two chunks.
     callers: AtomicU32,
@@ -234,11 +237,19 @@ impl Folium {
         let mac = SyntheticMac::default();
         let recorder = mac.clone();
         catalog.on_verified(move |item| recorder.record(&["verified", item.as_str()]));
-        let engine =
-            Engine::new(mac.clone(), mac.clone(), catalog, VolumeId::new(ARCHIVE), 1 << 20);
+        let services = SyntheticServices::default();
+        let engine = Engine::with_feeds(
+            mac.clone(),
+            services.clone(),
+            mac.clone(),
+            catalog,
+            VolumeId::new(ARCHIVE),
+            1 << 20,
+        );
         Ok(Arc::new(Self {
             engine: Mutex::new(engine),
             mac,
+            services,
             callers: AtomicU32::new(0),
             mounts: AtomicU32::new(0),
         }))

@@ -106,7 +106,7 @@ impl Rig {
     }
 
     fn report(&self, feed: &FeedId) -> FeedReport {
-        let all = self.catalog().feed_reports().unwrap();
+        let all = self.catalog().feed_reports(&VolumeId::new(ARCHIVE)).unwrap();
         all.into_iter().find(|report| report.feed == *feed).unwrap()
     }
 
@@ -323,7 +323,7 @@ fn gaps_stay_visible_until_they_are_filled() {
         let report = rig.report(&feed);
         assert!(!report.listing && report.checked_at.is_some() && report.failure.is_none());
         assert!(report.parts_missing.is_empty() && report.companions_missing.is_empty());
-        assert_eq!(report.waiting, 0);
+        assert_eq!((report.waiting, report.verified), (0, report.files));
         // Even so, an export never turns into proof of the whole library.
         assert_eq!(report.scope == FeedScope::Whole, feed == onedrive());
     }
@@ -359,7 +359,7 @@ fn a_file_that_leaves_before_it_was_fetched_is_reported() {
     rig.mac.attach_archive(None);
     rig.services.put(&onedrive(), RemoteFile::new("a.jpg", b"never read"));
     assert_eq!(rig.run(), Waiting::Archive, "listing needs no drive, and fetching does");
-    assert_eq!(rig.report(&onedrive()).waiting, 1);
+    assert_eq!((rig.report(&onedrive()).waiting, rig.report(&onedrive()).verified), (1, 0));
     let back = rig.services.withdraw(&onedrive(), "a.jpg").unwrap();
     rig.check();
     let missing = [("a.jpg".to_owned(), Attention::SourceMissing)];

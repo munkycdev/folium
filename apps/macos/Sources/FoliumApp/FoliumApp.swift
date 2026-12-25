@@ -6,6 +6,7 @@ struct FoliumApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var model: ImportModel
     @State private var library: LibraryModel
+    @State private var sources: SourcesModel
     @State private var place: Place
 
     init() {
@@ -15,6 +16,7 @@ struct FoliumApp: App {
             model.folium.simulateArchive(volume: "field")
             _model = State(initialValue: model)
             _library = State(initialValue: LibraryModel(folium: model.folium, shrink: shrink))
+            _sources = State(initialValue: SourcesModel(folium: model.folium))
             _place = State(initialValue: Showcase.requested?.place ?? .library(.all))
         } catch {
             fatalError("The synthetic catalog could not be created: \(error.localizedDescription)")
@@ -23,11 +25,11 @@ struct FoliumApp: App {
 
     var body: some Scene {
         Window("Folium", id: "main") {
-            MainWindow(library: library, importer: model, place: $place)
+            MainWindow(library: library, importer: model, sources: sources, place: $place)
                 .frame(minWidth: 940, minHeight: 560)
                 .preferredColorScheme(.dark)
                 .task {
-                    await (Showcase.requested ?? .library).play(on: model, library)
+                    await (Showcase.requested ?? .library).play(on: model, library, sources)
                     if CommandLine.arguments.contains("--snapshot") { await Snapshot.printAndQuit() }
                 }
         }
@@ -70,12 +72,15 @@ struct ImportCommands: Commands {
 }
 
 /// Opens the app in a given state, so a screen can be checked repeatably.
-/// Use `--show library`, `inspector`, `paired`, `search`, `gap` or `empty`, or for
+/// Use `--show library`, `inspector`, `paired`, `search`, `gap`, `empty`,
+/// `sources` or `sources-filled`, or for
 /// importing `asking`, `importing`, `picker`, `wrong-drive`, `needs-card`,
 /// `resume`, `problem` or `finished`.
 enum Showcase: String {
     case library, inspector, paired, search, gap, empty
     case asking, importing, picker, finished, resume, problem
+    case sources
+    case sourcesFilled = "sources-filled"
     case wrongDrive = "wrong-drive"
     case needsCard = "needs-card"
 
@@ -90,13 +95,17 @@ enum Showcase: String {
         switch self {
         case .library, .inspector, .paired, .search, .empty: .library(.all)
         case .gap: .library(.notArchived)
+        case .sources, .sourcesFilled: .sources
         default: .importing
         }
     }
 
     @MainActor
-    func play(on model: ImportModel, _ library: LibraryModel) async {
-        if case .library = place {
+    func play(on model: ImportModel, _ library: LibraryModel, _ sources: SourcesModel) async {
+        if place == .sources {
+            await sources.simulateSources()
+            if self == .sourcesFilled { await sources.simulateGapsFilled() }
+        } else if case .library = place {
             await play(in: library)
         } else {
             await play(on: model)
@@ -139,7 +148,7 @@ enum Showcase: String {
         await model.settle()
         switch self {
         // The library's own screens are played above.
-        case .library, .inspector, .paired, .search, .gap, .empty, .asking: break
+        case .library, .inspector, .paired, .search, .gap, .empty, .sources, .sourcesFilled, .asking: break
         case .importing, .wrongDrive: model.importNew()
         case .finished:
             model.importNew()

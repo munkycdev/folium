@@ -5,6 +5,7 @@
 //! export arrives in deliveries that can be partial. Like real services they
 //! have no operation here that writes, moves or removes anything of Folium's.
 
+use crate::library::{clip, photo};
 use crate::synthetic::copy_part;
 use folium_domain::ItemId;
 use folium_engine::feeds::{
@@ -239,6 +240,44 @@ impl SyntheticServices {
     pub fn requests(&self, feed: &FeedId) -> usize {
         self.with(feed, |service| service.requests)
     }
+}
+
+/// Sample accounts for the app's preview, each with a gap that a real one could
+/// have. `fill_sample_gaps` closes the gaps.
+pub fn open_sample_services(services: &SyntheticServices, [apple, google, drive]: &[FeedId; 3]) {
+    let picture = |path: &str, number: u32, day: &str| {
+        let time = format!("{day}T18:{:02}:00", number % 60);
+        RemoteFile { captured: None, ..RemoteFile::new(path, &photo(number, Some(&time))) }
+    };
+    services.open_exports(apple);
+    services.open_exports(google);
+    services.open_drive(drive, 4);
+    let evening = |n: u32| picture(&format!("IMG_{n}.JPG"), n, "2026-08-02");
+    let mut first: Vec<_> = (8101..8106).map(evening).collect();
+    first[0] = first[0].clone().with_motion("IMG_8101.MOV");
+    services.deliver(apple, None, first);
+    for part in [1, 3] {
+        let files = (0..4).map(|n| {
+            let number = 8200 + part * 10 + n;
+            picture(&format!("Takeout/PXL_{number}.jpg"), number, "2026-06-14")
+        });
+        services.deliver(google, Some(("takeout-20261220", part, 3)), files.collect());
+    }
+    // One photo is with two services. Its content is archived once.
+    services.put(drive, RemoteFile { remote: "shared".into(), ..evening(8102) });
+    for number in 8301..8312 {
+        services.put(drive, picture(&format!("Pictures/P{number}.jpg"), number, "2026-04-11"));
+    }
+    services.drop_after(drive, 2);
+}
+
+/// The missing motion and part arrive, and the drive can be reached again.
+pub fn fill_sample_gaps(services: &SyntheticServices, [apple, google, drive]: &[FeedId; 3]) {
+    let motion = RemoteFile::new("IMG_8101.MOV", &clip("2026-08-02T18:01:00"));
+    services.deliver(apple, None, vec![motion]);
+    let picture = RemoteFile::new("Takeout/PXL_8220.jpg", &photo(8220, None));
+    services.deliver(google, Some(("takeout-20261220", 2, 3)), vec![picture]);
+    services.out_of_reach(drive, None);
 }
 
 /// An open file at a service.

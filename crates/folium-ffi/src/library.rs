@@ -117,6 +117,8 @@ pub enum PlaceState {
     Unusable,
     /// It was not there at the last complete scan.
     Missing,
+    /// The source no longer has it.
+    Gone,
 }
 
 /// One file of a photo.
@@ -247,7 +249,8 @@ fn file(evidence: FileEvidence) -> LibraryFile {
             state: match copy.state.as_str() {
                 "seen" => PlaceState::Seen,
                 "verified" | "found-identical" => PlaceState::Verified,
-                "missing" | "replaced" | "gone" => PlaceState::Missing,
+                "gone" => PlaceState::Gone,
+                "missing" | "replaced" => PlaceState::Missing,
                 "planned" | "copying" | "written" => PlaceState::InProgress,
                 _ => PlaceState::Unusable,
             },
