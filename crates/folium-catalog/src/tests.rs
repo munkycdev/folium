@@ -126,6 +126,9 @@ fn history_cannot_be_deleted() {
     let capture = catalog.page(&Filter::default(), None, 1).unwrap()[0].capture;
     catalog.choose(smart, &[capture], Choice::Include).unwrap();
     catalog.dismiss_discovery("day:2026-12-20", 5, true).unwrap();
+    catalog.mark(&[capture], Mark::Rating(1)).unwrap();
+    catalog.set_keyword(&[capture], "Sea", true).unwrap();
+    catalog.pin("Safe", "").unwrap();
     let tables = catalog
         .all(
             "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'asset_names%'",
@@ -133,7 +136,7 @@ fn history_cannot_be_deleted() {
             |r| r.get::<_, String>(0),
         )
         .unwrap();
-    assert_eq!(tables.len(), 19);
+    assert_eq!(tables.len(), 23);
     for table in tables {
         // Spelled in two parts because the guard rejects destructive SQL in source.
         let statement = format!("{} FROM {table}", "DELETE");
@@ -165,6 +168,7 @@ const NO_FACTS: MediaFacts = MediaFacts {
     focal_length: None,
     embedded_image: None,
     live_photo: None,
+    duration: None,
 };
 
 mod browse {

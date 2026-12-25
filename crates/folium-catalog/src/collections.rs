@@ -275,7 +275,7 @@ impl SqliteCatalog {
         let mut found = Found::default();
         for undecided in [false, true] {
             let within = Within { set: set.clone(), undecided, archive: archive.clone() };
-            let filter = Filter { within: Some(within), ..Filter::default() };
+            let filter = Filter { within: vec![within], ..Filter::default() };
             let years = self.timeline(&filter, Unit::Year)?;
             let captures = years.iter().map(|year| year.captures).sum();
             if undecided { found.undecided = captures } else { found.captures = captures }
@@ -285,10 +285,10 @@ impl SqliteCatalog {
 
     /// Everything a rule can ask about one capture, for explaining an answer.
     pub fn facts(&self, capture: i64, archive: &VolumeId) -> Result<CaptureFacts> {
-        let captured = self
+        let (captured, rating, flagged) = self
             .db
-            .prepare_cached("SELECT captured FROM captures WHERE id = ?1")
-            .and_then(|mut s| s.query_row([capture], |r| r.get(0)))
+            .prepare_cached("SELECT captured, rating, flagged FROM captures WHERE id = ?1")
+            .and_then(|mut s| s.query_row([capture], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))))
             .map_err(failed)?;
         let files = self.all(
             "SELECT a.id, a.name, a.kind, a.camera, a.lens, a.iso, a.aperture, a.focal_length,
@@ -327,7 +327,13 @@ impl SqliteCatalog {
             )?;
             Ok(file)
         });
-        Ok(CaptureFacts { captured, files: files.collect::<Result<_>>()? })
+        Ok(CaptureFacts {
+            captured,
+            files: files.collect::<Result<_>>()?,
+            rating,
+            flagged,
+            keywords: self.keywords(capture)?,
+        })
     }
 
     /// Whether a capture belongs to a Smart Album by its rule alone.
@@ -391,7 +397,7 @@ impl SqliteCatalog {
         let mut years: Vec<_> = days
             .iter()
             .filter(|day| {
-                let facts = CaptureFacts { captured: day.period.clone(), files: Vec::new() };
+                let facts = CaptureFacts { captured: day.period.clone(), ..Default::default() };
                 season.judge(&facts) == Answer::Yes
             })
             .map(|day| &day.period[..4])

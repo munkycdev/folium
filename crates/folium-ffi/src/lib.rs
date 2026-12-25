@@ -5,6 +5,7 @@
 
 mod collections;
 mod library;
+mod marks;
 mod sources;
 
 use folium_catalog::{KnownCopy, SqliteCatalog};

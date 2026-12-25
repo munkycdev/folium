@@ -1,0 +1,237 @@
+//! Stars, flags, keywords, the Lightbox and pinned views. They belong to captures
+//! and live in the catalog only, so no file is ever changed for them.
+
+use crate::{Result, SqliteCatalog, failed};
+use folium_domain::VolumeId;
+use folium_engine::ports::CatalogError;
+use rusqlite::{Connection, params};
+
+/// A change to what is said about photos.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// 0 to 5 stars. 0 means unrated.
+    Rating(u8),
+    /// Whether it is a pick.
+    Flagged(bool),
+    /// Whether it is in the Lightbox.
+    Gathered(bool),
+}
+
+/// How many photos each place in the sidebar holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    /// All of them.
+    pub photos: u64,
+    /// Those with a flag.
+    pub flagged: u64,
+    /// Those without a star.
+    pub unrated: u64,
+    /// Those with a video.
+    pub videos: u64,
+    /// Those with a RAW file.
+    pub raw: u64,
+    /// Those in the Lightbox.
+    pub gathered: u64,
+    /// Those with a verified copy on the archive.
+    pub archived: u64,
+    /// Those that each source has now: identity, label and count.
+    pub sources: Vec<(String, String, u64)>,
+}
+
+/// A saved view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pin {
+    /// Identifies it.
+    pub id: i64,
+    /// What it is called.
+    pub name: String,
+    /// The view, in the words of the app.
+    pub view: String,
+}
+
+/// Shows on a lead what its companions are marked with too. Joining two files must
+/// not hide a star or a flag that one of them had.
+pub(crate) fn show_marks(db: &Connection, lead: i64) -> Result<()> {
+    db.prepare_cached(
+        "UPDATE captures AS c SET (rating, flagged, gathered) =
+             (SELECT coalesce(max(k.rating), 0), coalesce(max(k.flagged), 0),
+                  coalesce(max(k.gathered), 0)
+              FROM captures m JOIN marks k ON k.capture_id = m.id
+              WHERE m.id = c.id OR m.lead_id = c.id)
+         WHERE c.id = ?1",
+    )
+    .and_then(|mut s| s.execute([lead]))
+    .map(drop)
+    .map_err(failed)
+}
+
+/// The capture that the grid shows for this one.
+fn lead(db: &Connection, capture: i64) -> Result<i64> {
+    db.prepare_cached("SELECT coalesce(lead_id, id) FROM captures WHERE id = ?1")
+        .and_then(|mut s| s.query_row([capture], |r| r.get(0)))
+        .map_err(failed)
+}
+
+impl SqliteCatalog {
+    /// Marks photos, all or none of them. Returns what each had before, so that the
+    /// change can be taken back.
+    pub fn mark(&mut self, captures: &[i64], mark: Mark) -> Result<Vec<(i64, Mark)>> {
+        let changes = captures.iter().map(|&capture| (capture, mark)).collect::<Vec<_>>();
+        self.mark_each(&changes)
+    }
+
+    /// Marks each photo in its own way, all or none of them.
+    pub fn mark_each(&mut self, changes: &[(i64, Mark)]) -> Result<Vec<(i64, Mark)>> {
+        let tx = self.db.transaction().map_err(failed)?;
+        let mut before = Vec::new();
+        for &(capture, mark) in changes {
+            // It may have joined another photo since the grid was drawn.
+            let capture = lead(&tx, capture)?;
+            let (column, value) = match mark {
+                Mark::Rating(stars) if stars > 5 => {
+                    return Err(CatalogError("a rating has at most five stars".into()));
+                }
+                Mark::Rating(stars) => ("rating", stars),
+                Mark::Flagged(yes) => ("flagged", yes.into()),
+                Mark::Gathered(yes) => ("gathered", yes.into()),
+            };
+            let old: u8 = tx
+                .prepare_cached(&format!("SELECT {column} FROM captures WHERE id = ?1"))
+                .and_then(|mut s| s.query_row([capture], |r| r.get(0)))
+                .map_err(failed)?;
+            before.push((
+                capture,
+                match mark {
+                    Mark::Rating(_) => Mark::Rating(old),
+                    Mark::Flagged(_) => Mark::Flagged(old != 0),
+                    Mark::Gathered(_) => Mark::Gathered(old != 0),
+                },
+            ));
+            tx.prepare_cached(&format!(
+                "INSERT INTO marks (capture_id, {column})
+                 SELECT id, ?2 FROM captures WHERE id = ?1 OR lead_id = ?1
+                 ON CONFLICT (capture_id) DO UPDATE
+                 SET {column} = excluded.{column}, changed_at = unixepoch()"
+            ))
+            .and_then(|mut s| s.execute(params![capture, value]))
+            .map_err(failed)?;
+            show_marks(&tx, capture)?;
+        }
+        tx.commit().map_err(failed)?;
+        Ok(before)
+    }
+
+    /// Adds a keyword to photos, or takes it off. Returns the photos that changed.
+    pub fn set_keyword(&mut self, captures: &[i64], name: &str, on: bool) -> Result<Vec<i64>> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(CatalogError("a keyword needs a name".into()));
+        }
+        let tx = self.db.transaction().map_err(failed)?;
+        tx.execute("INSERT INTO keywords (name) VALUES (?1) ON CONFLICT DO NOTHING", [name])
+            .map_err(failed)?;
+        let mut changed = Vec::new();
+        for &capture in captures {
+            let capture = lead(&tx, capture)?;
+            let rows = tx
+                .prepare_cached(
+                    "INSERT INTO capture_keywords (capture_id, keyword_id, present)
+                     SELECT c.id, k.id, ?3 FROM captures c JOIN keywords k ON k.name = ?2
+                     LEFT JOIN capture_keywords h ON h.capture_id = c.id AND h.keyword_id = k.id
+                     WHERE (c.id = ?1 OR c.lead_id = ?1) AND coalesce(h.present, 0) <> ?3
+                     ON CONFLICT (capture_id, keyword_id) DO UPDATE
+                     SET present = excluded.present, changed_at = unixepoch()",
+                )
+                .and_then(|mut s| s.execute(params![capture, name, on]))
+                .map_err(failed)?;
+            if rows > 0 {
+                changed.push(capture);
+            }
+        }
+        tx.commit().map_err(failed)?;
+        Ok(changed)
+    }
+
+    /// The keywords of a photo and its companions, in alphabetical order.
+    pub fn keywords(&self, capture: i64) -> Result<Vec<String>> {
+        self.all(
+            "SELECT DISTINCT k.name FROM captures m
+             JOIN capture_keywords h ON h.capture_id = m.id AND h.present
+             JOIN keywords k ON k.id = h.keyword_id
+             WHERE m.id = ?1 OR m.lead_id = ?1 ORDER BY k.name",
+            [capture],
+            |r| r.get(0),
+        )
+    }
+
+    /// Every keyword in use, the most used first.
+    pub fn known_keywords(&self) -> Result<Vec<String>> {
+        self.all(
+            "SELECT k.name FROM keywords k JOIN capture_keywords h
+             ON h.keyword_id = k.id AND h.present
+             GROUP BY k.id ORDER BY count(*) DESC, k.name",
+            [],
+            |r| r.get(0),
+        )
+    }
+
+    /// How many photos each place in the sidebar holds.
+    pub fn tally(&self, archive: &VolumeId) -> Result<Tally> {
+        let mut tally = self
+            .db
+            .prepare_cached(
+                "SELECT count(*), coalesce(sum(flagged), 0), coalesce(sum(rating = 0), 0),
+                     coalesce(sum(kinds & 4 <> 0), 0), coalesce(sum(kinds & 1 <> 0), 0),
+                     coalesce(sum(gathered), 0),
+                     (SELECT count(DISTINCT a.photo_id) FROM archive_copies v
+                      JOIN assets a ON a.id = v.asset_id
+                      WHERE v.volume = ?1 AND v.state IN ('verified', 'found-identical'))
+                 FROM captures WHERE lead_id IS NULL",
+            )
+            .and_then(|mut s| {
+                s.query_row([archive.as_str()], |r| {
+                    Ok(Tally {
+                        photos: r.get(0)?,
+                        flagged: r.get(1)?,
+                        unrated: r.get(2)?,
+                        videos: r.get(3)?,
+                        raw: r.get(4)?,
+                        gathered: r.get(5)?,
+                        archived: r.get(6)?,
+                        sources: Vec::new(),
+                    })
+                })
+            })
+            .map_err(failed)?;
+        tally.sources = self.all(
+            "SELECT o.identity, o.label, count(DISTINCT a.photo_id) FROM sources o
+             LEFT JOIN source_copies s ON s.source_id = o.id AND s.available
+             LEFT JOIN assets a ON a.id = s.asset_id
+             GROUP BY o.id ORDER BY o.label, o.id",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        Ok(tally)
+    }
+
+    /// Keeps a view to come back to.
+    pub fn pin(&mut self, name: &str, view: &str) -> Result<i64> {
+        self.run("INSERT INTO pins (name, view) VALUES (?1, ?2)", params![name, view])?;
+        Ok(self.db.last_insert_rowid())
+    }
+
+    /// Takes a pinned view out of the sidebar, or puts it back.
+    pub fn put_pin_away(&mut self, id: i64, away: bool) -> Result<()> {
+        match self.run("UPDATE pins SET put_away = ?2 WHERE id = ?1", params![id, away])? {
+            1 => Ok(()),
+            _ => Err(CatalogError("no such pinned view".into())),
+        }
+    }
+
+    /// The pinned views in the sidebar, the oldest first.
+    pub fn pins(&self) -> Result<Vec<Pin>> {
+        self.all("SELECT id, name, view FROM pins WHERE NOT put_away ORDER BY id", [], |r| {
+            Ok(Pin { id: r.get(0)?, name: r.get(1)?, view: r.get(2)? })
+        })
+    }
+}

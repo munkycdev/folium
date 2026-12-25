@@ -1,0 +1,189 @@
+"""Holds the running Mac app to docs/acceptance: where things are, their colours,
+and what real clicks and key presses do.
+
+  python3 -B tools/look.py               every screen
+  python3 -B tools/look.py --only sort   one check, by its name
+
+The app reports what is on its screen and never judges itself. This file judges.
+Nothing here passes unless the app ran, so on another system it says UI NOT VERIFIED.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import glob
+import json
+import os
+import struct
+import subprocess
+import sys
+import zlib
+
+TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+APP = os.path.join(TREE, "apps", "macos", ".build", "debug", "FoliumApp")
+SPECS = os.path.join(TREE, "docs", "acceptance", "*.json")
+NEAR, TEXT_NEAR, SHADE = 2.0, 9.0, 6
+
+
+def ask(screen, steps):
+    """Runs the app once and returns its reports, its picture and its problems."""
+    shown = subprocess.run([APP, "--show", screen, "--accept", json.dumps(steps)], text=True,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
+    tagged = [line.split(" ", 1) for line in shown.stdout.splitlines()
+              if line.startswith("FOLIUM-") and " " in line]
+    reports = [json.loads(text) for tag, text in tagged if tag == "FOLIUM-REPORT"]
+    pictures = [base64.b64decode(text) for tag, text in tagged if tag == "FOLIUM-SNAPSHOT"]
+    problems = [text for tag, text in tagged if tag == "FOLIUM-PROBLEM"]
+    if shown.returncode or not reports:
+        problems.append("the app did not report (exit %d)" % shown.returncode)
+    return reports, pictures, problems
+
+
+def pixels(png):
+    """The colours of a PNG with 8 bits a channel, by position."""
+    at, packed = 8, b""
+    while at < len(png):
+        size, kind = struct.unpack(">I4s", png[at:at + 8])
+        data = png[at + 8:at + 8 + size]
+        if kind == b"IHDR":
+            width, height, depth, colour, _, _, interlaced = struct.unpack(">IIBBBBB", data)
+            if depth != 8 or colour not in (2, 6) or interlaced:
+                raise ValueError("an unexpected kind of PNG")
+        elif kind == b"IDAT":
+            packed += data
+        at += size + 12
+    channels = 3 if colour == 2 else 4
+    stride, raw = width * channels, zlib.decompress(packed)
+    rows, before = [], bytearray(stride)
+    for y in range(height):
+        start = y * (stride + 1)
+        row = bytearray(raw[start + 1:start + 1 + stride])
+        for i in range(stride):
+            left = row[i - channels] if i >= channels else 0
+            corner = before[i - channels] if i >= channels else 0
+            up, how = before[i], raw[start]
+            if how == 1:
+                row[i] = (row[i] + left) & 255
+            elif how == 2:
+                row[i] = (row[i] + up) & 255
+            elif how == 3:
+                row[i] = (row[i] + (left + up) // 2) & 255
+            elif how == 4:
+                guess = left + up - corner
+                _, _, value = min((abs(guess - left), 0, left), (abs(guess - up), 1, up),
+                                  (abs(guess - corner), 2, corner))
+                row[i] = (row[i] + value) & 255
+        rows.append(row)
+        before = row
+    return width, height, lambda x, y: tuple(rows[y][x * channels:x * channels + 3])
+
+
+def misplaced(spec, report):
+    parts = report.get("parts", {})
+    for name, wanted in spec["parts"].items():
+        found = parts.get(name)
+        # The width of a text depends on the font, and what follows it moves along.
+        near = [TEXT_NEAR, NEAR, TEXT_NEAR, NEAR] if name in spec["text"] else [NEAR] * 4
+        if not found:
+            yield "%s is not there" % name
+        elif any(abs(a - b) > n for a, b, n in zip(found, wanted, near)):
+            yield "%s is at %s, not at %s" % (name, found, wanted)
+
+
+def miscoloured(spec, picture):
+    width, _, colour = pixels(picture)
+    scale = width / spec["window"][0]
+    for name, (x, y, wanted) in spec["colours"].items():
+        found = colour(int(x * scale), int(y * scale))
+        if any(abs(a - int(wanted[i:i + 2], 16)) > SHADE for a, i in zip(found, (1, 3, 5))):
+            yield "%s is #%02X%02X%02X, not %s" % ((name,) + found + (wanted,))
+
+
+def surprises(expected, state, start):
+    """What differs from an expectation. `part:` asks whether something is on screen."""
+    for name, wanted in expected.items():
+        kind, _, part = name.partition(":")
+        if kind == "part":
+            found = part in state["parts"]
+        elif kind == "width":
+            found = state["parts"].get(part, [0, 0, 0, 0])[2]
+        else:
+            found = state.get(name)
+        if isinstance(wanted, dict):
+            (how, value), = wanted.items()
+            base = start.get(name)
+            if how == "same-as":
+                good, wanted = found == state.get(value), state.get(value)
+            elif found is None or how != "at-least" and base is None:
+                good = False
+            elif how == "at-least":
+                good = found >= value
+            else:
+                good = found - base == {"more-by": value, "less-by": -value}[how]
+        else:
+            good = found == wanted
+        if not good:
+            yield "%s is %s, not %s" % (name, json.dumps(found), json.dumps(wanted))
+
+
+def behaviour(spec, check):
+    steps = [step for step in check["do"] if step[0] != "expect"]
+    # One report before the first step, and one wherever something is expected.
+    plan, wanted = [["report"]], []
+    for step in check["do"] + [["expect", check["expect"]]]:
+        plan.append(["report"] if step[0] == "expect" else step)
+        if step[0] == "expect":
+            wanted.append(step[1])
+    reports, _, problems = ask(spec["screen"], plan)
+    if len(reports) == len(wanted) + 1:
+        for expected, state in zip(wanted, reports[1:]):
+            problems += surprises(expected, state, reports[0])
+    elif not problems:
+        problems.append("%d of %d steps were done" % (len(reports) - 1, len(steps)))
+    return problems
+
+
+def judge(path, only):
+    with open(path) as f:
+        spec = json.load(f)
+    name = os.path.splitext(os.path.basename(path))[0]
+    results = {}
+    if only in (None, "places", "colours"):
+        reports, pictures, problems = ask(spec["screen"], [["report"], ["picture"]])
+        report = reports[0] if reports else {}
+        window = report.get("window")
+        if window != spec["window"]:
+            problems.append("the window is %s, not %s" % (window, spec["window"]))
+        results["places"] = problems + list(misplaced(spec, report))
+        results["colours"] = (list(miscoloured(spec, pictures[0])) if pictures
+                              else ["nothing was drawn"])
+    for check in spec["checks"]:
+        if only in (None, check["id"]):
+            results[check["id"]] = behaviour(spec, check)
+    for title, problems in results.items():
+        print("  %-28s %s" % (name + "/" + title, "pass" if not problems else "FAIL"), flush=True)
+        for problem in problems:
+            print("      " + problem)
+    return results
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--only", metavar="CHECK")
+    args = parser.parse_args()
+    if sys.platform != "darwin":
+        print("UI NOT VERIFIED. This needs macOS.")
+        return
+    results = [problems for path in sorted(glob.glob(SPECS))
+               for problems in judge(path, args.only).values()]
+    failed = sum(1 for problems in results if problems)
+    if not results:
+        sys.exit("UI NOT VERIFIED. No such check.")
+    if failed:
+        sys.exit("UI DOES NOT MATCH: %d of %d checks fail" % (failed, len(results)))
+    print("UI VERIFIED: %d checks pass" % len(results))
+
+
+if __name__ == "__main__":
+    main()

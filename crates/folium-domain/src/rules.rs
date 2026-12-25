@@ -123,12 +123,26 @@ pub enum Criterion {
         /// 0 to 23. This hour is not included.
         to: u8,
     },
+    /// Stars, from 0 for unrated to 5.
+    Rating(Bounds),
+    /// Whether it is a pick.
+    Flagged(bool),
+    /// It has this keyword. Capitals of A to Z do not matter.
+    Keyword(String),
 }
 
 impl Criterion {
     /// Whether it speaks about one file. The others speak about the capture.
     pub fn about_file(&self) -> bool {
-        !matches!(self, Self::Taken { .. } | Self::TimeOfYear { .. } | Self::TimeOfDay { .. })
+        !matches!(
+            self,
+            Self::Taken { .. }
+                | Self::TimeOfYear { .. }
+                | Self::TimeOfDay { .. }
+                | Self::Rating(_)
+                | Self::Flagged(_)
+                | Self::Keyword(_)
+        )
     }
 
     fn makes_sense(&self) -> bool {
@@ -147,14 +161,20 @@ impl Criterion {
             Self::Kind(kind) => {
                 matches!(kind, MediaKind::Raw | MediaKind::Image | MediaKind::Video)
             }
-            Self::Name(text) | Self::Camera(text) | Self::Lens(text) | Self::Source(text) => {
-                !text.trim().is_empty()
-            }
+            Self::Name(text)
+            | Self::Camera(text)
+            | Self::Lens(text)
+            | Self::Source(text)
+            | Self::Keyword(text) => !text.trim().is_empty(),
             Self::Iso(bounds)
             | Self::Aperture(bounds)
             | Self::FocalLength(bounds)
             | Self::Exposure(bounds) => bounds.makes_sense(),
-            Self::Archived(_) => true,
+            Self::Rating(bounds) => {
+                let most = bounds.high.or(bounds.low);
+                bounds.makes_sense() && most.is_some_and(|stars| stars <= 5.0)
+            }
+            Self::Archived(_) | Self::Flagged(_) => true,
             Self::Taken { from, before } => {
                 !(from.is_empty() && before.is_empty())
                     && (from.is_empty() || moment(from))
@@ -187,13 +207,34 @@ impl Criterion {
             Self::Exposure(bounds) => within(file.exposure, bounds),
             Self::Archived(wanted) => Answer::known(file.archived == *wanted),
             Self::Source(identity) => Answer::known(file.sources.contains(identity)),
-            Self::Taken { .. } | Self::TimeOfYear { .. } | Self::TimeOfDay { .. } => {
-                unreachable!("asked of the capture")
-            }
+            Self::Taken { .. }
+            | Self::TimeOfYear { .. }
+            | Self::TimeOfDay { .. }
+            | Self::Rating(_)
+            | Self::Flagged(_)
+            | Self::Keyword(_) => unreachable!("asked of the capture"),
         }
     }
 
-    fn of_capture(&self, captured: &str) -> Answer {
+    fn of_capture(&self, capture: &CaptureFacts) -> Answer {
+        let marked = match self {
+            Self::Rating(bounds) => {
+                let stars = f64::from(capture.rating);
+                Some(
+                    bounds.low.is_none_or(|low| stars >= low)
+                        && bounds.high.is_none_or(|high| stars <= high),
+                )
+            }
+            Self::Flagged(wanted) => Some(capture.flagged == *wanted),
+            Self::Keyword(name) => {
+                Some(capture.keywords.iter().any(|known| known.eq_ignore_ascii_case(name)))
+            }
+            _ => None,
+        };
+        if let Some(marked) = marked {
+            return Answer::known(marked);
+        }
+        let captured = capture.captured.as_str();
         if captured.is_empty() {
             return Answer::Unknown;
         }
@@ -305,7 +346,7 @@ impl Rule {
             return any(capture.files.iter().map(|file| self.of_file(file)));
         }
         match self {
-            Self::Is(criterion) => criterion.of_capture(&capture.captured),
+            Self::Is(criterion) => criterion.of_capture(capture),
             Self::All(rules) => {
                 let (files, others): (Vec<_>, Vec<_>) =
                     rules.iter().partition(|rule| rule.about_file());
@@ -351,7 +392,7 @@ impl Rule {
                 reasons.push(Reason { criterion, wanted, answer, file });
             }
             Self::Is(criterion) => {
-                let answer = criterion.of_capture(&capture.captured);
+                let answer = criterion.of_capture(capture);
                 reasons.push(Reason { criterion, wanted, answer, file: None });
             }
             Self::All(rules) => {
@@ -431,6 +472,12 @@ pub struct CaptureFacts {
     pub captured: String,
     /// Its files, those of confirmed companions included.
     pub files: Vec<FileFacts>,
+    /// 0 to 5 stars.
+    pub rating: u8,
+    /// Whether it is a pick.
+    pub flagged: bool,
+    /// Its keywords.
+    pub keywords: Vec<String>,
 }
 
 #[cfg(test)]
@@ -449,7 +496,7 @@ mod tests {
     }
 
     fn at(captured: &str) -> CaptureFacts {
-        CaptureFacts { captured: captured.into(), files: vec![] }
+        CaptureFacts { captured: captured.into(), ..CaptureFacts::default() }
     }
 
     #[test]
@@ -458,6 +505,7 @@ mod tests {
         let pair = CaptureFacts {
             captured: String::new(),
             files: vec![file(MediaKind::Raw, None, false), file(MediaKind::Image, None, true)],
+            ..CaptureFacts::default()
         };
         let raw = || is(Kind(MediaKind::Raw));
         assert_eq!(Rule::All(vec![raw(), is(Archived(false))]).judge(&pair), Answer::Yes);
@@ -480,6 +528,7 @@ mod tests {
         let silent = CaptureFacts {
             captured: String::new(),
             files: vec![file(MediaKind::Video, None, true)],
+            ..CaptureFacts::default()
         };
         let camera = || is(Camera("X-T5".into()));
         let dated = || is(Taken { from: "2026".into(), before: String::new() });
@@ -496,6 +545,7 @@ mod tests {
         let sidecar = CaptureFacts {
             captured: String::new(),
             files: vec![file(MediaKind::Sidecar, None, true)],
+            ..CaptureFacts::default()
         };
         assert_eq!(camera().judge(&sidecar), Answer::No);
     }

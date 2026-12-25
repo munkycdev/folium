@@ -119,7 +119,10 @@ fn answer(db: &Connection, pairing: i64, together: bool, by: &str) -> Result<()>
     // Both groups are settled before either is counted, because a member can
     // leave one for the other.
     let leads = [regroup(db, lead)?, regroup(db, other)?];
-    leads.into_iter().try_for_each(|lead| count_kinds(db, lead))
+    leads.into_iter().try_for_each(|lead| {
+        count_kinds(db, lead)?;
+        crate::marks::show_marks(db, lead)
+    })
 }
 
 /// Rebuilds the group around a capture from the pairings in effect. A RAW leads

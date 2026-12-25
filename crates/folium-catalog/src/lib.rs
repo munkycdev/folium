@@ -6,6 +6,9 @@ mod collections;
 #[cfg(test)]
 mod collections_tests;
 mod feeds;
+mod marks;
+#[cfg(test)]
+mod marks_tests;
 mod pairing;
 mod recovery;
 mod rules;
@@ -16,10 +19,11 @@ mod text;
 mod thumbnails;
 
 pub use browse::{
-    Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Set, Unit, Within,
+    Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Order, Set, Unit, Within,
 };
 pub use collections::{Choice, Collection, Discovery, Found, Theme};
 pub use feeds::{FeedReport, MissingParts, Provider};
+pub use marks::{Mark, Pin, Tally};
 pub use pairing::{Pairing, Suggestion};
 pub use recovery::RecoveryPoint;
 pub use scans::ScanReport;
@@ -39,6 +43,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/002_browse.sql"),
     include_str!("../migrations/003_feeds.sql"),
     include_str!("../migrations/004_collections.sql"),
+    include_str!("../migrations/005_marks.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.
@@ -56,6 +61,15 @@ fn add_functions(db: &Connection) -> rusqlite::Result<()> {
         |call| {
             let path = call.get::<String>(0)?;
             Ok(path.rsplit_once('.').map_or(path.clone(), |(stem, _)| stem.to_owned()))
+        },
+    )?;
+    db.create_scalar_function(
+        "folium_base",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |call| {
+            let path = call.get::<String>(0)?;
+            Ok(path.rsplit('/').next().unwrap_or(&path).to_ascii_uppercase())
         },
     )
 }
@@ -262,7 +276,7 @@ fn describe(db: &Connection, asset: i64, facts: &MediaFacts) -> Result<()> {
              exposure = coalesce(exposure, ?6), aperture = coalesce(aperture, ?7),
              iso = coalesce(iso, ?8), focal_length = coalesce(focal_length, ?9),
              embedded_at = coalesce(embedded_at, ?10), embedded_size = coalesce(embedded_size, ?11),
-             live_photo = coalesce(live_photo, ?12)
+             live_photo = coalesce(live_photo, ?12), duration = coalesce(duration, ?13)
          WHERE id = ?1",
     )
     .and_then(|mut s| {
@@ -279,6 +293,7 @@ fn describe(db: &Connection, asset: i64, facts: &MediaFacts) -> Result<()> {
             embedded.map(|r| r.start),
             embedded.map(|r| r.end - r.start),
             facts.live_photo,
+            ratio(facts.duration),
         ])
     })
     .map_err(failed)?;

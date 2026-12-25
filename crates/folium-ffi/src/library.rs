@@ -3,7 +3,9 @@
 
 use crate::collections::SmartRule;
 use crate::{ARCHIVE, Folium, FoliumError, count, refused};
-use folium_catalog::{Bucket, FileEvidence, GridEntry, Pairing, Set, SqliteCatalog, Unit, Within};
+use folium_catalog::{
+    Bucket, FileEvidence, GridEntry, Order, Pairing, Set, SqliteCatalog, Unit, Within,
+};
 use folium_domain::{MediaKind, VolumeId};
 use folium_engine::inventory::{DriveReader, Finding, Known, OpenScan, ScanEnd, ScanStore, scan};
 use folium_engine::ports::{ArchiveError, CatalogError};
@@ -32,6 +34,43 @@ pub struct LibraryFilter {
     /// those that belong.
     #[uniffi(default = false)]
     pub undecided: bool,
+    /// Photos that this rule finds as well. The filters above the grid use it.
+    #[uniffi(default = None)]
+    pub also: Option<SmartRule>,
+    /// Photos in the Lightbox.
+    #[uniffi(default = false)]
+    pub lightbox: bool,
+    /// Photos with a file that is on the archive and at no known source.
+    #[uniffi(default = false)]
+    pub only_on_archive: bool,
+}
+
+/// What comes first. Photos without a date come last when ordered by time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
+pub enum LibraryOrder {
+    /// The latest photo.
+    #[default]
+    Newest,
+    /// The earliest photo.
+    Oldest,
+    /// The latest to become known to Folium.
+    Added,
+    /// The most stars.
+    Rating,
+    /// The file name.
+    Name,
+}
+
+impl From<LibraryOrder> for Order {
+    fn from(order: LibraryOrder) -> Self {
+        match order {
+            LibraryOrder::Newest => Self::Newest,
+            LibraryOrder::Oldest => Self::Oldest,
+            LibraryOrder::Added => Self::Added,
+            LibraryOrder::Rating => Self::Rating,
+            LibraryOrder::Name => Self::Name,
+        }
+    }
 }
 
 /// What a file is, judged by its name.
@@ -61,12 +100,14 @@ impl From<MediaKind> for FileKind {
 impl From<LibraryFilter> for folium_catalog::Filter {
     fn from(filter: LibraryFilter) -> Self {
         let rule = filter.rule.map(|rule| Set::Rule(rule.into()));
+        let within = |set, undecided| Within { set, undecided, archive: VolumeId::new(ARCHIVE) };
+        let place = filter.album.map(Set::Collection).or(rule);
+        let place = place.map(|set| within(set, filter.undecided));
+        let also = filter.also.map(|rule| within(Set::Rule(rule.into()), false));
         Self {
-            within: filter.album.map(Set::Collection).or(rule).map(|set| Within {
-                set,
-                undecided: filter.undecided,
-                archive: VolumeId::new(ARCHIVE),
-            }),
+            within: place.into_iter().chain(also).collect(),
+            gathered: filter.lightbox,
+            only_on: filter.only_on_archive.then(|| VolumeId::new(ARCHIVE)),
             name: Some(filter.name.trim().to_owned()).filter(|name| !name.is_empty()),
             kind: filter.kind.map(|kind| match kind {
                 FileKind::Raw => MediaKind::Raw,
@@ -89,10 +130,12 @@ pub struct LibraryDay {
     pub captures: u32,
     /// How many contain a video.
     pub videos: u32,
+    /// How many have a flag.
+    pub flagged: u32,
 }
 
 /// One tile of the grid.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct GridPhoto {
     /// Identifies the photo.
     pub capture: i64,
@@ -106,6 +149,16 @@ pub struct GridPhoto {
     pub has_image: bool,
     /// Whether it contains a video.
     pub has_video: bool,
+    /// `JPG`, `HEIC` and so on, if it contains a rendered still.
+    pub image_format: Option<String>,
+    /// Seconds of its video, if known.
+    pub duration: Option<f64>,
+    /// 0 to 5 stars.
+    pub rating: u8,
+    /// Whether it is a pick.
+    pub flagged: bool,
+    /// Whether it is in the Lightbox.
+    pub in_lightbox: bool,
 }
 
 /// Somewhere a file is known to be, or to have been.
@@ -195,6 +248,12 @@ pub struct LibraryDetails {
     pub pairs: Vec<PossiblePair>,
     /// Whether it is a Live Photo whose motion has not been found anywhere.
     pub lacks_motion: bool,
+    /// 0 to 5 stars.
+    pub rating: u8,
+    /// Whether it is a pick.
+    pub flagged: bool,
+    /// In alphabetical order.
+    pub keywords: Vec<String>,
 }
 
 /// The state of the archive, as far as Folium knows.
@@ -261,6 +320,14 @@ fn item(entry: GridEntry) -> GridPhoto {
         has_raw: entry.has_raw,
         has_image: entry.has_image,
         has_video: entry.has_video,
+        image_format: entry.image.map(|name| {
+            let ending = name.rsplit('.').next().unwrap_or_default().to_ascii_uppercase();
+            if ending == "JPEG" { "JPG".into() } else { ending }
+        }),
+        duration: entry.duration,
+        rating: entry.rating,
+        flagged: entry.flagged,
+        in_lightbox: entry.gathered,
     }
 }
 
@@ -297,6 +364,15 @@ fn file(evidence: FileEvidence) -> LibraryFile {
         aperture: evidence.shot.aperture,
         iso: evidence.shot.iso,
         focal_length: evidence.shot.focal_length,
+    }
+}
+
+fn period(bucket: Bucket) -> LibraryDay {
+    LibraryDay {
+        day: bucket.period,
+        captures: count(bucket.captures as usize),
+        videos: count(bucket.videos as usize),
+        flagged: count(bucket.flagged as usize),
     }
 }
 
@@ -339,12 +415,7 @@ impl Folium {
     /// Every day that matches, newest first.
     pub fn library_days(&self, filter: LibraryFilter) -> Result<Vec<LibraryDay>, FoliumError> {
         let days = self.engine().catalog_mut().timeline(&filter.into(), Unit::Day);
-        let day = |b: Bucket| LibraryDay {
-            day: b.period,
-            captures: count(b.captures as usize),
-            videos: count(b.videos as usize),
-        };
-        Ok(days.map_err(refused)?.into_iter().map(day).collect())
+        Ok(days.map_err(refused)?.into_iter().map(period).collect())
     }
 
     /// Photos from the `skip`-th of a day on, continuing into earlier days.
@@ -360,6 +431,26 @@ impl Folium {
         Ok(page.map_err(refused)?.into_iter().map(item).collect())
     }
 
+    /// Photos from the `skip`-th on, in any order. For time, `library_page` gets to a
+    /// distant day sooner.
+    pub fn library_page_in_order(
+        &self,
+        filter: LibraryFilter,
+        order: LibraryOrder,
+        skip: u32,
+        limit: u32,
+    ) -> Result<Vec<GridPhoto>, FoliumError> {
+        let mut engine = self.engine();
+        let page = engine.catalog_mut().page_in_order(&filter.into(), order.into(), skip, limit);
+        Ok(page.map_err(refused)?.into_iter().map(item).collect())
+    }
+
+    /// The hours with photos, latest first, as `YYYY-MM-DDTHH`. For one busy day.
+    pub fn library_hours(&self, filter: LibraryFilter) -> Result<Vec<LibraryDay>, FoliumError> {
+        let hours = self.engine().catalog_mut().timeline(&filter.into(), Unit::Hour);
+        Ok(hours.map_err(refused)?.into_iter().map(period).collect())
+    }
+
     /// The files of a photo, where they are, and what they might belong to.
     pub fn library_details(&self, capture: i64) -> Result<LibraryDetails, FoliumError> {
         let mut engine = self.engine();
@@ -373,10 +464,12 @@ impl Folium {
             pairs.push(PossiblePair { pairing: pair.id, other_name, together, automatic, basis });
         }
         let lacks_motion = catalog.lacks_motion(capture).map_err(refused)?;
-        let captured =
-            catalog.facts(capture, &crate::collections::archive()).map_err(refused)?.captured;
+        let facts = catalog.facts(capture, &crate::collections::archive()).map_err(refused)?;
         Ok(LibraryDetails {
-            captured: Some(captured).filter(|time| !time.is_empty()),
+            rating: facts.rating,
+            flagged: facts.flagged,
+            keywords: facts.keywords,
+            captured: Some(facts.captured).filter(|time| !time.is_empty()),
             files: files.into_iter().map(file).collect(),
             pairs,
             lacks_motion,
