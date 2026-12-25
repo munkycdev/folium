@@ -29,7 +29,7 @@ CALM = ["-AppleShowScrollBars", "WhenScrolling"]
 
 def ask(screen, steps):
     """Runs the app once and returns its reports, its picture and its problems."""
-    shown = subprocess.run([APP, "--show", screen, "--accept", json.dumps(steps)] + CALM, text=True,
+    shown = subprocess.run([APP] + CALM + ["--show", screen, "--accept", json.dumps(steps)], text=True,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90)
     tagged = [line.split(" ", 1) for line in shown.stdout.splitlines()
               if line.startswith("FOLIUM-") and " " in line]
@@ -174,6 +174,12 @@ def judge(path, only):
     return results
 
 
+def is_locked():
+    """macOS passes on no drags and no hovering while the screen is locked."""
+    session = subprocess.run(["ioreg", "-n", "Root", "-d1"], text=True, stdout=subprocess.PIPE)
+    return '"CGSSessionScreenIsLocked"=Yes' in session.stdout.replace(" ", "")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -182,6 +188,8 @@ def main():
     if sys.platform != "darwin":
         print("UI NOT VERIFIED. This needs macOS.")
         return
+    if is_locked():
+        sys.exit("UI NOT VERIFIED. The screen is locked, and drags do not work then.")
     results = [problems for path in sorted(glob.glob(SPECS))
                for problems in judge(path, args.only).values()]
     failed = sum(1 for problems in results if problems)
