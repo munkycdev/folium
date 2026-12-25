@@ -30,6 +30,8 @@ public final class AlbumsModel {
     public private(set) var albums: [AlbumInfo] = []
     public private(set) var putAway: [AlbumInfo] = []
     public private(set) var counts: [Int64: PhotoCount] = [:]
+    /// The latest picture of each album.
+    public private(set) var albumCovers: [Int64: Data] = [:]
     /// Nil until Explore was asked for the first time.
     public private(set) var discoveries: [DiscoveryInfo]?
     /// The first few pictures of each suggestion.
@@ -40,7 +42,7 @@ public final class AlbumsModel {
     public var editing: Editing?
 
     public let folium: Folium
-    private let today: () -> DayOfYear
+    let today: () -> DayOfYear
     /// The state of the catalog that the albums were read from.
     public private(set) var revision: UInt64?
     private var explored: UInt64?
@@ -73,14 +75,21 @@ public final class AlbumsModel {
                 let albums = try folium.albums()
                 var counts: [Int64: PhotoCount] = [:]
                 // An album whose rule cannot be read has no count, and says why when opened.
-                for album in albums where !album.putAway { counts[album.id] = try? folium.albumCount(id: album.id) }
-                return (albums, counts)
+                var covers: [Int64: Data] = [:]
+                for album in albums where !album.putAway {
+                    counts[album.id] = try? folium.albumCount(id: album.id)
+                    let first = try? folium.libraryPageInOrder(filter: LibraryFilter(album: album.id),
+                                                               order: .newest, skip: 0, limit: 1).first
+                    covers[album.id] = first.flatMap { try? folium.thumbnail(capture: $0.capture) }
+                }
+                return (albums, counts, covers)
             }
         }.value
         // A later question may have been answered first.
         guard now == revision else { return }
         switch result {
-        case .success((let all, let counts)):
+        case .success((let all, let counts, let covers)):
+            albumCovers = covers
             (albums, putAway) = (all.filter { !$0.putAway }, all.filter(\.putAway))
             self.counts = counts
         case .failure(let error): message = error.localizedDescription
@@ -214,6 +223,12 @@ public final class AlbumsModel {
         readChoices()
         let first = RuleCriterion.starting(choices.cameras.isEmpty ? .kind : .camera, with: choices)
         editing = Editing(album: nil, name: "", draft: .group(.allOf, [.condition(first)]))
+    }
+
+    /// Opens the editor with a rule that was found another way, such as with filters.
+    public func startEditing(rule: SmartRule, name: String) {
+        readChoices()
+        editing = Editing(album: nil, name: name, draft: RuleDraft(editing: rule))
     }
 
     /// Opens the editor for the rule of a Smart Album.

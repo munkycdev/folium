@@ -40,9 +40,11 @@ public final class LibraryModel {
     /// The way back from the last thing said about photos.
     public private(set) var undo: Undo?
 
-    /// A photo to bring to the top of the grid. Each is new, even for the same photo.
+    /// A photo to bring to the screen. Each is new, even for the same photo.
     public struct Destination: Equatable, Sendable {
         public let index: Int
+        /// Whether it belongs at the top. Otherwise the grid moves as little as it can.
+        public let onTop: Bool
         let id = UUID()
     }
 
@@ -117,8 +119,11 @@ public final class LibraryModel {
 
     /// Asks the screen to bring a photo to the top.
     public func go(to index: Int) {
-        destination = Destination(index: min(max(index, 0), max(total - 1, 0)))
+        destination = Destination(index: min(max(index, 0), max(total - 1, 0)), onTop: true)
     }
+
+    /// Asks the screen to show a photo, wherever it fits.
+    public func reveal(_ index: Int) { destination = Destination(index: index, onTop: false) }
 
     /// The first photo on the screen.
     public var position: Int { visible.lowerBound }

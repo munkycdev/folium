@@ -1,0 +1,447 @@
+import FoliumKit
+import SwiftUI
+
+/// The places of the present module.
+struct Sidebar: View {
+    let models: Models
+    @Binding var asking: Asking?
+    @State private var wanted = ""
+    @AppStorage("folded sections") private var folded = ""
+
+    private var navigator: Navigator { models.navigator }
+    private var library: LibraryModel { models.library }
+    private var albums: AlbumsModel { models.albums }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            field
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 13) {
+                    switch navigator.module {
+                    case .explore: explorePlaces
+                    default: catalogPlaces
+                    }
+                }
+                .padding(.leading, 11)
+                .padding(.trailing, 11)
+                .padding(.top, 13)
+                .padding(.bottom, 16)
+            }
+            if navigator.module == .catalog { DrivePanel(models: models) }
+        }
+        .frame(width: 215)
+        .frame(maxHeight: .infinity)
+        .background(Palette.side)
+        .overlay(alignment: .trailing) { Palette.line.frame(width: 1).offset(x: 1) }
+        .padding(.trailing, 1)
+        .part("sidebar")
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Places")
+    }
+
+    private var field: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").font(.ui(12)).foregroundStyle(Palette.quiet).accessibilityHidden(true)
+            TextField("Filter sidebar", text: $wanted,
+                      prompt: Text("Filter sidebar").foregroundStyle(Palette.quiet))
+                .textFieldStyle(.plain)
+                .font(.ui(12.5))
+        }
+        .padding(.horizontal, 9)
+        .frame(width: 189, height: 30)
+        .background(.white.opacity(0.035), in: .rect(cornerRadius: 8))
+        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.05)) }
+        .part("sidebar-search")
+        .padding(.leading, 13)
+        .padding(.top, 14)
+        .padding(.bottom, 1)
+    }
+
+    /// Whether the text in the field allows a name.
+    private func fits(_ name: String) -> Bool {
+        let wanted = wanted.trimmingCharacters(in: .whitespaces)
+        return wanted.isEmpty || name.localizedStandardContains(wanted)
+    }
+
+    @ViewBuilder
+    private func section(_ title: String, @ViewBuilder rows: () -> some View,
+                         @ViewBuilder accessory: () -> some View = { EmptyView() }) -> some View {
+        let names = folded.split(separator: "|").map(String.init)
+        // Looking for something opens every section.
+        let isOpen = !wanted.isEmpty || !names.contains(title)
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 0) {
+                Button {
+                    let rest = names.filter { $0 != title }
+                    folded = (isOpen ? rest + [title] : rest).joined(separator: "|")
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.down")
+                            .font(.ui(8, .semibold))
+                            .rotationEffect(.degrees(isOpen ? 0 : -90))
+                            .frame(width: 11)
+                        Text(title).font(.ui(11, .semibold)).kerning(0.2)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(Palette.heading)
+                    .padding(.leading, 6)
+                    .frame(height: 23)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(title)
+                .accessibilityValue(isOpen ? "Open" : "Folded")
+                .accessibilityAddTraits(.isHeader)
+                accessory()
+            }
+            .frame(height: 23)
+            .part("section-\(title.lowercased())")
+            if isOpen { VStack(spacing: 0) { rows() } }
+        }
+    }
+
+    // MARK: Catalog
+
+    @ViewBuilder private var catalogPlaces: some View {
+        section("Pinned") {
+            ForEach(Array(library.pins.filter { fits($0.name) }.enumerated()), id: \.element.id) { index, pin in
+                SidebarRow(title: pin.name, symbol: "bookmark.fill", isSelected: false) {
+                    Task { await navigator.open(pin) }
+                }
+                .part("pin-\(index)")
+                .contextMenu { Button("Unpin") { Task { await library.unpin(pin) } } }
+            }
+            if wanted.isEmpty {
+                Button { asking = .pinName } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "bookmark").font(.ui(12)).accessibilityHidden(true)
+                        Text("Pin current view").font(.ui(12.5))
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(Palette.quiet)
+                    .padding(.leading, 11)
+                    .frame(height: 29)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .part("pin-view")
+            }
+        }
+        section("Library") {
+            ForEach(LibrarySection.listed.filter { fits($0.title) }) { section in
+                place(section.title, section.symbol, .section(section),
+                      library.tally.flatMap { section.count(in: $0) })
+                    .part("sidebar-\(section.rawValue)")
+            }
+        }
+        section("Sources") {
+            ForEach((library.tally?.sources ?? []).filter { fits($0.label) }, id: \.id) { source in
+                place(source.label, Self.symbol(for: source.label), .source(source.id, source.label), source.photos)
+            }
+            if let archive = library.archive, fits(archive.name) {
+                place(archive.name, "externaldrive", .archive(archive.name), library.tally?.archived)
+            }
+            folders
+        } accessory: {
+            addButton("Add read-only source", "add-source") { asking = .sources }
+        }
+        section("Albums") {
+            ForEach(albums.albums.filter { fits($0.name) }, id: \.id) { album in
+                AlbumRow(album: album, models: models, asking: $asking)
+            }
+            if !albums.putAway.isEmpty && wanted.isEmpty { putAway }
+            AlbumNotice(model: albums)
+        } accessory: {
+            Menu {
+                Button("New Album…") { asking = .newAlbum(with: []) }
+                Button("New Smart Album…") { albums.startEditing() }
+            } label: {
+                plus
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .help("Create album")
+            .accessibilityLabel("Create album")
+            .part("add-album")
+        }
+        section("Archive") {
+            SidebarRow(title: "Archive status", symbol: "checkmark.shield",
+                       isSelected: navigator.desk == .archive) { navigator.open(.archive) }
+                .part("sidebar-archive")
+            SidebarRow(title: "Import", symbol: "sdcard", isSelected: navigator.desk == .importing) {
+                navigator.open(.importing)
+            }
+            .part("sidebar-import")
+        }
+        SyntheticMacPanel(models: models)
+    }
+
+    private var plus: some View {
+        Image(systemName: "plus").font(.ui(13)).foregroundStyle(Palette.quiet)
+            .frame(width: 24, height: 22).contentShape(.rect)
+    }
+
+    private func addButton(_ name: String, _ part: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { plus }
+            .buttonStyle(.plain)
+            .help(name)
+            .accessibilityLabel(name)
+            .part(part)
+    }
+
+    private func place(_ title: String, _ symbol: String, _ scope: LibraryScope, _ count: UInt32?) -> some View {
+        SidebarRow(title: title, symbol: symbol, count: count,
+                   isSelected: navigator.desk == nil && library.scope == scope) {
+            Task { await navigator.show(scope) }
+        }
+    }
+
+    /// The archive's folders are named after days, so a year opens its days.
+    @State private var showsFolders = false
+
+    @ViewBuilder private var folders: some View {
+        if fits("Capture folders") && !library.years.isEmpty {
+            SidebarRow(title: "Capture folders", symbol: "folder", isSelected: false, opens: showsFolders) {
+                showsFolders.toggle()
+            }
+            if showsFolders {
+                ForEach(library.years, id: \.day) { year in
+                    place(year.day, "calendar", .folder(year.day), year.captures).padding(.leading, 12)
+                }
+            }
+        }
+    }
+
+    private var putAway: some View {
+        DisclosureGroup("Put away") {
+            ForEach(albums.putAway, id: \.id) { album in
+                Button("Bring Back “\(album.name)”") { Task { await albums.bringBack(album) } }
+                    .buttonStyle(.link)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .font(.ui(11))
+        .foregroundStyle(Palette.quiet)
+        .padding(.horizontal, 11)
+        .padding(.top, 4)
+    }
+
+    static func symbol(for source: String) -> String {
+        switch source {
+        case "OneDrive": "cloud"
+        case "Apple Photos": "camera.macro"
+        case "Google Photos": "square.grid.2x2"
+        default: "sdcard"
+        }
+    }
+
+    // MARK: Explore
+
+    @ViewBuilder private var explorePlaces: some View {
+        ForEach(ExplorePage.sections, id: \.title) { group in
+            section(group.title) {
+                ForEach(group.pages.filter { fits($0.title) }) { page in
+                    SidebarRow(title: page.title, symbol: page.symbol, isSelected: navigator.page == page) {
+                        navigator.open(page)
+                    }
+                    .part("explore-\(page.rawValue)")
+                }
+            }
+        }
+    }
+}
+
+extension LibrarySection {
+    var symbol: String {
+        switch self {
+        case .all: "photo"
+        case .flagged: "flag"
+        case .unrated: "star"
+        case .videos: "video"
+        case .raw: "camera"
+        case .lightbox: "rectangle.inset.filled"
+        case .notArchived: "externaldrive.badge.questionmark"
+        }
+    }
+}
+
+extension ExplorePage {
+    var symbol: String {
+        switch self {
+        case .home: "sparkles"
+        case .anniversary: "calendar"
+        case .recent: "clock.arrow.circlepath"
+        case .places: "map"
+        case .timeline: "chart.bar.xaxis"
+        case .people: "person.2"
+        case .trips: "suitcase"
+        case .subjects: "tag"
+        case .gear: "camera"
+        case .seasons: "leaf"
+        case .hours: "sun.horizon"
+        case .colours: "paintpalette"
+        }
+    }
+}
+
+struct SidebarRow: View {
+    let title: String
+    let symbol: String
+    var count: UInt32?
+    let isSelected: Bool
+    /// Whether the rows below it are shown, for a row that has some.
+    var opens: Bool?
+    var picture: Data?
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                if let picture {
+                    Picture(data: picture).frame(width: 24, height: 24).clipShape(.rect(cornerRadius: 4))
+                } else {
+                    // Symbols differ in width, and the titles should still line up.
+                    Image(systemName: symbol)
+                        .font(.ui(13))
+                        .foregroundStyle(isSelected ? Palette.soft : Color(0xB2BDB5))
+                        .frame(width: 16)
+                        .accessibilityHidden(true)
+                }
+                Text(title)
+                    .font(.ui(13, isSelected ? .medium : .regular))
+                    .foregroundStyle(isSelected ? Palette.ivory : Palette.calm)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if let count {
+                    Text(count.formatted())
+                        .font(.ui(11.5, isSelected ? .medium : .regular))
+                        .foregroundStyle(isSelected ? Palette.soft : Palette.quiet)
+                        .monospacedDigit()
+                }
+                if let opens {
+                    Image(systemName: "chevron.right")
+                        .font(.ui(10))
+                        .foregroundStyle(Palette.quiet)
+                        .rotationEffect(.degrees(opens ? 90 : 0))
+                }
+            }
+            .padding(.horizontal, 11)
+            .frame(height: picture == nil ? 31 : 36)
+            .background(.white.opacity(isSelected ? 0.082 : isHovered ? 0.035 : 0), in: .rect(cornerRadius: 8))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .padding(.bottom, 1)
+        .accessibilityLabel(title)
+        .accessibilityValue(count.map { counted(Int($0), "photo") } ?? "")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private struct AlbumRow: View {
+    let album: AlbumInfo
+    let models: Models
+    @Binding var asking: Asking?
+
+    var body: some View {
+        SidebarRow(title: album.name, symbol: "sparkles", count: models.albums.counts[album.id]?.photos,
+                   isSelected: isShown, picture: album.smart ? nil : models.albums.albumCovers[album.id]) {
+            Task { await models.navigator.show(.album(album.id)) }
+        }
+        .part("album-\(album.name)")
+        .contextMenu {
+            if album.smart { Button("Edit Rule…") { models.albums.startEditing(album) } }
+            Button("Rename…") { asking = .albumName(album) }
+            Button("Put Away") { Task { await models.albums.putAway(album) } }
+        }
+    }
+
+    private var isShown: Bool {
+        if case .album(let id, _) = models.library.scope { models.navigator.desk == nil && id == album.id } else { false }
+    }
+}
+
+/// Coverage of known files. A click leads to what the scans have not established.
+struct DrivePanel: View {
+    let models: Models
+
+    var body: some View {
+        let archive = models.library.archive
+        Button { models.navigator.open(.archive) } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    Text(archive?.name ?? "Archive").font(.ui(13, .bold))
+                    Spacer()
+                    Circle().fill(archive?.connected == true ? Palette.sage : Palette.copper).frame(width: 6, height: 6)
+                    Text(archive?.connected == true ? "Connected" : "Offline")
+                        .font(.ui(12))
+                        .foregroundStyle(Palette.quiet)
+                }
+                .frame(height: 18)
+                GeometryReader { space in
+                    Capsule().fill(Color(0x405047))
+                    Capsule().fill(Palette.sage).frame(width: space.size.width * share(archive))
+                }
+                .frame(height: 4)
+                .padding(.top, 11)
+                Text(archive?.queue ?? "").font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit()
+                    .frame(height: 17)
+                    .padding(.top, 8)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 15)
+            .frame(height: 90)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .background(Palette.drive)
+        .overlay(alignment: .top) { Palette.line.frame(height: 1).offset(y: -1) }
+        .padding(.top, 1)
+        .part("drive")
+        .help("Archive status")
+        .accessibilityLabel("Archive drive \(archive?.name ?? "")")
+        .accessibilityValue("\(archive?.connected == true ? "Connected" : "Offline"), \(archive?.queue ?? "")")
+    }
+
+    private func share(_ archive: ArchiveReport?) -> Double {
+        guard let archive, archive.files > 0 else { return 0 }
+        return Double(archive.verified) / Double(archive.files)
+    }
+}
+
+/// Stands in for the real devices. A shipping build has nothing like it.
+struct SyntheticMacPanel: View {
+    let models: Models
+
+    var body: some View {
+        let (importer, sources) = (models.importer, models.sources)
+        DisclosureGroup("Synthetic Mac") {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("No real card, drive or photo is used.").foregroundStyle(Palette.quiet)
+                Button("Insert Card") { importer.simulateCardInserted() }.disabled(importer.card != nil)
+                Button("Remove Card") { importer.simulateCardRemoved() }.disabled(importer.card == nil)
+                Button("Connect Archive") { connect("field") }
+                Button("Connect Another Drive") { connect("other") }
+                Button("Disconnect Drive") { connect(nil) }
+                Button("Connect Sources") { Task { await sources.simulateSources() } }
+                    .disabled(!sources.sources.isEmpty)
+                Button("Deliver Missing Files") { Task { await sources.simulateGapsFilled() } }
+                    .disabled(sources.sources.isEmpty)
+            }
+            .buttonStyle(.link)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 6)
+        }
+        .font(.ui(11))
+        .padding(.horizontal, 6)
+    }
+
+    private func connect(_ volume: String?) {
+        models.importer.simulateArchive(volume)
+        Task { await models.library.reload() }
+    }
+}

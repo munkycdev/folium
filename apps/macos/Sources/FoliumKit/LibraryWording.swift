@@ -125,6 +125,12 @@ extension ArchiveReport {
         files == 0 ? "No files yet" : "\(verified) of \(counted(Int(files), "file")) verified"
     }
 
+    /// "30 verified · 13 queued". Queued files wait for the drive or for their source.
+    public var queue: String {
+        let waiting = files - verified
+        return waiting == 0 ? "\(verified) verified" : "\(verified) verified · \(waiting) queued"
+    }
+
     /// What the scans have not established.
     public var gaps: [String] {
         guard let scan else { return ["This drive has not been scanned."] }

@@ -157,7 +157,7 @@
       "do": [["click", "cell-2"], ["click", "sidebar-videos"], ["wait"], ["key", "[", "command"], ["wait"], ["expect", {"title": "All photos", "lead-position": 2}], ["click", "forward"], ["wait"]],
       "expect": {"title": "Videos"}},
     {"id": "sort", "says": "Other orders than time hide the timeline",
-      "do": [["order", "name"], ["wait"], ["expect", {"part:timeline": false}], ["click", "timeline-toggle"], ["wait"]],
+      "do": [["click", "sort"], ["type", "File"], ["key", "return"], ["wait"], ["expect", {"part:timeline": false}], ["click", "timeline-toggle"], ["wait"]],
       "expect": {"part:timeline": true, "order": "newest"}},
     {"id": "timeline-drag", "says": "Dragging the timeline moves the grid and keeps the selection",
       "do": [["click", "cell-0"], ["drag", "timeline", 0.15, 0.9], ["wait"]],
@@ -176,6 +176,6 @@
       "expect": {"title": "RAW files", "total": {"same-as": "count-raw"}}},
     {"id": "names", "says": "Every part that can be clicked has a name for VoiceOver",
       "do": [],
-      "expect": {"unnamed-buttons": 0}}
+      "expect": {"unnamed-buttons": 0, "named-buttons": {"at-least": 40}}}
   ]
 }

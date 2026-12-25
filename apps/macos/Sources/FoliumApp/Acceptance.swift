@@ -1,0 +1,223 @@
+import AppKit
+import FoliumKit
+import SwiftUI
+
+/// Where the named parts of the window are. `tools/look.py` compares them with
+/// docs/acceptance. Without `--accept` nothing is collected.
+@MainActor
+enum Parts {
+    static let areWatched = CommandLine.arguments.contains("--accept")
+    fileprivate(set) static var frames: [String: (owner: UUID, frame: CGRect)] = [:]
+}
+
+private struct Part: ViewModifier {
+    let name: String
+    @State private var owner = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                Parts.frames[name] = (owner, frame)
+            }
+            .onDisappear {
+                // Another view may have taken the name already.
+                if Parts.frames[name]?.owner == owner { Parts.frames[name] = nil }
+            }
+    }
+}
+
+extension View {
+    /// Names a part of the window for the acceptance checks.
+    @ViewBuilder func part(_ name: String?) -> some View {
+        if Parts.areWatched, let name { modifier(Part(name: name)) } else { self }
+    }
+}
+
+/// Carries out the steps of an acceptance check with real events and reports what
+/// is on the screen. It never says whether that is right.
+@MainActor
+struct Acceptance {
+    let navigator: Navigator
+    let window: NSWindow
+
+    static var requested: [[Any]]? {
+        let arguments = CommandLine.arguments
+        guard let flag = arguments.firstIndex(of: "--accept"), flag + 1 < arguments.count else { return nil }
+        return try? JSONSerialization.jsonObject(with: Data(arguments[flag + 1].utf8)) as? [[Any]]
+    }
+
+    /// Plays the steps in the main window, and quits.
+    static func play(_ steps: [[Any]], on navigator: Navigator) async {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else {
+            print("FOLIUM-PROBLEM there is no window")
+            exit(1)
+        }
+        window.acceptsMouseMovedEvents = true
+        window.makeKeyAndOrderFront(nil)
+        await Acceptance(navigator: navigator, window: window).play(steps)
+        exit(0)
+    }
+
+    private func play(_ steps: [[Any]]) async {
+        await settle()
+        for step in steps {
+            guard let name = step.first as? String else { continue }
+            let words = step.dropFirst().compactMap { $0 as? String }
+            let numbers = step.compactMap { $0 is String ? nil : ($0 as? NSNumber)?.doubleValue }
+            switch name {
+            case "report": await settle(); report()
+            case "picture": Snapshot.draw(window)
+            case "wait": await settle()
+            case "click": await click(words[0], words.dropFirst().first)
+            case "key": await press(words[0], words.dropFirst().first)
+            case "type": for character in words[0] { await press(String(character), nil) }
+            case "drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]))
+            case "drag-across": await drag(words[0], (numbers[0], 0.5), (numbers[1], 0.5))
+            case "hover": await hover(words[0], numbers[0])
+            default: problem("unknown step \(name)")
+            }
+        }
+    }
+
+    private func problem(_ text: String) { print("FOLIUM-PROBLEM " + text) }
+
+    /// Waits until the library has answered and the window has been drawn.
+    private func settle() async {
+        repeat { try? await Task.sleep(for: .milliseconds(300)) } while navigator.library.isLoading
+    }
+
+    // MARK: Events
+
+    private func point(_ part: String, _ x: Double, _ y: Double) -> NSPoint? {
+        guard let frame = Parts.frames[part]?.frame, let view = window.contentView else {
+            problem("\(part) is not on the screen")
+            return nil
+        }
+        return NSPoint(x: frame.minX + frame.width * x, y: view.bounds.height - (frame.minY + frame.height * y))
+    }
+
+    private func mouse(_ kind: NSEvent.EventType, _ place: NSPoint, _ flags: NSEvent.ModifierFlags = []) async {
+        let event = NSEvent.mouseEvent(
+            with: kind, location: place, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        if let event { NSApp.postEvent(event, atStart: false) }
+        try? await Task.sleep(for: .milliseconds(30))
+    }
+
+    private func click(_ part: String, _ modifier: String?) async {
+        guard let place = point(part, 0.5, 0.5) else { return }
+        await mouse(.leftMouseDown, place, flags(modifier))
+        await mouse(.leftMouseUp, place, flags(modifier))
+        try? await Task.sleep(for: .milliseconds(200))
+    }
+
+    private func drag(_ part: String, _ from: (Double, Double), _ to: (Double, Double)) async {
+        guard let start = point(part, from.0, from.1), let end = point(part, to.0, to.1) else { return }
+        await mouse(.leftMouseDown, start)
+        for step in 1...8 {
+            let share = Double(step) / 8
+            await mouse(.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * share,
+                                                   y: start.y + (end.y - start.y) * share))
+        }
+        await mouse(.leftMouseUp, end)
+    }
+
+    private func hover(_ part: String, _ height: Double) async {
+        for nudge in [0.0, 0.01, 0.0] {
+            if let place = point(part, 0.5, height + nudge) { await mouse(.mouseMoved, place) }
+        }
+    }
+
+    private func flags(_ modifier: String?) -> NSEvent.ModifierFlags {
+        switch modifier {
+        case "command": .command
+        case "shift": .shift
+        default: []
+        }
+    }
+
+    private static let named: [String: (String, UInt16)] = [
+        "return": ("\r", 36), "escape": ("\u{1B}", 53), "space": (" ", 49),
+        "left": ("\u{F702}", 123), "right": ("\u{F703}", 124), "down": ("\u{F701}", 125), "up": ("\u{F700}", 126),
+        "home": ("\u{F729}", 115), "end": ("\u{F72B}", 119),
+    ]
+    /// The keys of a US keyboard, because AppKit looks at them for some commands.
+    private static let codes: [Character: UInt16] = [
+        "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13,
+        "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "]": 30, "o": 31,
+        "u": 32, "[": 33, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46, "0": 29,
+    ]
+
+    private func press(_ key: String, _ modifier: String?) async {
+        let (text, code) = Self.named[key] ?? (key, Self.codes[key.first ?? " "] ?? 0)
+        let typed = modifier == "shift" ? text.uppercased() : text
+        for kind in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = NSEvent.keyEvent(
+                with: kind, location: .zero, modifierFlags: flags(modifier),
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: typed, charactersIgnoringModifiers: typed, isARepeat: false, keyCode: code)
+            if let event { NSApp.postEvent(event, atStart: false) }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        try? await Task.sleep(for: .milliseconds(60))
+    }
+
+    // MARK: Report
+
+    private func report() {
+        let library = navigator.library
+        let tally = library.tally
+        let height = window.contentView?.bounds.height ?? 0
+        let width = window.contentView?.bounds.width ?? 0
+        // A lazy grid keeps some tiles that have just left the screen.
+        let shown = Parts.frames.mapValues(\.frame).filter {
+            $0.value.intersects(CGRect(x: 0, y: 0, width: width, height: height)) && $0.value.width > 0
+        }
+        let buttons = Self.buttons(in: window)
+        var state: [String: Any] = [
+            "window": [width, height],
+            "parts": shown.mapValues { [$0.minX, $0.minY, $0.width, $0.height].map { ($0 * 10).rounded() / 10 } },
+            "module": navigator.module.rawValue,
+            "title": navigator.title { _ in nil },
+            "layout": navigator.layout.rawValue,
+            "order": "\(library.view.order)",
+            "total": library.total,
+            "selected": library.selected.count,
+            "first-position": library.position,
+            "named-buttons": buttons.named,
+            "unnamed-buttons": buttons.unnamed.count,
+        ]
+        if !buttons.unnamed.isEmpty { print("unnamed: \(buttons.unnamed)") }
+        state["lead-position"] = library.selectedIndex
+        state["lead-rating"] = library.details.map { Int($0.rating) }
+        state["lead-flagged"] = library.details?.flagged
+        if let tally {
+            state["count-raw"] = Int(tally.raw)
+            state["count-flagged"] = Int(tally.flagged)
+            state["count-unrated"] = Int(tally.unrated)
+            state["count-lightbox"] = Int(tally.lightbox)
+        }
+        guard let text = try? JSONSerialization.data(withJSONObject: state) else { return problem("no report") }
+        print("FOLIUM-REPORT " + String(decoding: text, as: UTF8.self))
+    }
+
+    /// Counts the buttons that VoiceOver finds, and lists those without a name.
+    private static func buttons(in window: NSWindow) -> (named: Int, unnamed: [String]) {
+        var (named, unnamed): (Int, [String]) = (0, [])
+        var waiting: [Any] = window.contentView.map { [$0] } ?? []
+        var seen = 0
+        while let next = waiting.popLast(), seen < 20_000 {
+            seen += 1
+            guard let element = next as? NSAccessibilityProtocol else { continue }
+            waiting += element.accessibilityChildren() ?? []
+            guard element.accessibilityRole() == .button else { continue }
+            let names = [element.accessibilityLabel(), element.accessibilityTitle()]
+            if names.contains(where: { !($0 ?? "").isEmpty }) {
+                named += 1
+            } else {
+                unnamed.append("\(element.accessibilityFrame())")
+            }
+        }
+        return (named, unnamed)
+    }
+}

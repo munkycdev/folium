@@ -1,25 +1,22 @@
 import FoliumKit
+import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct FoliumApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-    @State private var model: ImportModel
-    @State private var library: LibraryModel
-    @State private var sources: SourcesModel
-    @State private var albums: AlbumsModel
-    @State private var place: Place
+    @State private var models: Models
 
     init() {
         do {
             // The engine has no other constructor. This build cannot open real media.
-            let model = ImportModel(folium: try Folium.synthetic(catalogPath: nil), paceMilliseconds: 4)
-            model.folium.simulateArchive(volume: "field")
-            _model = State(initialValue: model)
-            _library = State(initialValue: LibraryModel(folium: model.folium, shrink: shrink))
-            _sources = State(initialValue: SourcesModel(folium: model.folium))
-            _albums = State(initialValue: AlbumsModel(folium: model.folium))
-            _place = State(initialValue: Showcase.requested?.place ?? .library(.all))
+            let importer = ImportModel(folium: try Folium.synthetic(catalogPath: nil), paceMilliseconds: 4)
+            importer.folium.simulateArchive(volume: "field")
+            let library = LibraryModel(folium: importer.folium, shrink: shrink)
+            _models = State(initialValue: Models(navigator: Navigator(library: library), importer: importer,
+                                                 sources: SourcesModel(folium: importer.folium),
+                                                 albums: AlbumsModel(folium: importer.folium)))
         } catch {
             fatalError("The synthetic catalog could not be created: \(error.localizedDescription)")
         }
@@ -27,16 +24,19 @@ struct FoliumApp: App {
 
     var body: some Scene {
         Window("Folium", id: "main") {
-            MainWindow(library: library, importer: model, sources: sources, albums: albums, place: $place)
-                .frame(minWidth: 940, minHeight: 560)
+            MainWindow(models: models)
+                .frame(minWidth: 1080, minHeight: 640)
                 .preferredColorScheme(.dark)
                 .task {
-                    await (Showcase.requested ?? .library).play(on: model, library, sources, albums) { place = $0 }
-                    if CommandLine.arguments.contains("--snapshot") { await Snapshot.printAndQuit() }
+                    if Acceptance.requested != nil || Snapshot.isRequested { Snapshot.fix() }
+                    await (Showcase.requested ?? .library).play(on: models)
+                    if let steps = Acceptance.requested { await Acceptance.play(steps, on: models.navigator) }
+                    if Snapshot.isRequested { await Snapshot.printAndQuit() }
                 }
         }
-        .defaultSize(width: 1240, height: 780)
-        .commands { ImportCommands(model: model) }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: Snapshot.size.width, height: Snapshot.size.height)
+        .commands { ImportCommands(model: models.importer) }
     }
 }
 
@@ -73,15 +73,13 @@ struct ImportCommands: Commands {
     }
 }
 
-/// Opens the app in a given state, so a screen can be checked repeatably.
-/// Use `--show library`, `inspector`, `paired`, `search`, `gap`, `empty`,
-/// `sources`, `sources-filled`, `explore`, `smart-album` or `rule-editor`, or for
-/// importing `asking`, `importing`, `picker`, `wrong-drive`, `needs-card`,
-/// `resume`, `problem` or `finished`.
+/// Opens the app in a given state with `--show NAME`, so a screen can be checked
+/// repeatably. `tools/app.py --shots` draws them all.
 enum Showcase: String {
-    case library, inspector, paired, search, gap, empty
+    case library, files, list, adaptive, paired, search, gap, empty
     case asking, importing, picker, finished, resume, problem
-    case sources, explore
+    case sources, explore, gear, edit, shared
+    case quickLook = "quick-look"
     case smartAlbum = "smart-album"
     case ruleEditor = "rule-editor"
     case sourcesFilled = "sources-filled"
@@ -94,38 +92,25 @@ enum Showcase: String {
         return Showcase(rawValue: arguments[flag + 1])
     }
 
-    /// Where the window starts.
-    var place: Place {
-        switch self {
-        case .library, .inspector, .paired, .search, .empty, .explore, .smartAlbum, .ruleEditor: .library(.all)
-        case .gap: .library(.notArchived)
-        case .sources, .sourcesFilled: .sources
-        default: .importing
-        }
-    }
-
     @MainActor
-    func play(on model: ImportModel, _ library: LibraryModel, _ sources: SourcesModel, _ albums: AlbumsModel,
-              open: (Place) -> Void) async {
-        if place == .sources {
-            await sources.simulateSources()
-            if self == .sourcesFilled { await sources.simulateGapsFilled() }
-        } else if case .library = place {
-            await play(in: library)
-            switch self {
-            case .explore: open(.explore)
-            case .smartAlbum: await makeAlbums(albums, library, open)
-            case .ruleEditor: albums.startEditing(Self.dusk)
-            default: break
-            }
-        } else {
-            await play(on: model)
+    func play(on models: Models) async {
+        switch self {
+        case .sources, .sourcesFilled:
+            models.navigator.open(.archive)
+            await models.sources.simulateSources()
+            if self == .sourcesFilled { await models.sources.simulateGapsFilled() }
+            await models.library.reload()
+        case .asking, .importing, .picker, .finished, .resume, .problem, .wrongDrive, .needsCard:
+            models.navigator.open(.importing)
+            await play(models.importer)
+        default: await play(in: models)
         }
     }
 
     /// A drive that already holds a library is scanned, and then disconnected.
     @MainActor
-    private func play(in library: LibraryModel) async {
+    private func play(in models: Models) async {
+        let library = models.library
         guard self != .empty else { return }
         library.folium.simulateSampleLibrary()
         await library.scanArchive()
@@ -139,49 +124,54 @@ enum Showcase: String {
         }
         if self == .paired { await library.confirmPairs() }
         library.folium.simulateArchive(volume: nil)
-        if self == .search {
-            library.searchText = "harbour"
-            await library.find(library.searchText)
-        }
         await library.reload()
-        if [.library, .explore, .smartAlbum, .ruleEditor].contains(self) { return }
+        switch self {
+        case .gap: await library.show(.notArchived)
+        case .search: await library.find("harbour")
+        case .explore: models.navigator.open(.explore)
+        case .gear: models.navigator.open(ExplorePage.gear)
+        case .shared: models.navigator.open(Module.shared)
+        case .list: models.navigator.layout = .list
+        case .adaptive: models.navigator.layout = .adaptive
+        case .smartAlbum: await makeAlbums(models)
+        case .ruleEditor: models.albums.startEditing(rule: Self.dusk, name: "")
+        default: break
+        }
         await library.look(at: 0..<min(library.total, 100))
-        library.select((0..<library.total).first { library.item(at: $0)?.hasRaw == true })
+        library.select(self == .smartAlbum ? 1 : (0..<library.total).first { library.item(at: $0)?.hasRaw == true })
+        if self == .edit { models.navigator.open(Module.edit) }
+        if self == .files { models.navigator.tab = .files }
+        if self == .quickLook { models.navigator.toggleQuickLook() }
     }
 
     /// A rule with a group inside a group.
-    private static let dusk = DiscoveryInfo(
-        key: "showcase", theme: .longExposures,
-        rule: .allOf(rules: [
-            .condition(criterion: .kind(kind: .image)),
-            .anyOf(rules: [
-                .condition(criterion: .timeOfDay(from: 21, to: 5)),
-                .condition(criterion: .exposure(range: ValueRange(low: 1, high: nil))),
-            ]),
-            .noneOf(rules: [.condition(criterion: .name(text: "Scans"))]),
-        ]), photos: 0)
+    private static let dusk = SmartRule.allOf(rules: [
+        .condition(criterion: .kind(kind: .image)),
+        .anyOf(rules: [
+            .condition(criterion: .timeOfDay(from: 21, to: 5)),
+            .condition(criterion: .exposure(range: ValueRange(low: 1, high: nil))),
+        ]),
+        .noneOf(rules: [.condition(criterion: .name(text: "Scans"))]),
+    ])
 
     /// One album, and a Smart Album with an exception.
     @MainActor
-    private func makeAlbums(_ albums: AlbumsModel, _ library: LibraryModel, _ open: (Place) -> Void) async {
+    private func makeAlbums(_ models: Models) async {
+        let (albums, library) = (models.albums, models.library)
         await library.look(at: 0..<min(library.total, 100))
         let some = (0..<3).compactMap { library.item(at: $0)?.capture }
         await albums.createAlbum("For the wall", with: some)
-        albums.startEditing(Self.dusk)
-        albums.editing?.name = "RAW at ISO 1600"
-        albums.editing?.draft = RuleDraft(editing: .allOf(rules: [
+        albums.startEditing(rule: .allOf(rules: [
             .condition(criterion: .kind(kind: .raw)),
             .condition(criterion: .iso(range: ValueRange(low: 1600, high: nil))),
-        ]))
+        ]), name: "RAW at ISO 1600")
         guard let id = await albums.saveDraft(), let album = albums.album(id) else { return }
         await albums.choose(.include, for: Array(some.prefix(1)), in: album)
-        open(.album(id))
-        await library.show(.album(id))
-        library.select(1)
+        await models.navigator.show(.album(id))
     }
 
     @MainActor
-    private func play(on model: ImportModel) async {
+    private func play(_ model: ImportModel) async {
         let known = (1...6).flatMap { ["DSCF000\($0).RAF", "DSCF000\($0).JPG"] }
         try? model.folium.simulateAlreadyArchived(names: known)
         if self == .wrongDrive { model.simulateArchive("other") }
@@ -189,9 +179,6 @@ enum Showcase: String {
         model.simulateCardInserted()
         await model.settle()
         switch self {
-        // The library's own screens are played above.
-        case .library, .inspector, .paired, .search, .gap, .empty, .sources, .sourcesFilled, .explore, .smartAlbum,
-             .ruleEditor, .asking: break
         case .importing, .wrongDrive: model.importNew()
         case .finished:
             model.importNew()
@@ -209,25 +196,58 @@ enum Showcase: String {
             }
             model.simulateCardRemoved()
             if self == .resume { model.simulateCardInserted() }
+        // The other screens are played above.
+        default: break
         }
     }
 }
 
-/// Draws the window for a check without a screen. `tools/app.py --shots` keeps
-/// the picture, because nothing in this package writes files.
+/// Draws the window for a check without a screen. The tools keep the picture,
+/// because nothing in this package writes files.
+@MainActor
 enum Snapshot {
-    @MainActor
+    /// The size of the mockups.
+    static let size = CGSize(width: 1400, height: 860)
+    static let isRequested = CommandLine.arguments.contains("--snapshot")
+
+    /// Gives the window its size, whatever it had before.
+    static func fix() {
+        for window in NSApp.windows where window.isVisible {
+            window.setFrame(CGRect(origin: window.frame.origin, size: size), display: true)
+        }
+    }
+
+    static func draw(_ window: NSWindow) {
+        // The frame around the content holds the window's buttons.
+        guard let view = window.contentView?.superview ?? window.contentView,
+              let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: image)
+        if let png = image.representation(using: .png, properties: [:]) {
+            print("FOLIUM-SNAPSHOT " + png.base64EncodedString())
+        }
+    }
+
     static func printAndQuit() async {
         try? await Task.sleep(for: .seconds(2))
-        for window in NSApp.windows where window.isVisible {
-            guard let view = window.contentView,
-                  let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
-            view.cacheDisplay(in: view.bounds, to: image)
-            if let png = image.representation(using: .png, properties: [:]) {
-                print("FOLIUM-SNAPSHOT " + png.base64EncodedString())
-            }
-        }
+        for window in NSApp.windows where window.isVisible { draw(window) }
         // An open sheet makes AppKit ignore a request to terminate.
         exit(0)
     }
+}
+
+/// Makes a small JPEG with the system's decoders. Runs away from the main thread.
+@Sendable func shrink(_ image: Data) -> Data? {
+    let options: [CFString: Any] = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceThumbnailMaxPixelSize: 480,
+    ]
+    guard let source = CGImageSourceCreateWithData(image as CFData, nil),
+          let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    else { return nil }
+    let data = NSMutableData()
+    let type = UTType.jpeg.identifier as CFString
+    guard let output = CGImageDestinationCreateWithData(data, type, 1, nil) else { return nil }
+    CGImageDestinationAddImage(output, small, [kCGImageDestinationLossyCompressionQuality: 0.75] as CFDictionary)
+    return CGImageDestinationFinalize(output) ? data as Data : nil
 }

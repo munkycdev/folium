@@ -35,6 +35,16 @@ public enum InspectorTab: String, CaseIterable, Identifiable, Sendable {
     public var title: String { rawValue.capitalized }
 }
 
+/// What takes the place of the grid in the Catalog.
+public enum Desk: String, Sendable {
+    /// Bringing in a card.
+    case importing
+    /// What each source and the archive cover.
+    case archive
+
+    public var title: String { self == .importing ? "Import" : "Archive status" }
+}
+
 /// What is shown large over the grid.
 public enum Overlay: Equatable, Sendable {
     case quickLook, compare
@@ -48,6 +58,7 @@ public final class Navigator {
     public private(set) var module = Module.catalog
     /// The page of Explore.
     public private(set) var page = ExplorePage.home
+    public private(set) var desk: Desk?
     public var layout = GridLayout.uniform
     public var tab = InspectorTab.details
     public var showsSidebar = true
@@ -57,6 +68,8 @@ public final class Navigator {
     /// Leaves only the photos on the screen.
     public private(set) var isFocused = false
     public private(set) var overlay: Overlay?
+    /// How many photos the grid shows side by side, for the arrow keys.
+    public var columns = 1
     /// The width that a tile of the grid should have.
     public var tileWidth = Navigator.tileWidths.lowerBound + 60
 
@@ -68,6 +81,7 @@ public final class Navigator {
     private struct Stop {
         let module: Module
         let page: ExplorePage
+        let desk: Desk?
         let view: LibraryView
         let selected: Set<Int64>
         let lead: Int64?
@@ -98,19 +112,25 @@ public final class Navigator {
         (module, self.page) = (.explore, page)
     }
 
+    public func open(_ desk: Desk) {
+        guard module != .catalog || desk != self.desk else { return }
+        leave()
+        (module, self.desk) = (.catalog, desk)
+    }
+
     /// Shows a place in the Catalog.
     public func show(_ scope: LibraryScope) async {
-        guard module != .catalog || library.scope != scope else { return }
+        guard module != .catalog || desk != nil || library.scope != scope else { return }
         leave()
-        module = .catalog
+        (module, desk) = (.catalog, nil)
         await library.show(scope)
     }
 
     /// Shows a view in the Catalog.
     public func show(_ view: LibraryView) async {
-        guard module != .catalog || library.view != view else { return }
+        guard module != .catalog || desk != nil || library.view != view else { return }
         leave()
-        module = .catalog
+        (module, desk) = (.catalog, nil)
         await library.show(view)
     }
 
@@ -122,6 +142,7 @@ public final class Navigator {
     public func title(album: (Int64) -> String?) -> String {
         switch module {
         case .catalog:
+            if let desk { return desk.title }
             if case .album(let id, _) = library.scope { return album(id) ?? "Album" }
             return library.scope.title ?? ""
         case .explore: return page.title
@@ -130,7 +151,7 @@ public final class Navigator {
     }
 
     private var here: Stop {
-        Stop(module: module, page: page, view: library.view, selected: library.selected,
+        Stop(module: module, page: page, desk: desk, view: library.view, selected: library.selected,
              lead: library.selection, position: library.position)
     }
 
@@ -154,7 +175,7 @@ public final class Navigator {
     }
 
     private func arrive(at stop: Stop) async {
-        (module, page, overlay) = (stop.module, stop.page, nil)
+        (module, page, desk, overlay) = (stop.module, stop.page, stop.desk, nil)
         await library.show(stop.view, selecting: stop.selected, lead: stop.lead, at: stop.position)
     }
 
@@ -170,7 +191,7 @@ public final class Navigator {
         }
     }
 
-    public var hasTimeline: Bool { showsTimeline && library.view.followsTime && !library.marks.isEmpty }
+    public var hasTimeline: Bool { desk == nil && showsTimeline && library.view.followsTime && !library.marks.isEmpty }
 
     public func toggleFocus() { isFocused.toggle() }
 

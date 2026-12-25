@@ -22,8 +22,7 @@ struct RuleEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(editing.wrappedValue.album == nil ? "New Smart Album" : "Edit Smart Album")
-                .font(.title2)
-                .fontWeight(.semibold)
+                .font(.display(22))
                 .accessibilityAddTraits(.isHeader)
             TextField("Name", text: editing.name).textFieldStyle(.roundedBorder)
             ScrollView {
@@ -38,14 +37,17 @@ struct RuleEditor: View {
                 Button("Save") {
                     Task { if let id = await model.saveDraft() { saved(id) } }
                 }
+                .buttonStyle(.foliumPrimary)
                 .keyboardShortcut(.defaultAction)
             }
         }
         .padding(24)
         .frame(width: 640)
-        .background(Palette.canvas)
+        .background(Palette.inspector)
         .foregroundStyle(Palette.ivory)
-        .tint(Palette.copper)
+        .font(.ui(13))
+        .buttonStyle(.folium)
+        .tint(Palette.sage)
         .task(id: Written(name: editing.wrappedValue.name, rule: editing.wrappedValue.draft.rule)) {
             // Waits for a pause in typing.
             try? await Task.sleep(for: .milliseconds(200))
@@ -57,7 +59,7 @@ struct RuleEditor: View {
         if let problem = editing.problem {
             Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.copper)
         } else if let count = editing.count {
-            Text(count.account).foregroundStyle(.secondary).monospacedDigit()
+            Text(count.account).foregroundStyle(Palette.quiet).monospacedDigit()
         } else {
             ProgressView().controlSize(.small).accessibilityLabel("Counting")
         }
@@ -79,7 +81,7 @@ struct GroupEditor: View {
                 }
                 .labelsHidden()
                 .fixedSize()
-                Text(group.wrappedValue.explanation).font(.caption).foregroundStyle(.secondary)
+                Text(group.wrappedValue.explanation).font(.caption).foregroundStyle(Palette.quiet)
                 Spacer()
                 if let remove { RemoveButton(title: "Remove Group", action: remove) }
             }
@@ -160,7 +162,7 @@ struct ConditionEditor: View {
             choice("Camera", name, known(choices.cameras, name)) { .camera(name: $0) }
         case .lens(let name):
             choice("Lens", name, known(choices.lenses, name)) { .lens(name: $0) }
-        case .iso, .aperture, .focalLength, .exposure:
+        case .iso, .aperture, .focalLength, .exposure, .rating:
             NumberRange(range: Binding { criterion.range ?? ValueRange(low: nil, high: nil) } set: {
                 criterion.range = $0
             }, unit: unit)
@@ -168,6 +170,10 @@ struct ConditionEditor: View {
             choice("Archive", wanted, [(true, "Verified on the archive"), (false, "Not on the archive")]) {
                 .archived(wanted: $0)
             }
+        case .flagged(let wanted):
+            choice("Flag", wanted, [(true, "Flagged"), (false, "Not flagged")]) { .flagged(wanted: $0) }
+        case .keyword(let name):
+            choice("Keyword", name, known(choices.keywords, name)) { .keyword(name: $0) }
         case .source(let id):
             choice("Source", id, choices.sources.map { ($0.id, $0.label) }) { .source(id: $0) }
         case .taken(let from, let before):
@@ -189,6 +195,7 @@ struct ConditionEditor: View {
         case .aperture: "ƒ"
         case .focalLength: "mm"
         case .exposure: "s"
+        case .rating: "★"
         default: ""
         }
     }
@@ -232,7 +239,7 @@ struct NumberRange: View {
             NumberField(title: "At least", value: $range.low)
             Text("to")
             NumberField(title: "At most", value: $range.high)
-            Text(unit).foregroundStyle(.secondary)
+            Text(unit).foregroundStyle(Palette.quiet)
         }
         .textFieldStyle(.roundedBorder)
         .frame(maxWidth: 240)

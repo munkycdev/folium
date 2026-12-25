@@ -1,0 +1,145 @@
+import FoliumKit
+import SwiftUI
+
+/// Time runs down the side. A click or a drag goes there, and pointing at it shows
+/// what is there. The selection stays.
+struct TimelineStrip: View {
+    let library: LibraryModel
+    @State private var pointer: CGFloat?
+    @State private var isDragged = false
+    @State private var preview: (mark: DateMark, pictures: [Data])?
+
+    /// Above the track is the year.
+    private static let head: CGFloat = 32
+    private static let foot: CGFloat = 9
+
+    var body: some View {
+        GeometryReader { space in
+            let timeline = library.timeline(height: space.size.height - Self.head - Self.foot)
+            VStack(spacing: 0) {
+                Text(year)
+                    .font(.ui(11, .medium))
+                    .foregroundStyle(Color(0xBCD3C1))
+                    .frame(height: Self.head)
+                    .frame(maxWidth: .infinity)
+                track(timeline)
+                    .frame(height: timeline.height)
+                    .contentShape(.rect)
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { drag in
+                            isDragged = true
+                            point(at: drag.location.y, timeline)
+                            if let index = timeline.index(at: drag.location.y) { library.go(to: index) }
+                        }
+                        .onEnded { _ in isDragged = false })
+                    .onContinuousHover { phase in
+                        switch phase {
+                        case .active(let place): point(at: place.y, timeline)
+                        case .ended: if !isDragged { (pointer, preview) = (nil, nil) }
+                        }
+                    }
+                    .overlay(alignment: .topLeading) { card(timeline) }
+                Spacer(minLength: 0)
+            }
+            .onChange(of: space.size.height, initial: true) {
+                library.marksShown = max(4, Int(timeline.height / 32))
+            }
+        }
+        .frame(width: 53)
+        .background(Palette.timeline, in: UnevenRoundedRectangle(topLeadingRadius: 9))
+        .overlay {
+            UnevenRoundedRectangle(topLeadingRadius: 9).strokeBorder(Palette.line).allowsHitTesting(false)
+        }
+        .padding(.leading, 1)
+        .part("timeline")
+        .zIndex(1)
+        .accessibilityElement()
+        .accessibilityLabel("Timeline")
+        .accessibilityValue(library.currentMark.map { "\($0.title()), \($0.contents)" } ?? "")
+        .accessibilityAdjustableAction { direction in
+            guard let current = library.marks.firstIndex(where: { $0 == library.currentMark }) else { return }
+            let next = current + (direction == .increment ? 1 : -1)
+            if library.marks.indices.contains(next) { library.go(to: library.marks[next].index) }
+        }
+    }
+
+    private var year: String {
+        guard let period = library.currentMark?.period, !period.isEmpty else { return "–" }
+        return String(period.prefix(4))
+    }
+
+    private func track(_ timeline: Timeline) -> some View {
+        ZStack(alignment: .topTrailing) {
+            Palette.line.frame(width: 1).padding(.trailing, 7)
+            VStack(spacing: 0) {
+                ForEach(timeline.marks) { mark in
+                    let isCurrent = library.currentMark == mark
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(mark.stamp())
+                            .font(.ui(10, .medium))
+                            .kerning(0.3)
+                            .foregroundStyle(isCurrent ? Color(0xFFC38F) : Color(0xBCCAC0))
+                            .lineLimit(1)
+                            .fixedSize()
+                            .frame(height: 12)
+                            .padding(.bottom, 2)
+                        ForEach(0..<timeline.lines(of: mark), id: \.self) { _ in
+                            Rectangle()
+                                .fill(isCurrent ? Palette.glow : Palette.sage)
+                                .opacity(isCurrent ? 1 : 0.55 + 0.4 * share(mark))
+                                .frame(width: 28 + 15 * share(mark), height: 2)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .frame(height: timeline.share)
+                }
+            }
+            .padding(.trailing, 10)
+            RoundedRectangle(cornerRadius: 3)
+                .fill(Palette.glow)
+                .frame(width: 8, height: 20)
+                .padding(.trailing, 3)
+                .offset(y: min(max(timeline.y(of: library.position) - 10, 0), timeline.height - 20))
+        }
+    }
+
+    /// How busy a mark is, from 0 to 1.
+    private func share(_ mark: DateMark) -> CGFloat {
+        CGFloat(mark.captures) / CGFloat(library.marks.map(\.captures).max() ?? 1)
+    }
+
+    private func point(at y: CGFloat, _ timeline: Timeline) {
+        pointer = y
+        guard let mark = timeline.mark(at: y), mark != preview?.mark else { return }
+        preview = (mark, [])
+        Task {
+            let pictures = await library.preview(of: mark)
+            if preview?.mark == mark { preview = (mark, pictures) }
+        }
+    }
+
+    @ViewBuilder private func card(_ timeline: Timeline) -> some View {
+        if let pointer, let preview {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 4) {
+                    ForEach(Array(preview.pictures.enumerated()), id: \.offset) { _, picture in
+                        Picture(data: picture).frame(width: 62, height: 46).clipShape(.rect(cornerRadius: 3))
+                    }
+                }
+                .frame(width: 194, height: 46, alignment: .leading)
+                Text(preview.mark.title()).font(.ui(12.5, .semibold)).foregroundStyle(Palette.ivory)
+                Text(preview.mark.contents + (preview.mark.flagged > 0 ? " · \(preview.mark.flagged) flagged" : ""))
+                    .font(.ui(11.5))
+                    .foregroundStyle(Palette.quiet)
+            }
+            .padding(9)
+            .background(Color(0x232A26), in: .rect(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.12)) }
+            .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
+            .part("timeline-preview")
+            .offset(x: -222, y: min(max(pointer - 50, 0), max(timeline.height - 110, 0)))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
