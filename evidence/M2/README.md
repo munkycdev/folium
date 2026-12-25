@@ -1,6 +1,11 @@
-# M2 evidence, headless part
+# M2 evidence
 
-All inputs are synthetic. `tools/dev.py` passes on Linux ([log](linux-dev.log)).
+All inputs are synthetic. `tools/dev.py` passed on Linux before the window was added
+([log](linux-dev.log)). GitHub runs it on Linux and macOS for every push.
+
+The app's tests and drawn screens run on GitHub's Mac. The first drawing showed a grid
+that used a third of its space, a sidebar out of line, and missing thumbnails. All three
+are fixed.
 
 ## One million captures
 
