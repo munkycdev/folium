@@ -138,7 +138,8 @@ enum Showcase: String {
         model.simulateCardInserted()
         await model.settle()
         switch self {
-        case .asking: break
+        // The library's own screens are played above.
+        case .library, .inspector, .paired, .search, .gap, .empty, .asking: break
         case .importing, .wrongDrive: model.importNew()
         case .finished:
             model.importNew()
