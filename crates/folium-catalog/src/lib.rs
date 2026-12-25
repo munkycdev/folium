@@ -35,6 +35,7 @@ pub struct SqliteCatalog {
     db: Connection,
     verified: Option<Notify>,
     join_exact_pairs: bool,
+    thumbnail_changes: u64,
 }
 
 /// A copy that was verified before this catalog existed or by another job.
@@ -116,13 +117,13 @@ impl SqliteCatalog {
             tx.pragma_update(None, "user_version", index + 1).map_err(failed)?;
             tx.commit().map_err(failed)?;
         }
-        Ok(Self { db, verified: None, join_exact_pairs: false })
+        Ok(Self { db, verified: None, join_exact_pairs: false, thumbnail_changes: 0 })
     }
 
-    /// Changes whenever anything in this catalog does. For noticing, not for
-    /// ordering, and only within one session.
+    /// Changes whenever anything in this catalog does, except thumbnails. For
+    /// noticing, and only within one session.
     pub fn revision(&self) -> u64 {
-        self.db.total_changes()
+        self.db.total_changes() - self.thumbnail_changes
     }
 
     /// Records copies that are already verified on a volume.

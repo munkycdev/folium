@@ -96,6 +96,7 @@ impl SqliteCatalog {
 
     /// Stores a thumbnail, or records that the file cannot be shown.
     pub fn store_thumbnail(&mut self, asset: i64, jpeg: Option<&[u8]>) -> Result<()> {
+        let before = self.db.total_changes();
         let tx = self.db.transaction().map_err(failed)?;
         if let Some(jpeg) = jpeg {
             tx.execute(
@@ -111,7 +112,9 @@ impl SqliteCatalog {
             params![asset, jpeg.is_some()],
         )
         .map_err(failed)?;
-        tx.commit().map_err(failed)
+        tx.commit().map_err(failed)?;
+        self.thumbnail_changes += self.db.total_changes() - before;
+        Ok(())
     }
 
     /// The picture for a capture, preferably from the camera's own rendering.

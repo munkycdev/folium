@@ -34,7 +34,14 @@ jobs:
         run: python3 -B tools/dev.py
       - name: Build and test the Mac app
         if: runner.os == 'macOS'
-        run: python3 -B tools/app.py
+        run: python3 -B tools/app.py --shots shots
+      - name: Keep the drawn screens, which show synthetic pictures only
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens
+          path: shots
+          retention-days: 7
       - name: Judge with the guard from the base revision
         if: github.event_name == 'pull_request'
         env:

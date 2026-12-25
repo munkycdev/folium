@@ -307,7 +307,9 @@ mod browse {
         let one = page.iter().find(|e| e.name == "1.JPG").unwrap().capture;
         let job = catalog.next_thumbnail(&volume(), &[one]).unwrap().unwrap();
         assert_eq!((job.path.as_str(), job.part), ("2026/1.JPG", 0..3), "visible ones first");
+        let revision = catalog.revision();
         catalog.store_thumbnail(job.asset, Some(b"picture")).unwrap();
+        assert_eq!(catalog.revision(), revision, "a picture is no news about the photos");
         let job = catalog.next_thumbnail(&volume(), &[one]).unwrap().unwrap();
         assert_eq!(job.path, "2026/2.JPG");
         catalog.store_thumbnail(job.asset, None).unwrap();

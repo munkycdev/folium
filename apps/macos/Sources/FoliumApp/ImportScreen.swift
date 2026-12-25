@@ -13,16 +13,7 @@ struct ImportScreen: View {
     @Bindable var model: ImportModel
 
     var body: some View {
-        HStack(spacing: 0) {
-            SyntheticMacPanel(model: model)
-                .frame(width: 230)
-                .background(Palette.sidebar)
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .background(Palette.canvas)
-        .foregroundStyle(Palette.ivory)
-        .tint(Palette.copper)
+        content
         .task(id: model.isWorking) {
             // Progress is read from the engine, not pushed, so it cannot run ahead.
             while model.isWorking && !Task.isCancelled {
@@ -196,28 +187,5 @@ struct ItemPicker: View {
 
     private var importTitle: String {
         model.selection.isEmpty ? "Import Selected" : "Import \(counted(model.selection.count, "File"))"
-    }
-}
-
-/// Stands in for the real devices. A shipping build has nothing like it.
-struct SyntheticMacPanel: View {
-    let model: ImportModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Synthetic Mac").font(.headline)
-            Text("No real card, drive or photo is used.").font(.caption).foregroundStyle(.secondary)
-            Divider()
-            Button("Insert Card") { model.simulateCardInserted() }.disabled(model.card != nil)
-            Button("Remove Card") { model.simulateCardRemoved() }.disabled(model.card == nil)
-            Divider()
-            Button("Connect Archive") { model.simulateArchive("field") }
-            Button("Connect Another Drive") { model.simulateArchive("other") }
-            Button("Disconnect Drive") { model.simulateArchive(nil) }
-            Spacer()
-        }
-        .buttonStyle(.link)
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

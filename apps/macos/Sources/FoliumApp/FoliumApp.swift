@@ -5,6 +5,8 @@ import SwiftUI
 struct FoliumApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var model: ImportModel
+    @State private var library: LibraryModel
+    @State private var place: Place
 
     init() {
         do {
@@ -12,6 +14,8 @@ struct FoliumApp: App {
             let model = ImportModel(folium: try Folium.synthetic(catalogPath: nil), paceMilliseconds: 4)
             model.folium.simulateArchive(volume: "field")
             _model = State(initialValue: model)
+            _library = State(initialValue: LibraryModel(folium: model.folium, shrink: shrink))
+            _place = State(initialValue: Showcase.requested?.place ?? .library(.all))
         } catch {
             fatalError("The synthetic catalog could not be created: \(error.localizedDescription)")
         }
@@ -19,12 +23,15 @@ struct FoliumApp: App {
 
     var body: some Scene {
         Window("Folium", id: "main") {
-            ImportScreen(model: model)
-                .frame(minWidth: 820, minHeight: 520)
+            MainWindow(library: library, importer: model, place: $place)
+                .frame(minWidth: 940, minHeight: 560)
                 .preferredColorScheme(.dark)
-                .task { await Showcase.requested?.play(on: model) }
+                .task {
+                    await (Showcase.requested ?? .library).play(on: model, library)
+                    if CommandLine.arguments.contains("--snapshot") { await Snapshot.printAndQuit() }
+                }
         }
-        .defaultSize(width: 960, height: 600)
+        .defaultSize(width: 1240, height: 780)
         .commands { ImportCommands(model: model) }
     }
 }
@@ -63,9 +70,11 @@ struct ImportCommands: Commands {
 }
 
 /// Opens the app in a given state, so a screen can be checked repeatably.
-/// Use `--show asking`, `importing`, `picker`, `wrong-drive`, `needs-card`,
+/// Use `--show library`, `inspector`, `paired`, `search`, `gap` or `empty`, or for
+/// importing `asking`, `importing`, `picker`, `wrong-drive`, `needs-card`,
 /// `resume`, `problem` or `finished`.
 enum Showcase: String {
+    case library, inspector, paired, search, gap, empty
     case asking, importing, picker, finished, resume, problem
     case wrongDrive = "wrong-drive"
     case needsCard = "needs-card"
@@ -76,8 +85,52 @@ enum Showcase: String {
         return Showcase(rawValue: arguments[flag + 1])
     }
 
+    /// Where the window starts.
+    var place: Place {
+        switch self {
+        case .library, .inspector, .paired, .search, .empty: .library(.all)
+        case .gap: .library(.notArchived)
+        default: .importing
+        }
+    }
+
     @MainActor
-    func play(on model: ImportModel) async {
+    func play(on model: ImportModel, _ library: LibraryModel) async {
+        if case .library = place {
+            await play(in: library)
+        } else {
+            await play(on: model)
+        }
+    }
+
+    /// A drive that already holds a library is scanned, and then disconnected.
+    @MainActor
+    private func play(in library: LibraryModel) async {
+        guard self != .empty else { return }
+        library.folium.simulateSampleLibrary()
+        await library.scanArchive()
+        await library.look(at: 0..<library.total)
+        guard let photo = (0..<library.total).first(where: { library.item(at: $0)?.hasRaw == true }) else { return }
+        if self == .paired { await library.confirmPairs() }
+        if self == .gap {
+            library.select(photo)
+            if let path = library.details?.files.first?.places.first?.path {
+                library.folium.simulateFileVanished(path: path)
+            }
+            await library.scanArchive()
+            library.select(0)
+        }
+        library.folium.simulateArchive(volume: nil)
+        if self == .search {
+            library.searchText = "harbour"
+            await library.find(library.searchText)
+        }
+        await library.reload()
+        if self == .inspector || self == .paired { library.select(photo) }
+    }
+
+    @MainActor
+    private func play(on model: ImportModel) async {
         let known = (1...6).flatMap { ["DSCF000\($0).RAF", "DSCF000\($0).JPG"] }
         try? model.folium.simulateAlreadyArchived(names: known)
         if self == .wrongDrive { model.simulateArchive("other") }
@@ -104,5 +157,23 @@ enum Showcase: String {
             model.simulateCardRemoved()
             if self == .resume { model.simulateCardInserted() }
         }
+    }
+}
+
+/// Draws the window for a check without a screen. `tools/app.py --shots` keeps
+/// the picture, because nothing in this package writes files.
+enum Snapshot {
+    @MainActor
+    static func printAndQuit() async {
+        try? await Task.sleep(for: .seconds(2))
+        for window in NSApp.windows where window.isVisible {
+            guard let view = window.contentView,
+                  let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: image)
+            if let png = image.representation(using: .png, properties: [:]) {
+                print("FOLIUM-SNAPSHOT " + png.base64EncodedString())
+            }
+        }
+        NSApp.terminate(nil)
     }
 }
