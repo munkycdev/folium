@@ -4,14 +4,17 @@ All inputs are synthetic. No real card, drive or photo was used.
 
 | Check | Linux | macOS |
 | --- | --- | --- |
-| `tools/dev.py` | all passed, commit `d2cc068` | MAC_DEV |
-| Contract, 8 cases, isolated product | 8 pass | MAC_PRODUCT |
-| Scenarios | 21 pass | MAC_SCEN |
-| `tools/app.py`, view model and contract through Swift | 8 tests and all 8 cases pass | MAC_APP |
+| `tools/dev.py` | all passed, commit `d2cc068` | all passed, commit `d2cc068`, in 42 s |
+| Contract, 8 cases, isolated product | 8 pass | 8 pass |
+| Scenarios | 21 pass | 21 pass |
+| `tools/app.py`, view model and contract through Swift | 8 tests and all 8 cases pass | 8 tests and all 8 cases pass |
 | SwiftUI app | cannot be built there | builds cleanly |
 | Each screen | not applicable | drawn and read, with the limits below |
 
-Logs: [all checks](linux-dev.log), [Swift](linux-app.log) and
+The Mac is Dave's MacBook Air (Apple M5, macOS 27.4). After that commit only
+documents changed. The workflow on pull request 2 also passes on both platforms.
+
+Linux logs: [all checks](linux-dev.log), [Swift](linux-app.log) and
 [the first M0 guard](linux-trusted.log).
 
 ## Judged by the guard from before M1
