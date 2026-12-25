@@ -9,6 +9,7 @@ enum Asking: Equatable {
     case keywords
     /// The keywords of the shown photo.
     case editKeywords
+    case date
     case sources
     case help
 }
@@ -52,6 +53,7 @@ struct Dialog: View {
                     case .albumName(let id): RenameDialog(models: models, album: id, close: close)
                     case .keywords: KeywordsDialog(models: models, close: close)
                     case .editKeywords: EditKeywordsDialog(models: models, close: close)
+                    case .date: DateDialog(models: models, close: close)
                     case .sources: SourcesDialog(models: models, close: close)
                     case .help: Guide(close: close)
                     }
@@ -387,6 +389,48 @@ private struct RenameDialog: View {
     }
 }
 
+// MARK: Date
+
+private struct DateDialog: View {
+    let models: Models
+    let close: () -> Void
+    @State private var date = Date()
+
+    var body: some View {
+        DialogHead(eyebrow: "Capture date", title: "Go to a date", close: close)
+        Words("A day without photos leads to the nearest one that has some. Your selection and filters stay.")
+            .padding(.top, 11)
+        DatePicker("Date", selection: $date, in: ...Date.now, displayedComponents: .date)
+            .datePickerStyle(.graphical)
+            .labelsHidden()
+            .frame(maxWidth: .infinity)
+            .padding(.top, 15)
+            .part("date-picker")
+            .onAppear {
+                if let day = models.library.currentMark?.period.prefix(10), day.count == 10,
+                   let shown = try? Date(String(day), strategy: Self.day) { date = shown }
+            }
+        Finish(title: "Go to date", sign: .calendar, action: go).padding(.top, 20)
+    }
+
+    private static let day = Date.ISO8601FormatStyle(timeZone: .current).year().month().day()
+
+    private func go() {
+        let wanted = date.formatted(Self.day)
+        let models = models
+        Task {
+            guard let found = await models.library.go(toDay: wanted) else {
+                return models.library.say("No photo here has a known date.")
+            }
+            models.navigator.showTimeline()
+            if found != wanted, let day = try? Date(found, strategy: Self.day) {
+                models.library.say("Nothing on that day. Showing \(day.formatted(date: .long, time: .omitted)).")
+            }
+        }
+        close()
+    }
+}
+
 // MARK: Sources
 
 private struct SourcesDialog: View {
@@ -427,7 +471,7 @@ private struct Guide: View {
     private static let topics = [
         ("Collect in the Lightbox", "Press B to collect the selected photos. Open the Lightbox with ⇧⌘B, and compare them there or save them as an album. Taking a photo out only changes the Lightbox."),
         ("Make it yours", "Pin a view to keep it in the sidebar, and fold the sections you do not need. F, I and T show and hide the filters, the inspector and the timeline."),
-        ("Browse by capture date", "Point at the timeline for a preview, or drag it to jump. Brighter and wider groups are busier days."),
+        ("Browse by capture date", "Point at the timeline for a preview, or drag it to jump. Press D for an exact date, or ⇧T to go along it with the arrow keys. Brighter and wider groups are busier days."),
         ("Catalog a shoot", "Click a photo to inspect it. Use ⌘ or ⇧ to select several, and flag, rate or tag them together. Files shows a RAW and its JPEG separately."),
         ("Save a Smart Album", "Filter the photos, and choose Smart album above them. New matches join by themselves. You can still keep any photo in or out by hand."),
         ("Look closely", "Space opens Quick Look, L turns the lights out, and C puts two photos side by side. They are previews, so they work without the drive."),

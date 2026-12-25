@@ -41,7 +41,7 @@ struct PhotoDesk<Head: View>: View {
             }
             HStack(alignment: .top, spacing: 0) {
                 PhotoGrid(models: models, asking: $asking) { head }
-                if navigator.hasTimeline { TimelineStrip(library: library) }
+                if navigator.hasTimeline { TimelineStrip(models: models, asking: $asking) }
             }
             .padding(.top, navigator.isFocused ? 0 : navigator.showsFilters ? 10 : 12)
             .frame(maxHeight: .infinity)
@@ -587,7 +587,8 @@ struct PhotoTile: View {
         .clipShape(.rect(cornerRadius: radius))
         .overlay {
             RoundedRectangle(cornerRadius: radius)
-                .strokeBorder(isSelected ? Palette.copper : .white.opacity(0.055), lineWidth: isSelected ? 2 : 1)
+                .strokeBorder(isSelected || isLanded ? Palette.copper : .white.opacity(0.055),
+                              lineWidth: isSelected || isLanded ? 2 : 1)
                 .allowsHitTesting(false)
         }
         .onHover { isHovered = $0 }
@@ -596,6 +597,11 @@ struct PhotoTile: View {
     }
 
     private func click() { models.click(index) }
+
+    /// Whether a jump along the timeline is showing this photo.
+    private var isLanded: Bool {
+        library.landed.map { $0.index..<$0.index + $0.captures ~= index } ?? false
+    }
 
     @ViewBuilder private var picture: some View {
         let picture = Picture(data: item.flatMap { library.thumbnails[$0.capture] }, isVideo: item?.hasVideo == true)
@@ -690,6 +696,7 @@ struct PhotoTile: View {
 extension Models {
     /// What a click on a photo does. A second one soon after shows it large.
     @MainActor func click(_ index: Int) {
+        navigator.steersTimeline = false
         let event = NSApp.currentEvent
         let flags = event?.modifierFlags ?? []
         if flags.contains(.command) {

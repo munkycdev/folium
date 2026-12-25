@@ -422,6 +422,65 @@ struct CatalogTests {
         #expect(model.pageShapes[0]?.count == model.total)
     }
 
+    // MARK: Timeline
+
+    @Test func theTimelineStepsThroughDatesAndMarksThem() async throws {
+        let model = try await library()
+        let marks = model.marks
+        try #require(marks.count >= 4)
+        model.select(0)
+        let selected = model.selected
+        await model.look(at: 0..<6)
+        model.step(dates: 1)
+        #expect(model.destination?.index == marks[1].index && model.landed == marks[1])
+        // The last page: the date that was asked for is never at its top.
+        let end = marks[marks.count - 2].index - 1..<model.total
+        model.step(dates: 1000)
+        await model.look(at: end)
+        #expect(model.currentMark == marks.last)
+        model.step(dates: -1)
+        await model.look(at: end)
+        #expect(model.currentMark == marks[marks.count - 2], "a step back is not lost at the end")
+        #expect(model.selected == selected)
+        model.step(dates: -1000)
+        #expect(model.destination?.index == 0)
+        try await Task.sleep(for: .milliseconds(1100))
+        #expect(model.landed == nil)
+    }
+
+    @Test func escapeTakesADragBack() async throws {
+        let model = try await library()
+        let navigator = Navigator(library: model)
+        let timeline = model.timeline(height: 600)
+        await model.look(at: 5..<11)
+        model.drag(to: 500, on: timeline)
+        #expect(model.destination?.index == timeline.index(at: 500))
+        #expect(navigator.escape() && model.destination?.index == 5)
+        model.drag(to: 590, on: timeline)
+        #expect(model.destination?.index == 5, "the rest of the drag does nothing")
+        model.endDrag()
+        #expect(model.landed == nil && !navigator.escape())
+        model.drag(to: 500, on: timeline)
+        model.endDrag()
+        #expect(model.landed == timeline.mark(at: 500) && model.destination?.index == timeline.index(at: 500))
+    }
+
+    @Test func aDayWithoutPhotosLeadsToTheNearest() async throws {
+        let model = try await library()
+        await model.sort(.name)
+        #expect(await model.go(toDay: "1900-01-01") != nil)
+        #expect(model.view.followsTime && (model.destination?.index ?? 0) > 0)
+        let last = try #require(model.marks.first { !$0.period.isEmpty })
+        #expect(await model.go(toDay: "2100-01-01")?.hasPrefix(last.period) == true)
+        #expect(await model.go(toDay: "nonsense") == nil)
+    }
+
+    @Test func panelsKeepTheirLimits() {
+        #expect(Navigator.width(500, in: Navigator.inspectorWidths, window: 1400) == 380)
+        #expect(Navigator.width(10, in: Navigator.inspectorWidths, window: 1400) == 228)
+        #expect(Navigator.width(500, in: Navigator.inspectorWidths, window: 1000) == 280)
+    }
+
     // MARK: Explore
 
     @Test func choicesFromTwoPagesOfExploreAddUp() async throws {

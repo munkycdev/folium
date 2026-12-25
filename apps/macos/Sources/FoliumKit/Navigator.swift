@@ -96,6 +96,8 @@ public final class Navigator {
     }
     public var tab = InspectorTab.details
     public var showsSidebar = true { didSet { library.keepPlace() } }
+    /// Whether the arrow keys go along the timeline.
+    public var steersTimeline = false
     public private(set) var showsTimeline = true
     /// Leaves only the photos on the screen.
     public private(set) var isFocused = false
@@ -248,6 +250,15 @@ public final class Navigator {
         }
     }
 
+    public func showTimeline() { showsTimeline = true }
+
+    /// Gives the arrow keys to the timeline, and shows it.
+    public func steer() async {
+        guard module == .catalog, desk == nil, library.total > 0 else { return }
+        if !hasTimeline { await toggleTimeline() }
+        steersTimeline = true
+    }
+
     public var hasTimeline: Bool {
         module == .catalog && desk == nil && showsTimeline && library.view.followsTime && !library.marks.isEmpty
     }
@@ -293,11 +304,22 @@ public final class Navigator {
         (compared, overlay, isDark) = (pair, .compare, false)
     }
 
+    /// The width a panel may have beside the photos of a window this wide.
+    public static func width(_ wanted: Double, in limits: ClosedRange<Double>, window: Double) -> Double {
+        max(limits.lowerBound, min(wanted, limits.upperBound, (window * 0.28).rounded(.down)))
+    }
+    public static let sidebarWidths = 186.0...325.0
+    public static let inspectorWidths = 228.0...380.0
+
     /// What Escape does. Returns whether there was anything to leave.
     @discardableResult
     public func escape() -> Bool {
-        if overlay != nil {
+        if library.cancelDrag() {
+            steersTimeline = false
+        } else if overlay != nil {
             close()
+        } else if steersTimeline {
+            steersTimeline = false
         } else if isFocused {
             toggleFocus()
         } else if library.selected.count > 1 {

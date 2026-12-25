@@ -5,6 +5,8 @@ import SwiftUI
 struct InspectorPanel: View {
     let models: Models
     @Binding var asking: Asking?
+    @AppStorage("inspector width") private var width = 270.0
+    @Environment(\.windowWidth) private var window
 
     private var library: LibraryModel { models.library }
     private var navigator: Navigator { models.navigator }
@@ -41,11 +43,16 @@ struct InspectorPanel: View {
                     .part("inspector-empty")
             }
         }
-        .frame(width: 269)
+        .frame(width: Navigator.width(width, in: Navigator.inspectorWidths, window: window) - 1)
         .background(Palette.inspector)
         .padding(.leading, 1)
         .background(Palette.line)
         .part("inspector")
+        .overlay(alignment: .leading) {
+            PanelEdge(panel: "inspector", width: $width, usual: 270, limits: Navigator.inspectorWidths, isLeading: false)
+                .offset(x: -3)
+        }
+        .zIndex(1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Inspector")
     }

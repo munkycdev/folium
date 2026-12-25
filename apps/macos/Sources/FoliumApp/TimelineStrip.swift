@@ -4,10 +4,14 @@ import SwiftUI
 /// Time runs down the side. A click or a drag goes there, and pointing at it shows
 /// what is there. The selection stays.
 struct TimelineStrip: View {
-    let library: LibraryModel
+    let models: Models
+    @Binding var asking: Asking?
     @State private var pointer: CGFloat?
     @State private var isDragged = false
     @State private var preview: (mark: DateMark, pictures: [Data])?
+
+    private var library: LibraryModel { models.library }
+    private var isSteered: Bool { models.navigator.steersTimeline }
 
     /// Above the track is the year.
     private static let head: CGFloat = 32
@@ -17,27 +21,42 @@ struct TimelineStrip: View {
         GeometryReader { space in
             let timeline = library.timeline(height: space.size.height - Self.head - Self.foot)
             VStack(spacing: 0) {
-                Text(year)
-                    .font(.ui(11, .medium))
-                    .foregroundStyle(Color(0xBCD3C1))
-                    .frame(height: Self.head)
-                    .frame(maxWidth: .infinity)
+                Button { asking = .date } label: {
+                    Text(year)
+                        .font(.ui(11, .medium))
+                        .foregroundStyle(Color(0xBCD3C1))
+                        .frame(height: Self.head)
+                        .frame(maxWidth: .infinity)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .help("Go to a date · D")
+                .accessibilityLabel("Go to a date")
+                .part("timeline-year")
                 track(timeline)
                     .frame(height: timeline.height)
                     .contentShape(.rect)
                     .gesture(DragGesture(minimumDistance: 0)
                         .onChanged { drag in
                             isDragged = true
+                            models.navigator.steersTimeline = true
                             point(at: drag.location.y, timeline)
-                            if let index = timeline.index(at: drag.location.y) { library.go(to: index) }
+                            library.drag(to: drag.location.y, on: timeline)
                         }
-                        .onEnded { _ in isDragged = false })
+                        .onEnded { _ in
+                            isDragged = false
+                            library.endDrag()
+                        })
                     .onContinuousHover { phase in
                         switch phase {
                         case .active(let place): point(at: place.y, timeline)
                         case .ended: if !isDragged { (pointer, preview) = (nil, nil) }
                         }
                     }
+                    .accessibilityElement()
+                    .accessibilityLabel("Timeline")
+                    .accessibilityValue(library.currentMark.map { "\($0.title()), \($0.contents)" } ?? "")
+                    .accessibilityAdjustableAction { library.step(dates: $0 == .increment ? 1 : -1) }
                     .overlay(alignment: .topLeading) { card(timeline) }
                 Spacer(minLength: 0)
             }
@@ -52,17 +71,12 @@ struct TimelineStrip: View {
             UnevenRoundedRectangle(topLeadingRadius: 9).strokeBorder(Palette.line)
                 .padding(.trailing, -2).padding(.bottom, -2).padding(.top, -1).clipped().allowsHitTesting(false)
         }
+        // The arrow keys belong to the timeline until Escape, or a click on a photo.
+        .overlay(alignment: .leading) { if isSteered { Palette.sage.frame(width: 2).padding(.top, 9) } }
         .padding(.leading, 1)
         .part("timeline")
         .zIndex(1)
-        .accessibilityElement()
-        .accessibilityLabel("Timeline")
-        .accessibilityValue(library.currentMark.map { "\($0.title()), \($0.contents)" } ?? "")
-        .accessibilityAdjustableAction { direction in
-            guard let current = library.marks.firstIndex(where: { $0 == library.currentMark }) else { return }
-            let next = current + (direction == .increment ? 1 : -1)
-            if library.marks.indices.contains(next) { library.go(to: library.marks[next].index) }
-        }
+        .accessibilityElement(children: .contain)
     }
 
     private var year: String {

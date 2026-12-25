@@ -94,6 +94,8 @@ struct MainWindow: View {
             }
     }
 
+    @State private var width = 1400.0
+
     private var isCovered: Bool { asking != nil || navigator.overlay != nil }
 
     private var window: some View {
@@ -110,6 +112,8 @@ struct MainWindow: View {
             }
         }
         .overlay(alignment: .topTrailing) { if navigator.isFocused { leaveFocus } }
+        .environment(\.windowWidth, width)
+        .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
     }
 
     private var leaveFocus: some View {
@@ -380,6 +384,10 @@ struct HeaderBar: View {
                 Toggle("Timeline", isOn: Binding { navigator.hasTimeline } set: { _ in
                     Task { await navigator.toggleTimeline() }
                 })
+                Button("Go to a date  D") { asking = .date }.disabled(library.total == 0)
+                Button("Browse by date with the arrow keys  ⇧T") { Task { await navigator.steer() } }
+                    .disabled(library.total == 0)
+                Divider()
                 Toggle("Filters", isOn: $navigator.showsFilters)
                 Toggle("Inspector", isOn: $navigator.showsInspector)
                 Toggle("Sidebar", isOn: $navigator.showsSidebar)
@@ -606,6 +614,7 @@ private struct Keys: ViewModifier {
         switch flags {
         case .command where key == "a": Task { await library.selectAll() }
         case .shift where key == "f": navigator.toggleFocus()
+        case .shift where key == "t": Task { await navigator.steer() }
         case []: return handlePlain(key)
         default: return false
         }
@@ -646,13 +655,24 @@ private struct Keys: ViewModifier {
         return true
     }
 
+    /// The keys that go along the timeline.
+    private func steer(_ key: String) -> Bool {
+        let steps = ["\u{F700}": -1, "\u{F702}": -1, "\u{F701}": 1, "\u{F703}": 1,
+                     "\u{F72C}": -3, "\u{F72D}": 3, "\u{F729}": -1_000_000, "\u{F72B}": 1_000_000]
+        guard let step = steps[key] else { return false }
+        models.library.step(dates: step)
+        return true
+    }
+
     private func handlePlain(_ key: String) -> Bool {
         let library = models.library
         // These need the parts that Focus hides.
         if navigator.isFocused, ["f", "i"].contains(key) { navigator.toggleFocus() }
+        if navigator.steersTimeline, navigator.hasTimeline, steer(key) { return true }
         switch key {
         case "/": find()
         case "c": Task { await navigator.toggleCompare() }
+        case "d": if navigator.module == .catalog, library.total > 0 { asking = .date }
         case "e": if library.selection != nil { navigator.open(.edit) }
         case "f": navigator.showsFilters.toggle()
         case "g": navigator.toggleGrid()

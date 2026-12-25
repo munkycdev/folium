@@ -87,6 +87,11 @@ struct Acceptance {
             case "type": for character in words[0] { await press(String(character), nil) }
             case "drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]))
             case "drag-across": await drag(words[0], (numbers[0], 0.5), (numbers[1], 0.5))
+            case "drag-hold": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]), letsGo: false)
+            case "drag-by":
+                let width = Parts.frames[words[0]]?.width ?? 1
+                await drag(words[0], (0.5, 0.5), (0.5 + numbers[0] / width, 0.5))
+            case "let-go": if let place = point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
             case "hover": await hover(words[0], numbers[0])
             default: problem("unknown step \(name)")
             }
@@ -127,7 +132,7 @@ struct Acceptance {
         try? await Task.sleep(for: .milliseconds(count == 1 ? 120 : 300))
     }
 
-    private func drag(_ part: String, _ from: (Double, Double), _ to: (Double, Double)) async {
+    private func drag(_ part: String, _ from: (Double, Double), _ to: (Double, Double), letsGo: Bool = true) async {
         guard let start = point(part, from.0, from.1), let end = point(part, to.0, to.1) else { return }
         await mouse(.leftMouseDown, start)
         for step in 1...8 {
@@ -135,7 +140,7 @@ struct Acceptance {
             await mouse(.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * share,
                                                    y: start.y + (end.y - start.y) * share))
         }
-        await mouse(.leftMouseUp, end)
+        if letsGo { await mouse(.leftMouseUp, end) }
     }
 
     /// macOS passes on that the pointer moved only while the real one is in the window,
@@ -215,6 +220,8 @@ struct Acceptance {
             "total": library.total,
             "chosen": library.view.filters.chips.count,
             "selected": library.selected.count,
+            "date": library.currentMark?.period ?? "",
+            "landed": library.landed != nil,
             "first-position": library.position,
             "without-picture": library.visibleCaptures.count { library.thumbnails[$0] == nil },
             "notice": models.notice?.text ?? "",

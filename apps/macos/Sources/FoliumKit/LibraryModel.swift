@@ -77,6 +77,12 @@ public final class LibraryModel {
     private var starts: [Int] = []
     private var pages: [Int: [GridPhoto]] = [:]
     private var visible: Range<Int> = 0..<0
+    /// The date that a jump along the timeline is marking for a moment.
+    public private(set) var landed: DateMark?
+    /// The date that the last jump asked for.
+    private var aimed: DateMark?
+    /// Where a drag along the timeline began, and whether Escape has ended it.
+    private var drag: (start: Int, isCancelled: Bool)?
     /// The state of the catalog that is shown.
     public private(set) var revision: UInt64?
     private var generation = 0
@@ -131,6 +137,7 @@ public final class LibraryModel {
 
     /// Asks the screen to bring a photo to the top.
     public func go(to index: Int) {
+        aimed = nil
         destination = Destination(index: min(max(index, 0), max(total - 1, 0)), onTop: true)
     }
 
@@ -336,9 +343,75 @@ public final class LibraryModel {
         }.value
     }
 
-    /// The mark for the top of the screen.
+    /// The mark for the top of the screen. The last photos never get there, so at the end
+    /// it is the one that was asked for, or else the last.
     public var currentMark: DateMark? {
-        marks.last { $0.index <= visible.lowerBound }
+        if visible.lowerBound > 0, visible.upperBound >= total {
+            if let aimed, visible.contains(aimed.index) { return aimed }
+            return marks.last
+        }
+        return marks.last { $0.index <= visible.lowerBound }
+    }
+
+    /// Goes to a date and marks its photos for a moment. The selection stays.
+    public func go(to mark: DateMark) {
+        go(to: mark.index)
+        (aimed, landed) = (mark, mark)
+        Task {
+            try? await Task.sleep(for: .milliseconds(870))
+            if landed == mark { landed = nil }
+        }
+    }
+
+    /// Goes some dates further along the timeline, and stops at its ends.
+    public func step(dates: Int) {
+        guard let now = currentMark.flatMap({ marks.firstIndex(of: $0) }) else { return }
+        go(to: marks[min(max(now + dates, 0), marks.count - 1)])
+    }
+
+    /// Follows the pointer along the timeline.
+    public func drag(to height: Double, on timeline: Timeline) {
+        if drag == nil { drag = (position, false) }
+        guard drag?.isCancelled == false, let index = timeline.index(at: height) else { return }
+        go(to: index)
+        aimed = timeline.mark(at: height)
+    }
+
+    /// Ends a drag where it is, and marks the date.
+    public func endDrag() {
+        if drag?.isCancelled == false, let aimed {
+            let place = destination
+            go(to: aimed)
+            destination = place
+        }
+        drag = nil
+    }
+
+    /// Puts the photos back where they were before the drag. Returns whether there was one.
+    public func cancelDrag() -> Bool {
+        guard let start = drag?.start, drag?.isCancelled == false else { return false }
+        drag?.isCancelled = true
+        go(to: start)
+        return true
+    }
+
+    /// Goes to a day, or to the nearest one with photos, and returns the one it found.
+    /// Asking for a day needs an order that follows time.
+    public func go(toDay day: String) async -> String? {
+        if !view.followsTime { await sort(.newest) }
+        guard let wanted = Self.date(day) else { return nil }
+        let dated = days.indices.compactMap { index in Self.date(days[index].day).map { (index, $0) } }
+        guard let nearest = dated.min(by: { abs($0.1.timeIntervalSince(wanted)) < abs($1.1.timeIntervalSince(wanted)) })
+        else { return nil }
+        let found = days[nearest.0]
+        go(to: DateMark(period: found.day, index: starts[nearest.0], captures: Int(found.captures),
+                        videos: Int(found.videos), flagged: Int(found.flagged)))
+        aimed = marks.last { $0.index <= starts[nearest.0] }
+        return found.day
+    }
+
+    private static func date(_ day: String) -> Date? {
+        try? Date(day, strategy: .iso8601.year().month().day())
     }
 
     // MARK: Selection and inspector

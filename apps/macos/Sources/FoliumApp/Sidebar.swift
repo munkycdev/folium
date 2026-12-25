@@ -7,6 +7,8 @@ struct Sidebar: View {
     @Binding var asking: Asking?
     @State private var wanted = ""
     @AppStorage("folded sections") private var folded = ""
+    @AppStorage("sidebar width") private var width = 216.0
+    @Environment(\.windowWidth) private var window
 
     private var navigator: Navigator { models.navigator }
     private var library: LibraryModel { models.library }
@@ -29,12 +31,17 @@ struct Sidebar: View {
             }
             if navigator.module == .catalog { DrivePanel(models: models) } else { lightbox }
         }
-        .frame(width: 215)
+        .frame(width: Navigator.width(width, in: Navigator.sidebarWidths, window: window) - 1)
         .frame(maxHeight: .infinity)
         .background(Palette.side)
         .overlay(alignment: .trailing) { Palette.line.frame(width: 1).offset(x: 1) }
         .padding(.trailing, 1)
         .part("sidebar")
+        .overlay(alignment: .trailing) {
+            PanelEdge(panel: "sidebar", width: $width, usual: 216, limits: Navigator.sidebarWidths, isLeading: true)
+                .offset(x: 3)
+        }
+        .zIndex(1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Places")
     }
