@@ -2,19 +2,23 @@
 #![forbid(unsafe_code)]
 
 mod browse;
+mod pairing;
 mod recovery;
 mod scans;
 #[cfg(feature = "synthetic")]
 mod synthetic;
 mod text;
+mod thumbnails;
 
-pub use browse::{
-    Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Suggestion, Unit,
-};
+pub use browse::{Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Unit};
+pub use pairing::Suggestion;
 pub use recovery::RecoveryPoint;
 pub use scans::ScanReport;
+pub use thumbnails::ThumbnailJob;
 
-use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MediaKind, VolumeId};
+use folium_domain::{
+    ArchivePath, CardId, ContentDigest, ItemId, MediaFacts, MediaKind, Ratio, VolumeId,
+};
 use folium_engine::ports::*;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
@@ -30,6 +34,7 @@ type Notify = Box<dyn FnMut(&ItemId) + Send>;
 pub struct SqliteCatalog {
     db: Connection,
     verified: Option<Notify>,
+    join_exact_pairs: bool,
 }
 
 /// A copy that was verified before this catalog existed or by another job.
@@ -53,12 +58,16 @@ impl SqliteCatalog {
     /// Opens or creates a catalog file and brings its schema up to date. Before
     /// changing an older schema it saves a recovery point in the same folder.
     pub fn open(path: &Path) -> Result<Self> {
-        Self::prepare(Connection::open(path).map_err(failed)?, path.parent())
+        let new = Self::prepare(Connection::open(path).map_err(failed)?, path.parent())?;
+        thumbnails::attach(&new.db, Some(path))?;
+        Ok(new)
     }
 
     /// A catalog that disappears with the process.
     pub fn in_memory() -> Result<Self> {
-        Self::prepare(Connection::open_in_memory().map_err(failed)?, None)
+        let new = Self::prepare(Connection::open_in_memory().map_err(failed)?, None)?;
+        thumbnails::attach(&new.db, None)?;
+        Ok(new)
     }
 
     fn prepare(mut db: Connection, folder: Option<&Path>) -> Result<Self> {
@@ -107,7 +116,13 @@ impl SqliteCatalog {
             tx.pragma_update(None, "user_version", index + 1).map_err(failed)?;
             tx.commit().map_err(failed)?;
         }
-        Ok(Self { db, verified: None })
+        Ok(Self { db, verified: None, join_exact_pairs: false })
+    }
+
+    /// Changes whenever anything in this catalog does. For noticing, not for
+    /// ordering, and only within one session.
+    pub fn revision(&self) -> u64 {
+        self.db.total_changes()
     }
 
     /// Records copies that are already verified on a volume.
@@ -196,26 +211,33 @@ fn upsert_asset(
     add().map_err(failed)
 }
 
-/// Suggests that a RAW and an image belong to one shutter release when they came
-/// from one source with the same name and capture time (ADR 002). The
-/// photographer decides, and an existing answer is left alone.
-fn suggest_pair(db: &Connection, item: i64, asset: i64) -> Result<()> {
+/// Adds what a file says about itself. A fact already known stays.
+fn describe(db: &Connection, asset: i64, facts: &MediaFacts) -> Result<()> {
+    let ratio = |r: Option<Ratio>| r.map(|(a, b)| f64::from(a) / f64::from(b));
+    let embedded = facts.embedded_image.as_ref();
     db.prepare_cached(
-        "INSERT INTO pairings (lead_id, other_id, basis, decision)
-         SELECT CASE a.kind WHEN 1 THEN a.capture_id ELSE b.capture_id END,
-                CASE a.kind WHEN 1 THEN b.capture_id ELSE a.capture_id END,
-                'same source, name and capture time', 'suggested'
-         FROM batch_items i
-         JOIN batches t ON t.id = i.batch_id
-         JOIN assets a ON a.id = ?2
-         JOIN source_copies s ON s.source_id = t.source_id AND s.captured = i.captured
-              AND s.path > folium_stem(i.path) AND s.path < folium_stem(i.path) || '~'
-              AND folium_stem(s.path) = folium_stem(i.path)
-         JOIN assets b ON b.id = s.asset_id
-         WHERE i.id = ?1 AND a.kind + b.kind = 3
-         ON CONFLICT DO NOTHING",
+        "UPDATE assets SET camera = coalesce(camera, ?2), lens = coalesce(lens, ?3),
+             width = coalesce(width, ?4), height = coalesce(height, ?5),
+             exposure = coalesce(exposure, ?6), aperture = coalesce(aperture, ?7),
+             iso = coalesce(iso, ?8), focal_length = coalesce(focal_length, ?9),
+             embedded_at = coalesce(embedded_at, ?10), embedded_size = coalesce(embedded_size, ?11)
+         WHERE id = ?1",
     )
-    .and_then(|mut s| s.execute([item, asset]))
+    .and_then(|mut s| {
+        s.execute(params![
+            asset,
+            facts.camera,
+            facts.lens,
+            facts.dimensions.map(|d| d.0),
+            facts.dimensions.map(|d| d.1),
+            ratio(facts.exposure),
+            ratio(facts.aperture),
+            facts.iso,
+            ratio(facts.focal_length),
+            embedded.map(|r| r.start),
+            embedded.map(|r| r.end - r.start),
+        ])
+    })
     .map(drop)
     .map_err(failed)
 }
@@ -358,7 +380,12 @@ impl Catalog for SqliteCatalog {
         .map(drop)
     }
 
-    fn observe(&mut self, item: &BatchItem, digest: ContentDigest) -> Result<Asset> {
+    fn observe(
+        &mut self,
+        item: &BatchItem,
+        digest: ContentDigest,
+        facts: &MediaFacts,
+    ) -> Result<Asset> {
         let Some(revision) = item.revision else {
             return Err(CatalogError("an unopened item has no content".into()));
         };
@@ -366,6 +393,7 @@ impl Catalog for SqliteCatalog {
         let captured = item.captured.map(|t| t.to_string());
         let name = item.item.as_str();
         let id = upsert_asset(&tx, digest, revision.size, name, captured.as_deref())?;
+        describe(&tx, id, facts)?;
         tx.execute(
             "INSERT INTO source_copies (source_id, path, size, modified, captured, asset_id)
              SELECT b.source_id, i.path, ?2, ?3, ?4, ?5
@@ -379,7 +407,7 @@ impl Catalog for SqliteCatalog {
             params![item.id, id, captured],
         )
         .map_err(failed)?;
-        suggest_pair(&tx, item.id, id)?;
+        pairing::relate_on_source(&tx, item.id, id, self.join_exact_pairs)?;
         tx.commit().map_err(failed)?;
         Ok(Asset { id, digest })
     }

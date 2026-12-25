@@ -1,6 +1,6 @@
 //! What each scan of a drive covered, and what it learned.
 
-use crate::{Result, SqliteCatalog, failed, upsert_asset};
+use crate::{Result, SqliteCatalog, describe, failed, pairing, upsert_asset};
 use folium_domain::VolumeId;
 use folium_engine::inventory::{Finding, Known, OpenScan, ScanEnd, ScanStore};
 use folium_engine::ports::{CatalogError, Revision};
@@ -134,8 +134,11 @@ impl ScanStore for SqliteCatalog {
                     params![scan, path, reason],
                 )
                 .map(drop),
-            Finding::Read(revision, digest) => {
-                let asset = upsert_asset(&tx, *digest, revision.size, path, None)?;
+            Finding::Read(revision, digest, facts) => {
+                let captured = facts.captured.map(|t| t.to_string());
+                let asset = upsert_asset(&tx, *digest, revision.size, path, captured.as_deref())?;
+                describe(&tx, asset, facts)?;
+                pairing::relate_on_volume(&tx, &volume, path, asset, self.join_exact_pairs)?;
                 // Other content was here before. That row remains as history.
                 tx.execute(
                     "UPDATE archive_copies SET state = 'replaced'

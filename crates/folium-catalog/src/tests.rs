@@ -42,13 +42,13 @@ fn seeing_the_same_revision_twice_adds_nothing() {
     for _ in 0..2 {
         let id = batch(&mut catalog, "a", &["1.RAF"]);
         let item = catalog.next_pending(id).unwrap().unwrap();
-        catalog.observe(&item, ContentDigest::of(b"one")).unwrap();
+        catalog.observe(&item, ContentDigest::of(b"one"), &NO_FACTS).unwrap();
     }
     assert_eq!((count(&catalog, "source_copies"), count(&catalog, "assets")), (1, 1));
 
     let id = batch(&mut catalog, "a", &["1.RAF"]);
     let item = catalog.next_pending(id).unwrap().unwrap();
-    catalog.observe(&item, ContentDigest::of(b"two")).unwrap();
+    catalog.observe(&item, ContentDigest::of(b"two"), &NO_FACTS).unwrap();
     assert_eq!(count(&catalog, "source_copies"), 2, "changed content keeps the old record");
 }
 
@@ -61,7 +61,7 @@ fn an_open_attempt_survives_reopening_and_blocks_its_name() {
         let mut catalog = SqliteCatalog::open(&file).unwrap();
         let id = batch(&mut catalog, "a", &["1.RAF"]);
         let item = catalog.next_pending(id).unwrap().unwrap();
-        let asset = catalog.observe(&item, ContentDigest::of(b"one")).unwrap();
+        let asset = catalog.observe(&item, ContentDigest::of(b"one"), &NO_FACTS).unwrap();
         let copy = catalog.plan_copy(&item, &asset, &volume(), &path).unwrap();
         catalog.settle(copy, CopyState::Copying, &item, ItemState::Copying).unwrap();
         assert!(!catalog.has_verified_copy(&volume(), &asset).unwrap());
@@ -81,9 +81,9 @@ fn history_cannot_be_deleted() {
     let mut catalog = SqliteCatalog::in_memory().unwrap();
     let id = batch(&mut catalog, "a", &["1.JPG", "1.RAF"]);
     let items = catalog.items(id).unwrap();
-    catalog.observe(&items[0], ContentDigest::of(b"two")).unwrap();
+    catalog.observe(&items[0], ContentDigest::of(b"two"), &NO_FACTS).unwrap();
     let item = &items[1];
-    let asset = catalog.observe(item, ContentDigest::of(b"one")).unwrap();
+    let asset = catalog.observe(item, ContentDigest::of(b"one"), &NO_FACTS).unwrap();
     let path = ArchivePath::new("Undated/1.RAF").unwrap();
     catalog.plan_copy(item, &asset, &volume(), &path).unwrap();
     let scan = catalog.open_scan(&volume()).unwrap().id;
@@ -116,6 +116,18 @@ fn an_inventory_is_final_and_a_newer_schema_is_refused() {
     assert!(SqliteCatalog::open(&file).is_err());
 }
 
+const NO_FACTS: MediaFacts = MediaFacts {
+    captured: None,
+    camera: None,
+    lens: None,
+    dimensions: None,
+    exposure: None,
+    aperture: None,
+    iso: None,
+    focal_length: None,
+    embedded_image: None,
+};
+
 mod browse {
     use super::*;
 
@@ -136,7 +148,8 @@ mod browse {
         catalog.set_inventory(batch, &items).unwrap();
         for (item, (name, content, _, archived)) in catalog.items(batch).unwrap().iter().zip(files)
         {
-            let asset = catalog.observe(item, ContentDigest::of(content.as_bytes())).unwrap();
+            let asset =
+                catalog.observe(item, ContentDigest::of(content.as_bytes()), &NO_FACTS).unwrap();
             if *archived {
                 let path = ArchivePath::new(format!("2026/{name}")).unwrap();
                 let copy = catalog.plan_copy(item, &asset, &volume(), &path).unwrap();
@@ -213,6 +226,101 @@ mod browse {
         import(&mut catalog, "a", &again);
         assert_eq!(names(&catalog, &Filter::default()), before, "a rescan keeps the answer");
         assert!(catalog.suggestions(10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_exact_match_joins_at_once_only_when_allowed() {
+        let files = [
+            ("1/A.RAF", "raw", DAY1, false),
+            ("1/A.JPG", "jpeg", DAY1, false),
+            ("1/B.JPG", "another name", DAY1, false),
+            ("2/A.JPG", "another folder", DAY1, false),
+            ("3/C.RAF", "undated raw", "", false),
+            ("3/C.JPG", "undated jpeg", "", false),
+        ];
+        for join in [false, true] {
+            let mut catalog = SqliteCatalog::in_memory().unwrap();
+            catalog.join_exact_pairs(join);
+            import(&mut catalog, "a", &files);
+            assert_eq!(names(&catalog, &Filter::default()).len(), 6 - usize::from(join));
+            assert_eq!(catalog.waiting_suggestions().unwrap().0, u32::from(!join));
+        }
+    }
+
+    #[test]
+    fn two_raws_can_ask_for_one_jpeg() {
+        let mut catalog = SqliteCatalog::in_memory().unwrap();
+        let files = [("A.JPG", "jpeg", DAY1, false), ("A.RAF", "raw", DAY1, false)];
+        import(&mut catalog, "a", &files);
+        import(&mut catalog, "a", &[("A.DNG", "converted", DAY1, false)]);
+        let [one, two] = catalog.suggestions(9).unwrap()[..] else { panic!("two suggestions") };
+        let shown = |c: &SqliteCatalog| {
+            let mut page = c.page(&Filter::default(), None, 10).unwrap();
+            page.sort_by_key(|e| e.capture);
+            page.iter().map(|e| (e.capture, e.has_image)).collect::<Vec<_>>()
+        };
+        catalog.answer_pairing(one.id, true).unwrap();
+        catalog.answer_pairing(two.id, false).unwrap();
+        assert_eq!(shown(&catalog), [(one.lead, true), (two.lead, false)], "the first holds");
+        catalog.answer_pairing(two.id, true).unwrap();
+        assert_eq!(shown(&catalog), [(one.lead, false), (two.lead, true)], "it moved");
+    }
+
+    #[test]
+    fn suggestions_can_be_confirmed_together() {
+        let mut catalog = library();
+        let (count, last) = catalog.waiting_suggestions().unwrap();
+        assert_eq!(count, 1);
+        let late = [("9/Z.RAF", "late raw", DAY1, false), ("9/Z.JPG", "late jpeg", DAY1, false)];
+        import(&mut catalog, "b", &late);
+        assert_eq!(catalog.confirm_suggestions(last).unwrap(), 1);
+        assert_eq!(catalog.waiting_suggestions().unwrap().0, 1, "the late one still waits");
+        let pair = catalog.pairings_of(catalog.suggestions(1).unwrap()[0].other).unwrap();
+        assert_eq!(pair[0].1, None);
+    }
+
+    #[test]
+    fn any_position_is_reached_from_the_day_counts() {
+        let catalog = library();
+        let all = catalog.page(&Filter::default(), None, 100).unwrap();
+        let mut position = 0;
+        for day in catalog.timeline(&Filter::default(), Unit::Day).unwrap() {
+            for skip in 0..day.captures {
+                let page =
+                    catalog.page_from_day(&Filter::default(), &day.period, skip as u32, 2).unwrap();
+                assert_eq!(page[..], all[position..all.len().min(position + 2)], "{day:?}");
+                position += 1;
+            }
+        }
+        assert_eq!(position, all.len());
+    }
+
+    #[test]
+    fn thumbnails_survive_without_the_drive_and_can_be_made_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("catalog.db");
+        let mut catalog = SqliteCatalog::open(&file).unwrap();
+        let files = [("1.JPG", "one", DAY1, true), ("2.JPG", "two", DAY2, true)];
+        import(&mut catalog, "a", &files);
+        import(&mut catalog, "a", &[("3.JPG", "not archived", DAY2, false)]);
+        let page = catalog.page(&Filter::default(), None, 9).unwrap();
+        let one = page.iter().find(|e| e.name == "1.JPG").unwrap().capture;
+        let job = catalog.next_thumbnail(&volume(), &[one]).unwrap().unwrap();
+        assert_eq!((job.path.as_str(), job.part), ("2026/1.JPG", 0..3), "visible ones first");
+        catalog.store_thumbnail(job.asset, Some(b"picture")).unwrap();
+        let job = catalog.next_thumbnail(&volume(), &[one]).unwrap().unwrap();
+        assert_eq!(job.path, "2026/2.JPG");
+        catalog.store_thumbnail(job.asset, None).unwrap();
+        assert_eq!(catalog.next_thumbnail(&volume(), &[]).unwrap(), None, "no endless retries");
+        assert_eq!(catalog.next_thumbnail(&VolumeId::new("other"), &[]).unwrap(), None);
+        drop(catalog);
+
+        let catalog = SqliteCatalog::open(&file).unwrap();
+        assert_eq!(catalog.thumbnail(one).unwrap().as_deref(), Some(&b"picture"[..]));
+        let point = catalog.save_recovery_point(dir.path()).unwrap();
+        let restored = SqliteCatalog::restore(&point.path, &dir.path().join("new.db")).unwrap();
+        assert_eq!(restored.thumbnail(one).unwrap(), None);
+        assert!(restored.next_thumbnail(&volume(), &[]).unwrap().is_some(), "made again");
     }
 
     #[test]
@@ -465,7 +573,7 @@ mod scanning {
             let rest = &content[content.len().min(offset as usize)..];
             let count = rest.len().min(3);
             buffer[..count].copy_from_slice(&rest[..count]);
-            if offset == 0 {
+            if offset == 0 && self.reads.last().is_none_or(|last| last != path) {
                 self.reads.push(path.into());
             }
             Ok(count)
@@ -602,7 +710,7 @@ mod scanning {
         let mut catalog = SqliteCatalog::in_memory().unwrap();
         let id = batch(&mut catalog, "a", &["1.RAF"]);
         let item = catalog.next_pending(id).unwrap().unwrap();
-        let asset = catalog.observe(&item, ContentDigest::of(b"whole raw")).unwrap();
+        let asset = catalog.observe(&item, ContentDigest::of(b"whole raw"), &NO_FACTS).unwrap();
         let path = ArchivePath::new("2026/1.RAF").unwrap();
         let copy = catalog.plan_copy(&item, &asset, &volume(), &path).unwrap();
         catalog.settle(copy, CopyState::Interrupted, &item, ItemState::Pending).unwrap();

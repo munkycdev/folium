@@ -20,6 +20,20 @@ ALTER TABLE assets ADD COLUMN kind INTEGER NOT NULL DEFAULT 8;
 -- A volume known to hold a verified copy, kept by the triggers below so that
 -- gaps can be found without reading every copy. archive_copies stays the evidence.
 ALTER TABLE assets ADD COLUMN archived_on TEXT;
+-- What the file says about itself.
+ALTER TABLE assets ADD COLUMN camera TEXT;
+ALTER TABLE assets ADD COLUMN lens TEXT;
+ALTER TABLE assets ADD COLUMN width INTEGER;
+ALTER TABLE assets ADD COLUMN height INTEGER;
+ALTER TABLE assets ADD COLUMN exposure REAL;
+ALTER TABLE assets ADD COLUMN aperture REAL;
+ALTER TABLE assets ADD COLUMN iso INTEGER;
+ALTER TABLE assets ADD COLUMN focal_length REAL;
+-- Where a RAW holds a JPEG rendering of itself.
+ALTER TABLE assets ADD COLUMN embedded_at INTEGER;
+ALTER TABLE assets ADD COLUMN embedded_size INTEGER;
+-- NULL until a thumbnail was tried, then 1 for ready or 0 for impossible.
+ALTER TABLE assets ADD COLUMN thumbnail INTEGER;
 
 -- Each scan of a drive and what it covered. One without an end was interrupted,
 -- so it proves nothing about files it did not meet.
@@ -55,6 +69,8 @@ CREATE TABLE pairings (
     other_id   INTEGER NOT NULL REFERENCES captures,
     basis      TEXT NOT NULL,
     decision   TEXT NOT NULL CHECK (decision IN ('suggested', 'together', 'separate')),
+    -- Who decided: Folium by rule, or the photographer.
+    decided_by TEXT NOT NULL DEFAULT 'rule' CHECK (decided_by IN ('rule', 'photographer')),
     changed_at INTEGER NOT NULL DEFAULT (unixepoch()),
     UNIQUE (lead_id, other_id)
 ) STRICT;
@@ -77,8 +93,11 @@ UPDATE assets SET capture_id = id;
 INSERT INTO asset_names (rowid, name) SELECT id, name FROM assets;
 
 CREATE INDEX captures_by_time ON captures (captured, id, kinds) WHERE lead_id IS NULL;
+CREATE INDEX pairings_to_answer ON pairings (id) WHERE decision = 'suggested';
+CREATE INDEX pairings_by_other ON pairings (other_id);
 CREATE INDEX captures_by_lead ON captures (lead_id) WHERE lead_id IS NOT NULL;
 CREATE INDEX assets_by_capture ON assets (capture_id);
+CREATE INDEX assets_without_thumbnail ON assets (archived_on, id) WHERE thumbnail IS NULL AND kind IN (1, 2);
 CREATE INDEX assets_by_archive ON assets (archived_on);
 CREATE INDEX archive_copies_by_state ON archive_copies (asset_id, state, volume);
 CREATE INDEX source_copies_by_asset ON source_copies (asset_id);

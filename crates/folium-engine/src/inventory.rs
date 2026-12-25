@@ -4,8 +4,8 @@
 //! concludes that a file is gone unless it saw everything around it.
 
 use crate::ports::{ArchiveError, CatalogError, Revision};
-use alloc::{string::String, vec, vec::Vec};
-use folium_domain::{ContentDigest, ContentHasher, MediaKind, VolumeId};
+use alloc::{boxed::Box, string::String, vec, vec::Vec};
+use folium_domain::{ContentDigest, ContentHasher, MediaFacts, MediaKind, VolumeId, read_facts};
 
 const PAGE: usize = 1000;
 const CHUNK: usize = 1 << 20;
@@ -65,8 +65,8 @@ pub enum Known {
 pub enum Finding {
     /// It looks the same as when it was last read. It was not read again.
     Unchanged,
-    /// It was read in full.
-    Read(Revision, ContentDigest),
+    /// It was read in full. The facts are what it says about itself.
+    Read(Revision, ContentDigest, Box<MediaFacts>),
     /// It is an unfinished or damaged copy that Folium already keeps track of.
     Incomplete,
     /// It is not a type Folium catalogs. It was not read.
@@ -130,27 +130,9 @@ pub fn scan(
                 }
                 _ if MediaKind::of(&path) == MediaKind::Unrecognised => Finding::OtherType,
                 (Ok(now), _) => {
-                    let mut hasher = ContentHasher::default();
-                    let mut offset = 0;
-                    loop {
-                        if stop() {
-                            return Ok(ScanEnd::Stopped);
-                        }
-                        match drive.read_at(volume, &path, offset, &mut buffer) {
-                            Ok(0) if offset == now.size => {
-                                break Finding::Read(now, hasher.finish());
-                            }
-                            Ok(read) if read > 0 && offset + read as u64 <= now.size => {
-                                hasher.update(&buffer[..read]);
-                                offset += read as u64;
-                            }
-                            Ok(_) => break Finding::Unreadable("it changed while read".into()),
-                            Err(gone @ (ArchiveError::Unavailable | ArchiveError::WrongVolume)) => {
-                                return Ok(ScanEnd::Drive(gone));
-                            }
-                            Err(ArchiveError::Failed(why)) => break Finding::Unreadable(why),
-                            Err(_) => break Finding::Unreadable("it could not be read".into()),
-                        }
+                    match read_file(drive, volume, &path, now, &mut buffer, &mut stop) {
+                        Ok(finding) => finding,
+                        Err(end) => return Ok(end),
                     }
                 }
             };
@@ -160,5 +142,42 @@ pub fn scan(
                 return Ok(ScanEnd::Stopped);
             }
         }
+    }
+}
+
+/// Reads one file in full. An error ends the scan, and the file is met again by
+/// the next one.
+fn read_file(
+    drive: &mut impl DriveReader,
+    volume: &VolumeId,
+    path: &str,
+    now: Revision,
+    buffer: &mut [u8],
+    stop: &mut impl FnMut() -> bool,
+) -> Result<Finding, ScanEnd> {
+    let failed = |error| match error {
+        gone @ (ArchiveError::Unavailable | ArchiveError::WrongVolume) => Err(ScanEnd::Drive(gone)),
+        ArchiveError::Failed(why) => Ok(Finding::Unreadable(why)),
+        _ => Ok(Finding::Unreadable("it could not be read".into())),
+    };
+    let mut hasher = ContentHasher::default();
+    let mut offset = 0;
+    loop {
+        if stop() {
+            return Err(ScanEnd::Stopped);
+        }
+        match drive.read_at(volume, path, offset, buffer) {
+            Ok(0) if offset == now.size => break,
+            Ok(read) if read > 0 && offset + read as u64 <= now.size => {
+                hasher.update(&buffer[..read]);
+                offset += read as u64;
+            }
+            Ok(_) => return Ok(Finding::Unreadable("it changed while read".into())),
+            Err(error) => return failed(error),
+        }
+    }
+    match read_facts(now.size, |at, part| drive.read_at(volume, path, at, part)) {
+        Ok(facts) => Ok(Finding::Read(now, hasher.finish(), Box::new(facts))),
+        Err(error) => failed(error),
     }
 }

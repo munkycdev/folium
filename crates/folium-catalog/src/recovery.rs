@@ -50,7 +50,9 @@ impl SqliteCatalog {
         // The copy carries the seal, so it can be held to the same contents.
         check(&open_read_only(to)?, to)?;
         // The recovery point already holds what a schema change would start from.
-        Self::prepare(Connection::open(to).map_err(failed)?, None)
+        let new = Self::prepare(Connection::open(to).map_err(failed)?, None)?;
+        crate::thumbnails::attach(&new.db, Some(to))?;
+        Ok(new)
     }
 }
 

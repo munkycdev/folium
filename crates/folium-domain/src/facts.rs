@@ -1,0 +1,512 @@
+//! What a media file says about itself.
+//!
+//! Files are read in small ranges, so a video of any size costs little. Nothing
+//! in a file is trusted: every offset is checked, the work is bounded, and a
+//! damaged file yields fewer facts, never a wrong kind of failure.
+
+use crate::CaptureTime;
+use alloc::{format, string::String, vec, vec::Vec};
+use core::ops::Range;
+
+/// A fraction as cameras store it.
+pub type Ratio = (u32, u32);
+
+/// Facts found inside a file. Each is absent when the file does not state it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MediaFacts {
+    /// When the shutter was released, by the camera's clock. Modification,
+    /// digitisation and zone-less video header times do not count.
+    pub captured: Option<CaptureTime>,
+    /// Maker and model.
+    pub camera: Option<String>,
+    /// Lens model.
+    pub lens: Option<String>,
+    /// Width and height as stored, before rotation.
+    pub dimensions: Option<(u32, u32)>,
+    /// Exposure time in seconds.
+    pub exposure: Option<Ratio>,
+    /// Aperture as an f-number.
+    pub aperture: Option<Ratio>,
+    /// ISO sensitivity.
+    pub iso: Option<u32>,
+    /// Focal length in millimetres.
+    pub focal_length: Option<Ratio>,
+    /// Where a camera RAW holds a JPEG rendering of itself.
+    pub embedded_image: Option<Range<u64>>,
+}
+
+const BLOCK: u64 = 4096;
+
+/// Reads the facts from a file of `size` bytes. `read` fills a buffer from an
+/// offset, and its errors are returned as they are.
+pub fn read_facts<E>(
+    size: u64,
+    mut read: impl FnMut(u64, &mut [u8]) -> Result<usize, E>,
+) -> Result<MediaFacts, E> {
+    let mut failure = None;
+    let mut fetch = |offset: u64, buffer: &mut [u8]| {
+        let mut filled = 0;
+        while filled < buffer.len() {
+            match read(offset + filled as u64, &mut buffer[filled..]) {
+                Ok(0) => break,
+                Ok(count) => filled += count.min(buffer.len() - filled),
+                Err(error) => {
+                    failure = Some(error);
+                    return None;
+                }
+            }
+        }
+        Some(filled)
+    };
+    let mut file = File { fetch: &mut fetch, size, block: None, held: Vec::new(), budget: 512 };
+    let mut facts = MediaFacts::default();
+    // `None` here only means that the file ended or stopped making sense.
+    let _ = examine(&mut file, &mut facts);
+    failure.map_or(Ok(facts), Err)
+}
+
+struct File<'a> {
+    fetch: &'a mut dyn FnMut(u64, &mut [u8]) -> Option<usize>,
+    size: u64,
+    block: Option<u64>,
+    held: Vec<u8>,
+    /// Blocks that may still be read. Offsets in a damaged file can form loops.
+    budget: u32,
+}
+
+impl File<'_> {
+    fn byte(&mut self, at: u64) -> Option<u8> {
+        let block = at / BLOCK;
+        if self.block != Some(block) {
+            if at >= self.size || self.budget == 0 {
+                return None;
+            }
+            self.budget -= 1;
+            self.held.resize(BLOCK as usize, 0);
+            self.block = None;
+            let filled = (self.fetch)(block * BLOCK, &mut self.held)?;
+            self.held.truncate(filled);
+            self.block = Some(block);
+        }
+        self.held.get((at % BLOCK) as usize).copied()
+    }
+
+    fn array<const N: usize>(&mut self, at: u64) -> Option<[u8; N]> {
+        let mut out = [0; N];
+        for (i, slot) in out.iter_mut().enumerate() {
+            *slot = self.byte(at.checked_add(i as u64)?)?;
+        }
+        Some(out)
+    }
+
+    fn u16(&mut self, at: u64) -> Option<u16> {
+        self.array(at).map(u16::from_be_bytes)
+    }
+
+    fn u32(&mut self, at: u64) -> Option<u32> {
+        self.array(at).map(u32::from_be_bytes)
+    }
+
+    fn text(&mut self, at: u64, length: u64) -> Option<String> {
+        let mut bytes = vec![];
+        for i in 0..length.min(128) {
+            match self.byte(at.checked_add(i)?)? {
+                0 => break,
+                byte => bytes.push(byte),
+            }
+        }
+        let text = String::from_utf8(bytes).ok()?;
+        let text = text.trim();
+        (!text.is_empty() && !text.chars().any(char::is_control)).then(|| text.into())
+    }
+}
+
+fn examine(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
+    let start: [u8; 16] = file.array(0)?;
+    match &start {
+        [0xFF, 0xD8, ..] => jpeg(file, 0, facts),
+        b"FUJIFILMCCD-RAW " => {
+            let offset = u64::from(file.u32(84)?);
+            let length = u64::from(file.u32(88)?);
+            jpeg(file, offset, facts);
+            // The rendering has its own size, which is not the photograph's.
+            facts.dimensions = None;
+            if file.array(offset)? == [0xFF, 0xD8] && offset + length <= file.size {
+                facts.embedded_image = Some(offset..offset + length);
+            }
+            Some(())
+        }
+        [b'I', b'I', 42, 0, ..] | [b'M', b'M', 0, 42, ..] => {
+            tiff(file, 0, facts);
+            // The first image in a RAW is often a thumbnail.
+            facts.dimensions = None;
+            Some(())
+        }
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] => boxes(file, facts),
+        _ => None,
+    }
+}
+
+fn jpeg(file: &mut File<'_>, base: u64, facts: &mut MediaFacts) -> Option<()> {
+    let mut at = base.checked_add(2)?;
+    let mut size = None;
+    // The first image frame follows every block that describes it.
+    while size.is_none() {
+        let [mark, code] = file.array(at)?;
+        if mark != 0xFF {
+            return None;
+        }
+        let length = u64::from(file.u16(at + 2)?);
+        match code {
+            0xE1 if &file.array(at + 4)? == b"Exif\0\0" => {
+                tiff(file, at + 10, facts);
+            }
+            0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => {
+                size = Some((file.u16(at + 7)?.into(), file.u16(at + 5)?.into()));
+            }
+            0xDA => return None,
+            _ => {}
+        }
+        at += 2 + length.max(2);
+    }
+    facts.dimensions = size;
+    Some(())
+}
+
+struct Entry {
+    tag: u16,
+    kind: u16,
+    count: u64,
+    at: u64,
+}
+
+fn tiff(file: &mut File<'_>, base: u64, facts: &mut MediaFacts) -> Option<()> {
+    let little = match &file.array(base)? {
+        b"II" => true,
+        b"MM" => false,
+        _ => return None,
+    };
+    let mut make = None;
+    let mut model = None;
+    let mut exif = None;
+    let first = tiff_u32(file, base + 4, little)?;
+    for entry in entries(file, base, first, little) {
+        match entry.tag {
+            0x010F => make = file.text(entry.at, entry.count),
+            0x0110 => model = file.text(entry.at, entry.count),
+            0x8769 => exif = tiff_u32(file, entry.at, little),
+            _ => {}
+        }
+    }
+    facts.camera = match (make, model) {
+        (Some(make), Some(model)) if !model.starts_with(&make) => Some(format!("{make} {model}")),
+        (make, model) => model.or(make),
+    };
+    for entry in entries(file, base, exif?, little) {
+        let ratio = |file: &mut File<'_>| {
+            let pair = (tiff_u32(file, entry.at, little)?, tiff_u32(file, entry.at + 4, little)?);
+            (entry.kind == 5 && pair.0 > 0 && pair.1 > 0).then_some(pair)
+        };
+        match entry.tag {
+            0x829A => facts.exposure = ratio(file),
+            0x829D => facts.aperture = ratio(file),
+            0x920A => facts.focal_length = ratio(file),
+            0x8827 => facts.iso = number(file, &entry, little).filter(|&n| n > 0),
+            0xA434 => facts.lens = file.text(entry.at, entry.count),
+            0x9003 => {
+                facts.captured = file.text(entry.at, entry.count).and_then(|t| moment(&t));
+            }
+            0xA002 => {
+                let height = facts.dimensions.map_or(0, |d| d.1);
+                facts.dimensions = number(file, &entry, little).map(|w| (w, height));
+            }
+            0xA003 => {
+                let width = facts.dimensions.map_or(0, |d| d.0);
+                facts.dimensions = number(file, &entry, little).map(|h| (width, h));
+            }
+            _ => {}
+        }
+    }
+    facts.dimensions = facts.dimensions.filter(|&(w, h)| w > 0 && h > 0);
+    Some(())
+}
+
+/// The entries of one directory, with the position of each value.
+fn entries(file: &mut File<'_>, base: u64, offset: u32, little: bool) -> Vec<Entry> {
+    let mut found = Vec::new();
+    let start = base + u64::from(offset);
+    let Some(count) = tiff_u16(file, start, little) else { return found };
+    for index in 0..u64::from(count.min(512)) {
+        let at = start + 2 + index * 12;
+        let mut entry = || {
+            let kind = tiff_u16(file, at + 2, little)?;
+            let count = u64::from(tiff_u32(file, at + 4, little)?);
+            let unit = match kind {
+                1 | 2 | 6 | 7 => 1,
+                3 | 8 => 2,
+                4 | 9 | 11 | 13 => 4,
+                _ => 8,
+            };
+            let inline = count.checked_mul(unit)? <= 4;
+            let value =
+                if inline { at + 8 } else { base + u64::from(tiff_u32(file, at + 8, little)?) };
+            Some(Entry { tag: tiff_u16(file, at, little)?, kind, count, at: value })
+        };
+        match entry() {
+            Some(entry) => found.push(entry),
+            None => break,
+        }
+    }
+    found
+}
+
+fn number(file: &mut File<'_>, entry: &Entry, little: bool) -> Option<u32> {
+    match entry.kind {
+        3 => tiff_u16(file, entry.at, little).map(u32::from),
+        4 => tiff_u32(file, entry.at, little),
+        _ => None,
+    }
+}
+
+fn tiff_u16(file: &mut File<'_>, at: u64, little: bool) -> Option<u16> {
+    let bytes = file.array(at)?;
+    Some(if little { u16::from_le_bytes(bytes) } else { u16::from_be_bytes(bytes) })
+}
+
+fn tiff_u32(file: &mut File<'_>, at: u64, little: bool) -> Option<u32> {
+    let bytes = file.array(at)?;
+    Some(if little { u32::from_le_bytes(bytes) } else { u32::from_be_bytes(bytes) })
+}
+
+/// `2026:12:20 09:30:00`, or the start of `2026-12-20T09:30:00-0800`.
+fn moment(text: &str) -> Option<CaptureTime> {
+    let (date, time) = (text.get(..10)?, text.get(11..19)?);
+    format!("{}T{time}", date.replace(':', "-")).parse().ok()
+}
+
+/// HEIC, QuickTime and MP4 are trees of sized boxes.
+fn boxes(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
+    let end = file.size;
+    if let Some(movie) = child(file, 0..end, b"moov") {
+        return quicktime(file, movie, facts);
+    }
+    let meta = child(file, 0..end, b"meta")?;
+    let inside = meta.start + 4..meta.end;
+    let exif = exif_item(file, inside)?;
+    // The item starts with the distance to the TIFF header.
+    let skip = u64::from(file.u32(exif)?);
+    tiff(file, exif.checked_add(4 + skip)?, facts)
+}
+
+/// The contents of the first box of a kind.
+fn child(file: &mut File<'_>, within: Range<u64>, kind: &[u8; 4]) -> Option<Range<u64>> {
+    let mut at = within.start;
+    while at.checked_add(8)? <= within.end {
+        let (length, header) = match file.u32(at)? {
+            0 => (within.end - at, 8),
+            1 => (file.array(at + 8).map(u64::from_be_bytes)?, 16),
+            length => (u64::from(length), 8),
+        };
+        let end = at.checked_add(length).filter(|&end| length >= header && end <= within.end)?;
+        if &file.array(at + 4)? == kind {
+            return Some(at + header..end);
+        }
+        at = end;
+    }
+    None
+}
+
+/// Only Apple's creation date carries the local time. The movie header is meant
+/// to be UTC, and many cameras write local time there, so it proves neither.
+fn quicktime(file: &mut File<'_>, movie: Range<u64>, facts: &mut MediaFacts) -> Option<()> {
+    let direct = child(file, movie.clone(), b"meta");
+    let mut meta = match direct {
+        Some(meta) => meta,
+        None => child(file, movie, b"udta").and_then(|user| child(file, user, b"meta"))?,
+    };
+    // MP4 puts a version before the contents, and QuickTime does not.
+    if file.u32(meta.start)? == 0 {
+        meta.start += 4;
+    }
+    let keys = child(file, meta.clone(), b"keys")?;
+    let list = child(file, meta, b"ilst")?;
+    let mut at = keys.start + 8;
+    for index in 1..=file.u32(keys.start + 4)?.min(256) {
+        let length = u64::from(file.u32(at)?);
+        let name = file.text(at + 8, length.checked_sub(8)?)?;
+        at += length;
+        let item = child(file, list.clone(), &index.to_be_bytes());
+        let Some(data) = item.and_then(|item| child(file, item, b"data")) else { continue };
+        let value = file.text(data.start + 8, (data.end - data.start).checked_sub(8)?);
+        match name.as_str() {
+            "com.apple.quicktime.creationdate" => {
+                facts.captured = value.and_then(|t| moment(&t));
+            }
+            "com.apple.quicktime.model" => facts.camera = value,
+            _ => {}
+        }
+    }
+    Some(())
+}
+
+/// Finds where a HEIC file keeps its Exif block.
+fn exif_item(file: &mut File<'_>, meta: Range<u64>) -> Option<u64> {
+    let infos = child(file, meta.clone(), b"iinf")?;
+    let first = infos.start + if file.byte(infos.start)? == 0 { 6 } else { 8 };
+    let mut at = first;
+    let mut wanted = None;
+    while wanted.is_none() && at + 8 <= infos.end {
+        let length = u64::from(file.u32(at)?);
+        let version = file.byte(at + 8)?;
+        let (id, kind) = match version {
+            2 => (u32::from(file.u16(at + 12)?), at + 16),
+            3 => (file.u32(at + 12)?, at + 18),
+            _ => (0, at),
+        };
+        if &file.array(kind)? == b"Exif" {
+            wanted = Some(id);
+        }
+        at += length.max(8);
+    }
+    let wanted = wanted?;
+    let places = child(file, meta, b"iloc")?;
+    let version = file.byte(places.start)?;
+    let [sizes, base_size] = file.array(places.start + 4)?;
+    let widths = [sizes >> 4, sizes & 15, base_size >> 4, base_size & 15];
+    let [offset_size, length_size, base_size, index_size] = widths;
+    let mut at = places.start + 6;
+    let wide = version >= 2;
+    let items = sized(file, &mut at, if wide { 4 } else { 2 })?;
+    for _ in 0..items.min(4096) {
+        let id = sized(file, &mut at, if wide { 4 } else { 2 })?;
+        let method = if version >= 1 { sized(file, &mut at, 2)? & 15 } else { 0 };
+        at += 2;
+        let base = sized(file, &mut at, base_size)?;
+        for extent in 0..sized(file, &mut at, 2)? {
+            if version >= 1 {
+                sized(file, &mut at, index_size)?;
+            }
+            let offset = sized(file, &mut at, offset_size)?;
+            sized(file, &mut at, length_size)?;
+            if id == u64::from(wanted) && extent == 0 {
+                return (method == 0).then(|| base.checked_add(offset))?;
+            }
+        }
+    }
+    None
+}
+
+fn sized(file: &mut File<'_>, at: &mut u64, width: u8) -> Option<u64> {
+    let mut value = 0;
+    for _ in 0..width {
+        value = value << 8 | u64::from(file.byte(*at)?);
+        *at += 1;
+    }
+    Some(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use alloc::string::ToString;
+
+    const JPEG: &[u8] = include_bytes!("fixtures/camera.jpg");
+    const RAF: &[u8] = include_bytes!("fixtures/camera.raf");
+    const HEIC: &[u8] = include_bytes!("fixtures/phone.heic");
+    const MOV: &[u8] = include_bytes!("fixtures/phone.mov");
+    // Written by other software from synthetic pictures. See fixtures/README.md.
+    const ALL: [&[u8]; 6] = [
+        JPEG,
+        RAF,
+        HEIC,
+        MOV,
+        include_bytes!("fixtures/camera.tif"),
+        include_bytes!("fixtures/camera.mp4"),
+    ];
+
+    fn facts(bytes: &[u8]) -> MediaFacts {
+        read_facts(bytes.len() as u64, |offset, buffer| {
+            let rest = &bytes[bytes.len().min(offset as usize)..];
+            // Short reads are normal.
+            let count = rest.len().min(buffer.len()).min(1000);
+            buffer[..count].copy_from_slice(&rest[..count]);
+            Ok::<_, ()>(count)
+        })
+        .unwrap()
+    }
+
+    fn captured(bytes: &[u8]) -> Option<String> {
+        facts(bytes).captured.map(|t| t.to_string())
+    }
+
+    #[test]
+    fn a_camera_jpeg_states_everything() {
+        let expected = MediaFacts {
+            captured: "2026-12-20T09:30:00".parse().ok(),
+            camera: Some("FUJIFILM X-T5".into()),
+            lens: Some("XF16-55mmF2.8 R LM WR".into()),
+            dimensions: Some((64, 48)),
+            exposure: Some((1, 250)),
+            aperture: Some((80, 10)),
+            iso: Some(400),
+            focal_length: Some((230, 10)),
+            embedded_image: None,
+        };
+        assert_eq!(facts(JPEG), expected);
+        assert_eq!(facts(HEIC), expected);
+    }
+
+    #[test]
+    fn a_raf_speaks_through_its_embedded_jpeg() {
+        let raf = facts(RAF);
+        assert_eq!(raf.camera.as_deref(), Some("FUJIFILM X-T5"));
+        assert_eq!(raf.dimensions, None, "the rendering is not the photograph");
+        let range = raf.embedded_image.unwrap();
+        assert_eq!(&RAF[range.start as usize..range.end as usize], JPEG);
+    }
+
+    #[test]
+    fn only_a_local_capture_time_is_a_capture_time() {
+        assert_eq!(captured(MOV).as_deref(), Some("2026-12-20T09:30:00"));
+        assert_eq!(facts(MOV).camera.as_deref(), Some("iPhone 17 Pro"));
+        // This one has a UTC header time only.
+        assert_eq!(captured(ALL[5]), None);
+        // A JPEG that was digitised and modified, but not captured.
+        let mut edited = JPEG.to_vec();
+        let tag = edited.windows(4).position(|w| w == [0x90, 0x03, 0, 2]).unwrap();
+        edited[tag + 1] = 0xF0;
+        assert_eq!(captured(&edited), None);
+        assert_eq!(captured(b"folium/v1/DSCF0001.RAF"), None);
+    }
+
+    #[test]
+    fn damage_never_panics_or_runs_away() {
+        for file in ALL {
+            for cut in (0..file.len()).step_by(7) {
+                facts(&file[..cut]);
+            }
+            for at in (0..file.len().min(2000)).step_by(3) {
+                for value in [0x00, 0xFF] {
+                    let mut bytes = file.to_vec();
+                    bytes[at] = value;
+                    let mut reads = 0;
+                    let _ = read_facts(u64::MAX, |offset, buffer: &mut [u8]| {
+                        reads += usize::from(offset % BLOCK == 0);
+                        // An endless file, so that only the budget can stop it.
+                        let rest = &bytes[offset as usize % bytes.len()..];
+                        let count = rest.len().min(buffer.len());
+                        buffer[..count].copy_from_slice(&rest[..count]);
+                        Ok::<_, ()>(count)
+                    });
+                    assert!(reads <= 512);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_read_error_is_passed_on() {
+        let failed = read_facts(100, |_, _: &mut [u8]| Err("card gone"));
+        assert_eq!(failed, Err("card gone"));
+    }
+}

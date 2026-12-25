@@ -2,7 +2,7 @@
 
 use crate::{Result, SqliteCatalog, failed};
 use folium_domain::{CaptureTime, MediaKind, VolumeId};
-use rusqlite::{OptionalExtension, Row, ToSql, params};
+use rusqlite::{Row, ToSql};
 
 /// Narrows what is shown. The default shows everything.
 #[derive(Clone, Debug, Default)]
@@ -48,6 +48,8 @@ pub struct GridEntry {
     pub name: String,
     /// Whether it contains a RAW file.
     pub has_raw: bool,
+    /// Whether it contains a rendered still.
+    pub has_image: bool,
     /// Whether it needs a video badge.
     pub has_video: bool,
 }
@@ -99,8 +101,27 @@ pub struct Occurrence {
     pub at: Option<i64>,
 }
 
+/// How a picture was taken.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shot {
+    /// Maker and model.
+    pub camera: Option<String>,
+    /// Lens model.
+    pub lens: Option<String>,
+    /// Width and height as stored.
+    pub dimensions: Option<(u32, u32)>,
+    /// Seconds.
+    pub exposure: Option<f64>,
+    /// F-number.
+    pub aperture: Option<f64>,
+    /// Sensitivity.
+    pub iso: Option<u32>,
+    /// Millimetres.
+    pub focal_length: Option<f64>,
+}
+
 /// One file of a capture, for the inspector.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct FileEvidence {
     /// Name on its first source.
     pub name: String,
@@ -108,19 +129,10 @@ pub struct FileEvidence {
     pub size: u64,
     /// SHA-256 of its bytes.
     pub sha256: String,
+    /// What the camera recorded, as far as the file states it.
+    pub shot: Shot,
     /// Every known occurrence.
     pub copies: Vec<Occurrence>,
-}
-
-/// Two captures that look like one shutter release.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Suggestion {
-    /// Identifies the suggestion.
-    pub id: i64,
-    /// The capture that would stay in the grid.
-    pub lead: i64,
-    /// The capture that would join it.
-    pub other: i64,
 }
 
 pub(crate) fn kind_bit(kind: MediaKind) -> i64 {
@@ -247,6 +259,31 @@ impl SqliteCatalog {
         after: Option<&Cursor>,
         limit: u32,
     ) -> Result<Vec<GridEntry>> {
+        self.page_after(filter, after, 0, limit)
+    }
+
+    /// Entries from the `skip`-th one of a day on, continuing into earlier days.
+    /// With the counts of `timeline`, any position in a list of any length can be
+    /// reached directly. The empty day holds the undated captures.
+    pub fn page_from_day(
+        &self,
+        filter: &Filter,
+        day: &str,
+        skip: u32,
+        limit: u32,
+    ) -> Result<Vec<GridEntry>> {
+        // Sorts after every time on that day, and before the next day.
+        let end = if day.is_empty() { "\u{1}".into() } else { format!("{day}~") };
+        self.page_after(filter, Some(&Cursor::before(end)), skip, limit)
+    }
+
+    fn page_after(
+        &self,
+        filter: &Filter,
+        after: Option<&Cursor>,
+        skip: u32,
+        limit: u32,
+    ) -> Result<Vec<GridEntry>> {
         let mut conditions = Conditions::new(self, filter)?;
         if let Some(after) = after {
             conditions.and(
@@ -257,10 +294,11 @@ impl SqliteCatalog {
             conditions.bind(":id", after.id);
         }
         conditions.bind(":limit", limit);
+        conditions.bind(":skip", skip);
         let sql = format!(
             "SELECT c.id, c.captured, c.kinds,
                  (SELECT name FROM assets WHERE capture_id = c.id ORDER BY id LIMIT 1)
-             FROM captures c WHERE {} ORDER BY c.captured DESC, c.id DESC LIMIT :limit",
+             FROM captures c WHERE {} ORDER BY c.captured DESC, c.id DESC LIMIT :limit OFFSET :skip",
             conditions.sql
         );
         conditions.fetch(self, &sql, |row| {
@@ -270,6 +308,7 @@ impl SqliteCatalog {
                 capture,
                 captured: captured.parse().ok(),
                 name: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                has_image: kinds & kind_bit(MediaKind::Image) != 0,
                 has_raw: kinds & kind_bit(MediaKind::Raw) != 0,
                 has_video: kinds & kind_bit(MediaKind::Video) != 0,
                 cursor: Cursor { captured, id: capture },
@@ -324,10 +363,19 @@ impl SqliteCatalog {
             .map_err(failed)
     }
 
+    /// The name a capture is shown under.
+    pub fn name(&self, capture: i64) -> Result<String> {
+        self.db
+            .prepare_cached("SELECT name FROM assets WHERE capture_id = ?1 ORDER BY id LIMIT 1")
+            .and_then(|mut s| s.query_row([capture], |r| r.get(0)))
+            .map_err(failed)
+    }
+
     /// Every file of a capture with every place it is known to be.
     pub fn evidence(&self, capture: i64) -> Result<Vec<FileEvidence>> {
         let files = self.all(
-            "SELECT a.id, a.name, a.size, a.sha256 FROM assets a
+            "SELECT a.id, a.name, a.size, a.sha256, a.camera, a.lens, a.width, a.height,
+                 a.exposure, a.aperture, a.iso, a.focal_length FROM assets a
              JOIN captures m ON m.id = a.capture_id
              WHERE m.id = ?1 OR m.lead_id = ?1 ORDER BY a.id",
             [capture],
@@ -336,6 +384,15 @@ impl SqliteCatalog {
                     name: r.get(1)?,
                     size: r.get(2)?,
                     sha256: r.get(3)?,
+                    shot: Shot {
+                        camera: r.get(4)?,
+                        lens: r.get(5)?,
+                        dimensions: r.get::<_, Option<u32>>(6)?.zip(r.get(7)?),
+                        exposure: r.get(8)?,
+                        aperture: r.get(9)?,
+                        iso: r.get(10)?,
+                        focal_length: r.get(11)?,
+                    },
                     copies: Vec::new(),
                 };
                 Ok((r.get::<_, i64>(0)?, file))
@@ -364,53 +421,5 @@ impl SqliteCatalog {
                 Ok(file)
             })
             .collect()
-    }
-
-    /// Pairings waiting for the photographer.
-    pub fn suggestions(&self, limit: u32) -> Result<Vec<Suggestion>> {
-        self.all(
-            "SELECT id, lead_id, other_id FROM pairings
-             WHERE decision = 'suggested' ORDER BY id LIMIT ?1",
-            [limit],
-            |r| Ok(Suggestion { id: r.get(0)?, lead: r.get(1)?, other: r.get(2)? }),
-        )
-    }
-
-    /// Answers a pairing: one capture, or two. Either answer can be changed, and
-    /// neither touches a file, a copy or what is verified.
-    pub fn answer_pairing(&mut self, pairing: i64, together: bool) -> Result<()> {
-        let tx = self.db.transaction().map_err(failed)?;
-        let found = tx
-            .query_row("SELECT lead_id, other_id FROM pairings WHERE id = ?1", [pairing], |r| {
-                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
-            })
-            .optional()
-            .map_err(failed)?;
-        let Some((lead, other)) = found else {
-            return Err(folium_engine::ports::CatalogError("no such pairing".into()));
-        };
-        tx.execute(
-            "UPDATE pairings SET decision = ?2, changed_at = unixepoch() WHERE id = ?1",
-            params![pairing, if together { "together" } else { "separate" }],
-        )
-        .and_then(|_| {
-            tx.execute(
-                "UPDATE captures SET lead_id = ?2 WHERE id = ?1",
-                params![other, together.then_some(lead)],
-            )
-        })
-        .and_then(|_| {
-            // Each capture shows the kinds of the files it now holds.
-            tx.execute(
-                "UPDATE captures AS c SET kinds =
-                     coalesce((SELECT max(a.kind & 1) + max(a.kind & 2) + max(a.kind & 4)
-                          + max(a.kind & 8) FROM assets a JOIN captures m ON m.id = a.capture_id
-                          WHERE m.id = c.id OR m.lead_id = c.id), 0)
-                 WHERE c.id IN (?1, ?2)",
-                params![lead, other],
-            )
-        })
-        .map_err(failed)?;
-        tx.commit().map_err(failed)
     }
 }

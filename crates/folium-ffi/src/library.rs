@@ -1,0 +1,465 @@
+//! Browsing. None of this needs a drive except `scan_archive` and making
+//! thumbnails.
+
+use crate::{ARCHIVE, Folium, FoliumError, count, refused};
+use folium_catalog::{Bucket, FileEvidence, GridEntry, SqliteCatalog, Unit};
+use folium_domain::{MediaKind, VolumeId};
+use folium_engine::inventory::{DriveReader, Finding, Known, OpenScan, ScanEnd, ScanStore, scan};
+use folium_engine::ports::{ArchiveError, CatalogError};
+use folium_testkit::library::sample_library;
+use std::sync::PoisonError;
+
+/// What to show. The default shows everything.
+#[derive(Clone, Debug, Default, uniffi::Record)]
+pub struct LibraryFilter {
+    /// Part of a file name. Empty shows every name.
+    #[uniffi(default = "")]
+    pub name: String,
+    /// Photos with a file of this kind.
+    #[uniffi(default = None)]
+    pub kind: Option<FileKind>,
+    /// Photos with a file that has no verified copy on the archive.
+    #[uniffi(default = false)]
+    pub not_archived: bool,
+}
+
+/// What a file is, judged by its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum FileKind {
+    /// A camera original.
+    Raw,
+    /// A rendered still.
+    Image,
+    /// A video.
+    Video,
+    /// Anything else.
+    Other,
+}
+
+impl From<MediaKind> for FileKind {
+    fn from(kind: MediaKind) -> Self {
+        match kind {
+            MediaKind::Raw => Self::Raw,
+            MediaKind::Image => Self::Image,
+            MediaKind::Video => Self::Video,
+            MediaKind::Sidecar | MediaKind::Unrecognised => Self::Other,
+        }
+    }
+}
+
+impl From<LibraryFilter> for folium_catalog::Filter {
+    fn from(filter: LibraryFilter) -> Self {
+        Self {
+            name: Some(filter.name.trim().to_owned()).filter(|name| !name.is_empty()),
+            kind: filter.kind.map(|kind| match kind {
+                FileKind::Raw => MediaKind::Raw,
+                FileKind::Image => MediaKind::Image,
+                FileKind::Video => MediaKind::Video,
+                FileKind::Other => MediaKind::Sidecar,
+            }),
+            unarchived_on: filter.not_archived.then(|| VolumeId::new(ARCHIVE)),
+            ..Self::default()
+        }
+    }
+}
+
+/// A day with photos. The counts say where every position in the grid is.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct LibraryDay {
+    /// `YYYY-MM-DD`, or empty for photos without a known date. They come last.
+    pub day: String,
+    /// Photos and videos on it.
+    pub captures: u32,
+    /// How many contain a video.
+    pub videos: u32,
+}
+
+/// One tile of the grid.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct LibraryItem {
+    /// Identifies the photo.
+    pub capture: i64,
+    /// File name without its folder.
+    pub name: String,
+    /// `YYYY-MM-DDTHH:MM:SS`, if known.
+    pub captured: Option<String>,
+    /// Whether it contains a RAW file.
+    pub has_raw: bool,
+    /// Whether it contains a rendered still.
+    pub has_image: bool,
+    /// Whether it contains a video.
+    pub has_video: bool,
+}
+
+/// Somewhere a file is known to be, or to have been.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct FilePlace {
+    /// The card or drive.
+    pub storage: String,
+    /// Path there.
+    pub path: String,
+    /// What is known about the copy there.
+    pub state: PlaceState,
+    /// Seconds since 1970 when that was last established.
+    pub at: Option<i64>,
+}
+
+/// What is known about one copy.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum PlaceState {
+    /// Seen on a card or another source.
+    Seen,
+    /// Its content was read back from the archive.
+    Verified,
+    /// Being written or waiting to be read back.
+    InProgress,
+    /// Stopped early or read back wrong. The file is kept.
+    Unusable,
+    /// It was not there at the last complete scan.
+    Missing,
+}
+
+/// One file of a photo.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LibraryFile {
+    /// File name without its folder.
+    pub name: String,
+    /// What it is.
+    pub kind: FileKind,
+    /// Size in bytes.
+    pub size: u64,
+    /// Whether the archive holds a copy whose content was read back.
+    pub archived: bool,
+    /// Every known place.
+    pub places: Vec<FilePlace>,
+    /// Maker and model.
+    pub camera: Option<String>,
+    /// Lens.
+    pub lens: Option<String>,
+    /// Width in pixels.
+    pub width: Option<u32>,
+    /// Height in pixels.
+    pub height: Option<u32>,
+    /// Exposure time in seconds.
+    pub exposure: Option<f64>,
+    /// F-number.
+    pub aperture: Option<f64>,
+    /// Sensitivity.
+    pub iso: Option<u32>,
+    /// Focal length in millimetres.
+    pub focal_length: Option<f64>,
+}
+
+/// A photo that may be the other half of this one.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PossiblePair {
+    /// Identifies the pairing.
+    pub pairing: i64,
+    /// Name of the other file.
+    pub other_name: String,
+    /// The answer so far, if there is one.
+    pub together: Option<bool>,
+}
+
+/// Everything the inspector shows.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LibraryDetails {
+    /// Its files, in the order they became known.
+    pub files: Vec<LibraryFile>,
+    /// RAW and image files that look like the same shutter release.
+    pub pairs: Vec<PossiblePair>,
+}
+
+/// The state of the archive, as far as Folium knows.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ArchiveReport {
+    /// Files in the catalog.
+    pub files: u64,
+    /// Files with a verified copy on the archive.
+    pub verified: u64,
+    /// Whether the archive drive is connected now.
+    pub connected: bool,
+    /// The latest scan, if there was one.
+    pub scan: Option<ScanAccount>,
+}
+
+/// What a scan of the archive covered.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ScanAccount {
+    /// Seconds since 1970 when it finished. Absent if it did not.
+    pub finished: Option<i64>,
+    /// Media files it examined.
+    pub media: u64,
+    /// Files of other types, left unread.
+    pub other: u64,
+    /// What it could not examine.
+    pub unreadable: Vec<String>,
+    /// Known copies that were not where they should be.
+    pub missing: u64,
+}
+
+/// How a scan ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ScanOutcome {
+    /// It reached the end.
+    Finished,
+    /// The drive looked empty although it should not be.
+    LooksEmpty,
+    /// The archive is not connected, or left.
+    NoArchive,
+    /// A different drive is connected.
+    WrongDrive,
+    /// The drive reported an error.
+    Failed,
+}
+
+/// A picture to make smaller.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ThumbnailRequest {
+    /// The file it stands for.
+    pub asset: i64,
+    /// An encoded image.
+    pub image: Vec<u8>,
+}
+
+fn file_name(path: &str) -> String {
+    path.rsplit('/').next().unwrap_or(path).to_owned()
+}
+
+fn item(entry: GridEntry) -> LibraryItem {
+    LibraryItem {
+        capture: entry.capture,
+        name: file_name(&entry.name),
+        captured: entry.captured.map(|t| t.to_string()),
+        has_raw: entry.has_raw,
+        has_image: entry.has_image,
+        has_video: entry.has_video,
+    }
+}
+
+fn file(evidence: FileEvidence) -> LibraryFile {
+    let places: Vec<_> = evidence
+        .copies
+        .into_iter()
+        .map(|copy| FilePlace {
+            storage: copy.storage,
+            path: copy.path,
+            state: match copy.state.as_str() {
+                "seen" => PlaceState::Seen,
+                "verified" | "found-identical" => PlaceState::Verified,
+                "missing" | "replaced" => PlaceState::Missing,
+                "planned" | "copying" | "written" => PlaceState::InProgress,
+                _ => PlaceState::Unusable,
+            },
+            at: copy.at,
+        })
+        .collect();
+    let archived = places.iter().any(|p| p.storage == ARCHIVE && p.state == PlaceState::Verified);
+    LibraryFile {
+        kind: MediaKind::of(&evidence.name).into(),
+        name: file_name(&evidence.name),
+        size: evidence.size,
+        archived,
+        places,
+        camera: evidence.shot.camera,
+        lens: evidence.shot.lens,
+        width: evidence.shot.dimensions.map(|d| d.0),
+        height: evidence.shot.dimensions.map(|d| d.1),
+        exposure: evidence.shot.exposure,
+        aperture: evidence.shot.aperture,
+        iso: evidence.shot.iso,
+        focal_length: evidence.shot.focal_length,
+    }
+}
+
+/// Lets a scan share the catalog. Each call holds it briefly, so browsing goes
+/// on while a large drive is read.
+struct SharedCatalog<'a>(&'a Folium);
+
+impl SharedCatalog<'_> {
+    fn with<T>(&self, work: impl FnOnce(&mut SqliteCatalog) -> T) -> T {
+        self.0.give_way();
+        work(self.0.engine.lock().unwrap_or_else(PoisonError::into_inner).catalog_mut())
+    }
+}
+
+impl ScanStore for SharedCatalog<'_> {
+    fn open_scan(&mut self, volume: &VolumeId) -> Result<OpenScan, CatalogError> {
+        self.with(|catalog| catalog.open_scan(volume))
+    }
+
+    fn known(&self, volume: &VolumeId, path: &str) -> Result<Known, CatalogError> {
+        self.with(|catalog| catalog.known(volume, path))
+    }
+
+    fn record(&mut self, scan: i64, path: &str, finding: &Finding) -> Result<(), CatalogError> {
+        self.with(|catalog| catalog.record(scan, path, finding))
+    }
+
+    fn complete_scan(&mut self, scan: i64) -> Result<ScanEnd, CatalogError> {
+        self.with(|catalog| catalog.complete_scan(scan))
+    }
+}
+
+#[uniffi::export]
+impl Folium {
+    /// Changes whenever the catalog does.
+    pub fn library_revision(&self) -> u64 {
+        self.engine().catalog_mut().revision()
+    }
+
+    /// Every day that matches, newest first.
+    pub fn library_days(&self, filter: LibraryFilter) -> Result<Vec<LibraryDay>, FoliumError> {
+        let days = self.engine().catalog_mut().timeline(&filter.into(), Unit::Day);
+        let day = |b: Bucket| LibraryDay {
+            day: b.period,
+            captures: count(b.captures as usize),
+            videos: count(b.videos as usize),
+        };
+        Ok(days.map_err(refused)?.into_iter().map(day).collect())
+    }
+
+    /// Photos from the `skip`-th of a day on, continuing into earlier days.
+    pub fn library_page(
+        &self,
+        filter: LibraryFilter,
+        day: String,
+        skip: u32,
+        limit: u32,
+    ) -> Result<Vec<LibraryItem>, FoliumError> {
+        let mut engine = self.engine();
+        let page = engine.catalog_mut().page_from_day(&filter.into(), &day, skip, limit);
+        Ok(page.map_err(refused)?.into_iter().map(item).collect())
+    }
+
+    /// The files of a photo, where they are, and what they might belong to.
+    pub fn library_details(&self, capture: i64) -> Result<LibraryDetails, FoliumError> {
+        let mut engine = self.engine();
+        let catalog = engine.catalog_mut();
+        let files = catalog.evidence(capture).map_err(refused)?;
+        let mut pairs = Vec::new();
+        for (pair, together) in catalog.pairings_of(capture).map_err(refused)? {
+            let other = if pair.lead == capture { pair.other } else { pair.lead };
+            let name = catalog.name(other).map_err(refused)?;
+            pairs.push(PossiblePair { pairing: pair.id, other_name: file_name(&name), together });
+        }
+        Ok(LibraryDetails { files: files.into_iter().map(file).collect(), pairs })
+    }
+
+    /// Says whether two files are one photo. The answer can be changed.
+    pub fn answer_pair(&self, pairing: i64, together: bool) -> Result<(), FoliumError> {
+        self.engine().catalog_mut().answer_pairing(pairing, together).map_err(refused)
+    }
+
+    /// How many suggested pairs wait for an answer.
+    pub fn waiting_pairs(&self) -> Result<u32, FoliumError> {
+        Ok(self.engine().catalog_mut().waiting_suggestions().map_err(refused)?.0)
+    }
+
+    /// Confirms the suggested pairs, if there are still exactly `expected`.
+    /// Otherwise more have arrived, and nothing changes.
+    pub fn confirm_pairs(&self, expected: u32) -> Result<(), FoliumError> {
+        let mut engine = self.engine();
+        let catalog = engine.catalog_mut();
+        let (waiting, last) = catalog.waiting_suggestions().map_err(refused)?;
+        if waiting != expected {
+            return Err(refused("The suggestions have changed. Please look again."));
+        }
+        catalog.confirm_suggestions(last).map(drop).map_err(refused)
+    }
+
+    /// What is known about the archive.
+    pub fn archive_report(&self) -> Result<ArchiveReport, FoliumError> {
+        let volume = VolumeId::new(ARCHIVE);
+        let connected = self.mac.is_mounted(ARCHIVE);
+        let mut engine = self.engine();
+        let catalog = engine.catalog_mut();
+        let coverage = catalog.coverage(&volume).map_err(refused)?;
+        let scan = catalog.last_scan(&volume).map_err(refused)?.map(|report| ScanAccount {
+            finished: report.ended,
+            media: report.media,
+            other: report.other,
+            unreadable: report
+                .unreadable
+                .into_iter()
+                .map(|(path, why)| format!("{path}: {why}"))
+                .collect(),
+            missing: report.missing,
+        });
+        Ok(ArchiveReport { files: coverage.files, verified: coverage.verified, connected, scan })
+    }
+
+    /// Reads what the archive drive holds, without changing it. Call it away
+    /// from the main thread. A scan that was interrupted continues.
+    pub fn scan_archive(&self) -> Result<ScanOutcome, FoliumError> {
+        let volume = VolumeId::new(ARCHIVE);
+        let end = scan(&mut self.mac.clone(), &mut SharedCatalog(self), &volume, false, || false);
+        Ok(match end.map_err(refused)? {
+            ScanEnd::Complete | ScanEnd::Stopped => ScanOutcome::Finished,
+            ScanEnd::LooksEmpty => ScanOutcome::LooksEmpty,
+            ScanEnd::Drive(ArchiveError::Unavailable) => ScanOutcome::NoArchive,
+            ScanEnd::Drive(ArchiveError::WrongVolume) => ScanOutcome::WrongDrive,
+            ScanEnd::Drive(_) => ScanOutcome::Failed,
+        })
+    }
+
+    /// The stored picture for a photo, as a JPEG.
+    pub fn thumbnail(&self, capture: i64) -> Result<Option<Vec<u8>>, FoliumError> {
+        self.engine().catalog_mut().thumbnail(capture).map_err(refused)
+    }
+
+    /// The next picture to make smaller, starting with the photos on screen.
+    /// `None` means that there is nothing to do until a drive or file arrives.
+    pub fn next_thumbnail(
+        &self,
+        visible: Vec<i64>,
+    ) -> Result<Option<ThumbnailRequest>, FoliumError> {
+        let volume = VolumeId::new(ARCHIVE);
+        if !self.mac.is_mounted(ARCHIVE) {
+            return Ok(None);
+        }
+        loop {
+            let job = self.engine().catalog_mut().next_thumbnail(&volume, &visible);
+            let Some(job) = job.map_err(refused)? else { return Ok(None) };
+            // The drive is read without holding the catalog.
+            let length = usize::try_from(job.part.end - job.part.start).unwrap_or(usize::MAX);
+            let mut image = vec![0; length.min(MAX_IMAGE)];
+            let mut filled = 0;
+            let mut drive = self.mac.clone();
+            let read = loop {
+                let at = job.part.start + filled as u64;
+                match drive.read_at(&volume, &job.path, at, &mut image[filled..]) {
+                    Ok(0) => break Ok(filled == length),
+                    Ok(more) => filled += more,
+                    Err(error) => break Err(error),
+                }
+            };
+            match read {
+                Ok(true) => return Ok(Some(ThumbnailRequest { asset: job.asset, image })),
+                Err(ArchiveError::Unavailable | ArchiveError::WrongVolume) => return Ok(None),
+                // Too large, changed or unreadable. The tile keeps its placeholder.
+                _ => self.store_thumbnail(job.asset, None)?,
+            }
+        }
+    }
+
+    /// Keeps a picture made by the app, or notes that none can be made.
+    pub fn store_thumbnail(&self, asset: i64, jpeg: Option<Vec<u8>>) -> Result<(), FoliumError> {
+        self.engine().catalog_mut().store_thumbnail(asset, jpeg.as_deref()).map_err(refused)
+    }
+
+    /// Synthetic: puts a small photo library on the archive drive.
+    pub fn simulate_sample_library(&self) {
+        for (path, bytes) in sample_library() {
+            self.mac.place_on_archive(ARCHIVE, &path, bytes);
+        }
+    }
+
+    /// Synthetic: hides a file on the archive, as if someone had moved it.
+    pub fn simulate_file_vanished(&self, path: String) {
+        self.mac.hide_on_archive(ARCHIVE, &path);
+    }
+}
+
+/// Larger images are left without a thumbnail for now.
+const MAX_IMAGE: usize = 256 << 20;
