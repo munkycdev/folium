@@ -46,6 +46,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     })?;
     measure("archive coverage", || catalog.coverage(&field).map(|c| c.verified))?;
     measure("files with one location", || catalog.single_locations())?;
+    let started = Instant::now();
+    let point = catalog.save_recovery_point(dir.path())?;
+    report("save and check a recovery point", &[started.elapsed()]);
+    let started = Instant::now();
+    SqliteCatalog::restore(&point.path, &dir.path().join("restored.db"))?;
+    report("restore and open it", &[started.elapsed()]);
     Ok(())
 }
 

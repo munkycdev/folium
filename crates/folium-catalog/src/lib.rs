@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod browse;
+mod recovery;
 #[cfg(feature = "synthetic")]
 mod synthetic;
 mod text;
@@ -9,6 +10,7 @@ mod text;
 pub use browse::{
     Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Suggestion, Unit,
 };
+pub use recovery::RecoveryPoint;
 
 use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MediaKind, VolumeId};
 use folium_engine::ports::*;
@@ -46,17 +48,18 @@ fn failed(error: impl ToString) -> CatalogError {
 type Result<T> = std::result::Result<T, CatalogError>;
 
 impl SqliteCatalog {
-    /// Opens or creates a catalog file and brings its schema up to date.
+    /// Opens or creates a catalog file and brings its schema up to date. Before
+    /// changing an older schema it saves a recovery point in the same folder.
     pub fn open(path: &Path) -> Result<Self> {
-        Self::prepare(Connection::open(path).map_err(failed)?)
+        Self::prepare(Connection::open(path).map_err(failed)?, path.parent())
     }
 
     /// A catalog that disappears with the process.
     pub fn in_memory() -> Result<Self> {
-        Self::prepare(Connection::open_in_memory().map_err(failed)?)
+        Self::prepare(Connection::open_in_memory().map_err(failed)?, None)
     }
 
-    fn prepare(mut db: Connection) -> Result<Self> {
+    fn prepare(mut db: Connection, folder: Option<&Path>) -> Result<Self> {
         db.execute_batch(
             "PRAGMA locking_mode = EXCLUSIVE;
              PRAGMA journal_mode = WAL;
@@ -90,6 +93,11 @@ impl SqliteCatalog {
             return Err(CatalogError(format!(
                 "schema {version} is newer than this version of Folium understands"
             )));
+        }
+        if let Some(folder) = folder
+            && (1..MIGRATIONS.len()).contains(&version)
+        {
+            recovery::save(&db, folder)?;
         }
         for (index, migration) in MIGRATIONS.iter().enumerate().skip(version) {
             let tx = db.transaction().map_err(failed)?;

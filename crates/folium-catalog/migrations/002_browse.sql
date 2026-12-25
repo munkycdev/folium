@@ -1,7 +1,10 @@
+-- Tells this catalog's recovery points apart from another's.
+CREATE TABLE catalog_identity (id TEXT NOT NULL) STRICT;
+INSERT INTO catalog_identity (id) VALUES (lower(hex(randomblob(16))));
+
 -- A capture is one shutter release or recording (ADR 002). Every asset starts in
 -- a capture of its own. Pairing points one capture at another and is undone by
 -- clearing that pointer, so nothing about either file is lost.
-
 CREATE TABLE captures (
     id        INTEGER PRIMARY KEY,
     -- Local camera time, or '' when unknown, which sorts after every date.
@@ -55,6 +58,7 @@ CREATE INDEX source_copies_by_asset ON source_copies (asset_id);
 CREATE INDEX source_copies_by_path ON source_copies (source_id, path);
 
 CREATE TRIGGER keep_captures BEFORE DELETE ON captures BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
+CREATE TRIGGER keep_identity BEFORE DELETE ON catalog_identity BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
 CREATE TRIGGER keep_pairings BEFORE DELETE ON pairings BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
 
 CREATE TRIGGER note_new_copy AFTER INSERT ON archive_copies

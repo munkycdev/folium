@@ -92,7 +92,7 @@ fn history_cannot_be_deleted() {
             |r| r.get::<_, String>(0),
         )
         .unwrap();
-    assert_eq!(tables.len(), 8);
+    assert_eq!(tables.len(), 9);
     for table in tables {
         // Spelled in two parts because the guard rejects destructive SQL in source.
         let statement = format!("{} FROM {table}", "DELETE");
@@ -281,5 +281,101 @@ mod browse {
         let old = Filter { name: Some("old.mov".into()), ..Filter::default() };
         assert_eq!(names(&catalog, &old), ["2026/OLD.MOV"]);
         assert_eq!(catalog.coverage(&volume()).unwrap().verified, 1);
+
+        let before: Vec<_> = points(dir.path());
+        assert_eq!(before.len(), 1, "saved before the schema changed");
+        let point = SqliteCatalog::check_recovery_point(&before[0]).unwrap();
+        assert_eq!((point.schema, point.files), (1, 2));
+        let again = SqliteCatalog::restore(&before[0], &dir.path().join("again.db")).unwrap();
+        assert_eq!(again.page(&Filter::default(), None, 10).unwrap(), page);
+        drop(catalog);
+        SqliteCatalog::open(&file).unwrap();
+        assert_eq!(points(dir.path()), before, "nothing to save when nothing changes");
+    }
+
+    fn points(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+        let mut found: Vec<_> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|e| e == "foliumcatalog"))
+            .collect();
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn a_restored_catalog_keeps_the_photographers_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut catalog = library();
+        let pair = catalog.suggestions(1).unwrap()[0];
+        catalog.answer_pairing(pair.id, true).unwrap();
+        let everything = names(&catalog, &Filter::default());
+        let first = catalog.save_recovery_point(dir.path()).unwrap();
+        catalog.answer_pairing(pair.id, false).unwrap();
+        let second = catalog.save_recovery_point(dir.path()).unwrap();
+        assert_ne!(first.path, second.path);
+        assert_eq!(first.catalog, second.catalog);
+
+        let to = dir.path().join("restored.db");
+        let restored = SqliteCatalog::restore(&first.path, &to).unwrap();
+        assert_eq!(names(&restored, &Filter::default()), everything);
+        assert_eq!(restored.evidence(pair.lead).unwrap(), catalog_at(&first.path, pair.lead));
+        // The catalog in use, both points and the restored file are all still there.
+        assert!(SqliteCatalog::restore(&second.path, &to).is_err(), "never over a file");
+        drop(restored);
+        assert_eq!(names(&SqliteCatalog::open(&to).unwrap(), &Filter::default()), everything);
+        for point in [first, second] {
+            assert_eq!(SqliteCatalog::check_recovery_point(&point.path).unwrap(), point);
+        }
+        // A restored catalog can be saved again.
+        let third = SqliteCatalog::open(&to).unwrap().save_recovery_point(dir.path()).unwrap();
+        SqliteCatalog::check_recovery_point(&third.path).unwrap();
+    }
+
+    fn catalog_at(point: &std::path::Path, capture: i64) -> Vec<FileEvidence> {
+        let copy = point.with_extension("copy.db");
+        SqliteCatalog::restore(point, &copy).unwrap().evidence(capture).unwrap()
+    }
+
+    /// Damage anywhere is either refused or harmless.
+    #[test]
+    #[expect(clippy::disallowed_methods, reason = "writes damaged copies in a temporary folder")]
+    fn a_damaged_recovery_point_is_never_restored() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = library();
+        let point = catalog.save_recovery_point(dir.path()).unwrap();
+        let everything = names(&catalog, &Filter::default());
+        let good = std::fs::read(&point.path).unwrap();
+        let bad = dir.path().join("bad.foliumcatalog");
+        let refused = |bytes: &[u8]| {
+            std::fs::write(&bad, bytes).unwrap();
+            SqliteCatalog::check_recovery_point(&bad).is_err()
+        };
+        for keep in (0..good.len()).step_by(4096) {
+            assert!(refused(&good[..keep]), "cut to {keep} bytes");
+        }
+        let (mut harmless, mut caught) = (0, 0);
+        for at in (0..good.len()).step_by(499) {
+            let mut bytes = good.clone();
+            bytes[at] ^= 0x20;
+            if refused(&bytes) {
+                caught += 1;
+                continue;
+            }
+            harmless += 1;
+            let to = dir.path().join(format!("{at}.db"));
+            let restored = SqliteCatalog::restore(&bad, &to).unwrap();
+            assert_eq!(names(&restored, &Filter::default()), everything, "byte {at}");
+        }
+        assert!(caught > 20 && harmless > 0, "{caught} refused, {harmless} in unused space");
+
+        let unsealed = dir.path().join("unsealed.foliumcatalog");
+        catalog.db.execute("VACUUM INTO ?1", [unsealed.to_str().unwrap()]).unwrap();
+        assert!(SqliteCatalog::check_recovery_point(&unsealed).is_err(), "interrupted save");
+        let newer = Connection::open(&point.path).unwrap();
+        newer.pragma_update(None, "user_version", 99).unwrap();
+        drop(newer);
+        let error = SqliteCatalog::check_recovery_point(&point.path).unwrap_err();
+        assert!(error.0.contains("newer version"), "{}", error.0);
     }
 }
