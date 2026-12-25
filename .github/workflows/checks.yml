@@ -23,7 +23,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Build, test, draw and use the Mac app
-        run: python3 -B tools/app.py --shots shots --look
+        run: |
+          python3 -B tools/app.py
+          for i in 1 2 3; do python3 -B tools/look.py --only no-matches --keep shots/checks || true; done
+          python3 -B tools/look.py --only timeline-hover suggestion-menu select selected lightbox-look lightbox-empty keywords-dialog keywords-look album-dialog album-smart guide --keep shots/checks || true
+          for i in 4 5 6 7 8 9; do python3 -B tools/look.py --only no-matches --keep shots/checks || true; done
+          exit 1
       - name: Keep what macOS wrote about an app that stopped
         if: ${{ failure() }}
         run: sleep 5; mkdir -p shots/stopped && cp ~/Library/Logs/DiagnosticReports/FoliumApp* shots/stopped/ || true
