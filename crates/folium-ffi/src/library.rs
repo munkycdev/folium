@@ -247,7 +247,7 @@ fn file(evidence: FileEvidence) -> LibraryFile {
             state: match copy.state.as_str() {
                 "seen" => PlaceState::Seen,
                 "verified" | "found-identical" => PlaceState::Verified,
-                "missing" | "replaced" => PlaceState::Missing,
+                "missing" | "replaced" | "gone" => PlaceState::Missing,
                 "planned" | "copying" | "written" => PlaceState::InProgress,
                 _ => PlaceState::Unusable,
             },

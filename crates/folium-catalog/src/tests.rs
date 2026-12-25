@@ -1,5 +1,6 @@
 use super::*;
 use folium_domain::MediaKind;
+use folium_engine::feeds::*;
 use folium_engine::inventory::{Finding, ScanStore};
 
 fn volume() -> VolumeId {
@@ -88,6 +89,24 @@ fn history_cannot_be_deleted() {
     catalog.plan_copy(item, &asset, &volume(), &path).unwrap();
     let scan = catalog.open_scan(&volume()).unwrap().id;
     catalog.record(scan, "2020", &Finding::Unreadable("closed".into())).unwrap();
+    let feed = FeedId("drive".into());
+    catalog.connect_feed(&feed, "Drive", Provider::OneDrive, FeedScope::Whole).unwrap();
+    let entry = FeedEntry {
+        remote: "1".into(),
+        path: ItemId::new("1.RAF"),
+        revision: Revision { size: 1, modified: 1 },
+        captured: None,
+        companion: None,
+        provenance: None,
+    };
+    let part = DeliveryPart { delivery: "export".into(), part: 1, of: 2 };
+    let page = FeedPage {
+        changes: vec![FeedChange::Present(entry)],
+        parts: vec![part],
+        cursor: "end".into(),
+        more: false,
+    };
+    catalog.record_page(&feed, &page).unwrap();
     let tables = catalog
         .all(
             "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'asset_names%'",
@@ -95,7 +114,7 @@ fn history_cannot_be_deleted() {
             |r| r.get::<_, String>(0),
         )
         .unwrap();
-    assert_eq!(tables.len(), 11);
+    assert_eq!(tables.len(), 14);
     for table in tables {
         // Spelled in two parts because the guard rejects destructive SQL in source.
         let statement = format!("{} FROM {table}", "DELETE");
@@ -262,8 +281,12 @@ mod browse {
         catalog.answer_pairing(one.id, true).unwrap();
         catalog.answer_pairing(two.id, false).unwrap();
         assert_eq!(shown(&catalog), [(one.lead, true), (two.lead, false)], "the first holds");
+        // Two confirmed pairs with a file in common are one shutter release.
         catalog.answer_pairing(two.id, true).unwrap();
-        assert_eq!(shown(&catalog), [(one.lead, false), (two.lead, true)], "it moved");
+        assert_eq!(shown(&catalog), [(one.lead, true)]);
+        assert_eq!(catalog.evidence(one.lead).unwrap().len(), 3);
+        catalog.answer_pairing(one.id, false).unwrap();
+        assert_eq!(shown(&catalog), [(one.lead, false), (two.lead, true)]);
     }
 
     #[test]

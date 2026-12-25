@@ -91,11 +91,11 @@ pub struct Coverage {
 /// One occurrence of a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Occurrence {
-    /// The card, or the archive volume's identity.
+    /// The source's label, or the archive volume's identity.
     pub storage: String,
     /// Path within it.
     pub path: String,
-    /// `seen` for a source, otherwise the state of the archive copy.
+    /// `seen` or `gone` for a source, otherwise the state of the archive copy.
     pub state: String,
     /// When it was last seen or verified, in seconds since 1970.
     pub at: Option<i64>,
@@ -355,7 +355,7 @@ impl SqliteCatalog {
             .prepare_cached(
                 "SELECT count(*) FROM assets a WHERE 1 =
                      (SELECT count(DISTINCT source_id || '/' || path) FROM source_copies s
-                      WHERE s.asset_id = a.id)
+                      WHERE s.asset_id = a.id AND s.available = 1)
                      + (SELECT count(*) FROM archive_copies k WHERE k.asset_id = a.id
                         AND k.state IN ('verified', 'found-identical'))",
             )
@@ -402,7 +402,8 @@ impl SqliteCatalog {
             .into_iter()
             .map(|(asset, mut file)| {
                 file.copies = self.all(
-                    "SELECT o.identity, s.path, 'seen', s.last_seen
+                    "SELECT o.label, s.path, CASE s.available WHEN 1 THEN 'seen' ELSE 'gone' END,
+                         s.last_seen
                      FROM source_copies s JOIN sources o ON o.id = s.source_id
                      WHERE s.asset_id = ?1
                      UNION ALL

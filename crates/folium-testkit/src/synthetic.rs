@@ -46,6 +46,8 @@ struct World {
     hidden: Vec<(String, Vec<u8>)>,
     mounted: Option<String>,
     corrupt_read_back: bool,
+    room: Option<u64>,
+    unplug_after: Option<usize>,
     events: Vec<Vec<String>>,
 }
 
@@ -99,6 +101,26 @@ impl SyntheticMac {
     /// Makes read-back return a digest that cannot be right.
     pub fn corrupt_read_back(&self, corrupt: bool) {
         self.world().corrupt_read_back = corrupt;
+    }
+
+    /// Limits the free space that drives report, or lifts the limit.
+    pub fn limit_room(&self, room: Option<u64>) {
+        self.world().room = room;
+    }
+
+    /// Unplugs the drive in place of the write after this many more.
+    pub fn unplug_after(&self, writes: usize) {
+        self.world().unplug_after = Some(writes);
+    }
+
+    /// The files of a drive with their content, for checking.
+    pub fn contents_of(&self, volume: &str) -> BTreeMap<String, Vec<u8>> {
+        self.world().volumes.get(volume).cloned().unwrap_or_default()
+    }
+
+    /// How often an event of this kind was recorded.
+    pub fn count_events(&self, kind: &str) -> usize {
+        self.world().events.iter().filter(|event| event[0] == kind).count()
     }
 
     /// Records an event, such as a verification reported by the catalog.
@@ -194,7 +216,9 @@ impl ArchiveVolume for SyntheticMac {
     }
 
     fn free_space(&mut self) -> Result<u64, ArchiveError> {
-        self.world().mounted.as_ref().map(|_| 1 << 40).ok_or(ArchiveError::Unavailable)
+        let world = self.world();
+        let room = world.room.unwrap_or(1 << 40);
+        world.mounted.as_ref().map(|_| room).ok_or(ArchiveError::Unavailable)
     }
 
     fn create_new(
@@ -239,6 +263,11 @@ impl ArchiveVolume for SyntheticMac {
 impl NewFile for SyntheticNewFile {
     fn append(&mut self, bytes: &[u8]) -> Result<(), ArchiveError> {
         let mut world = self.mac.world();
+        match world.unplug_after {
+            Some(0) => (world.unplug_after, world.mounted) = (None, None),
+            Some(writes) => world.unplug_after = Some(writes - 1),
+            None => {}
+        }
         if world.mounted.as_deref() != Some(&self.volume) {
             return Err(ArchiveError::Unavailable);
         }
@@ -285,7 +314,7 @@ impl DriveReader for SyntheticMac {
     }
 }
 
-fn copy_part(bytes: &[u8], offset: u64, buffer: &mut [u8]) -> usize {
+pub(crate) fn copy_part(bytes: &[u8], offset: u64, buffer: &mut [u8]) -> usize {
     let start = usize::try_from(offset).unwrap_or(usize::MAX).min(bytes.len());
     let count = buffer.len().min(bytes.len() - start);
     buffer[..count].copy_from_slice(&bytes[start..start + count]);

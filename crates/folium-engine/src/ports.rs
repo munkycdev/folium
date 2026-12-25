@@ -173,6 +173,8 @@ pub enum ItemState {
     NeedsAttention(Attention),
     /// Listed, but not a type Folium imports.
     Unrecognised,
+    /// The source has a newer revision of the file, which has its own entry.
+    Superseded,
 }
 
 /// An item to put into a batch.

@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod browse;
+mod feeds;
 mod pairing;
 mod recovery;
 mod scans;
@@ -11,6 +12,7 @@ mod text;
 mod thumbnails;
 
 pub use browse::{Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Unit};
+pub use feeds::{FeedReport, MissingParts, Provider};
 pub use pairing::Suggestion;
 pub use recovery::RecoveryPoint;
 pub use scans::ScanReport;
@@ -25,8 +27,11 @@ use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 use std::path::Path;
 use text::{copy_state, item_state, parse_item_state};
 
-const MIGRATIONS: &[&str] =
-    &[include_str!("../migrations/001_import.sql"), include_str!("../migrations/002_browse.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/001_import.sql"),
+    include_str!("../migrations/002_browse.sql"),
+    include_str!("../migrations/003_feeds.sql"),
+];
 
 type Notify = Box<dyn FnMut(&ItemId) + Send>;
 
@@ -272,6 +277,7 @@ fn item(row: &Row<'_>) -> rusqlite::Result<BatchItem> {
 impl Catalog for SqliteCatalog {
     fn create_batch(&mut self, card: &CardId, label: &str, scope: BatchScope) -> Result<i64> {
         let tx = self.db.transaction().map_err(failed)?;
+        feeds::refuse_as_card(&tx, card.as_str())?;
         let source: i64 = tx
             .query_row(
                 "INSERT INTO sources (identity, label) VALUES (?1, ?2)
@@ -399,7 +405,7 @@ impl Catalog for SqliteCatalog {
             "INSERT INTO source_copies (source_id, path, size, modified, captured, asset_id)
              SELECT b.source_id, i.path, ?2, ?3, ?4, ?5
              FROM batch_items i JOIN batches b ON b.id = i.batch_id WHERE i.id = ?1
-             ON CONFLICT DO UPDATE SET last_seen = unixepoch()",
+             ON CONFLICT DO UPDATE SET last_seen = unixepoch(), available = 1",
             params![item.id, revision.size, revision.modified, captured, id],
         )
         .map_err(failed)?;
@@ -408,6 +414,7 @@ impl Catalog for SqliteCatalog {
             params![item.id, id, captured],
         )
         .map_err(failed)?;
+        feeds::observed(&tx, item.id, id)?;
         pairing::relate_on_source(&tx, item.id, id, self.join_exact_pairs)?;
         tx.commit().map_err(failed)?;
         Ok(Asset { id, digest })
