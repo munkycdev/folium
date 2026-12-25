@@ -80,6 +80,9 @@ def ask(screen, steps):
     problems = [text for tag, text in tagged if tag == "FOLIUM-PROBLEM"]
     for report in reports:
         print("      # " + report["surroundings"].replace("\n", " "))
+    for tag, text in tagged:
+        if tag == "FOLIUM-NOTE":
+            print("      # key note " + text)
     if not reports:
         problems.append("the app did not report")
     if is_front and not all(report["front"] for report in reports):

@@ -111,7 +111,14 @@ private struct Field: View {
                 }
                 .part(part)
         }
-        .task { isTyping = true }
+        .task {
+            // SwiftUI can turn the first request down while the dialog is still being put up.
+            for attempt in 1...40 where !isTyping {
+                isTyping = true
+                try? await Task.sleep(for: .milliseconds(50))
+                if CommandLine.arguments.contains("--accept") { print("FOLIUM-NOTE typing \(isTyping) after attempt \(attempt)") }
+            }
+        }
     }
 }
 
