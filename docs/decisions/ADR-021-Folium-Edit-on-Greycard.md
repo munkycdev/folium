@@ -1,6 +1,6 @@
 # ADR 021 · Edit builds on Greycard
 
-**26 December 2026** · Dave prefers Greycard over an engine of our own. The rest is a proposal. **The licence waits for Dave, and until then no Greycard code and no dependency on it enters this repository.** Builds on ADR 001, 003 and 004.
+**26 December 2026** · Dave prefers Greycard over an engine of our own, and chose GPL-3.0 for Folium so that it can be used. How it is used is a proposal until its first step is measured. Builds on ADR 001, 003 and 004.
 
 Dave's request: use parts of [Greycard](https://github.com/jessolmstead/greycard), an open source RAW editor, rather than reinvent them, in such a way that new features and repairs of its author can be taken over.
 
@@ -35,9 +35,9 @@ Release 0.15.0 and the code of 26 December, with synthetic RAW files only.
 
 No release is taken on trust: 0.15.0 broke the files of one camera.
 
-## The licence, for Dave
+## The licence
 
-Greycard is GPL-3.0-or-later, and Folium is marked as proprietary. For Dave's own use that makes no difference. Whoever gives Folium to others together with Greycard has to offer all of it under the GPL. Whether a separate helper avoids that is disputed. Recommended: GPL-3.0 for Folium.
+**Decided by Dave on 26 December 2026: Folium is under GPL-3.0.** Greycard is GPL-3.0-or-later. For Dave's own use that makes no difference. Whoever gives Folium to others has to offer its source code under the same licence, and it cannot be sold as a closed app. `Cargo.toml` says `GPL-3.0-only`, which is what Dave was asked. Later versions of the GPL can still be allowed, while that could not be taken back.
 
 ## Before any more of Edit is built
 
