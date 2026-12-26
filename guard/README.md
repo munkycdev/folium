@@ -35,6 +35,11 @@ A run passes only if all of these hold:
   works only while the scenario has a picker open for that card. It approves no import:
   copying still needs `source-open`. Without an open picker the contract sees a read and
   rejects it.
+- **`reinsertion` counts from the pull on.** An approved card may be read while the archive
+  is away, so that its photos can be seen (ADR 018, part 3; Dave agreed on 26 December 2026).
+  The case approves two files, pulls the card and puts it back. `contract.py` judges what
+  came before the pull by itself: only those two files, and only reading. The contract gets
+  everything after it, and still expects that nothing is read without a new answer.
 - **Looking at the drive has no contract event either.** `archive-list` and
   `archive-read` stay in the host's own log. They only read, and only from the drive.
   A new copy still needs `archive-readback`, because the contract accepts nothing else
