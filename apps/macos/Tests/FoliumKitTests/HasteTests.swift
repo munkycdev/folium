@@ -79,9 +79,9 @@ struct HasteTests {
 
     @Test func aRatingAfterSelectAllWaitsForIt() async throws {
         let library = try await library()
-        async let everything: Void = library.selectAll()
-        async let rating: Void = library.rate(2)
-        _ = await (everything, rating)
+        // Two keys, in their order. `async let` promises none, and on a busy Mac the rating came first.
+        let keys = [Task { await library.selectAll() }, Task { await library.rate(2) }]
+        for key in keys { await key.value }
         #expect(library.selected.count == library.total && library.tally?.unrated == 0)
     }
 

@@ -50,6 +50,10 @@ second kind of Mac was worth as much as any rule: on Dave's nothing had failed.
 | A permission given in a conversation does not reach every session. A push was refused for that reason, or one like it | Standing permissions in `CLAUDE.md` | Approve the rule |
 | Only synthetic photos have been used | A first real source with a test account | Dave |
 
+In one full run 2 of 247 checks failed although Folium was right, and both had passed before. Repeating them with
+a record of every event took two hours and showed why, and a real pointer ended it. Running them again until they
+pass would have hidden the cause, and every full run costs more than an hour.
+
 Two barriers stay on purpose: access to real photos, and anything that could remove a file.
 
 ## What the reviews find
