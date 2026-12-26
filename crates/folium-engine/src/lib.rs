@@ -353,9 +353,10 @@ where
         }
     }
 
-    /// A scan has read files, so more is known.
-    pub fn drive_was_read(&mut self) {
+    /// A scan has read a file, so more is known.
+    pub fn drive_was_read(&mut self) -> Result<(), EngineError> {
         self.lost_copies = true;
+        self.ask()
     }
 
     fn looked(&mut self, look: i64) -> Result<(), EngineError> {
@@ -365,7 +366,7 @@ where
     }
 
     /// Finds out whether something has to be answered before anything is written.
-    fn ask(&mut self) -> Result<(), EngineError> {
+    pub(crate) fn ask(&mut self) -> Result<(), EngineError> {
         let Look::Done(look) = self.look else { return Ok(()) };
         let lost = self.catalog.lost_at_once(look)?;
         self.question = if lost > MANY {

@@ -35,7 +35,7 @@ While the drive is away, *archived* means as of the last look, and Folium shows 
 - A file that was only moved is found among the unread files first. Its new place is recorded, and nothing is copied.
 - A card is never read for this. That takes a new decision (ADR 006). Folium says which card had the photo.
 - A photo that nobody has any more stays in the catalog, with its marks and its small picture, and is shown as lost from the drive.
-- **If one look loses more than 20 known copies, Folium writes nothing and asks.** The drive may be damaged, and writing to it could destroy what can still be rescued. Copies that cannot be read or hold something else count as lost too. Those that are found under another name do not. A file that is being written at that moment is finished.
+- **If one look loses more than 20 known copies, Folium writes nothing and asks.** The drive may be damaged, and writing to it could destroy what can still be rescued. Copies that cannot be read or hold something else count as lost too. Those that are found under another name do not. A file that is being written at that moment is finished. If only reading can tell, because size and date are as before, up to 20 new copies may be written before Folium knows that it has to ask.
 - **A drive that shows nothing is never written to.** It leads to no conclusion either. The only answer is to look again. AGENTS.md forbids writing to an empty mount folder, and that is what it may be.
 - The new copy gets the free name back if nothing is there now. A RAW and its JPEG keep the same name.
 

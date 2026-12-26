@@ -474,7 +474,7 @@ impl FeedStore for SqliteCatalog {
         self.run(
             "UPDATE batch_items SET state = 'pending' WHERE id IN (
                  SELECT max(i.id) FROM (SELECT DISTINCT asset_id FROM archive_copies
-                         WHERE volume = ?1 AND loss IN ('open', 'accepted')) l
+                         WHERE volume = ?1 AND loss = 'open') l
                      JOIN batch_items i ON i.asset_id = l.asset_id AND i.remote IS NOT NULL
                          AND i.state IN ('verified', 'already-archived')
                      JOIN batches b ON b.id = i.batch_id

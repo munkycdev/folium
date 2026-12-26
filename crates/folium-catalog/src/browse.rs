@@ -838,7 +838,7 @@ impl SqliteCatalog {
              lost AS MATERIALIZED (SELECT id FROM gaps WHERE id NOT IN moving
                  AND EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = gaps.id
                      AND v.volume = :volume
-                     AND (v.state IN ('missing', 'replaced') OR v.loss IS NOT NULL))),
+                     AND v.loss = 'open')),
              doubtful AS MATERIALIZED (SELECT id FROM gaps WHERE id NOT IN moving
                  AND id NOT IN lost AND EXISTS (SELECT 1 FROM archive_copies v
                      WHERE v.asset_id = gaps.id AND v.volume = :volume AND v.state = 'changed'))

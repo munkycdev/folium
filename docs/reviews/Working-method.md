@@ -65,6 +65,7 @@ next three features.
 | Trusting the drive | Challenge to the design, before code | 12 weak points, settled in ADR 018 | 0 | not recorded |
 | Trusting the drive | Quality of the code | 9, among them "already archived" for a file that a scan had just missed, and an import without end | 0 | 8 minutes, 180,000 tokens |
 | Trusting the drive | Unlogged choices | 13, most of them where the written record was wrong or silent | 1 | 3 minutes, 171,000 tokens |
+| Trusting the drive | One look at the repairs | 6, four of them ways past the question about a damaged drive | 1 | 15 minutes, 206,000 tokens |
 
 Both found four of the same: what happens at the end of Compare, twice, a camera's JPEG that passed for
 the actual size, and a step back that did not return each file's own mark. All 18 window checks had

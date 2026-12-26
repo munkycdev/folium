@@ -16,7 +16,7 @@ use folium_engine::{Decision, Engine, Step};
 use folium_testkit::providers::SyntheticServices;
 use folium_testkit::synthetic::{SyntheticFile, SyntheticMac, contract_shoot};
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::{thread, time::Duration};
 
@@ -234,6 +234,8 @@ pub struct Folium {
     mounts: AtomicU32,
     /// Counts every time the drive comes or goes. A scan is good for one connection.
     connections: AtomicU32,
+    /// Whether *Scan* runs.
+    scanning: AtomicBool,
 }
 
 fn count(n: usize) -> u32 {
@@ -308,6 +310,7 @@ impl Folium {
             callers: AtomicU32::new(0),
             mounts: AtomicU32::new(0),
             connections: AtomicU32::new(0),
+            scanning: AtomicBool::new(false),
         }))
     }
 

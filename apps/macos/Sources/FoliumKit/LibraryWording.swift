@@ -116,7 +116,7 @@ extension PlaceState {
         case .verified: "Verified"
         case .inProgress: "Being copied"
         case .unusable: "Unfinished or damaged copy, kept"
-        case .missing: "Not found on the drive"
+        case .missing: "Not found at the last look"
         case .unchecked: "To be read again before it counts"
         case .gone: "No longer there"
         }
@@ -198,7 +198,7 @@ extension ArchiveReport {
     public var gaps: [String] {
         guard let scan else { return ["Folium has not looked at this drive yet."] }
         var gaps: [String] = []
-        if scan.finished == nil || scan.interrupted { gaps.append("The latest look at the drive did not finish.") }
+        if scan.interrupted { gaps.append("The latest look at the drive did not finish.") }
         if scan.missing > 0 { gaps.append("\(counted(Int(scan.missing), "known copy", "known copies")) not found.") }
         if !scan.unreadable.isEmpty {
             let named = Array(scan.unreadable.prefix(3))
