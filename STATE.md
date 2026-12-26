@@ -39,11 +39,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Tools for sorting**, on `claude/sorting-tools`, stacked on `claude/review-fixes`. Dave put
   them before new screens. A reject mark that hides nothing and touches no file, going on after
   a rating, a hundred steps back with an Undo button, Compare that picks winners, and zoom to
-  the pixels of the original (ADR 017). GitHub's Mac has passed its 18 window
-  checks. Two separate Claudes then reviewed the code and the choices. Their findings that could mark
+  the pixels of the original (ADR 017). GitHub's Mac has passed its window checks
+  in parts. Two separate Claudes then reviewed the code and the choices. Their findings that could mark
   the wrong photo, lose a mark or claim too much are repaired, and 138 Swift tests pass on Linux.
   One look at the repairs found 11 smaller faults, which are repaired and, as agreed, not reviewed again.
-  **UI NOT VERIFIED** for these repairs until the run on GitHub's Mac. ADR 017 lists the rest.
+  **UI NOT VERIFIED** for these repairs until the full run on the pull request. ADR 017 lists the rest.
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
   with a regression test except the scroll position. None could remove a file. M0's
   guard became stricter: `guard/trusted.py`, `guard/isolation.py`, `guard/verify.py`.

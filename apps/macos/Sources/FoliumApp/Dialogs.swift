@@ -597,7 +597,7 @@ private struct Guide: View {
         ("Check the archive", "Choose Archive status in the sidebar. A file counts as archived only when its copy was read back and matched."),
         ("Originals stay", "Folium never deletes a photo or a video. Ratings, keywords and albums live in the catalog, and the files are only read."),
     ]
-    private static let keys = "⌘ [ / ] history   /   B Lightbox   /   ⇧⌘B open Lightbox   /   F filters   /   ⇧F focus   /   G grid style   /   ⌘K search   /   ⌘A all results   /   0–5 rate   /   P flag   /   X reject   /   I inspector   /   T timeline   /   C compare   /   E edit   /   Space preview   /   Z actual size   /   L lights out   /   ⌘Z take back   /   ← → ↑ ↓ move   /   Esc return"
+    private static let keys = "⌘ [ / ] history   /   B Lightbox   /   ⇧⌘B open it   /   F filters   /   ⇧F focus   /   G grid   /   ⌘K search   /   ⌘A all   /   0–5 rate   /   P flag   /   X reject   /   I inspector   /   T timeline   /   C compare   /   E edit   /   Space preview   /   Z zoom   /   L lights   /   ⌘Z undo   /   ← → ↑ ↓ move   /   Esc back"
 
     var body: some View {
         DialogHead(eyebrow: "Folium · Your library", title: "A quick tour", close: close)
