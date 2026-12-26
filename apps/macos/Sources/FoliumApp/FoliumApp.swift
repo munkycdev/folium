@@ -95,6 +95,8 @@ enum Showcase: String {
     case twoCards = "two-cards"
     /// A card that was imported completely, and is here again.
     case again = "card-again"
+    /// A card that takes seconds to import, so that Stop comes in time on any Mac.
+    case slowCard = "slow-card"
     /// A card that was there before Folium was.
     case connected
 
@@ -121,7 +123,8 @@ enum Showcase: String {
             await models.sources.simulateSources()
             if self == .sourcesFilled { await models.sources.simulateGapsFilled() }
             await models.library.reload()
-        case .asking, .importing, .picker, .finished, .resume, .problem, .wrongDrive, .needsCard, .twoCards, .again:
+        case .asking, .importing, .picker, .finished, .resume, .problem, .wrongDrive, .needsCard, .twoCards, .again,
+             .slowCard:
             models.navigator.open(.importing)
             await play(models.importer)
         default: await play(in: models)
@@ -208,6 +211,7 @@ enum Showcase: String {
         try? model.folium.simulateAlreadyArchived(names: known)
         if self == .wrongDrive { model.simulateArchive("other") }
         if self == .problem { model.folium.simulateCorruptReadBack(corrupt: true) }
+        if self == .slowCard { model.folium.simulateSlowDrive(milliseconds: 20) }
         model.simulateCardInserted()
         await model.settle()
         switch self {

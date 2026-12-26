@@ -23,7 +23,7 @@
     {"id": "import-new", "says": "Import New brings in the card and verifies it", "do": [["click", "import-new"], ["wait"]], "expect": {"import": "finished", "imported": 271}},
     {"id": "picker", "says": "Choose Items shows the card, and Escape goes back to the question", "do": [["click", "choose-items"], ["wait"], ["expect", {"part:picker": true, "imported": 0}], ["key", "escape"], ["wait"]], "expect": {"part:picker": false, "import": "asking", "imported": 0}},
     {"id": "archive", "says": "Archive status leads to what is not archived", "do": [["click", "sidebar-archive"], ["wait"], ["expect", {"part:archive-page": true}], ["click", "show-missing"], ["wait"]], "expect": {"title": "Not archived"}},
-    {"id": "stop", "says": "Stop leaves the rest on the card, says so, and Resume brings in what is missing", "do": [["click", "import-new"], ["click", "import-stop"], ["wait"], ["expect", {"import": "leftAlone", "imported": {"at-least": 1}, "part:import-resume": true, "part:import-stop": false}], ["click", "import-resume"], ["wait"], ["wait"]], "expect": {"import": "finished", "imported": 271, "part:import-resume": false}},
+    {"id": "stop", "says": "Stop leaves the rest on the card, says so, and Resume brings in what is missing", "screen": "slow-card", "do": [["click", "import-new"], ["click", "import-stop"], ["wait"], ["expect", {"import": "leftAlone", "imported": {"at-least": 1}, "part:import-resume": true, "part:import-stop": false}], ["click", "import-resume"], ["wait"], ["wait"]], "expect": {"import": "finished", "imported": 271, "part:import-resume": false}},
     {"id": "names", "says": "Every part that can be clicked has a name for VoiceOver", "do": [], "expect": {"unnamed-buttons": 0, "named-buttons": {"at-least": 20}}}
   ]
 }

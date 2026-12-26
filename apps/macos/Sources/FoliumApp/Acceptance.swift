@@ -32,6 +32,10 @@ private struct Part: ViewModifier {
 
     let name: String
     @State private var owner = UUID()
+    /// Where it was last. A list can take a part away and bring it back without moving it.
+    @State private var last = Last()
+
+    @MainActor private final class Last { var place: Place? }
 
     func body(content: Content) -> some View {
         content
@@ -41,6 +45,10 @@ private struct Part: ViewModifier {
                 // A part can take another name and stay where it is.
                 if old.name != new.name { Parts.remove(old.name, owner) }
                 Parts.place(new.name, owner, new.frame)
+                last.place = new
+            }
+            .onAppear {
+                if let place = last.place, place.name == name { Parts.place(name, owner, place.frame) }
             }
             .onDisappear { Parts.remove(name, owner) }
     }
@@ -82,6 +90,7 @@ struct Acceptance {
         }
         // So that nothing that belongs to coming to the front happens during the first step.
         try? await Task.sleep(for: .milliseconds(200))
+        watchMenus()
         await Acceptance(models: models, window: window).play(steps)
         // Without this line the app stopped on the way.
         print("FOLIUM-DONE all steps")
@@ -113,7 +122,7 @@ struct Acceptance {
             case "let-go": if let place = await point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
             case "hover": await hover(words[0], numbers[0])
             case "right-click":
-                if let place = await point(words[0], 0.5, 0.5) { await mouse(.rightMouseDown, place) }
+                await openMenu(of: words[0])
             // No click asks for an album that is not there.
             case "album-error":
                 await models.albums.putAway(AlbumInfo(id: -1, name: "Nowhere", smart: false, putAway: false))
@@ -169,6 +178,24 @@ struct Acceptance {
         try? await Task.sleep(for: .milliseconds(count == 1 ? 120 : 300))
     }
 
+    /// Opens the menu of a part and waits for it. Letters that come too early would be keys of the window.
+    private func openMenu(of part: String) async {
+        guard let place = await point(part, 0.5, 0.5) else { return }
+        let before = Self.menus
+        await mouse(.rightMouseDown, place)
+        for _ in 0..<30 where Self.menus == before { try? await Task.sleep(for: .milliseconds(100)) }
+        if Self.menus == before { problem("\(part) has opened no menu") }
+    }
+
+    /// How many menus have opened.
+    private static var menus = 0
+
+    private static func watchMenus() {
+        NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { _ in
+            MainActor.assumeIsolated { menus += 1 }
+        }
+    }
+
     private func drag(_ part: String, _ from: (Double, Double), _ to: (Double, Double), letsGo: Bool = true) async {
         guard let start = await point(part, from.0, from.1), let end = await point(part, to.0, to.1) else { return }
         await mouse(.leftMouseDown, start)
@@ -188,7 +215,7 @@ struct Acceptance {
         guard NSApp.isActive || session?["CGSSessionScreenIsLocked"] as? Bool == true else {
             return problem("NOT VERIFIED: a drag would disturb whoever uses this Mac")
         }
-        guard uncover([start, end]) else { return problem("NOT VERIFIED: other windows lie over the place of the drop") }
+        if let others = uncover([start, end]) { return problem("NOT VERIFIED: over the place of the drop lies \(others)") }
         await mouse(.leftMouseDown, start)
         for step in 1...20 {
             let share = Double(step) / 20
@@ -198,33 +225,39 @@ struct Acceptance {
         await mouse(.leftMouseUp, end)
     }
 
+    /// These lie over the whole screen and let drops through.
+    private static let system: Set = ["Dock", "Window Server", "Control Center", "Notification Center"]
+
     /// Moves the window to where nothing lies over these points of it, if there is such a place.
-    private func uncover(_ points: [NSPoint]) -> Bool {
+    /// Otherwise it names what lies there.
+    private func uncover(_ points: [NSPoint]) -> String? {
         let above = CGWindowListCopyWindowInfo(.optionOnScreenAboveWindow, CGWindowID(window.windowNumber)) as? [[String: Any]] ?? []
         let height = NSScreen.screens.first?.frame.height ?? 0
-        let others = above.compactMap { other -> CGRect? in
+        let others = above.compactMap { other -> (owner: String, frame: CGRect)? in
+            let owner = other[kCGWindowOwnerName as String] as? String ?? "an unknown app"
             // Those of the system itself lie over everything and take no drops.
             guard let layer = other[kCGWindowLayer as String] as? Int, layer < 1000,
+                  !Self.system.contains(owner),
                   let bounds = other[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
-            return CGRect(x: frame.minX, y: height - frame.maxY, width: frame.width, height: frame.height)
+            return (owner, CGRect(x: frame.minX, y: height - frame.maxY, width: frame.width, height: frame.height))
         }
         func isFree(_ origin: NSPoint) -> Bool {
             points.allSatisfy { point in
                 let place = CGPoint(x: origin.x + point.x, y: origin.y + point.y)
-                return NSScreen.screens.contains { $0.visibleFrame.contains(place) } && !others.contains { $0.contains(place) }
+                return NSScreen.screens.contains { $0.visibleFrame.contains(place) } && !others.contains { $0.frame.contains(place) }
             }
         }
-        if isFree(window.frame.origin) { return true }
+        if isFree(window.frame.origin) { return nil }
         for screen in NSScreen.screens.map(\.visibleFrame) {
             for x in stride(from: screen.minX, through: screen.maxX, by: 40) {
                 for y in stride(from: screen.minY, through: screen.maxY, by: 40) where isFree(NSPoint(x: x, y: y)) {
                     window.setFrameOrigin(NSPoint(x: x, y: y))
-                    if isFree(window.frame.origin) { return true }
+                    if isFree(window.frame.origin) { return nil }
                 }
             }
         }
-        return false
+        return Set(others.map(\.owner)).sorted().joined(separator: ", ") + ", or the edge of the screen"
     }
 
     /// macOS passes on that the pointer moved only while the real one is in the window,

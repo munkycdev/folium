@@ -425,6 +425,11 @@ impl Folium {
         self.mac.corrupt_read_back(corrupt);
     }
 
+    /// Synthetic: makes the drive take this long to check each copy.
+    pub fn simulate_slow_drive(&self, milliseconds: u32) {
+        self.mac.slow_down(std::time::Duration::from_millis(milliseconds.into()));
+    }
+
     /// Synthetic: pulls the archive when the next finished copy is checked.
     pub fn simulate_archive_leaves_before_check(&self) {
         self.mac.leave_at_read_back();
