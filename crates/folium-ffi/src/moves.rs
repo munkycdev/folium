@@ -133,6 +133,8 @@ pub struct UndatedPhoto {
     pub waits: bool,
     /// The photographer does not want this date.
     pub left_out: bool,
+    /// The Catalog shows it on that day already.
+    pub is_shown: bool,
     /// Another photo has the same settings beside it, so it cannot move alone.
     pub shares_settings: bool,
 }
@@ -159,6 +161,8 @@ pub struct FinishedMove {
     pub from: String,
     /// Where it went.
     pub to: String,
+    /// For a duplicate, where the identical file was that stayed.
+    pub stays: Option<String>,
     /// When, in seconds since 1970.
     pub at: i64,
     /// It does not hold any more what it held before. It must not be removed.
@@ -298,6 +302,7 @@ impl Folium {
                 paths: photo.paths,
                 waits: photo.waits,
                 left_out: photo.left_out,
+                is_shown: photo.is_shown,
                 shares_settings: photo.shares_settings,
             }
         };
@@ -378,6 +383,7 @@ impl Folium {
             is_aside: made.kind == MoveKind::Aside,
             from: made.from,
             to: made.to,
+            stays: made.stays,
             at: made.at,
             damaged: made.damaged,
         };

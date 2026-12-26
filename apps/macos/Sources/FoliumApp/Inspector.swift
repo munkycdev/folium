@@ -366,12 +366,12 @@ private struct DetailsTab: View {
                 } else {
                     Fact("Captured", "No date in the file", warns: true)
                 }
+                if let photo = datable, photo == library.selection {
+                    AddDate(models: models, asking: $asking, photos: [photo], isGiven: details.captured != nil)
+                }
                 if let sized = details.files.first(where: { $0.width != nil }), let width = sized.width,
                    let height = sized.height {
                     Fact("Dimensions", "\(width) × \(height)")
-                }
-                if let photo = datable, photo == library.selection {
-                    AddDate(models: models, asking: $asking, photos: [photo], isGiven: details.captured != nil)
                 }
                 Fact("File size", Int64(details.files.reduce(0) { $0 + $1.size }).formatted(.byteCount(style: .file)))
             }
@@ -700,7 +700,7 @@ struct FileRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: "\(place.storage) / \(place.path)").fixedSize(horizontal: false, vertical: true)
                     Text(proof(place))
-                    if file.onlyCopy { only }
+                    if file.onlyCopy && place.state == .verified { only }
                 }
                 .font(.ui(12))
                 .foregroundStyle(Palette.quiet)

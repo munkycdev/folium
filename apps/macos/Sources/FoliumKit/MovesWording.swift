@@ -70,6 +70,7 @@ public struct FinishedPhoto: Identifiable, Equatable, Sendable {
 }
 
 private func folder(of path: String) -> String { path.split(separator: "/").dropLast().joined(separator: "/") }
+private func place(of path: String) -> String { folder(of: path).isEmpty ? "the top of the drive" : folder(of: path) }
 private func file(_ path: String) -> String { path.split(separator: "/").last.map(String.init) ?? path }
 
 /// The folder and the name up to its first dot, so that settings go with their photo. Capitals do not count.
@@ -107,6 +108,9 @@ extension UndatedPhoto {
         guard let first = folders.first else { return nil }
         return "It is in \(first). The folder of its day does not show that."
     }
+
+    /// Leaving it out is about the file alone.
+    public var viewNote: String? { leftOut && isShown ? "Its file stays here. The Catalog shows the photo on this day." : nil }
 }
 
 extension MovesModel {
@@ -122,7 +126,36 @@ extension MovesModel {
     public func damage(aside: Bool) -> [(id: Int64, text: String)] {
         damaged.filter { ($0.isAside || $0.from.hasPrefix("Duplicates/")) == aside }.map { file in
             let what = file.isAside ? "is not a duplicate any more" : "is not what it was"
-            return (file.id, "\(file.to) \(what). Do not remove it. Right after its move it could not be read as it was before, so Folium stopped.")
+            var text = "\(file.to) \(what). Do not remove it. It came from \(place(of: file.from)). Right after its move it could not be read as it was before, so Folium stopped."
+            if let stays = file.stays { text += " The identical file that stayed is \(stays)." }
+            if isLeftBehind(by: file) { text += " Other files of the same photo are still in \(place(of: file.from))." }
+            return (file.id, text + " The drive may be failing. Check it before you move anything else.")
+        }
+    }
+
+    /// Whether files of the same photo did not move with this one.
+    private func isLeftBehind(by file: FinishedMove) -> Bool {
+        let paths = identical.flatMap { $0.groups.flatMap { [$0.stays] + $0.others }.map(\.path) } + undated.flatMap(\.paths)
+        return paths.contains { $0 != file.from && stem($0) == stem(file.from) }
+    }
+
+    /// What is said below the lists about the way back.
+    public var wayBack: String {
+        "Lightroom and other programs will not find a file that has moved. "
+            + (damaged.isEmpty ? "Every move" : "Every other move")
+            + " can be put back, as long as the file is still where Folium put it."
+    }
+
+    /// What a date that somebody typed did to the files. `nil` if none of them was in Undated.
+    public func outcome(of effect: DateEffect) -> String? {
+        let files = Int(effect.files)
+        guard files > 0 else { return nil }
+        if let moved = state?.moved, moved > 0 { return account }
+        let (they, them) = files == 1 ? ("The file", "stays") : ("The files", "stay")
+        return switch state?.canMove {
+        case nil: "\(they) will move out of Undated once the drive is connected."
+        case true? where state?.asks == true: "\(they) will move out of Undated once you have answered the question about the drive."
+        default: "\(they) \(them) in Undated."
         }
     }
 }
@@ -162,7 +195,7 @@ extension MovesModel {
         }
         return switch state?.canMove {
         case nil: state == nil ? nil : "Connect the drive to move files."
-        case false?: "Folium cannot move files safely on this drive, because of the way it is formatted. It can on APFS and Mac OS Extended."
+        case false?: "Folium cannot move files safely on this drive, because of the way it is formatted. It could on APFS or Mac OS Extended, but changing the format erases everything on the drive."
         case true?: nil
         }
     }

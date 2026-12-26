@@ -190,14 +190,15 @@ public final class MovesModel {
         let folium = folium
         let result = await Task.detached { Result { try command(folium) } }.value
         message = if case .failure(let error) = result { error.sentence } else { nil }
-        changes?.add(nil)
+        changes?.cut("The last change is taken back where it was made: with the date of the photo, or in Archive status.")
         if refreshes { await refresh() }
     }
 
     private func ask(_ what: Asked, _ command: @escaping @Sendable (Folium) throws -> UInt32) async {
         let folium = folium
         (isMoving, asked, message) = (true, what, nil)
-        changes?.add(nil)
+        changes?.cut(what == .typed ? "Change a date with the photo. Files that moved are put back in Archive status."
+            : "Files that moved are put back in Archive status.")
         defer { isMoving = false }
         let result = await Task.detached { Result { try command(folium) } }.value
         switch result {

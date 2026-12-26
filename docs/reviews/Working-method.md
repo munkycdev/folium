@@ -88,6 +88,7 @@ next three features.
 | Moves on the archive drive | Quality of the code | 15, among them "for all files" although some in *Duplicates* had never been read, and an older photo from the same card that got a false date | 6 | 8 minutes, 278,000 tokens |
 | Moves on the archive drive | Unlogged choices | 20, among them *Put all back*, which meant every move ever made, and a date that could not be taken back | 5 | 4 minutes, 208,000 tokens |
 | Moves on the archive drive | One look at the repairs | 10, among them a date that was taken back and still moved its file, and a drive that fails after it moved a file and before it says so. The guard held in 150,000 random runs | 5 | 30 minutes, 246,000 tokens |
+| Moves on the archive drive | A look at the pages in the running app | 9, among them "every move can be put back" right below the advice to clean up, and a hint at another drive format that did not say that changing it erases the archive. All 30 window checks had passed | 7, three repaired | 2 minutes, 136,000 tokens |
 
 Both found four of the same: what happens at the end of Compare, twice, a camera's JPEG that passed for
 the actual size, and a step back that did not return each file's own mark. All 18 window checks had

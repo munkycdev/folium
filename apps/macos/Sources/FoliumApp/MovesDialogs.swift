@@ -49,7 +49,7 @@ private struct MovesPage<Rows: View, Buttons: View>: View {
             if let more = moves.state?.stayed.count, more > 3 {
                 Text("\(counted(more - 3, "more file")) stayed too.").font(.ui(12)).foregroundStyle(Palette.copper)
             }
-            Words("Lightroom and other programs will not find a file that has moved. Every move can be put back.", size: 12)
+            Words(moves.wayBack, size: 12)
             HStack(spacing: 9) {
                 if let account = moves.account {
                     Text(account).font(.ui(13, .medium)).monospacedDigit().part("moves-account")
@@ -70,6 +70,28 @@ private struct MovesPage<Rows: View, Buttons: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Palette.well, in: .rect(cornerRadius: 7))
             .padding(.top, 12)
+    }
+}
+
+/// Moves what is offered. If nothing is, there is nothing left to do here.
+private struct MoveButton: View {
+    let title: String
+    let part: String
+    let isOffered: Bool
+    let moves: MovesModel
+    let close: () -> Void
+    let action: () async -> Void
+
+    var body: some View {
+        if isOffered {
+            Button(title) { Task { await action() } }
+                // Nobody should go on with a drive that has just damaged a file without a thought.
+                .buttonStyle(FoliumButtonStyle(isPrimary: moves.damaged.isEmpty))
+                .disabled(!moves.canMove)
+                .part(part)
+        } else if !moves.canStop {
+            Button("Done", action: close).buttonStyle(.foliumPrimary).part("moves-done")
+        }
     }
 }
 
@@ -145,14 +167,14 @@ private struct Finished: View {
         let last = moves.lastRequest(aside: isAside).count
         if !photos.isEmpty {
             HStack {
-                Heading("What has moved")
+                SectionTitle("What has moved").frame(height: 34)
                 Spacer()
                 QuietButton("Put the last \(last == 1 ? "file" : counted(last, "file")) back", .again) { Task { await moves.putLastBack(aside: isAside) } }
                     .help("Puts back what moved when you last asked for it.")
                     .disabled(!moves.canMove)
                     .part("back-all")
             }
-            .padding(.top, 8)
+            .padding(.top, 14)
             ForEach(Array(photos.prefix(listed).enumerated()), id: \.element.id) { index, photo in
                 PhotoRow(models: models, capture: nil, name: photo.name, part: "moved-\(index)") {
                     Text(photo.way)
@@ -195,7 +217,7 @@ struct IdenticalDialog: View {
                             .strikethrough(photo.keepsAll && !line.stays)
                     }
                 } buttons: {
-                    QuietButton("Keep all", .check, isOn: photo.keepsAll) { Task { await moves.keepAll(photo, !photo.keepsAll) } }
+                    QuietButton("Keep all", photo.keepsAll ? .check : .box, isOn: photo.keepsAll) { Task { await moves.keepAll(photo, !photo.keepsAll) } }
                         .help(photo.keepsAll ? "All copies of this photo stay where they are. Click to offer them again."
                             : "Leaves all copies of this photo where they are, from now on.")
                         .accessibilityLabel("Keep all copies of \(photo.name)")
@@ -208,10 +230,8 @@ struct IdenticalDialog: View {
             duplicates
             Finished(models: models, isAside: true)
         } buttons: {
-            Button("Move \(counted(moves.movable.count, "file")) to Duplicates") { Task { await moves.moveAside() } }
-                .buttonStyle(.foliumPrimary)
-                .disabled(!moves.canMove || moves.movable.isEmpty)
-                .part("move-aside")
+            MoveButton(title: "Move \(counted(moves.movable.count, "file")) to Duplicates", part: "move-aside",
+                       isOffered: !moves.movable.isEmpty, moves: moves, close: { asking = nil }, action: moves.moveAside)
         }
         // What was read some days ago says little about today.
         .task(id: moves.inDuplicates) { moves.check() }
@@ -314,7 +334,7 @@ struct UndatedDialog: View {
                     Text(photo.day.map { day in photo.leftOut ? "Left out: \(PhotoTime.text(day))" : PhotoTime.text(day) } ?? "No date known")
                         .foregroundStyle(photo.day == nil || photo.leftOut ? Palette.quiet : Palette.ivory)
                     Text(photo.explanation)
-                    ForEach([moves.sameName(as: photo), photo.folderNote].compactMap { $0 }, id: \.self) { Text($0) }
+                    ForEach([moves.sameName(as: photo), photo.folderNote, photo.viewNote].compactMap { $0 }, id: \.self) { Text($0) }
                 } buttons: {
                     if photo.day != nil && !photo.waits {
                         QuietButton("Leave out", .close, isOn: photo.leftOut) { Task { await moves.refuse(photo, !photo.leftOut) } }
@@ -335,10 +355,8 @@ struct UndatedDialog: View {
             Rest(count: moves.undated.count, what: "photo", listed: $listed)
             Finished(models: models, isAside: false)
         } buttons: {
-            Button("Move \(counted(moves.datable.count, "photo"))") { Task { await moves.moveDated() } }
-                .buttonStyle(.foliumPrimary)
-                .disabled(!moves.canMove || moves.datable.isEmpty)
-                .part("move-dated")
+            MoveButton(title: "Move \(counted(moves.datable.count, "photo"))", part: "move-dated",
+                       isOffered: !moves.datable.isEmpty, moves: moves, close: { asking = nil }, action: moves.moveDated)
         }
     }
 }
@@ -416,6 +434,7 @@ struct AddDateDialog: View {
                 problem = wrong.contains("future") ? "That day is in the future." : wrong
             } else {
                 await models.library.refresh()
+                if let effect, let outcome = models.moves.outcome(of: effect) { models.library.say(outcome) }
                 close()
             }
         }

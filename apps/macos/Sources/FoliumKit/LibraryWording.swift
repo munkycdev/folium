@@ -98,7 +98,7 @@ extension LibraryFile {
     /// Which card has to be kept for it, or that it is too late.
     public var warning: String? {
         if !archived && places.contains(where: { $0.state == .aside }) {
-            return "Only in Duplicates. Put it back before you clean that folder."
+            return "Only in Duplicates. Take it out before you clean that folder. Archive status says how."
         }
         guard needsItsCard else { return nil }
         let cards = places.filter { !$0.onArchive && !$0.lasting }

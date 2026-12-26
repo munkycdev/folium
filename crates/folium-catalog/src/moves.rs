@@ -111,6 +111,8 @@ pub struct Undated {
     pub waits: bool,
     /// The photographer does not want this date.
     pub left_out: bool,
+    /// The Catalog shows it on that day already.
+    pub is_shown: bool,
     /// Another photo there has the same name and the same settings, so they cannot move alone.
     pub shares_settings: bool,
 }
@@ -128,6 +130,8 @@ pub struct MadeMove {
     pub from: String,
     /// Where it went.
     pub to: String,
+    /// For a duplicate, where the identical file was that stayed.
+    pub stays: Option<String>,
     /// When, in seconds since 1970.
     pub at: i64,
     /// Whether it did not hold any more what it held before. Then it is no duplicate.
@@ -515,7 +519,16 @@ impl SqliteCatalog {
                     day <= today && (*origin != DateOrigin::Name || day.as_str() >= "1990-01-01")
                 });
             let waits = waits && !left_out;
-            undated.push(Undated { capture, paths, found, waits, left_out, shares_settings });
+            let is_shown = known.is_some();
+            undated.push(Undated {
+                capture,
+                paths,
+                found,
+                waits,
+                left_out,
+                is_shown,
+                shares_settings,
+            });
         }
         Ok(undated)
     }
@@ -815,7 +828,7 @@ impl SqliteCatalog {
     pub fn made_moves(&self, volume: &VolumeId) -> Result<Vec<MadeMove>> {
         self.all(
             "SELECT m.id, m.kind, m.from_path, m.to_path, m.ended_at, m.state = 'damaged',
-                 m.request_id FROM moves m JOIN archive_copies c ON c.id = m.copy_id
+                 m.request_id, m.stays FROM moves m JOIN archive_copies c ON c.id = m.copy_id
              WHERE m.volume = ?1 AND (m.state = 'damaged' OR m.state = 'moved'
                  AND m.kind <> 'back' AND c.path = m.to_path
                  AND c.state IN ('aside', 'verified', 'found-identical'))
@@ -828,6 +841,7 @@ impl SqliteCatalog {
                     kind: kind_of(&r.get::<_, String>(1)?),
                     from: r.get(2)?,
                     to: r.get(3)?,
+                    stays: r.get(7)?,
                     at: r.get(4)?,
                     damaged: r.get(5)?,
                 })

@@ -63,7 +63,7 @@ struct MovesModelTests {
 
     @Test func capitalsDoNotPartAPhotoInTheList() {
         let moves = [("Undated/U.JPG", "2019/U.JPG"), ("Undated/u.jpg.xmp", "2019/U.JPG.xmp")].enumerated().map { at, way in
-            FinishedMove(id: Int64(at), request: 1, isAside: false, from: way.0, to: way.1, at: 0, damaged: false)
+            FinishedMove(id: Int64(at), request: 1, isAside: false, from: way.0, to: way.1, stays: nil, at: 0, damaged: false)
         }
         #expect(FinishedPhoto.photos(moves).map(\.moves.count) == [2])
     }
@@ -81,6 +81,7 @@ struct MovesModelTests {
         await importer.settleDrive()
         await moves.refresh()
         #expect(moves.obstacle?.hasPrefix("Folium cannot move files safely on this drive") == true)
+        #expect(moves.obstacle?.contains("changing the format erases everything on the drive") == true)
         await moves.moveAside()
         #expect(moves.folium.movesState().moved == 0)
         #expect(try names(moves.folium).isEmpty)
@@ -91,6 +92,12 @@ struct MovesModelTests {
         moves.folium.simulateDamagingMove()
         await moves.moveAside()
         #expect(moves.damaged.count == 1)
+        let text = try #require(moves.damage(aside: true).first?.text)
+        #expect(text.contains("It came from 2025/2025-08-17.") && text.contains("Check it before you move anything else."))
+        #expect(text.contains("The identical file that stayed is Old laptop/Pictures/DSCF6002.JPG."))
+        #expect(text.contains("Other files of the same photo are still in 2025/2025-08-17."))
+        #expect(moves.damage(aside: false).isEmpty)
+        #expect(moves.wayBack.contains("Every other move can be put back, as long as"))
         #expect(moves.state?.damaged != nil)
         #expect(moves.state?.waiting == 0 && moves.state?.moved == 0, "it stops at once")
     }
@@ -101,6 +108,7 @@ struct MovesModelTests {
         #expect(moves.undated.map(\.day) == ["2019-07-04", "2019-07-05", nil])
         #expect(moves.undated.map(\.origin) == [.name, .sent, nil])
         await moves.refuse(moves.undated[0], true)
+        #expect(moves.undated[0].leftOut && moves.undated[0].viewNote == nil, "the Catalog has no date for it")
         #expect(moves.datable.map(\.name) == ["IMG-20190705-WA0001.jpg"])
         await moves.refuse(moves.undated[0], false)
         await moves.moveDated()
@@ -109,6 +117,7 @@ struct MovesModelTests {
         #expect(moves.undated.map(\.name) == ["Lake.jpg"])
         await moves.putBack(moves.finished[0])
         #expect(moves.undated.count == 2 && moves.datable.isEmpty)
+        #expect(moves.undated.map(\.viewNote).filter { $0 != nil }.count == 1, "the Catalog shows its date")
         // It is wanted there until somebody says otherwise.
         #expect(moves.undated[0].leftOut && moves.undated[0].day != nil)
         await moves.refuse(moves.undated[0], false)

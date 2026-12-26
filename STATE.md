@@ -129,14 +129,16 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   gravest: *for all files in Duplicates* although some had never been read, which could have led Dave to
   remove an only copy. They are repaired, with 17 tests, or listed in ADR 020. One look at the repairs found that the
   guard lets nothing through but these moves, in 150,000 random runs, and 10 smaller faults. Those are repaired, each
-  with a test that was seen to fail without it, and as agreed they are not reviewed again. The checks of the pages,
-  `moves.json`, have not run on a Mac yet: **UI NOT VERIFIED**. No adapter for a real drive exists.
+  with a test that was seen to fail without it, and as agreed they are not reviewed again. All 30 checks of the pages
+  passed on GitHub's Mac at 23328c0, at their first run, so they were never seen to fail. A separate Claude then looked at
+  the pictures and found 9 faults, most of them sentences that promise too much, and checks whose picture does not show
+  what they claim. They are repaired and there are 36 checks now. **UI NOT VERIFIED** since then, until the full run on
+  the pull request. No check covers *Stop* while files move. No adapter for a real drive exists.
 - **Two window checks failed by chance** on GitHub's Mac, and both causes are repaired. `timeline-steps` looks for a
   mark that is shown for 0.87 seconds, and that Mac was slower: in a check it now stays for five, and the check waits
   until it is gone. `other-drive` clicked beside its row, because the sidebar grew while the real pointer was on its
   way. The pointer now looks again when it arrives, as a person does.
-- **Next.** The window checks of the moves, the full window runs of the open pull requests, and then photos
-  that were deleted at their source. A first real source for M3 still needs Dave's choice.
+- **Next.** The full window run with the moves, and then photos that were deleted at their source. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,
