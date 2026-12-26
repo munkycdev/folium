@@ -122,6 +122,28 @@ struct Acceptance {
             case "let-go": if let place = await point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
             case "hover": await hover(words[0], numbers[0])
             case "choose": await choose(words[1], from: words[0], with: .rightMouseDown)
+            case "try":
+                guard let place = await point(words[0], 0.5, 0.5) else { continue }
+                Self.menu = nil
+                switch words[1] {
+                case "hover": await hover(words[0], 0.5); await mouse(.rightMouseDown, place)
+                case "moved": await mouse(.mouseMoved, place); await mouse(.rightMouseDown, place)
+                case "up": await mouse(.rightMouseDown, place); await mouse(.rightMouseUp, place)
+                case "control": await mouse(.leftMouseDown, place, .control); await mouse(.leftMouseUp, place, .control)
+                case "real", "real-moved":
+                    let main = NSScreen.screens[0].frame.height, screen = window.convertPoint(toScreen: place)
+                    let at = CGPoint(x: screen.x, y: main - screen.y)
+                    if words[1] == "real-moved" { CGWarpMouseCursorPosition(at); try? await Task.sleep(for: .milliseconds(300)) }
+                    print("FOLIUM-PROBLEM debug may post \(CGPreflightPostEventAccess())")
+                    CGEvent(mouseEventSource: nil, mouseType: .rightMouseDown, mouseCursorPosition: at, mouseButton: .right)?.post(tap: .cghidEventTap)
+                    try? await Task.sleep(for: .milliseconds(80))
+                    CGEvent(mouseEventSource: nil, mouseType: .rightMouseUp, mouseCursorPosition: at, mouseButton: .right)?.post(tap: .cghidEventTap)
+                default: await mouse(.rightMouseDown, place)
+                }
+                for _ in 0..<20 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                print("FOLIUM-PROBLEM debug \(words) menu: \(Self.menu?.items.count ?? 0)")
+                Self.menu?.cancelTracking()
+                try? await Task.sleep(for: .milliseconds(400))
             case "pick": await choose(words[1], from: words[0], with: .leftMouseDown)
             // No click asks for an album that is not there.
             case "album-error":
@@ -190,7 +212,6 @@ struct Acceptance {
         NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
             // AppKit says so on the main thread, and nobody else is about to use the menu.
             nonisolated(unsafe) let opened = note.object as? NSMenu
-            MainActor.assumeIsolated { print("FOLIUM-PROBLEM debug \(ProcessInfo.processInfo.systemUptime) begins main=\(opened === NSApp.mainMenu) items=\(opened?.items.count ?? -1) title=\(opened?.title ?? "nil")") }
             // The menu bar says so too, for keys and by itself.
             MainActor.assumeIsolated { if opened !== NSApp.mainMenu { menu = opened } }
         }
@@ -201,15 +222,8 @@ struct Acceptance {
     private func choose(_ title: String, from part: String, with press: NSEvent.EventType) async {
         guard let place = await point(part, 0.5, 0.5) else { return }
         Self.menu = nil
-        print("FOLIUM-PROBLEM debug \(ProcessInfo.processInfo.systemUptime) press \(part)")
         await mouse(press, place)
-        try? await Task.sleep(for: .milliseconds(1500))
-        let shot = Process()
-        shot.executableURL = URL(filePath: "/usr/sbin/screencapture")
-        shot.arguments = ["-x", "/Users/runner/work/folium/folium/shots/debug-\(Int(ProcessInfo.processInfo.systemUptime * 10)).png"]
-        try? shot.run()
-        print("FOLIUM-PROBLEM debug windows \(NSApp.windows.filter(\.isVisible).map { "\(type(of: $0))" })")
-        for _ in 0..<100 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<30 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
         guard let menu = Self.menu else { return problem("\(part) has opened no menu") }
         menu.update()
         let titles = menu.items.map(\.title).filter { !$0.isEmpty }
