@@ -455,9 +455,8 @@ struct CatalogTests {
         #expect(model.currentMark == marks[marks.count - 2], "a step back is not lost at the end")
         #expect(model.selected == selected)
         model.step(dates: -1000)
-        #expect(model.destination?.index == 0)
-        try await Task.sleep(for: .milliseconds(1100))
-        #expect(model.landed == nil)
+        #expect(model.destination?.index == 0 && model.landed == marks[0], "it is marked for a moment")
+        await settled { model.landed == nil }
     }
 
     @Test func theTimelineGoesOnFromADateThatBeginsInsideARow() async throws {
