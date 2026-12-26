@@ -128,7 +128,7 @@ Dave, 26 December 2026: "Let's change 1 to scan the archive drive when it's plug
 | --- | --- | --- | --- |
 | You connect the archive drive for the first time | Reads all of it, for hours, also on battery. At an assumed 150 MB a second, 4 TB take about 7.5 hours. **Not measured** | The drive is busy and warm. It goes on the next time. Whether you can eject it at any time depends on the part for real drives, which is not written yet | Easy |
 | The same drive has been read | Reads the pictures once more, to make the small and the large previews | More hours with the drive, and up to 20 GB on this Mac (ADR 013). Before, this began when you pressed *Scan* | Easy |
-| You sort by *Date added* | Shows what was found on the drive with the largest files first, because the smallest were read first | Long videos and large RAW files stand at the top of what came from the drive | Easy |
+| You sort by *Date added* | Keeps together what one look at the drive found, in the order of the folders, the last one first. The order in which Folium read the files does not matter | What a later look finds stands above it. If you unplug the drive before all is read, the rest counts as a later look | Easy |
 | You connect any other drive | Reads nothing on it | Only the archive drive is read by itself | Easy |
 | The drive holds pictures that are no photos of yours, such as graphics or the folders of others | Enters all of them, except in libraries of other programs | **Stored data.** Entries stay. You can reject or filter them | Hard |
 | The drive holds an Apple Photos library | Leaves it out and names it | Photos that are only in there are not in Folium until you decide about it | Easy |
