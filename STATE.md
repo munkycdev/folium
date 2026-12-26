@@ -92,6 +92,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
      arrives.
 - **Waits for Dave's answer, do not build.** What counts as a second place, which date chooses
   the folder on the drive, and what happens to files of unknown types.
+- **Edit builds on Greycard**, as Dave prefers (26 December). Evaluated with synthetic files outside this
+  repository, and proposed in ADR 021. Dave has to decide about its licence first, GPL-3.0. Nothing of it is
+  in this repository. Not proven: real RAF files and a smooth slider in Folium's window.
 - **Next.** Read the full window runs of PR 10, 11 and 12. Then part 3 of ADR 018 with Dave, and the other refinements that Dave chose: card items as pictures by day, and quieter Share and Edit
   buttons. A first real source for M3 still needs Dave's choice.
 
