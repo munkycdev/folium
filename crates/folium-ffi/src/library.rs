@@ -45,6 +45,9 @@ pub struct LibraryFilter {
     /// Photos with a file that is on the archive and at no known source.
     #[uniffi(default = false)]
     pub only_on_archive: bool,
+    /// Photos from this import.
+    #[uniffi(default = None)]
+    pub import: Option<i64>,
 }
 
 /// What comes first. Photos without a date come last when ordered by time.
@@ -108,6 +111,7 @@ impl From<LibraryFilter> for folium_catalog::Filter {
         let also = filter.also.map(|rule| within(Set::Rule(rule.into()), false));
         Self {
             within: place.into_iter().chain(also).collect(),
+            batch: filter.import,
             gathered: filter.lightbox,
             only_on: filter.only_on_archive.then(|| VolumeId::new(ARCHIVE)),
             name: Some(filter.name.trim().to_owned()).filter(|name| !name.is_empty()),
@@ -518,6 +522,12 @@ impl Folium {
         let index = catalog.place(&filter, order.into(), capture).map_err(refused)?;
         let shown = !catalog.shown(&filter, &[capture]).map_err(refused)?.is_empty();
         Ok(index.map(|index| PhotoPlace { index: count(index as usize), shown }))
+    }
+
+    /// The rule that finds what a search finds, so that it can be kept as a Smart Album.
+    pub fn library_search_rule(&self, text: String) -> Result<Option<SmartRule>, FoliumError> {
+        let rule = self.engine().catalog().search_rule(&text).map_err(refused)?;
+        Ok(rule.as_ref().map(SmartRule::from))
     }
 
     /// Which of these photos match. A file that has joined another photo stands for it.

@@ -1,8 +1,8 @@
 //! Stars, flags, keywords, the Lightbox, pinned views and orders.
 
 use crate::browse::kind_bit;
-use crate::{Filter, Mark, Order, Outlook, SqliteCatalog, Together};
-use folium_domain::{MediaKind, VolumeId};
+use crate::{Filter, Mark, Order, Outlook, Set, SqliteCatalog, Together, Within};
+use folium_domain::{Criterion, MediaKind, Rule, VolumeId};
 use rusqlite::params;
 
 fn archive() -> VolumeId {
@@ -268,8 +268,16 @@ fn a_search_finds_cameras_lenses_dates_and_kinds() {
         )
         .unwrap();
     catalog.set_keyword(&[march], "Morning light", true).unwrap();
-    let find =
-        |text: &str| found(&catalog, &Filter { name: Some(text.into()), ..Filter::default() });
+    let find = |text: &str| {
+        let found_by = found(&catalog, &Filter { name: Some(text.into()), ..Filter::default() });
+        // A search can be kept as a Smart Album, which has to find the same.
+        if let Some(rule) = catalog.search_rule(text).unwrap() {
+            let within = Within { set: Set::Rule(rule), undecided: false, archive: archive() };
+            let kept = Filter { within: vec![within], ..Filter::default() };
+            assert_eq!(found(&catalog, &kept), found_by, "{text}");
+        }
+        found_by
+    };
     assert_eq!(find("x-t5"), [lake]);
     assert_eq!(find("fujifilm 16-55"), [lake]);
     assert_eq!(find("july"), [boat, lake, undated], "a name counts as well");
@@ -281,6 +289,18 @@ fn a_search_finds_cameras_lenses_dates_and_kinds() {
     assert_eq!(find("2026-07-15"), [boat]);
     assert_eq!(find("light morning"), [march], "the words can come in any order");
     assert!(find("lake 2025").is_empty(), "every word has to be there");
+    for (text, before) in [
+        ("2025", "2026"),
+        ("2025-12", "2026-01"),
+        ("2024-02-29", "2024-03-01"),
+        ("2024-02-28", "2024-02-29"),
+        ("2025-02-28", "2025-03-01"),
+        ("2025-12-31", "2026-01-01"),
+    ] {
+        let Some(Rule::Any(any)) = catalog.search_rule(text).unwrap() else { panic!("{text}") };
+        let taken = Criterion::Taken { from: text.into(), before: before.into() };
+        assert!(any.contains(&Rule::Is(taken)), "{text}: {any:?}");
+    }
     assert_eq!(find("  "), [boat, lake, march, undated]);
     assert!(find("\"").is_empty());
 }

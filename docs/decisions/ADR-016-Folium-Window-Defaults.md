@@ -12,17 +12,26 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 - **Unrated means zero stars.** There is no separate "rejected" mark yet.
 - **Pressing the same star again takes the rating off** when one photo is selected. With several selected, every photo gets that rating.
 - **Every mark can be undone once.** Only the last change is kept for that.
+- **A photo that leaves the view gives its place to the next one.** Rating in Unrated and taking photos out of an album can go on with the arrow keys. A mark never reaches a photo that is no longer shown.
 - **A pinned view that is taken away stays in the catalog**, like an album that is put away.
 
 ## Finding
 
-- **Search looks at names, folders and keywords.** Places are not known yet.
+- **A search needs every word, in any order.** A word can be in a name, a folder, a keyword, the camera or the lens. It can also be a month, a date such as `2026-07`, or a kind such as `raw` or `video`. Places are not known yet.
+- **A search that is saved as a Smart Album keeps the names of today.** A camera that turns up later and has the word in its name does not join by itself.
+- **Review shoot shows one import**, together with the files that the drive already had.
 - **Filters stay when you change module and go when you choose another place.** They are part of what a pinned view remembers.
 - **Each page of Explore adds one choice.** Choices from different pages add up, and the photos below narrow at once. A page counts its cards within the choices of the other pages. A card without a match stays, turns pale and cannot be chosen.
 - **Seasons have the names of the northern half of the world.** The months below each name say what it means.
 - **A chosen card gives way to its photos.** A line above them leads back to all cards.
 - **A rule opens as filters over all photos.** Each condition gets its own filter if there is one for all of them. Otherwise the rule stays whole as one filter, so that it finds the same photos.
 - **The Catalog and Explore each keep their own** layout, filter bar and inspector.
+
+## Copies and cards
+
+- **A memory card never counts as a second place.** It is emptied and used again, and nobody tells Folium. A photo that only the drive holds says "only copy".
+- **The drive's account is about everything that is known**, also files that wait at a card or a source. What needs the photographer is named before what comes by itself.
+- **An open question comes before an old result.** A second card gets its question once a running import has ended. An earlier import from a card says nothing about the next insertion.
 
 ## Words
 

@@ -157,7 +157,7 @@ struct FilterChips: View {
                 }
                 .part("clear-filters")
             }
-            if library.view.rule != nil && library.total > 0 {
+            if library.view.canBeRule && library.total > 0 {
                 Button { asking = .album(.smart) } label: {
                     HStack(spacing: 6) {
                         Icon(.sparkle, 14)

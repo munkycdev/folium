@@ -192,10 +192,10 @@ struct ImportScreen: View {
         Button("Choose items…") { model.chooseItems() }.part("choose-items")
     }
 
-    /// The photos that came last are the ones from this card.
+    /// The photos of this import and no others.
     private func review() {
-        var view = LibraryView()
-        view.order = .added
+        guard let card = model.card, let last = card.summary else { return }
+        let view = LibraryView(.shoot(last.id, card.label))
         Task { await models.navigator.show(view) }
     }
 }

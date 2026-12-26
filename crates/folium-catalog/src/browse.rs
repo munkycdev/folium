@@ -1,7 +1,7 @@
 //! Finding things without the drive. Every query here reads the catalog only.
 
 use crate::{Result, SqliteCatalog, failed, rules};
-use folium_domain::{CaptureTime, MediaKind, Rule, VolumeId};
+use folium_domain::{CaptureTime, Criterion, MediaKind, Rule, VolumeId, YearDay};
 use rusqlite::{Row, ToSql};
 
 /// Narrows what is shown. The default shows everything.
@@ -25,6 +25,8 @@ pub struct Filter {
     pub gathered: bool,
     /// Captures with a file that this volume holds and no known source does.
     pub only_on: Option<VolumeId>,
+    /// Captures with a file that this batch read.
+    pub batch: Option<i64>,
 }
 
 /// What comes first. Undated captures come last when ordered by time.
@@ -253,6 +255,66 @@ const MONTHS: [&str; 12] = [
     "december",
 ];
 
+/// The year, month or day that follows, in the same form.
+fn period_after(period: &str) -> String {
+    let parts: Vec<u32> = period.split('-').filter_map(|part| part.parse().ok()).collect();
+    let year = parts.first().copied().unwrap_or_default();
+    let Some(&month) = parts.get(1) else { return format!("{:04}", year + 1) };
+    let next = if month < 12 { (year, month + 1) } else { (year + 1, 1) };
+    let Some(&day) = parts.get(2) else { return format!("{:04}-{:02}", next.0, next.1) };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    if day < days {
+        format!("{year:04}-{month:02}-{:02}", day + 1)
+    } else {
+        format!("{:04}-{:02}-01", next.0, next.1)
+    }
+}
+
+/// What a searched word can mean besides a part of some name.
+enum Meaning {
+    /// A year, a month or a day as the catalog writes it.
+    Period,
+    /// 1 to 12, in any year.
+    Month(u8),
+    /// Photos with a file of one of these kinds.
+    Kinds(&'static [MediaKind]),
+}
+
+/// `word` is in small letters. Three letters are enough, so that results come while typing.
+fn meanings(word: &str) -> Vec<Meaning> {
+    let mut found = Vec::new();
+    // Any other number is part of a file name.
+    let is_date = matches!(word.len(), 4 | 7 | 10)
+        && ["18", "19", "20"].iter().any(|century| word.starts_with(century))
+        && word.bytes().enumerate().all(|(i, b)| match i {
+            4 | 7 => b == b'-',
+            _ => b.is_ascii_digit(),
+        });
+    if is_date {
+        found.push(Meaning::Period);
+    }
+    let begins = |name: &str| word.len() >= 3 && name.starts_with(word);
+    found.extend((1..).zip(MONTHS).filter(|(_, name)| begins(name)).map(|m| Meaning::Month(m.0)));
+    let still: &[_] = &[MediaKind::Raw, MediaKind::Image];
+    for (name, kinds) in [
+        ("raw", &[MediaKind::Raw] as &[_]),
+        ("videos", &[MediaKind::Video]),
+        ("photos", still),
+        ("images", still),
+    ] {
+        if begins(name) {
+            found.push(Meaning::Kinds(kinds));
+        }
+    }
+    found
+}
+
 /// The photographer's latest word on a capture or on one of its companions: 1 for
 /// always, 0 for never, NULL for none.
 pub(crate) const CHOICE: &str = "(SELECT x.choice = 'include' FROM collection_choices x
@@ -294,6 +356,14 @@ impl Conditions {
         }
         if filter.gathered {
             new.sql.push_str(" AND c.gathered");
+        }
+        if let Some(batch) = filter.batch {
+            new.and(
+                "c.id IN (SELECT a.photo_id FROM batch_items i JOIN assets a ON a.id = i.asset_id
+                     WHERE i.batch_id = :batch)",
+                ":batch",
+                batch,
+            );
         }
         if let Some(volume) = &filter.only_on {
             new.files(
@@ -357,25 +427,17 @@ impl Conditions {
                 ));
             }
         }
-        // A date as it is written in the catalog: a year, a month or a day.
-        if matches!(word.len(), 4 | 7 | 10)
-            && word.bytes().enumerate().all(|(i, b)| match i {
-                4 | 7 => b == b'-',
-                _ => b.is_ascii_digit(),
-            })
-        {
-            found.push(format!("(c.captured >= :word{n} AND c.captured < :word{n} || '~')"));
-        }
-        let begins = |name: &str| word.len() >= 3 && name.starts_with(&word);
-        for (month, name) in MONTHS.iter().enumerate() {
-            if begins(name) {
-                found.push(format!("substr(c.captured, 6, 2) = '{:02}'", month + 1));
-            }
-        }
-        for (name, kinds) in [("raw", 1), ("videos", 4), ("photos", 3), ("images", 3)] {
-            if begins(name) {
-                found.push(format!("c.kinds & {kinds} <> 0"));
-            }
+        for meaning in meanings(&word) {
+            found.push(match meaning {
+                Meaning::Period => {
+                    format!("(c.captured >= :word{n} AND c.captured < :word{n} || '~')")
+                }
+                Meaning::Month(month) => format!("substr(c.captured, 6, 2) = '{month:02}'"),
+                Meaning::Kinds(kinds) => {
+                    let bits = kinds.iter().map(|k| kind_bit(*k)).sum::<i64>();
+                    format!("c.kinds & {bits} <> 0")
+                }
+            });
         }
         self.sql.push_str(&format!(" AND ({})", found.join(" OR ")));
         Ok(())
@@ -533,6 +595,34 @@ impl SqliteCatalog {
             }
         };
         self.entries(Conditions::new(self, filter, true)?, order, skip, limit)
+    }
+
+    /// The rule that finds what a search finds, as far as the names in the catalog go today.
+    /// `None` for a search without words.
+    pub fn search_rule(&self, text: &str) -> Result<Option<Rule>> {
+        let mut words = Vec::new();
+        for word in text.split_whitespace() {
+            let mut any = vec![Criterion::Name(word.to_owned())];
+            let word = word.to_lowercase();
+            let has = |name: &String| name.to_lowercase().contains(&word);
+            any.extend(self.known_keywords()?.into_iter().filter(has).map(Criterion::Keyword));
+            any.extend(self.names_of("camera")?.into_iter().filter(has).map(Criterion::Camera));
+            any.extend(self.names_of("lens")?.into_iter().filter(has).map(Criterion::Lens));
+            for meaning in meanings(&word) {
+                match meaning {
+                    Meaning::Period => any
+                        .push(Criterion::Taken { from: word.clone(), before: period_after(&word) }),
+                    Meaning::Month(month) => any.push(Criterion::TimeOfYear {
+                        from: YearDay { month, day: 1 },
+                        to: YearDay { month, day: 31 },
+                    }),
+                    Meaning::Kinds(kinds) => any.extend(kinds.iter().copied().map(Criterion::Kind)),
+                }
+            }
+            let mut any: Vec<_> = any.into_iter().map(Rule::Is).collect();
+            words.push(if any.len() == 1 { any.remove(0) } else { Rule::Any(any) });
+        }
+        Ok(if words.len() > 1 { Some(Rule::All(words)) } else { words.pop() })
     }
 
     /// How many photos that match come before this one. It need not match itself, so this

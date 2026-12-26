@@ -312,6 +312,7 @@ extension LibraryScope {
         case .folder: .calendar
         case .album: .album
         case .rule: .sparkle
+        case .shoot: .photo
         }
     }
 }

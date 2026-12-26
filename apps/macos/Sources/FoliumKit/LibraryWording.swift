@@ -193,6 +193,7 @@ extension LibraryScope {
         case .archive(let name): name
         case .folder(let period): DateMark(period: period, index: 0, captures: 0, videos: 0).title()
         case .rule(_, let name): name
+        case .shoot(_, let card): "Import from \(card)"
         case .album: nil
         }
     }

@@ -357,7 +357,7 @@ private struct AlbumDialog: View {
     }
 
     @ViewBuilder private var smart: some View {
-        if let rule = library.view.rule {
+        if let rule = library.rule() {
             Words("Save all current filters. New matches join this private album automatically.").padding(.top, 11)
             VStack(alignment: .leading, spacing: 5) {
                 Text("\(counted(library.total, "match", "matches")) now").font(.ui(14, .bold))

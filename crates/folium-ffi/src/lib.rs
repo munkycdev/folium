@@ -111,6 +111,8 @@ pub struct ProblemFile {
 /// The account of a card's most recent import.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ImportSummary {
+    /// Identifies this import, to look at its photos.
+    pub id: i64,
     /// Files approved.
     pub files: u32,
     /// New files that were copied and read back.
@@ -142,6 +144,7 @@ pub struct ImportSummary {
 impl From<folium_engine::Summary> for ImportSummary {
     fn from(s: folium_engine::Summary) -> Self {
         Self {
+            id: s.batch,
             files: count(s.files),
             copied: count(s.copied),
             already_archived: count(s.already_archived),

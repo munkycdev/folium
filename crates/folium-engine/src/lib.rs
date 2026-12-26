@@ -116,6 +116,8 @@ pub struct CardPrompt {
 /// The honest account of a batch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Summary {
+    /// The batch.
+    pub batch: i64,
     /// Files approved, excluding unrecognised ones.
     pub files: usize,
     /// Files this batch created on the archive, whatever became of them.
@@ -561,8 +563,11 @@ where
     pub fn summary(&self, card: &CardId) -> Result<Option<Summary>, EngineError> {
         let Some(batch) = self.catalog.latest_batch(card)? else { return Ok(None) };
         let items = self.catalog.items(batch.id)?;
-        let mut summary =
-            Summary { created: self.catalog.files_created(batch.id)?, ..Summary::default() };
+        let mut summary = Summary {
+            batch: batch.id,
+            created: self.catalog.files_created(batch.id)?,
+            ..Summary::default()
+        };
         for item in &items {
             match item.state {
                 ItemState::Pending => summary.pending += 1,

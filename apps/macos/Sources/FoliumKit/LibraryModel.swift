@@ -155,6 +155,11 @@ public final class LibraryModel {
     /// Asks the screen to show a photo, wherever it fits.
     public func reveal(_ index: Int) { destination = Destination(index: index, onTop: false) }
 
+    /// The rule that finds what is shown, if there is one, for a Smart Album.
+    public func rule() -> SmartRule? {
+        view.rule(searching: try? folium.librarySearchRule(text: view.search))
+    }
+
     /// The first photo on the screen.
     public var position: Int { visible.lowerBound }
 

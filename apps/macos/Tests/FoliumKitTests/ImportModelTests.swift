@@ -199,6 +199,15 @@ struct ImportModelTests {
         #expect(model.phase == .finished && model.card?.label == "X-T5 card B")
         #expect(model.lastImport?.files == 1, "the latest import of any card")
         #expect(model.folium.simulatedFilesOn(volume: "field") == 1, "the other card was left alone")
+        let first = try #require(model.lastImport)
+        model.importNew()
+        await model.settle()
+        let second = try #require(model.card?.summary)
+        let library = LibraryModel(folium: model.folium, shrink: { $0 })
+        await library.show(.shoot(first.id, "B"))
+        #expect(library.total == 1 && library.item(at: 0)?.name == "DSCF9001.RAF" && library.rule() == nil)
+        await library.show(.shoot(second.id, "B"))
+        #expect(second.files == 4 && library.total > 1, "a shoot shows also what was there before")
     }
 
     @Test func anOpenPickerStaysWithItsCard() async throws {

@@ -109,6 +109,7 @@ struct CatalogTests {
         #expect(model.total > 0 && model.total < all)
         await model.find("raw 2026")
         #expect((0..<min(model.total, 5)).allSatisfy { model.item(at: $0)?.hasRaw == true })
+        #expect(try model.folium.ruleCount(rule: #require(model.rule())).photos == UInt32(model.total))
         await model.find("no-such-camera")
         #expect(model.total == 0)
     }
@@ -280,10 +281,10 @@ struct CatalogTests {
         let model = try await library()
         await model.find("dscf6")
         await model.narrow { $0.filters.format = .jpeg }
-        let rule = try #require(model.view.rule)
+        let rule = try #require(model.rule())
         #expect(try model.folium.ruleCount(rule: rule).photos == UInt32(model.total))
         await model.show(.lightbox)
-        #expect(model.view.rule == nil, "the Lightbox is not a rule")
+        #expect(model.rule() == nil && !model.view.canBeRule, "the Lightbox is not a rule")
     }
 
     @Test func everyOrderShowsEveryPhotoOnce() async throws {
@@ -721,7 +722,7 @@ struct CatalogTests {
             await model.show(LibraryView(filtering: rule, try model.folium.ruleChoices()))
             #expect(model.total == Int(try model.folium.ruleCount(rule: rule).photos))
             #expect(model.view.filters.chips.count == chips && model.scope == .section(.all))
-            #expect(model.view.rule != nil, "it can be saved again")
+            #expect(model.rule() != nil && model.view.canBeRule, "it can be saved again")
         }
         let none = RuleChoices(cameras: [], lenses: [], keywords: [], sources: [])
         #expect(rules[2].0.summary(none) == "RAW file · ISO 1600 or more")
