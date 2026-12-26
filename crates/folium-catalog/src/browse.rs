@@ -242,6 +242,22 @@ const GAPS: &str = "SELECT id FROM assets WHERE archived_on IS NULL
 const ELSEWHERE: &str = "EXISTS (SELECT 1 FROM source_copies s
      JOIN feeds f ON f.source_id = s.source_id WHERE s.asset_id = a.id AND s.available)";
 
+/// How SQLite sorts the photos `c`.
+fn sorting(order: Order) -> String {
+    match order {
+        Order::Newest => "c.captured DESC, c.id DESC".into(),
+        Order::Oldest => "c.captured = '', c.captured, c.id".into(),
+        Order::Added => "c.id DESC".into(),
+        Order::Rating => "c.rating DESC, c.captured DESC, c.id DESC".into(),
+        Order::Name => {
+            "folium_base((SELECT name FROM assets WHERE capture_id = c.id ORDER BY id LIMIT 1)),
+             c.id"
+                .into()
+        }
+        Order::Safety => format!("{}, c.captured DESC, c.id DESC", safety("c.id")),
+    }
+}
+
 /// How safe a capture is: 0 without a verified copy of every file, 1 if one of them has no
 /// other lasting place, 2 otherwise.
 fn safety(capture: &str) -> String {
@@ -595,18 +611,26 @@ impl SqliteCatalog {
         skip: u32,
         limit: u32,
     ) -> Result<Vec<GridEntry>> {
-        let order = match order {
-            Order::Newest => "c.captured DESC, c.id DESC",
-            Order::Oldest => "c.captured = '', c.captured, c.id",
-            Order::Added => "c.id DESC",
-            Order::Rating => "c.rating DESC, c.captured DESC, c.id DESC",
-            Order::Name => {
-                "folium_base((SELECT name FROM assets WHERE capture_id = c.id ORDER BY id LIMIT 1)),
-                 c.id"
-            }
-            Order::Safety => &format!("{}, c.captured DESC, c.id DESC", safety("c.id")),
-        };
-        self.entries(Conditions::new(self, filter, true)?, order, skip, limit)
+        self.entries(Conditions::new(self, filter, true)?, &sorting(order), skip, limit)
+    }
+
+    /// Only which photos there are, from the `skip`-th on, so that many can be selected.
+    pub fn captures(
+        &self,
+        filter: &Filter,
+        order: Order,
+        skip: u32,
+        limit: u32,
+    ) -> Result<Vec<i64>> {
+        let mut conditions = Conditions::new(self, filter, true)?;
+        conditions.bind(":limit", limit);
+        conditions.bind(":skip", skip);
+        let sql = format!(
+            "SELECT c.id FROM captures c WHERE {} ORDER BY {} LIMIT :limit OFFSET :skip",
+            conditions.sql,
+            sorting(order)
+        );
+        conditions.fetch(self, &sql, |r| r.get(0))
     }
 
     /// The rule that finds what a search finds, as far as the names in the catalog go today.

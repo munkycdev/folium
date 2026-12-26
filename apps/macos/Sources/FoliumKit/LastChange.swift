@@ -44,6 +44,8 @@ public final class LastChange {
 
     /// Takes the last change back, or says why not.
     public func takeBack() async {
+        // A key that came just before may still be at work.
+        await library.finish()
         guard title != nil else {
             return library.say(subject == nil ? "There is nothing to take back." : "The last change cannot be taken back.")
         }

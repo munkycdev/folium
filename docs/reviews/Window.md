@@ -24,6 +24,25 @@ anyway, because the checks proved what their author had thought of.
 | Trouble with an album was shown on one page only | Nothing in the checks ever failed | `albums/trouble` |
 | A photo that was in the album already was "added" again, and that replaced the last undo | The check read the words, not the number. Found while the check was made stricter | `catalog/album-dialog`, `whatIsInTheAlbumAlreadyIsNoChange` |
 
+## A second look
+
+A third Claude looked at the repaired window, with tests of its own at 200,000 photos. The
+repairs held. It found ten more faults. Most need haste, or more photos than the 93 samples.
+
+| Fault | Why no check saw it | Check now |
+| --- | --- | --- |
+| A click while an album opens selected a photo that is not in it, and the next star went there | Every check waits after each step | `aClickOnRowsOfTheLastPlaceSelectsNothingUnseen`, `aRefreshWhileAPlaceOpensLeavesNoOldRows` |
+| Select all took 30 seconds for 200,000 photos and undid a later click | 93 samples | `aClickDuringSelectAllCounts`, `scale.rs`: 9 ms for the query |
+| Two quick ratings in Unrated both went to the first photo | Every check waits | `catalog/rate-quickly`, `eachOfTwoQuickRatingsGetsItsOwnPhoto` |
+| "Nothing is missing" while a whole card waited for the drive | Only sources were tried, no card | `import/archive-waiting`, `nothingIsCalledCompleteWhileACardWaits` |
+| Another order let go of selected photos that were not on the first page | The samples fit on one page | `anotherOrderKeepsWhatIsSelectedFarAway` |
+| Back in a search jumped to the top after a moment | `history` used no search | `backKeepsThePlaceInASearch` |
+| The Camera filter missed a new camera | The scene had opened Explore before | `aNewCameraCanBeChosenAtOnce` |
+| The window's buttons slipped into the corner after Focus | They are not part of the mockup's page | `catalog/focus-exit` |
+| A mark that failed was hidden behind Quick Look | Nothing in the checks ever failed | `aMarkThatFailsIsSaidLikeAnyTrouble` |
+| Stars on a tile dropped the other selected photos | Stars were clicked with one photo selected | `catalog/rate-tile` |
+
 **Lesson.** A check that repeats a default from a decision record proves the default, not the
-product. The reviewer therefore starts from PRODUCT.md and from what a photographer does,
+product. Checks that wait politely and use a small library prove nothing about haste and size.
+The reviewer therefore starts from PRODUCT.md and from what a photographer does,
 and reads the checks last.

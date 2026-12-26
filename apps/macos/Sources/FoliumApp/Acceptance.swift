@@ -121,8 +121,7 @@ struct Acceptance {
                 await drag(words[0], (0.5, 0.5), (0.5 + numbers[0] / width, 0.5))
             case "let-go": if let place = await point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
             case "hover": await hover(words[0], numbers[0])
-            case "right-click":
-                await openMenu(of: words[0])
+            case "choose": await choose(words[1], from: words[0])
             // No click asks for an album that is not there.
             case "album-error":
                 await models.albums.putAway(AlbumInfo(id: -1, name: "Nowhere", smart: false, putAway: false))
@@ -178,22 +177,31 @@ struct Acceptance {
         try? await Task.sleep(for: .milliseconds(count == 1 ? 120 : 300))
     }
 
-    /// Opens the menu of a part and waits for it. Letters that come too early would be keys of the window.
-    private func openMenu(of part: String) async {
-        guard let place = await point(part, 0.5, 0.5) else { return }
-        let before = Self.menus
-        await mouse(.rightMouseDown, place)
-        for _ in 0..<30 where Self.menus == before { try? await Task.sleep(for: .milliseconds(100)) }
-        if Self.menus == before { problem("\(part) has opened no menu") }
-    }
-
-    /// How many menus have opened.
-    private static var menus = 0
+    /// The menu that opened last.
+    private static var menu: NSMenu?
 
     private static func watchMenus() {
-        NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { _ in
-            MainActor.assumeIsolated { menus += 1 }
+        NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+            let opened = note.object as? NSMenu
+            MainActor.assumeIsolated { menu = opened }
         }
+    }
+
+    /// Opens the menu of a part with a right click and does what one of its entries does. The
+    /// entry is not clicked, because a menu closes as soon as anything else happens on the Mac.
+    private func choose(_ title: String, from part: String) async {
+        guard let place = await point(part, 0.5, 0.5) else { return }
+        Self.menu = nil
+        await mouse(.rightMouseDown, place)
+        for _ in 0..<30 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        guard let menu = Self.menu else { return problem("\(part) has opened no menu") }
+        menu.update()
+        let entry = menu.items.firstIndex { $0.title.hasPrefix(title) && $0.isEnabled && !$0.isHidden }
+        let titles = menu.items.map(\.title).filter { !$0.isEmpty }
+        menu.cancelTracking()
+        try? await Task.sleep(for: .milliseconds(200))
+        guard let entry else { return problem("the menu has \(titles), and not \(title)") }
+        menu.performActionForItem(at: entry)
     }
 
     private func drag(_ part: String, _ from: (Double, Double), _ to: (Double, Double), letsGo: Bool = true) async {
@@ -216,13 +224,24 @@ struct Acceptance {
             return problem("NOT VERIFIED: a drag would disturb whoever uses this Mac")
         }
         if let others = uncover([start, end]) { return problem("NOT VERIFIED: over the place of the drop lies \(others)") }
+        let board = NSPasteboard(name: .drag)
+        let before = board.changeCount
         await mouse(.leftMouseDown, start)
+        // macOS takes over once it has the photos. A button that is let go before that drops nothing.
+        for step in 1...60 where board.changeCount == before {
+            await mouse(.leftMouseDragged, NSPoint(x: start.x + Double(min(step, 12)), y: start.y))
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        if board.changeCount == before { problem("\(part) cannot be dragged") }
         for step in 1...20 {
             let share = Double(step) / 20
             await mouse(.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * share,
                                                    y: start.y + (end.y - start.y) * share))
         }
+        try? await Task.sleep(for: .milliseconds(300))
         await mouse(.leftMouseUp, end)
+        // Until the photos have arrived, nothing says that something is on its way.
+        try? await Task.sleep(for: .milliseconds(500))
     }
 
     /// These lie over the whole screen and let drops through.
@@ -333,8 +352,12 @@ struct Acceptance {
         let height = window.contentView?.bounds.height ?? 0
         let width = window.contentView?.bounds.width ?? 0
         // A lazy grid keeps some tiles that have just left the screen.
-        let shown = Parts.frames.filter {
+        var shown = Parts.frames.filter {
             $0.value.intersects(CGRect(x: 0, y: 0, width: width, height: height)) && $0.value.width > 0
+        }
+        if let close = window.standardWindowButton(.closeButton), !close.isHidden {
+            let place = close.convert(close.bounds, to: nil)
+            shown["window-close"] = CGRect(x: place.minX, y: height - place.maxY, width: place.width, height: place.height)
         }
         let buttons = Self.buttons(in: window)
         var state: [String: Any] = [

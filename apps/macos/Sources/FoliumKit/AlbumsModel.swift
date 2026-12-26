@@ -76,8 +76,9 @@ public final class AlbumsModel {
     public func refresh() async {
         let now = folium.libraryRevision()
         guard now != revision else { return }
-        if revision == nil { readChoices() }
         revision = now
+        // A new camera or keyword can be chosen as soon as it is here.
+        readChoices()
         let folium = folium
         let result = await Task.detached {
             Result {

@@ -49,6 +49,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             catalog.place(&all, order, 4242).map(|p| p.unwrap_or_default())
         })?;
     }
+    for order in [Order::Newest, Order::Name] {
+        measure(&format!("select everything, {order:?}"), || {
+            catalog.captures(&all, order, 0, u32::MAX).map(|p| p.len())
+        })?;
+    }
+    let every = catalog.captures(&all, Order::Newest, 0, u32::MAX)?;
+    measure("which of all are still shown", || catalog.shown(&all, &every).map(|p| p.len()))?;
     measure("what waits for the archive", || catalog.outlook(&field).map(|o| o.attention))?;
     measure("files missing from the archive", || catalog.page(&gap, None, 200).map(|p| p.len()))?;
     measure("RAW missing from the archive", || catalog.page(&raw_gap, None, 200).map(|p| p.len()))?;

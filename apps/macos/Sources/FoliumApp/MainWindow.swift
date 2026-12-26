@@ -231,8 +231,12 @@ private struct WindowSetup: NSViewRepresentable {
         }
 
         func hideButtons(_ areHidden: Bool) {
-            guard let window else { return }
+            guard let window, let first = buttons(of: window).first, first.isHidden != areHidden else { return }
             for button in buttons(of: window) { button.isHidden = areHidden }
+            guard !areHidden else { return }
+            // AppKit puts them back in the corner when it shows them again.
+            place(in: window)
+            DispatchQueue.main.async { [weak self, weak window] in if let window { self?.place(in: window) } }
         }
 
         private func place(in window: NSWindow) {

@@ -140,6 +140,8 @@ fn every_order_shows_every_photo_once() {
         };
         assert_eq!(page(0, 9), expected, "{order:?}");
         assert_eq!(page(1, 1), expected[1..2], "{order:?}");
+        let selected = catalog.captures(&Filter::default(), order, 1, 9).unwrap();
+        assert_eq!(selected, expected[1..], "{order:?}");
     }
 }
 

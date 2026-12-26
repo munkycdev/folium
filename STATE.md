@@ -31,9 +31,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   finished window and found faults that 177 passing checks had missed. `docs/reviews/Window.md`
   lists each with the check that holds it now. Rating keeps its place, an only copy is never
   shown as safe, every card gets its question, search finds cameras, lenses, dates and kinds,
-  photos can be dragged into albums, and the headings of the list sort. On Dave's Mac 211 of
-  221 checks passed, none failed, and 10 need an unlocked screen. 101 Swift tests pass. Two
-  more checks were written afterwards and wait for GitHub's Mac.
+  photos can be dragged into albums, and the headings of the list sort. A third Claude then
+  found ten faults of haste and size, such as a rating that lands on a photo of the last
+  place. They are repaired, and 112 Swift tests pass. **UI NOT VERIFIED** for these ten until
+  GitHub's Mac has run them. Before them, 211 of 221 checks passed on Dave's Mac, none
+  failed, and 10 needed an unlocked screen.
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
   with a regression test except the scroll position. None could remove a file. M0's
   guard became stricter: `guard/trusted.py`, `guard/isolation.py`, `guard/verify.py`.
@@ -57,8 +59,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   Large previews stop at 20 GB, about 25,000 photos. Photos beyond that show the small
   picture and say so. In the rule editor a time of year inside five groups is
   about 18 points too wide.
-- **Next.** A second independent look at the repaired window. Dave decides which refinements
-  beyond the mockup are built. No new features before that. A first real source for M3 still needs Dave's choice.
+- **Next.** Dave decided on 25 December 2026: tools for sorting a shoot come first, then the
+  other refinements, before new screens. In this order: Compare that picks winners, zoom, a
+  reject mark, going on after a rating, several undo steps. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,
