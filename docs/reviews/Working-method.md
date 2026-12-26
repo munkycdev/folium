@@ -61,6 +61,10 @@ next three features.
 | --- | --- | --- | --- | --- |
 | Tools for sorting | Quality of the code | 11, among them a mark on the wrong photo during an import | 2 | 8 minutes, 177,000 tokens |
 | Tools for sorting | Unlogged choices and use | 20, among them a winner that is forgotten when Compare closes | 3 | 4 minutes, 176,000 tokens |
+<<<<<<< HEAD
+=======
+| Tools for sorting | One look at the repairs | 11, most of them quick keys while an import moves the photos | 0 | 6 minutes, 136,000 tokens |
+>>>>>>> claude/sorting-tools
 
 Both found four of the same: what happens at the end of Compare, twice, a camera's JPEG that passed for
 the actual size, and a step back that did not return each file's own mark. All 18 window checks had

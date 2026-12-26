@@ -123,6 +123,16 @@ fn a_mark_on_a_pair_is_taken_back_from_each_file() {
     catalog.answer_pairing(pairing, false).unwrap();
     assert_eq!(of(&catalog), [(raw, 0, true, false), (jpeg, 3, false, true)]);
 
+<<<<<<< HEAD
+=======
+    // Both can be asked for, if they joined after the grid was drawn.
+    catalog.answer_pairing(pairing, true).unwrap();
+    let verdict = catalog.mark(&[raw, jpeg], Mark::Judged(Verdict::Reject)).unwrap();
+    catalog.unmark(&verdict).unwrap();
+    catalog.answer_pairing(pairing, false).unwrap();
+    assert_eq!(of(&catalog), [(raw, 0, true, false), (jpeg, 3, false, true)]);
+
+>>>>>>> claude/sorting-tools
     // They can also have been separated in the meantime.
     catalog.answer_pairing(pairing, true).unwrap();
     let verdict = catalog.mark(&[raw], Mark::Judged(Verdict::None)).unwrap();

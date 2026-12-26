@@ -12,8 +12,17 @@ public final class Zoom {
     public private(set) var middle = Zoom.centre
     public nonisolated static let centre = CGPoint(x: 0.5, y: 0.5)
 
+<<<<<<< HEAD
     /// Half of what the frame shows of the photo that was drawn last.
     @ObservationIgnored private var half = CGSize(width: 0.5, height: 0.5)
+=======
+    /// Half of what the frames show of each photo that is drawn.
+    @ObservationIgnored private var halves: [String: CGSize] = [:]
+    /// That of the largest one. The others follow it as far as they can.
+    private var half: CGSize {
+        CGSize(width: halves.values.map(\.width).min() ?? 0.5, height: halves.values.map(\.height).min() ?? 0.5)
+    }
+>>>>>>> claude/sorting-tools
 
     public init() {}
 
@@ -34,12 +43,23 @@ public final class Zoom {
         middle = Self.within(CGPoint(x: seen.x - way.width / size.width, y: seen.y - way.height / size.height), half)
     }
 
+<<<<<<< HEAD
     /// Says how large the photo and its frame are, so that keys know how far to move it.
     public func show(size: CGSize, in frame: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
         half = CGSize(width: frame.width / size.width / 2, height: frame.height / size.height / 2)
     }
 
+=======
+    /// Says how large a photo and its frame are, so that keys know how far to move it.
+    public func show(_ part: String, size: CGSize, in frame: CGSize) {
+        guard size.width > 0, size.height > 0 else { return }
+        halves[part] = CGSize(width: frame.width / size.width / 2, height: frame.height / size.height / 2)
+    }
+
+    public func hide(_ part: String) { halves[part] = nil }
+
+>>>>>>> claude/sorting-tools
     /// Moves on by half of what is shown: 1 to the right or down, -1 to the left or up.
     public func move(right: Double = 0, down: Double = 0) {
         let seen = Self.within(middle, half)

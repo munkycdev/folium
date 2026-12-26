@@ -27,24 +27,37 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   under the pointer on the timeline. Places, People & pets, Events & trips, Colours and Recently
   rediscovered are not built and say why, like Edit and Shared. The engine gained ratings, flags, keywords, the Lightbox and pinned views
   (ADR 016).
-- **Repairs of the window**, on `claude/review-fixes` (draft PR 9). A second Claude used the
+- **Repairs of the window**, on `claude/review-fixes` (PR 9). A second Claude used the
   finished window and found faults that 177 passing checks had missed. `docs/reviews/Window.md`
   lists each with the check that holds it now. Rating keeps its place, an only copy is never
   shown as safe, every card gets its question, search finds cameras, lenses, dates and kinds,
   photos can be dragged into albums, and the headings of the list sort. A third Claude then
   found ten faults of haste and size, such as a rating that lands on a photo of the last
+<<<<<<< HEAD
   place. They are repaired, and 112 Swift tests pass. GitHub's Mac ran all 226 checks
   (commit 1851704): 223 passed, with every check of these ten among them. Three failed because
   of how the check itself dragged a photo or opened its menu. That is repaired, and the run
   on the pull request shows the result. **NOT VERIFIED**: that a real right click opens the
+=======
+  place. They are repaired, and 112 Swift tests pass. GitHub's Mac ran all 226
+  checks (commit d18ff89) and all pass. **NOT VERIFIED**: that a real right click opens the
+>>>>>>> claude/sorting-tools
   menu of a photo. The checks use Control and a click.
 - **Tools for sorting**, on `claude/sorting-tools`, stacked on `claude/review-fixes`. Dave put
   them before new screens. A reject mark that hides nothing and touches no file, going on after
   a rating, a hundred steps back with an Undo button, Compare that picks winners, and zoom to
+<<<<<<< HEAD
   the pixels of the original (ADR 017). GitHub's Mac has passed its 18 window
   checks. Two separate Claudes then reviewed the code and the choices. Their findings that could mark
   the wrong photo, lose a mark or claim too much are repaired, and 133 Swift tests pass on Linux.
   **UI NOT VERIFIED** for these repairs until the run on GitHub's Mac. ADR 017 lists the rest.
+=======
+  the pixels of the original (ADR 017). GitHub's Mac has passed its window checks
+  in parts. Two separate Claudes then reviewed the code and the choices. Their findings that could mark
+  the wrong photo, lose a mark or claim too much are repaired, and 138 Swift tests pass on Linux.
+  One look at the repairs found 11 smaller faults, which are repaired and, as agreed, not reviewed again.
+  **UI NOT VERIFIED** for these repairs until the full run on the pull request. ADR 017 lists the rest.
+>>>>>>> claude/sorting-tools
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
   with a regression test except the scroll position. None could remove a file. M0's
   guard became stricter: `guard/trusted.py`, `guard/isolation.py`, `guard/verify.py`.
@@ -83,8 +96,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
      arrives.
 - **Waits for Dave's answer, do not build.** What counts as a second place, which date chooses
   the folder on the drive, and what happens to files of unknown types.
-- **Next.** Run the sorting tools in the window, and let a separate Claude try them. Then the
-  other refinements that Dave chose: card items as pictures by day, and quieter Share and Edit
+- **Next.** The run of the sorting tools on GitHub's Mac. Then the design against the three
+  faults above, and the other refinements that Dave chose: card items as pictures by day, and quieter Share and Edit
   buttons. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source

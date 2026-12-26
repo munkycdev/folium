@@ -196,11 +196,16 @@ public final class LibraryModel {
 
     /// Does what somebody asked for once everything before it is done and on the screen. A
     /// second key can come before the catalog has answered the first, and means the next photo.
+<<<<<<< HEAD
     func inTurn(_ work: @escaping @MainActor () async -> Void) async { await nextTurn(work).value }
 
     /// The same without waiting for it. Whatever is asked for later comes later.
     @discardableResult
     private func nextTurn(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+=======
+    /// Whoever cannot wait starts a task for it, as every key does, so that they stay in order.
+    func inTurn(_ work: @escaping @MainActor () async -> Void) async {
+>>>>>>> claude/sorting-tools
         let before = turn
         let mine = Task {
             await before?.value
@@ -550,6 +555,11 @@ public final class LibraryModel {
     public func select(_ index: Int?) {
         guard isCurrent else { return }
         choices += 1
+        show(selected: index)
+    }
+
+    /// Selects a photo because of something else that was asked for. That is nobody's choice.
+    private func show(selected index: Int?) {
         selectedIndex = index
         anchor = index
         selection = index.flatMap { item(at: $0)?.capture }
@@ -564,11 +574,24 @@ public final class LibraryModel {
         findSelectionAgain()
     }
 
+<<<<<<< HEAD
     /// Selects the photo that has won in Compare, unless it has left the view or something
     /// else is selected by then.
     func show(winner photo: Int64) {
         let mine = choices
         nextTurn { if mine == self.choices { await self.goTo(photo: photo) } }
+=======
+    /// Selects the photo that has won in Compare, unless something else is selected by then.
+    /// If it has left the view nothing is, so that no mark reaches those that lost.
+    func show(winner photo: Int64) {
+        let mine = choices
+        Task {
+            await inTurn {
+                guard mine == self.choices, await !self.goTo(photo: photo), mine == self.choices else { return }
+                self.show(selected: nil)
+            }
+        }
+>>>>>>> claude/sorting-tools
     }
 
     /// Selects a photo that is asked about, unless it is one of several that are selected.
@@ -607,12 +630,23 @@ public final class LibraryModel {
             }.value
             return view == self.view ? (Array(found.prefix(2)), found) : ([], [])
         }
-        let index = selectedIndex ?? 0
+        let (folium, view, photo) = (folium, view, selection)
+        let place = await Task.detached {
+            try? photo.flatMap { try folium.libraryPlace(filter: view.filter, order: view.order, capture: $0) }
+        }.value
+        guard view == self.view else { return ([], []) }
+        let index = place.map { Int($0.index) } ?? 0
         let near = max(index - Self.compareReach, 0)..<min(index + Self.compareReach, total)
         guard let photos = await captures(in: near)?.photos, photos.count == near.count else { return ([], []) }
+<<<<<<< HEAD
         let place = index - near.lowerBound
         // The last photo has nothing after it, so the one before challenges it.
         return ([photos[place], photos[index + 1 < total ? place + 1 : place - 1]], photos)
+=======
+        guard let place = photo.map(photos.firstIndex(of:)) ?? 0 else { return ([], []) }
+        // The last photo has nothing after it, so the one before challenges it.
+        return ([photos[place], photos[place + 1 < photos.count ? place + 1 : place - 1]], photos)
+>>>>>>> claude/sorting-tools
     }
 
     /// Adds a photo to the selection or takes it out, as a click with Command does.
@@ -763,6 +797,9 @@ public final class LibraryModel {
 
     public func say(_ text: String) { notice = Notice(text) }
 
+    /// Takes the button off a message whose change is not the last thing any more.
+    func hideUndo() { if let notice, notice.change != nil { say(notice.text) } }
+
     /// Gives the selected photos stars. The same number again takes them off.
     public func rate(_ stars: Int) async {
         await inTurn {
@@ -850,6 +887,10 @@ public final class LibraryModel {
         guard !photos.isEmpty else { return }
         let goingOn = goingOn && photos.count == 1 && selected == Set(photos)
         // New photos and the mark itself can move everything, so the next one is known by itself.
+<<<<<<< HEAD
+=======
+        let mine = choices
+>>>>>>> claude/sorting-tools
         let next = goingOn ? await following() : nil
         let isLast = goingOn && next == nil && selectedIndex == total - 1
         let isDone = await change(text() + (isLast ? " · That was the last photo" : "")) { folium in
@@ -858,8 +899,12 @@ public final class LibraryModel {
                 try $0.restoreMarks(before: before)
             }
         }
+<<<<<<< HEAD
         // If the photo has left the view, the next one is selected already.
         if isDone, let next, selected == Set(photos) { await goTo(photo: next) }
+=======
+        if isDone, let next, mine == choices { await goTo(photo: next) }
+>>>>>>> claude/sorting-tools
     }
 
     /// What the message calls the photos. After going on, another one is on the screen, so
@@ -874,13 +919,23 @@ public final class LibraryModel {
     private func following() async -> Int64? {
         guard let index = selectedIndex, index + 1 < total else { return nil }
         if let photo = item(at: index + 1)?.capture { return photo }
+<<<<<<< HEAD
         return await captures(in: index + 1..<index + 2)?.photos.first
+=======
+        // The catalog can have moved on since the page was read, so it is asked about the photo.
+        let (folium, view, photo) = (folium, view, selection)
+        return await Task.detached {
+            guard let photo, let place = try? folium.libraryPlace(filter: view.filter, order: view.order, capture: photo)
+            else { return nil }
+            return try? folium.libraryCaptures(filter: view.filter, order: view.order, skip: place.index + 1, limit: 1).first
+        }.value
+>>>>>>> claude/sorting-tools
     }
 
     private func goTo(_ index: Int) async {
         guard index < total else { return }
         if item(at: index) == nil { await look(at: index..<index + 1) }
-        select(index)
+        show(selected: index)
         reveal(index)
     }
 
@@ -973,6 +1028,7 @@ public final class LibraryModel {
         }
     }
 
+<<<<<<< HEAD
     /// Selects a photo if it is in the present view.
     private func goTo(photo: Int64) async {
         if let index = selectedIndex, let near = [index + 1, index, index - 1].first(where: { $0 >= 0 && item(at: $0)?.capture == photo }) {
@@ -983,6 +1039,30 @@ public final class LibraryModel {
             try? folium.libraryPlace(filter: view.filter, order: view.order, capture: photo)
         }.value
         if let place, place.shown, mine == generation { await goTo(Int(place.index)) }
+=======
+    /// Selects a photo if it is in the present view. Returns whether it is.
+    @discardableResult
+    private func goTo(photo: Int64) async -> Bool {
+        if let index = selectedIndex, let near = [index + 1, index, index - 1].first(where: { $0 >= 0 && item(at: $0)?.capture == photo }) {
+            await goTo(near)
+            return true
+        }
+        let (folium, view) = (folium, view)
+        // An import can move everything while the catalog is asked.
+        for _ in 0..<5 {
+            let mine = generation
+            let place = await Task.detached {
+                try? folium.libraryPlace(filter: view.filter, order: view.order, capture: photo)
+            }.value
+            guard view == self.view, let place, place.shown else { return false }
+            if mine == generation {
+                await goTo(Int(place.index))
+                if selection == photo { return true }
+            }
+            await answer()
+        }
+        return false
+>>>>>>> claude/sorting-tools
     }
 
     /// Does something that can be taken back. Returns whether it was done.

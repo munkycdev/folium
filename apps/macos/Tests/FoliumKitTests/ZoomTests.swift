@@ -37,7 +37,12 @@ struct ZoomTests {
     @Test func keysMoveItByHalfOfWhatIsShown() {
         let zoom = Zoom()
         zoom.toggle()
+<<<<<<< HEAD
         zoom.show(size: size, in: frame)
+=======
+        zoom.show("left", size: size, in: frame)
+        zoom.show("right", size: CGSize(width: 500, height: 300), in: frame)
+>>>>>>> claude/sorting-tools
         zoom.move(right: 1)
         #expect(abs(zoom.offset(size: size, in: frame).width + 300) < 0.001)
         for _ in 0..<9 { zoom.move(right: 1, down: -1) }

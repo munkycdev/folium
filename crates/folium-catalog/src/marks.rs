@@ -5,6 +5,7 @@ use crate::{Result, SqliteCatalog, failed};
 use folium_domain::VolumeId;
 use folium_engine::ports::CatalogError;
 use rusqlite::{Connection, params};
+use std::collections::BTreeSet;
 
 /// A change to what is said about photos.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,9 +146,19 @@ impl SqliteCatalog {
     pub fn mark(&mut self, captures: &[i64], mark: Mark) -> Result<Vec<(i64, Mark)>> {
         let tx = self.db.transaction().map_err(failed)?;
         let mut before = Vec::new();
+<<<<<<< HEAD
         for &capture in captures {
             // It may have joined another photo since the grid was drawn.
             let capture = lead(&tx, capture)?;
+=======
+        let mut marked = BTreeSet::new();
+        for &capture in captures {
+            // It may have joined another photo since the grid was drawn, even one of these.
+            let capture = lead(&tx, capture)?;
+            if !marked.insert(capture) {
+                continue;
+            }
+>>>>>>> claude/sorting-tools
             let members = tx
                 .prepare_cached(
                     "SELECT m.id, coalesce(k.rating, 0), coalesce(k.flagged, 0),
