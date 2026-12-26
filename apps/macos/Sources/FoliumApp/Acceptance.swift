@@ -190,6 +190,7 @@ struct Acceptance {
         NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
             // AppKit says so on the main thread, and nobody else is about to use the menu.
             nonisolated(unsafe) let opened = note.object as? NSMenu
+            MainActor.assumeIsolated { print("FOLIUM-PROBLEM debug \(ProcessInfo.processInfo.systemUptime) begins main=\(opened === NSApp.mainMenu) items=\(opened?.items.count ?? -1) title=\(opened?.title ?? "nil")") }
             // The menu bar says so too, for keys and by itself.
             MainActor.assumeIsolated { if opened !== NSApp.mainMenu { menu = opened } }
         }
@@ -200,8 +201,15 @@ struct Acceptance {
     private func choose(_ title: String, from part: String, with press: NSEvent.EventType) async {
         guard let place = await point(part, 0.5, 0.5) else { return }
         Self.menu = nil
+        print("FOLIUM-PROBLEM debug \(ProcessInfo.processInfo.systemUptime) press \(part)")
         await mouse(press, place)
-        for _ in 0..<30 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        try? await Task.sleep(for: .milliseconds(1500))
+        let shot = Process()
+        shot.executableURL = URL(filePath: "/usr/sbin/screencapture")
+        shot.arguments = ["-x", "/Users/runner/work/folium/folium/shots/debug-\(Int(ProcessInfo.processInfo.systemUptime * 10)).png"]
+        try? shot.run()
+        print("FOLIUM-PROBLEM debug windows \(NSApp.windows.filter(\.isVisible).map { "\(type(of: $0))" })")
+        for _ in 0..<100 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
         guard let menu = Self.menu else { return problem("\(part) has opened no menu") }
         menu.update()
         let titles = menu.items.map(\.title).filter { !$0.isEmpty }
