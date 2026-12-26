@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-Each row is a reviewable outcome. Preserve the user-visible result and the acceptance conditions. The agent owns decomposition and implementation. Only M0 and M1 are the initial assignment. A milestone passing its own tests never implies that the full application is ready.
+Each row is a reviewable outcome. Preserve the user-visible result and the acceptance conditions. The agent owns decomposition and implementation. Only M0 and M1 are the initial assignment. A milestone passing its own tests never implies that the full application is ready. A milestone with a window is complete when every line of PRODUCT.md that belongs to it is proven in the running app (`docs/acceptance/README.md`).
 
 | Step | User outcome | Evidence required | Decisions |
 | --- | --- | --- | --- |
