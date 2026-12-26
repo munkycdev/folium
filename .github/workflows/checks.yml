@@ -2,7 +2,7 @@ name: checks
 on:
   pull_request:
   push:
-    branches: [main, claude/mac-diagnosis-23]
+    branches: [main, claude/mac-diagnosis-25]
 
 # Synthetic data only. No secrets, no write access, no deployment.
 permissions:
