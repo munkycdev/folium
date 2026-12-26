@@ -13,6 +13,10 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 - **Pressing the same star again takes the rating off** when one photo is selected. With several selected, every photo gets that rating.
 - **Every mark can be undone once.** Command-Z takes back the last change only, to photos or to an album. If that one has no way back, Folium says so and does not reach for an older one.
 - **A photo that leaves the view gives its place to the next one.** Rating in Unrated and taking photos out of an album can go on with the arrow keys. A mark never reaches a photo that is no longer shown.
+- **Dropping photos only ever adds.** What was in the album or the Lightbox before is said to be there already, and the last change stays the last change. A drag carries numbers from the catalog, and only inside Folium. It never carries a file.
+- **A Smart Album takes no dropped photos.** The menu of a photo keeps it out of a Smart Album, because the rule would bring it back otherwise. In a handpicked album the same place takes it out.
+- **A new album opens**, so that it is plain where the photos went.
+- **A second click on the box that selects everything keeps the first photo**, like the mockup.
 - **A pinned view that is taken away stays in the catalog**, like an album that is put away.
 
 ## Finding
@@ -20,6 +24,8 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 - **A search needs every word, in any order.** A word can be in a name, a folder, a keyword, the camera or the lens. It can also be a month, a date such as `2026-07`, or a kind such as `raw` or `video`. Places are not known yet.
 - **A search that is saved as a Smart Album keeps the names of today.** A camera that turns up later and has the word in its name does not join by itself.
 - **Review shoot shows one import**, together with the files that the drive already had.
+- **Headings of the list sort**, where the catalog has an order for them: Name, Captured, Rating and Archive. A second click on Captured turns the order round.
+- **A year of the capture folders opens its days.**
 - **Filters stay when you change module and go when you choose another place.** They are part of what a pinned view remembers.
 - **Each page of Explore adds one choice.** Choices from different pages add up, and the photos below narrow at once. A page counts its cards within the choices of the other pages. A card without a match stays, turns pale and cannot be chosen.
 - **Seasons have the names of the northern half of the world.** The months below each name say what it means.
@@ -38,6 +44,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 ## Words
 
 - **What the engine refuses is shown as a sentence**, without the name of the part that refused.
+- **Trouble with an album is said wherever the photographer is**, for longer than a success. It stays above the photos until something works or it is closed.
 - **Return never answers the question about a card.** In the rule editor Return in the name saves, because nothing is lost by it.
 
 ## Different from the mockup
@@ -59,6 +66,8 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 | Archive status counts "known files" | It counts files in the catalog, and says how many more wait at their sources. Otherwise "13 of 13" would look complete |
 | Archive status lists Queued, Needs access and Unverified | Verified, Not archived yet, Needs attention, Unfinished import and Only on the drive. The engine has no filter for the others yet |
 | Archive status can pretend that the drive was unplugged | It can scan the drive |
+| "Exit focus" covers the year of the timeline | It sits beside the timeline |
+| Empty stars are nearly as dark as what they stand on | They are lighter, at least 3.4 : 1, so that they can be found |
 | A Smart Album shows its rule | It also says when photos were kept in or out by hand |
 
 These parts of the mockup are not built. Nothing in the window says that they are missing:
