@@ -1,7 +1,7 @@
 # ADR 011 · Agent autonomy within functional guardrails
 
 **24 December 2026** · Proposed operating model for the Claude handoff
-**25 December 2026** · *When it is finished* and *What reaches Dave* added after the first trial. [Evidence](../reviews/Working-method.md)
+**25 December 2026** · *When it is finished* and *What reaches Dave* added after the first trial. **Adopted by Dave** the same day, with a separate reviewing agent for each screen. [Evidence](../reviews/Working-method.md)
 
 Dave defines what the product should do, which consequences are unacceptable and what requires a human decision. Within those boundaries, an engineering agent owns the change from investigation through implementation, testing, correction and evidence. The goal is to let routine work proceed without Dave reviewing every line.
 

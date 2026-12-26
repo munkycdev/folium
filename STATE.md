@@ -36,7 +36,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   ADR 005's checks and lists 34 planted faults.
 - **Skipped.** Input by a person: clicks, keys, right clicks, scrolling and VoiceOver on a real Mac. The
   checks create their events inside the app, which cannot show that macOS delivers them.
-- **Owner decisions.** Dave allowed pushing branches. Merging and deploying are not
+- **Owner decisions.** Dave adopted the rules for finished work in ADR 011 on 25 December 2026. Dave allowed pushing branches. Merging and deploying are not
   allowed. Exact RAW and JPEG pairs join without asking. The app must match the
   mockups. `design/` stays out of Git while the repository is public.
 - **Waiting for Dave.** Review of M0, including one macOS sandbox rule corrected
@@ -51,7 +51,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   picture and say so. "Review shoot" opens all photos by date added, because the engine
   cannot filter for one import. In the rule editor a time of year inside five groups is
   about 18 points too wide.
-- **Next.** Dave decides on the rules for finished work proposed in ADR 011. No new
+- **Next.** Repair what the independent review of the finished screens finds. No new
   features before that. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
