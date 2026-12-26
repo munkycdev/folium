@@ -1,15 +1,14 @@
 # ADR 013 · Catalog browsing defaults
 
 **25 December 2026** · Chosen during M2 under ADR 011
-**Status** · Working defaults. Dave has not reviewed them. Item 1 needs his decision.
+**Status** · Working defaults. Dave decided item 1 and has not reviewed the rest.
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy.
 
-## Needs Dave
+## Decided by Dave
 
-1. **Is a camera's RAW and JPEG pair one photo without asking?** ADR 002 treats pairing as a suggestion until it is confirmed. The catalog does exactly that, so a RAW and JPEG shoot first shows every photo twice in the grid, with a suggestion for each.
-   The grid is built this way, with a banner that confirms every waiting pair at once.
-   I recommend pairing automatically when the source, folder, name and capture time all match, marked as automatic and undone in one step. Anything weaker stays a suggestion. Pairing never affects which files are archived or verified. The change is one switch, `join_exact_pairs`.
+1. **A camera's RAW and JPEG pair is one photo without asking** (25 December 2026). The two join when their source, folder, name and capture time all match, and neither matches another file. The inspector says that Folium did it and why, and **Keep Separate** undoes it. That answer survives rescans. Pairing never affects which files are archived or verified.
+   Anything less clear stays a suggestion, with a banner that confirms every waiting pair at once. A third file with the same name, such as an export, makes it unclear. If the export turns up after the pair was joined, the pair stays and only the export is a question.
 
 ## Settled by the existing decisions
 

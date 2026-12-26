@@ -340,6 +340,8 @@ struct PairChoice: View {
     private var text: String {
         switch pair.together {
         case nil: "\(pair.otherName) looks like the same photo."
+        case true? where pair.automatic:
+            "Shown as one photo with \(pair.otherName) automatically: \(pair.basis)."
         case true?: "Shown as one photo with \(pair.otherName)."
         case false?: "Kept separate from \(pair.otherName)."
         }

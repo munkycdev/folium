@@ -1,6 +1,6 @@
 # Folium · development state
 
-**After the parts of M4 that need no map key, model or account** · 25 December 2026
+**Engine through M4, with a draft interface** · 25 December 2026
 
 Keep the full preservation rule in AGENTS.md loaded throughout every session.
 
@@ -12,6 +12,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   a card, and a Sources screen shows what each left out.
   M4, without map or models: albums, Smart Albums with nested rules, Explore, and the
   reasons why a photo belongs. Summaries in `docs/reviews/`.
+  An exact RAW and JPEG match counts as one photo (ADR 013, item 1).
+- **Not done: the interface.** It does not match the mockups and misses behaviours that
+  `docs/PRODUCT.md` asks for, such as the module rail, ratings, Lightbox and Compare. No
+  check covers its look, and nobody has clicked it. M1 to M4 are not finished until
+  that is fixed. Dave asked for both visual and functional correctness.
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
   with a regression test except the scroll position. None could remove a file. M0's
   guard became stricter: `guard/trusted.py`, `guard/isolation.py`, `guard/verify.py`.
@@ -22,17 +27,19 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Skipped.** Real clicks, key presses, scrolling and VoiceOver, because the Mac was
   locked. GitHub's Mac draws the screens.
 - **Owner decisions.** Dave allowed pushing branches. Merging and deploying are not
-  allowed. `design/` stays out of Git while the repository is public.
+  allowed. Exact RAW and JPEG pairs join without asking. The app must match the
+  mockups. `design/` stays out of Git while the repository is public.
 - **Waiting for Dave.** Review of M0, including one macOS sandbox rule corrected
   after its first version. ADR 012 items 1 and 2: where interrupted files live, and
-  the folder layout. ADR 013 item 1: automatic RAW and JPEG pairs.
+  the folder layout.
   ADR 014 and ADR 015 list defaults for sources and albums, none of them blocking.
 - **Remaining risk.** Large Smart Albums take about two seconds to open at one million
   photos, against a target of 200 ms (ADR 015). The Import menu may not refresh when a
   card arrives. The guard is enforced only by convention until a protected branch
   requires it. No adapter for real media exists, and none is authorised.
-- **Next.** Dave chooses a first real source for M3 and permits it. OneDrive with a test
-  account and made-up photos is the smallest step.
+- **Next.** Write acceptance checks for the Catalog screen from the mockup and
+  `docs/PRODUCT.md`, show that they fail, then rebuild the screen until they pass. No new
+  features before that. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

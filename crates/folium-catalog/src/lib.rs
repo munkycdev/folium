@@ -20,7 +20,7 @@ pub use browse::{
 };
 pub use collections::{Choice, Collection, Discovery, Found, Theme};
 pub use feeds::{FeedReport, MissingParts, Provider};
-pub use pairing::Suggestion;
+pub use pairing::{Pairing, Suggestion};
 pub use recovery::RecoveryPoint;
 pub use scans::ScanReport;
 pub use thumbnails::ThumbnailJob;
@@ -132,7 +132,7 @@ impl SqliteCatalog {
             tx.pragma_update(None, "user_version", index + 1).map_err(failed)?;
             tx.commit().map_err(failed)?;
         }
-        Ok(Self { db, verified: None, join_exact_pairs: false, thumbnail_changes: 0 })
+        Ok(Self { db, verified: None, join_exact_pairs: true, thumbnail_changes: 0 })
     }
 
     /// Changes whenever anything in this catalog does, except thumbnails. For

@@ -1,12 +1,15 @@
 //! Which files belong to one shutter release (ADR 002).
 //!
-//! This is the only place that decides it. ADR 013 item 1 asks Dave whether an
-//! exact match may count at once. Until then it is a suggestion, and
-//! `join_exact_pairs` is the whole difference.
+//! This is the only place that decides it. A RAW and an image that match exactly,
+//! and match nothing else, are one photo at once (ADR 013 item 1, decided by Dave).
+//! With more than two candidates the photographer is asked.
 
 use crate::{Result, SqliteCatalog, failed};
 use folium_engine::ports::CatalogError;
 use rusqlite::{Connection, OptionalExtension, Params, params};
+
+/// The evidence for a RAW and an image, in the words the inspector shows.
+const EXACT: &str = "same place, name and capture time";
 
 /// Two captures that look like one shutter release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,6 +20,19 @@ pub struct Suggestion {
     pub lead: i64,
     /// The capture that would join it.
     pub other: i64,
+}
+
+/// A pairing with its answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pairing {
+    /// The two captures.
+    pub pair: Suggestion,
+    /// Whether they are shown as one, or `None` while the question is open.
+    pub together: Option<bool>,
+    /// Whether Folium answered by itself. The photographer's answer replaces it.
+    pub automatic: bool,
+    /// The evidence, in words.
+    pub basis: String,
 }
 
 /// Relates a file from a card to the others on that card.
@@ -48,12 +64,12 @@ pub(crate) fn relate_on_volume(
 /// and known capture time, and cameras that do not contradict each other. The
 /// answer to an earlier suggestion stays.
 fn relate(db: &Connection, neighbours: &str, values: impl Params, join: bool) -> Result<()> {
-    let found: Option<i64> = db
+    let found: Vec<i64> = db
         .prepare_cached(&format!(
             "INSERT INTO pairings (lead_id, other_id, basis, decision)
-             SELECT CASE a.kind WHEN 1 THEN a.capture_id ELSE b.capture_id END,
+             SELECT DISTINCT CASE a.kind WHEN 1 THEN a.capture_id ELSE b.capture_id END,
                     CASE a.kind WHEN 1 THEN b.capture_id ELSE a.capture_id END,
-                    'same place, name and capture time', 'suggested'
+                    '{EXACT}', 'suggested'
              FROM ({neighbours}) n
              JOIN assets a ON a.id = ?1
              JOIN assets b ON b.id = n.neighbour
@@ -62,15 +78,26 @@ fn relate(db: &Connection, neighbours: &str, values: impl Params, join: bool) ->
              WHERE folium_stem(n.theirs) = folium_stem(n.ours) AND a.kind + b.kind = 3
              AND x.captured = y.captured AND x.captured <> ''
              AND coalesce(a.camera, b.camera, '') = coalesce(b.camera, a.camera, '')
-             LIMIT 1
              ON CONFLICT DO NOTHING RETURNING id"
         ))
-        .and_then(|mut s| s.query_row(values, |r| r.get(0)).optional())
+        .and_then(|mut s| s.query_map(values, |r| r.get(0))?.collect())
         .map_err(failed)?;
-    match found {
-        Some(pairing) if join => answer(db, pairing, true, "rule"),
+    match found[..] {
+        [pairing] if join && only_match(db, pairing)? => answer(db, pairing, true, "rule"),
         _ => Ok(()),
     }
+}
+
+/// Whether neither file of an exact match has another one. What was answered
+/// before counts too, because it shows that the name is not enough.
+fn only_match(db: &Connection, pairing: i64) -> Result<bool> {
+    db.prepare_cached(&format!(
+        "SELECT NOT EXISTS (SELECT 1 FROM pairings p JOIN pairings q ON q.id <> p.id
+             WHERE p.id = ?1 AND q.basis = '{EXACT}'
+             AND (q.lead_id = p.lead_id OR q.other_id = p.other_id))"
+    ))
+    .and_then(|mut s| s.query_row([pairing], |r| r.get(0)))
+    .map_err(failed)
 }
 
 /// One capture, or two. This changes what the grid shows and nothing about any
@@ -170,7 +197,8 @@ pub(crate) fn join_live_photo(db: &Connection, asset: i64) -> Result<()> {
 }
 
 impl SqliteCatalog {
-    /// Lets files found from now on join at once when they match exactly.
+    /// Whether files found from now on join at once when they match exactly. They
+    /// do, unless this says otherwise.
     pub fn join_exact_pairs(&mut self, join: bool) {
         self.join_exact_pairs = join;
     }
@@ -185,19 +213,26 @@ impl SqliteCatalog {
         )
     }
 
-    /// The pairings a capture takes part in, and whether each is in effect.
-    pub fn pairings_of(&self, capture: i64) -> Result<Vec<(Suggestion, Option<bool>)>> {
+    /// The pairings a capture takes part in.
+    pub fn pairings_of(&self, capture: i64) -> Result<Vec<Pairing>> {
+        let columns = "id, lead_id, other_id, decision, decided_by, basis";
         self.all(
-            "SELECT id, lead_id, other_id, decision FROM pairings WHERE lead_id = ?1
-             UNION SELECT id, lead_id, other_id, decision FROM pairings WHERE other_id = ?1
-             ORDER BY id",
+            &format!(
+                "SELECT {columns} FROM pairings WHERE lead_id = ?1
+                 UNION SELECT {columns} FROM pairings WHERE other_id = ?1 ORDER BY id"
+            ),
             [capture],
             |r| {
-                let answer = match r.get::<_, String>(3)?.as_str() {
+                let together = match r.get::<_, String>(3)?.as_str() {
                     "suggested" => None,
                     decision => Some(decision == "together"),
                 };
-                Ok((Suggestion { id: r.get(0)?, lead: r.get(1)?, other: r.get(2)? }, answer))
+                Ok(Pairing {
+                    pair: Suggestion { id: r.get(0)?, lead: r.get(1)?, other: r.get(2)? },
+                    together,
+                    automatic: together.is_some() && r.get::<_, String>(4)? == "rule",
+                    basis: r.get(5)?,
+                })
             },
         )
     }
