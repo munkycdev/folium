@@ -121,30 +121,28 @@ struct Acceptance {
                 await drag(words[0], (0.5, 0.5), (0.5 + numbers[0] / width, 0.5))
             case "let-go": if let place = await point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
             case "hover": await hover(words[0], numbers[0])
-            case "choose": await choose(words[1], from: words[0], with: .rightMouseDown)
+            case "choose": await choose(words[1], from: words[0], .control)
             case "try":
                 guard let place = await point(words[0], 0.5, 0.5) else { continue }
                 Self.menu = nil
-                switch words[1] {
-                case "hover": await hover(words[0], 0.5); await mouse(.rightMouseDown, place)
-                case "moved": await mouse(.mouseMoved, place); await mouse(.rightMouseDown, place)
-                case "up": await mouse(.rightMouseDown, place); await mouse(.rightMouseUp, place)
-                case "control": await mouse(.leftMouseDown, place, .control); await mouse(.leftMouseUp, place, .control)
-                case "real", "real-moved":
-                    let main = NSScreen.screens[0].frame.height, screen = window.convertPoint(toScreen: place)
-                    let at = CGPoint(x: screen.x, y: main - screen.y)
-                    if words[1] == "real-moved" { CGWarpMouseCursorPosition(at); try? await Task.sleep(for: .milliseconds(300)) }
-                    print("FOLIUM-PROBLEM debug may post \(CGPreflightPostEventAccess())")
-                    CGEvent(mouseEventSource: nil, mouseType: .rightMouseDown, mouseCursorPosition: at, mouseButton: .right)?.post(tap: .cghidEventTap)
-                    try? await Task.sleep(for: .milliseconds(80))
-                    CGEvent(mouseEventSource: nil, mouseType: .rightMouseUp, mouseCursorPosition: at, mouseButton: .right)?.post(tap: .cghidEventTap)
-                default: await mouse(.rightMouseDown, place)
+                let screen = window.convertPoint(toScreen: place)
+                let at = CGPoint(x: screen.x, y: NSScreen.screens[0].frame.height - screen.y)
+                func make(_ type: CGEventType) -> NSEvent? {
+                    guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .right) else { return nil }
+                    event.setIntegerValueField(.mouseEventClickState, value: 1)
+                    event.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window.windowNumber))
+                    event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(window.windowNumber))
+                    return NSEvent(cgEvent: event)
+                }
+                if let down = make(.rightMouseDown) {
+                    print("FOLIUM-PROBLEM debug button \(down.buttonNumber) window \(down.windowNumber) at \(down.locationInWindow) wanted \(place)")
+                    if words[1] == "send" { DispatchQueue.main.async { NSApp.sendEvent(down) } } else { NSApp.postEvent(down, atStart: false) }
                 }
                 for _ in 0..<20 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
                 print("FOLIUM-PROBLEM debug \(words) menu: \(Self.menu?.items.count ?? 0)")
                 Self.menu?.cancelTracking()
                 try? await Task.sleep(for: .milliseconds(400))
-            case "pick": await choose(words[1], from: words[0], with: .leftMouseDown)
+            case "pick": await choose(words[1], from: words[0])
             // No click asks for an album that is not there.
             case "album-error":
                 await models.albums.putAway(AlbumInfo(id: -1, name: "Nowhere", smart: false, putAway: false))
@@ -217,12 +215,14 @@ struct Acceptance {
         }
     }
 
-    /// Opens the menu of a part, with a right click or as a button, and does what one of its entries does. The
+    /// Opens the menu of a part, with Control and a click or as a button, and does what one of its entries does. The
     /// entry is not clicked, because a menu closes as soon as anything else happens on the Mac.
-    private func choose(_ title: String, from part: String, with press: NSEvent.EventType) async {
+    private func choose(_ title: String, from part: String, _ flags: NSEvent.ModifierFlags = []) async {
         guard let place = await point(part, 0.5, 0.5) else { return }
         Self.menu = nil
-        await mouse(press, place)
+        // A click with Control is a right click to macOS. SwiftUI opens no menu for the first right
+        // click that an app makes for itself, only for the second one at the same place.
+        await mouse(.leftMouseDown, place, flags)
         for _ in 0..<30 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
         guard let menu = Self.menu else { return problem("\(part) has opened no menu") }
         menu.update()

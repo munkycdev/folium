@@ -10,7 +10,7 @@ that could not be done, because the screen was locked or another app was in fron
 
 The step `card` puts the sample card in or takes it out, and `album-error` lets a change to an
 album fail, because nobody clicks for that. `choose` opens the menu of a
-part with a right click and does what one of its entries does, and `pick` does so with a
+part with Control and a click, and does what one of its entries does, and `pick` does so with a
 button that has a menu. `drag-to`
 drags one part onto another. macOS gives a drop to whatever window lies there, so the window
 first moves to a free place. Without one, or while somebody uses the Mac, the result is
