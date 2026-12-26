@@ -1,0 +1,19 @@
+[package]
+name = "folium-catalog"
+description = "The SQLite catalog. Rows are added and updated, never deleted."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+folium-domain.workspace = true
+folium-engine.workspace = true
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = "3"

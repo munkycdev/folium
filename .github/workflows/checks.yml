@@ -32,6 +32,9 @@ jobs:
           command -v strace || sudo apt-get install -y strace
       - name: All checks
         run: python3 -B tools/dev.py
+      - name: Build and test the Mac app
+        if: runner.os == 'macOS'
+        run: python3 -B tools/app.py
       - name: Judge with the guard from the base revision
         if: github.event_name == 'pull_request'
         env:

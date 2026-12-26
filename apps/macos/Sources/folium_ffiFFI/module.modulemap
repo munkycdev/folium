@@ -1,0 +1,4 @@
+module folium_ffiFFI {
+    header "folium_ffiFFI.h"
+    export *
+}

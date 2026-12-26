@@ -1,0 +1,14 @@
+Trusted revision: d4103a0267873dae6b942947d6e7041581f92e15
+Boundaries: clean
+Product: folium-headless
+  discovery    pass   {'created': 0, 'verified': 0}
+  dismiss      pass   {'created': 0, 'verified': 0}
+  import       pass   {'created': 259, 'verified': 271}
+  repeat       pass   {'created': 0, 'verified': 271}
+  selected     pass   {'created': 2, 'verified': 2}
+  wrong-drive  pass   {'created': 0, 'verified': 0}
+  wrong-bytes  pass   {'created': 1, 'verified': 0}
+  reinsertion  pass   {'created': 0, 'verified': 0}
+  checks/import_contract.py --check: exit 0
+RESULT: PASS
+Protected file differs from the trusted revision: guard/isolation.py

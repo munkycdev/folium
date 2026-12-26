@@ -1,0 +1,27 @@
+== cargo build --locked --quiet -p folium-ffi -p folium-bindgen
+== target/debug/folium-bindgen target/debug/libfolium_ffi.a apps/macos/Sources/FoliumBindings/Generated --swift-sources
+== target/debug/folium-bindgen target/debug/libfolium_ffi.a apps/macos/Sources/folium_ffiFFI --headers
+== python3 -B checks/import_contract.py --cases
+== swift test --quiet
+Test Suite 'All tests' started at 2026-12-25 07:12:17.159
+Test Suite 'Debug-linux-x86_64.xctest' started at 2026-12-25 07:12:17.166
+Test Suite 'Debug-linux-x86_64.xctest' passed at 2026-12-25 07:12:17.166
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.0 (0.0) seconds
+Test Suite 'All tests' passed at 2026-12-25 07:12:17.166
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.0 (0.0) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.4.4 (e8fb4ac7ece3c3e)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 8 tests in 1 suite passed after 0.412 seconds.
+== python3 -B checks/import_contract.py --check
+discovery            0 created    0 verified
+dismiss              0 created    0 verified
+import             259 created  271 verified
+repeat               0 created  271 verified
+selected             2 created    2 verified
+wrong-drive          0 created    0 verified
+wrong-bytes          1 created    0 verified
+reinsertion          0 created    0 verified
+Provided trace set passed. Validate recorder coverage separately.
+SwiftUI views: NOT BUILT. They need macOS.
+APP CHECKS PASSED

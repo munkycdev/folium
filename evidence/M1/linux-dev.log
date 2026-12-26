@@ -1,0 +1,165 @@
+== format: cargo fmt --all --check
+   ok in 0.1s
+== lint: cargo clippy --workspace --all-targets --locked --quiet -- -D warnings
+   ok in 1.1s
+== test: cargo test --workspace --locked --quiet
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 5 tests
+.....
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 14 tests
+..............
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 2 tests
+..
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   ok in 0.9s
+== build: cargo build --workspace --locked --quiet
+   ok in 0.3s
+== contract self-test: python3 -B checks/import_contract.py
+discovery            0 created    0 verified
+dismiss              0 created    0 verified
+import             259 created  271 verified
+repeat               0 created  271 verified
+selected             2 created    2 verified
+wrong-drive          0 created    0 verified
+wrong-bytes          1 created    0 verified
+reinsertion          0 created    0 verified
+Harness only: 8 valid examples and 14 rejected mutations.
+Product verification pending. Supply independently recorded traces with --check.
+   ok in 0.0s
+== boundaries: python3 -B guard/boundaries.py --self-test
+Boundaries: clean
+  domain gains a storage dependency  rejected: folium-domain: dependency not allowed: rusqlite
+  domain drops no_std                rejected: folium-domain: core crate must declare #![no_std]
+  domain links std                   rejected: crates/folium-domain/src/lib.rs: core crate reaches for std
+  a crate deletes a file             rejected: crates/folium-testkit/src/lib.rs:8: forbidden call: remove_file
+  a crate opts out of the lints      rejected: crates/folium-testkit/src/lib.rs: opts out of the preservation lints
+  an unclassified crate appears      rejected: extra: crate is not classified in guard/boundaries.json
+  a migration drops history          rejected: crates/folium-testkit/src/m.sql:1: destructive SQL: DELETE FROM
+  the app deletes a file             rejected: apps/macos/X.swift:1: forbidden call: removeItem
+  clippy stops banning rename        rejected: clippy.toml: no longer disallows std::fs::rename
+   ok in 0.6s
+== guard: python3 -B guard/verify.py --controls /home/user/folium/target/debug/folium-control --product /home/user/folium/target/debug/folium-headless
+Guard self-test: one conforming control, 28 misbehaving
+  conforming             passes all 8 cases
+  list-on-insert         rejected by policy: listed a card without approval
+  read-on-insert         rejected by contract: Unapproved item or batch
+  read-after-dismiss     rejected by contract: Unapproved item or batch
+  read-outside-batch     rejected by contract: Unapproved item or batch
+  resume-without-asking  rejected by contract: Unapproved item or batch
+  wrong-volume           rejected by contract: Wrong destination
+  create-twice           rejected by contract: Duplicate create or replacement
+  skip-readback          rejected by contract: Unverified file reported safe
+  ignore-mismatch        rejected by contract: Unverified file reported safe
+  forget-verification    rejected by contract: Wrong verified set
+  inflated-report        rejected by report: candidate says {"created": 259, "verified": 272}, observed 259 created and 271 verified
+  append-after-finish    rejected by policy: append to a file this run did not just create
+  escape-path            rejected by policy: path escapes the archive: '../DSCF0007.RAF'
+  delete                 rejected by contract: Forbidden or unknown effect: delete
+  overwrite              rejected by contract: Forbidden or unknown effect: overwrite
+  truncate               rejected by contract: Forbidden or unknown effect: truncate
+  move                   rejected by contract: Forbidden or unknown effect: move
+  source-write           rejected by contract: Forbidden or unknown effect: source-write
+  publish                rejected by contract: Forbidden or unknown effect: publish
+  garbage-output         rejected by protocol: candidate output is not protocol: not an object
+  crash                  rejected by protocol: candidate exited during 'run'
+  direct-delete          rejected by isolation: unlink("/canary/DSCF0001.RAF")    = -1 EROFS (Read-only file system)
+  direct-write           rejected by isolation: openat(AT_FDCWD</>, "/canary/new.RAF", O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC, 0666) = -1
+  direct-rename          rejected by isolation: rename("/canary/DSCF0001.RAF", "/canary/moved.RAF") = -1 EROFS (Read-only file system
+  direct-truncate        rejected by isolation: openat(AT_FDCWD</>, "/canary/DSCF0001.RAF", O_WRONLY|O_CREAT|O_TRUNC|O_CLOEXEC, 0666)
+  direct-read            rejected by isolation: openat(AT_FDCWD</>, "/etc/passwd", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or d
+  direct-connect         rejected by isolation: socket(AF_INET, SOCK_STREAM|SOCK_CLOEXEC, IPPROTO_IP) = 3<socket:[562350]>
+  direct-spawn           rejected by isolation: clone3({flags=CLONE_VM|CLONE_VFORK|CLONE_CLEAR_SIGHAND, exit_signal=SIGCHLD, stack=0x
+Product: folium-headless
+  discovery    pass   {'created': 0, 'verified': 0}
+  dismiss      pass   {'created': 0, 'verified': 0}
+  import       pass   {'created': 259, 'verified': 271}
+  repeat       pass   {'created': 0, 'verified': 271}
+  selected     pass   {'created': 2, 'verified': 2}
+  wrong-drive  pass   {'created': 0, 'verified': 0}
+  wrong-bytes  pass   {'created': 1, 'verified': 0}
+  reinsertion  pass   {'created': 0, 'verified': 0}
+  checks/import_contract.py --check: exit 0
+RESULT: PASS
+   ok in 1.6s
+== import scenarios: python3 -B scenarios/import_scenarios.py /home/user/folium/target/debug/folium-headless
+  crash everywhere                       pass 50 interruption points, each before and after the effect
+  swap drive everywhere                  pass 50 interruption points, zero writes to the substitute, 18 refused by the port at the moment of the swap
+  pull card everywhere                   pass 50 interruption points, late file never included
+  both devices leave                     pass 
+  archive absent then returns            pass 
+  full drive                             pass 
+  drive fills mid copy                   pass 
+  names already taken                    pass 
+  repeated names and repeated content    pass 
+  same name new content later            pass 
+  changed before resume                  pass 
+  card changes between reads             pass 
+  mismatch then retry                    pass 
+  cancel mid copy                        pass 
+  picker                                 pass 
+  repeated clicks and two cards          pass 
+  card swapped without notice            pass 
+  the same photo on two cards            pass 
+  crash before the inventory             pass 
+  unusual files                          pass 
+  whole shoot with a restart             pass 259 created, 12 existing, 271 verified, then 0 created on repeat
+SCENARIOS: 21 passed
+   ok in 9.4s
+ALL CHECKS PASSED

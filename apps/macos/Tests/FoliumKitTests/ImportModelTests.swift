@@ -1,0 +1,168 @@
+import Foundation
+import FoliumKit
+import Testing
+
+@MainActor
+struct ImportModelTests {
+    func model(archive: String? = "field") throws -> ImportModel {
+        let model = ImportModel(folium: try Folium.synthetic(catalogPath: nil))
+        model.folium.simulateArchive(volume: archive)
+        return model
+    }
+
+    @Test func aCardAsksAndNothingHappensUntilAnswered() async throws {
+        let model = try model()
+        #expect(model.phase == .noCard)
+        model.simulateCardInserted()
+        await model.settle()
+        #expect(model.phase == .asking)
+        model.leaveAlone()
+        await model.settle()
+        #expect(model.phase == .leftAlone)
+        #expect(model.lastImport == nil)
+        #expect(model.folium.simulatedTrace() == "[]")
+    }
+
+    @Test func importNewEndsWithAnHonestSummary() async throws {
+        let model = try model()
+        let known = try contractCases().first { $0.name == "import" }!.existing
+        try model.folium.simulateAlreadyArchived(names: known)
+        model.simulateCardInserted()
+        model.importNew()
+        await model.settle()
+        #expect(model.phase == .finished)
+        let summary = try #require(model.lastImport)
+        #expect(summary.shoot == "134 photos · 3 videos")
+        #expect(summary.account == "259 files copied, 12 already on the archive. All 271 files verified.")
+
+        model.importNew()
+        await model.settle()
+        #expect(model.lastImport?.account == "0 files copied, 271 already on the archive. All 271 files verified.")
+        #expect(model.folium.simulatedFilesOn(volume: "field") == 271)
+    }
+
+    @Test func thePickerImportsOnlyWhatWasChosen() async throws {
+        let model = try model()
+        model.simulateCardInserted()
+        await model.settle()
+        model.chooseItems()
+        #expect(model.picker?.count == 271)
+        model.cancelPicker()
+        #expect(model.phase == .asking && model.lastImport == nil)
+        #expect(model.folium.simulatedTrace() == "[]")
+
+        model.chooseItems()
+        model.importSelected()
+        #expect(model.picker != nil, "an empty selection is not a decision")
+        model.selection = ["DSCF0007.RAF"]
+        #expect(model.missingCompanions == ["DSCF0007.JPG"])
+        model.addCompanions()
+        model.importSelected()
+        await model.settle()
+        #expect(model.phase == .finished)
+        #expect(model.lastImport?.shoot == "1 photo")
+        #expect(model.folium.simulatedFilesOn(volume: "field") == 2)
+    }
+
+    @Test func theWrongDriveReceivesNothing() async throws {
+        let model = try model(archive: "other")
+        model.simulateCardInserted()
+        model.importNew()
+        await model.settle()
+        #expect(model.phase == .waiting(.wrongDrive))
+        #expect(model.folium.simulatedFilesOn(volume: "other") == 0)
+        model.simulateArchive(nil)
+        await model.settle()
+        #expect(model.phase == .waiting(.archive))
+        model.simulateArchive("field")
+        await model.settle()
+        #expect(model.phase == .finished)
+    }
+
+    @Test func aRemovedCardNeedsANewDecision() async throws {
+        let model = try model(archive: nil)
+        model.simulateCardInserted()
+        model.importNew()
+        await model.settle()
+        model.simulateCardRemoved()
+        #expect(model.phase == .needsCard(files: 271))
+        model.simulateArchive("field")
+        await model.settle()
+        #expect(model.phase == .needsCard(files: 271))
+        model.simulateCardInserted()
+        await model.settle()
+        #expect(model.phase == .asking)
+        #expect(model.card?.resumable == 271)
+        #expect(model.folium.simulatedFilesOn(volume: "field") == 0)
+        model.resumeImport()
+        await model.settle()
+        #expect(model.phase == .finished)
+    }
+
+    @Test func stopTakesEffectWhileFilesAreMoving() async throws {
+        let folium = try Folium.synthetic(catalogPath: nil)
+        folium.simulateArchive(volume: "field")
+        let model = ImportModel(folium: folium, paceMilliseconds: 1)
+        model.simulateCardInserted()
+        model.importNew()
+        while folium.simulatedFilesOn(volume: "field") < 5 {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        model.leaveAlone()
+        await model.settle()
+        let stopped = folium.simulatedFilesOn(volume: "field")
+        #expect(stopped < 271)
+        #expect(model.phase == .leftAlone)
+        #expect((model.card?.resumable ?? 0) > 0)
+    }
+
+    @Test func aBadCopyIsReportedAndCanBeTriedAgain() async throws {
+        let model = try model()
+        model.folium.simulateCorruptReadBack(corrupt: true)
+        model.simulateCardInserted()
+        await model.settle()
+        model.chooseItems()
+        model.selection = ["DSCF0007.RAF"]
+        model.importSelected()
+        await model.settle()
+        #expect(model.phase == .problems)
+        #expect(model.lastImport?.problems.first?.problem == .checksumMismatch)
+        #expect(model.lastImport?.account == "0 of 1 file verified on the archive.")
+        model.folium.simulateCorruptReadBack(corrupt: false)
+        model.tryAgain()
+        await model.settle()
+        #expect(model.phase == .finished)
+        #expect(model.folium.simulatedFilesOn(volume: "field") == 2, "the bad copy is kept")
+    }
+
+    @Test func anUncheckedCopyWaitsForTheArchiveAndIsNotAProblem() async throws {
+        let model = try model()
+        model.simulateCardInserted()
+        await model.settle()
+        model.chooseItems()
+        model.selection = ["DSCF0007.RAF"]
+        model.folium.simulateArchiveLeavesBeforeCheck()
+        model.importSelected()
+        await model.settle()
+        #expect(model.phase == .waiting(.archive))
+        #expect(model.lastImport?.unverified == 1)
+        model.simulateArchive("field")
+        await model.settle()
+        #expect(model.phase == .finished)
+        #expect(model.folium.simulatedFilesOn(volume: "field") == 1)
+    }
+
+    @Test func tryAgainIsOfferedOnlyWhereItCanHelp() async throws {
+        let model = try model()
+        model.simulateCardInserted()
+        model.importNew()
+        await model.settle()
+        var summary = try #require(model.lastImport)
+        #expect(!summary.canTryAgain)
+        summary.problems = [.init(name: "A.RAF", problem: .sourceChanged),
+                            .init(name: "B.RAF", problem: .unusableName)]
+        #expect(!summary.canTryAgain)
+        summary.problems.append(.init(name: "C.RAF", problem: .checksumMismatch))
+        #expect(summary.canTryAgain)
+    }
+}

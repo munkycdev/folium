@@ -1,0 +1,532 @@
+//! The import engine: one approved card, copied and verified.
+//!
+//! The engine advances in small steps, so a caller can stop between any two
+//! chunks and every step leaves the catalog describing what is on the drive.
+#![no_std]
+#![forbid(unsafe_code)]
+
+extern crate alloc;
+
+pub mod ports;
+mod transfer;
+
+use alloc::{borrow::ToOwned, string::String, vec::Vec};
+use core::fmt;
+use folium_domain::{
+    CardDesk, CardId, Denied, ItemId, MediaKind, MountId, ShootCount, Standing, VolumeId,
+    count_shoot,
+};
+use ports::*;
+use transfer::Transfer;
+
+/// Why a command could not be carried out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EngineError {
+    /// The photographer's permission does not cover it.
+    Denied(Denied),
+    /// There is no interrupted batch to resume.
+    NothingToResume,
+    /// The card could not be listed.
+    Source(SourceError),
+    /// The catalog failed.
+    Catalog(CatalogError),
+}
+
+impl From<Denied> for EngineError {
+    fn from(e: Denied) -> Self {
+        Self::Denied(e)
+    }
+}
+
+impl From<CatalogError> for EngineError {
+    fn from(e: CatalogError) -> Self {
+        Self::Catalog(e)
+    }
+}
+
+impl fmt::Display for EngineError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Denied(e) => e.fmt(f),
+            Self::NothingToResume => f.write_str("there is no interrupted import to resume"),
+            Self::Source(e) => write!(f, "the card could not be read: {e:?}"),
+            Self::Catalog(e) => e.fmt(f),
+        }
+    }
+}
+
+impl core::error::Error for EngineError {}
+
+/// The photographer's answer to a card prompt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Decision {
+    /// Not now, Escape or dismissal.
+    NotNow,
+    /// Everything on the card now.
+    ImportNew,
+    /// Only these items.
+    ImportSelected(Vec<ItemId>),
+    /// What is left of this card's interrupted batch.
+    Resume,
+}
+
+/// What a step did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// Something moved. Call again.
+    Worked,
+    /// Nothing can move until something changes.
+    Idle(Waiting),
+}
+
+/// What idle work is waiting for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Waiting {
+    /// No approved work is outstanding.
+    Nothing,
+    /// The designated archive is not connected.
+    Archive,
+    /// A different volume is mounted where the archive should be.
+    WrongVolume,
+    /// The archive has no room for the next file.
+    Space,
+}
+
+/// A card prompt, built from mount information and the catalog alone.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CardPrompt {
+    /// Which mounting this is.
+    pub mount: MountId,
+    /// Which card it is.
+    pub card: CardId,
+    /// The card's friendly name.
+    pub label: String,
+    /// The decision so far.
+    pub standing: Standing,
+    /// Items an interrupted batch still needs from this card.
+    pub resumable: usize,
+}
+
+/// The honest account of a batch.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Summary {
+    /// Files approved, excluding unrecognised ones.
+    pub files: usize,
+    /// Files this batch created on the archive, whatever became of them.
+    pub created: u64,
+    /// New copies that were read back successfully.
+    pub copied: usize,
+    /// Files the archive already held.
+    pub already_archived: usize,
+    /// Not yet copied.
+    pub pending: usize,
+    /// Written or being written, not yet read back.
+    pub unverified: usize,
+    /// Items that stopped, with the reason.
+    pub attention: Vec<(ItemId, Attention)>,
+    /// Items left on the card because their type is unknown.
+    pub unrecognised: Vec<ItemId>,
+    /// Files stored under "Undated".
+    pub undated: usize,
+    /// What the files appear to be.
+    pub shoot: ShootCount,
+}
+
+impl Summary {
+    /// Files known to be on the archive with matching content.
+    pub fn verified(&self) -> usize {
+        self.copied + self.already_archived
+    }
+
+    /// Whether every approved file is verified.
+    pub fn complete(&self) -> bool {
+        self.verified() == self.files
+    }
+}
+
+/// Owns the rules, the consent desk and the current transfer.
+pub struct Engine<S: CardSource, A: ArchiveVolume, C: Catalog> {
+    source: S,
+    archive: A,
+    catalog: C,
+    desk: CardDesk,
+    designated: VolumeId,
+    transfer: Option<Transfer<S::Stream, A::File>>,
+    /// The picker's transient listing. Never written to the catalog.
+    picked: Option<(MountId, Vec<SourceEntry>)>,
+    /// Set whenever attempts may be open that this run is not writing.
+    reconcile: bool,
+    /// The archive refused a file for lack of room. Try again once this many
+    /// bytes are free.
+    full: Option<u64>,
+    /// The archive refused work it should accept. Wait for it to change rather
+    /// than ask again and again.
+    lost: bool,
+    buffer: Vec<u8>,
+}
+
+impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
+    /// Starts with no permission to read anything. `chunk` bounds memory use.
+    pub fn new(source: S, archive: A, catalog: C, designated: VolumeId, chunk: usize) -> Self {
+        Self {
+            source,
+            archive,
+            catalog,
+            desk: CardDesk::default(),
+            designated,
+            transfer: None,
+            picked: None,
+            reconcile: true,
+            full: None,
+            lost: false,
+            buffer: alloc::vec![0; chunk.max(1)],
+        }
+    }
+
+    /// A card appeared. Uses only what the mount notification says.
+    pub fn card_mounted(
+        &mut self,
+        mount: MountId,
+        card: CardId,
+        label: String,
+    ) -> Result<(), EngineError> {
+        if self.desk.mounted(mount, card, label) {
+            self.picked = None;
+            // A card can be swapped without a removal notice.
+            self.drop_transfer_without_permission()?;
+        }
+        Ok(())
+    }
+
+    /// A card went away. Its permission ends, and partial files stay.
+    pub fn card_removed(&mut self, mount: &MountId) -> Result<(), EngineError> {
+        self.desk.removed(mount);
+        self.picked = None;
+        self.drop_transfer_without_permission()
+    }
+
+    /// The archive path changed. The engine checks what is really mounted.
+    pub fn archive_changed(&mut self) {
+        self.full = None;
+        self.lost = false;
+        self.reconcile = true;
+    }
+
+    /// Lists the card for the picker. Nothing is stored or queued.
+    pub fn open_picker(&mut self, mount: &MountId) -> Result<&[SourceEntry], EngineError> {
+        let pass = self.desk.open_picker(mount)?;
+        let listed = self.source.list(pass).map_err(EngineError::Source)?;
+        Ok(&self.picked.insert((mount.clone(), listed)).1)
+    }
+
+    /// Closes the picker and forgets what it showed.
+    pub fn close_picker(&mut self, mount: &MountId) {
+        self.desk.close_picker(mount);
+        self.picked = None;
+    }
+
+    /// Applies the photographer's answer. Repeating an answer changes nothing.
+    pub fn decide(&mut self, mount: &MountId, decision: Decision) -> Result<(), EngineError> {
+        let (card, label) = self.desk.card(mount)?;
+        let (card, label) = (card.clone(), label.to_owned());
+        let latest = self.catalog.latest_batch(&card)?;
+        self.full = None;
+        match decision {
+            Decision::NotNow => self.cancel(mount)?,
+            Decision::ImportNew => {
+                if self.already_running(mount, latest, BatchScope::Everything)? {
+                    return Ok(());
+                }
+                let batch = self.catalog.create_batch(&card, &label, BatchScope::Everything)?;
+                self.desk.approve_all(mount, batch)?;
+            }
+            Decision::ImportSelected(items) => {
+                if self.already_running(mount, latest, BatchScope::Selection)? {
+                    return Ok(());
+                }
+                let items = self.describe_selection(mount, items);
+                let batch = self.catalog.create_batch(&card, &label, BatchScope::Selection)?;
+                self.catalog.set_inventory(batch, &items)?;
+                self.desk.approve_items(mount, batch, items.into_iter().map(|i| i.item))?;
+            }
+            Decision::Resume => {
+                let unfinished = self.catalog.unfinished_batch(&card)?;
+                let batch = unfinished.ok_or(EngineError::NothingToResume)?;
+                if self.already_running(mount, unfinished, batch.scope)? {
+                    return Ok(());
+                }
+                // A batch that was never inventoried has no list to hold the card
+                // to, so it is empty here and needs a fresh Import new.
+                let left = self.outstanding(batch.id)?;
+                self.desk.approve_items(mount, batch.id, left.into_iter().map(|i| i.item))?;
+            }
+        }
+        self.picked = None;
+        Ok(())
+    }
+
+    /// Whether this answer repeats the one already being carried out.
+    fn already_running(
+        &self,
+        mount: &MountId,
+        same: Option<Batch>,
+        scope: BatchScope,
+    ) -> Result<bool, EngineError> {
+        let running = self.desk.cards().find(|c| c.0 == mount).map(|c| c.3);
+        let Some(Standing::Approved(id)) = running else { return Ok(false) };
+        match same {
+            Some(batch) if batch.id == id && batch.scope == scope => Ok(true),
+            _ => Err(Denied::Busy.into()),
+        }
+    }
+
+    fn describe_selection(&self, mount: &MountId, items: Vec<ItemId>) -> Vec<NewItem> {
+        let listed = self.picked.as_ref().filter(|(m, _)| m == mount).map(|(_, l)| l);
+        let mut chosen: Vec<NewItem> = Vec::new();
+        for item in items {
+            if chosen.iter().any(|c| c.item == item) {
+                continue;
+            }
+            let entry = listed.and_then(|l| l.iter().find(|e| e.item == item));
+            chosen.push(NewItem {
+                revision: entry.map(|e| e.revision),
+                captured: entry.and_then(|e| e.captured),
+                kind: MediaKind::of(item.as_str()),
+                // An explicit choice is honoured whatever the extension says.
+                state: ItemState::Pending,
+                item,
+            });
+        }
+        chosen
+    }
+
+    /// Stops this card's import and withdraws permission. Progress is kept.
+    pub fn cancel(&mut self, mount: &MountId) -> Result<(), EngineError> {
+        self.desk.leave_alone(mount)?;
+        self.picked = None;
+        self.drop_transfer_without_permission()
+    }
+
+    /// Makes items that failed safe to try again. Existing files stay, and the
+    /// new attempt gets a new name.
+    pub fn retry(&mut self, mount: &MountId) -> Result<usize, EngineError> {
+        let (card, _) = self.desk.card(mount)?;
+        // The current approval lists its items. Failed ones are not among them.
+        if self.desk.cards().any(|c| c.0 == mount && matches!(c.3, Standing::Approved(_))) {
+            return Err(Denied::Busy.into());
+        }
+        let Some(batch) = self.catalog.latest_batch(card)? else {
+            return Err(EngineError::NothingToResume);
+        };
+        let mut count = 0;
+        for item in self.catalog.items(batch.id)? {
+            use Attention::*;
+            if let ItemState::NeedsAttention(
+                ChecksumMismatch | SourceUnreadable | SourceMissing | ArchiveFailed,
+            ) = item.state
+            {
+                self.catalog.set_item(&item, ItemState::Pending)?;
+                count += 1;
+            }
+        }
+        self.full = None;
+        // A copy that could not be read back may only need another reading.
+        self.reconcile = true;
+        Ok(count)
+    }
+
+    fn outstanding(&self, batch: i64) -> Result<Vec<BatchItem>, CatalogError> {
+        let mut items = self.catalog.items(batch)?;
+        items.retain(|i| {
+            matches!(
+                i.state,
+                ItemState::Pending | ItemState::Copying | ItemState::AwaitingVerification
+            )
+        });
+        Ok(items)
+    }
+
+    /// Does one bounded piece of work.
+    pub fn step(&mut self) -> Result<Step, EngineError> {
+        let done = self.try_step();
+        if done.is_err() {
+            // The record may lag behind the drive. Look at the drive again before
+            // writing anything more.
+            self.transfer = None;
+            self.reconcile = true;
+        }
+        done
+    }
+
+    fn try_step(&mut self) -> Result<Step, EngineError> {
+        if self.transfer.is_some() {
+            return self.advance();
+        }
+        let mounted = self.archive.mounted();
+        let designated = mounted.as_ref() == Some(&self.designated);
+        let ready = designated && !self.lost;
+        if ready && self.reconcile {
+            return self.reconcile_one();
+        }
+        let approved: Vec<(MountId, i64)> = self
+            .desk
+            .cards()
+            .filter_map(|(mount, _, _, standing)| match standing {
+                Standing::Approved(batch) => Some((mount.clone(), batch)),
+                _ => None,
+            })
+            .collect();
+        let mut waiting = Waiting::Nothing;
+        for (mount, batch) in approved {
+            if let Ok(pass) = self.desk.listing(&mount) {
+                self.take_inventory(&mount, batch, pass)?;
+                return Ok(Step::Worked);
+            }
+            let Some(item) = self.catalog.next_pending(batch)? else {
+                // Items may still be waiting for the drive, but not for the card.
+                self.desk.close(&mount);
+                return Ok(Step::Worked);
+            };
+            if ready && self.has_room() {
+                self.begin(&mount, item)?;
+                return Ok(Step::Worked);
+            }
+            waiting = match mounted {
+                _ if ready => Waiting::Space,
+                Some(_) if !designated => Waiting::WrongVolume,
+                _ => Waiting::Archive,
+            };
+        }
+        if waiting == Waiting::Nothing && !ready && self.reconcile {
+            // A file that was written just before the archive left.
+            if !self.catalog.open_copies(&self.designated)?.is_empty() {
+                waiting = if mounted.is_some() && !designated {
+                    Waiting::WrongVolume
+                } else {
+                    Waiting::Archive
+                };
+            }
+        }
+        Ok(Step::Idle(waiting))
+    }
+
+    /// Whether the archive may take another file, looking again if it was full.
+    fn has_room(&mut self) -> bool {
+        if let Some(needed) = self.full
+            && self.archive.free_space().is_ok_and(|free| free >= needed)
+        {
+            self.full = None;
+        }
+        self.full.is_none()
+    }
+
+    /// Notes that a file of this size did not fit. Asking again makes sense only
+    /// once there is more room than now.
+    fn filled_up(&mut self, size: u64) {
+        let free = self.archive.free_space().unwrap_or(u64::MAX);
+        self.full = Some(size.max(free.saturating_add(1)));
+    }
+
+    fn take_inventory(
+        &mut self,
+        mount: &MountId,
+        batch: i64,
+        pass: folium_domain::ListingPass,
+    ) -> Result<(), EngineError> {
+        let listed = match self.source.list(pass) {
+            Ok(listed) => listed,
+            Err(error) => {
+                // Without a complete list there is no batch to work through.
+                self.desk.leave_alone(mount)?;
+                return Err(EngineError::Source(error));
+            }
+        };
+        let items: Vec<NewItem> = listed
+            .into_iter()
+            .map(|e| {
+                let kind = MediaKind::of(e.item.as_str());
+                let state = match kind {
+                    MediaKind::Unrecognised => ItemState::Unrecognised,
+                    _ => ItemState::Pending,
+                };
+                NewItem {
+                    kind,
+                    state,
+                    item: e.item,
+                    revision: Some(e.revision),
+                    captured: e.captured,
+                }
+            })
+            .collect();
+        self.catalog.set_inventory(batch, &items)?;
+        self.desk.inventoried(
+            mount,
+            items.into_iter().filter(|i| i.state == ItemState::Pending).map(|i| i.item),
+        )?;
+        Ok(())
+    }
+
+    /// The prompts to show.
+    pub fn prompts(&self) -> Result<Vec<CardPrompt>, EngineError> {
+        self.desk
+            .cards()
+            .map(|(mount, card, label, standing)| {
+                let resumable = match (standing, self.catalog.unfinished_batch(card)?) {
+                    (Standing::Asking | Standing::LeftAlone, Some(b)) => {
+                        let left = self.outstanding(b.id)?;
+                        left.iter().filter(|i| i.state != ItemState::AwaitingVerification).count()
+                    }
+                    _ => 0,
+                };
+                Ok(CardPrompt {
+                    mount: mount.clone(),
+                    card: card.clone(),
+                    label: label.to_owned(),
+                    standing,
+                    resumable,
+                })
+            })
+            .collect()
+    }
+
+    /// The account of this card's most recent batch.
+    pub fn summary(&self, card: &CardId) -> Result<Option<Summary>, EngineError> {
+        let Some(batch) = self.catalog.latest_batch(card)? else { return Ok(None) };
+        let items = self.catalog.items(batch.id)?;
+        let mut summary =
+            Summary { created: self.catalog.files_created(batch.id)?, ..Summary::default() };
+        for item in &items {
+            match item.state {
+                ItemState::Pending => summary.pending += 1,
+                ItemState::Copying | ItemState::AwaitingVerification => summary.unverified += 1,
+                ItemState::Verified => summary.copied += 1,
+                ItemState::AlreadyArchived => summary.already_archived += 1,
+                ItemState::NeedsAttention(why) => summary.attention.push((item.item.clone(), why)),
+                ItemState::Superseded => continue,
+                ItemState::Unrecognised => {
+                    summary.unrecognised.push(item.item.clone());
+                    continue;
+                }
+            }
+            summary.files += 1;
+            summary.undated += usize::from(item.captured.is_none());
+        }
+        summary.shoot = count_shoot(
+            items
+                .iter()
+                .filter(|i| !matches!(i.state, ItemState::Unrecognised | ItemState::Superseded))
+                .map(|i| i.item.as_str()),
+        );
+        Ok(Some(summary))
+    }
+
+    /// The catalog, for recording what an inventory of the archive found.
+    pub fn catalog_mut(&mut self) -> &mut C {
+        &mut self.catalog
+    }
+
+    /// Read access to the catalog, for queries.
+    pub fn catalog(&self) -> &C {
+        &self.catalog
+    }
+}

@@ -4,7 +4,7 @@ A Mac photo catalog for finding, preserving, editing and selectively sharing a c
 
 **NEVER delete photos.** Read [AGENTS.md](AGENTS.md) before starting. It includes the complete preservation rule, the owner-only double-confirmation process and the card import decision. All development here starts with synthetic media.
 
-This is a development starter. The current deliverables are product decisions, interactive design references, a roadmap and executable checks for the first feature. Native app code, provider integrations, a hosted gallery and enforced CI still need implementation.
+M0 and M1 are built, on synthetic media only. See the [milestone reviews](docs/reviews) and [project state](STATE.md). Adapters for real cards and drives, provider integrations and a hosted gallery still need implementation.
 
 ## Start here
 
@@ -25,6 +25,9 @@ Expect eight valid cases and fourteen rejected mutations. A passing self-test me
 ```sh
 python3 -B tools/dev.py
 ```
+
+On a Mac, `python3 -B tools/app.py --run` also tests and opens the app. It uses a
+synthetic card and drive.
 
 This needs Rust through `rustup`, and Python 3.9 or later. See [the guard](guard/README.md).
 
@@ -52,3 +55,4 @@ This needs Rust through `rustup`, and Python 3.9 or later. See [the guard](guard
 - [ADR 009 · Catalog resilience and recovery](docs/decisions/ADR-009-Folium-Catalog-Recovery.md)
 - [ADR 010 · Performance and scale](docs/decisions/ADR-010-Folium-Performance-and-Scale.md)
 - [ADR 011 · Agent autonomy within functional guardrails](docs/decisions/ADR-011-Folium-Agent-Engineering.md)
+- [ADR 012 · Import engine defaults](docs/decisions/ADR-012-Folium-Import-Engine-Defaults.md)
