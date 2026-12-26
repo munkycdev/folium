@@ -791,6 +791,12 @@ struct CatalogTests {
         for page in ExplorePage.allCases where page.missing != nil {
             #expect(await albums.facets(of: page, in: LibraryView()).isEmpty)
         }
+        // They stand together at the end of the sidebar, and no page is lost or there twice.
+        let sections = ExplorePage.sections
+        #expect(sections.last?.pages.allSatisfy { $0.missing != nil } == true)
+        #expect(sections.dropLast().flatMap(\.pages).allSatisfy { $0.missing == nil })
+        #expect(sections.flatMap(\.pages).count == ExplorePage.allCases.count)
+        #expect(Set(sections.flatMap(\.pages)) == Set(ExplorePage.allCases))
     }
 
     @Test func exploreAndTheCatalogKeepTheirOwnSurroundings() async throws {
