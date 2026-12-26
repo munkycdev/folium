@@ -7,12 +7,6 @@ import Observation
 @MainActor
 @Observable
 public final class AlbumsModel {
-    /// A change that can be taken back, and what to call it.
-    public struct Undo {
-        public let title: String
-        let run: @Sendable (Folium) throws -> Void
-    }
-
     /// The Smart Album that is being written.
     public struct Editing {
         /// Nil for a new one.
@@ -39,7 +33,6 @@ public final class AlbumsModel {
     /// The photo of the first cover, for showing it large.
     public private(set) var firstCovers: [String: Int64] = [:]
     public private(set) var choices = RuleChoices(cameras: [], lenses: [], keywords: [], sources: [])
-    public private(set) var undo: Undo?
     /// What went wrong last. It stays until something works, or until it was read.
     public private(set) var message: String? {
         didSet { if let message { notice = Notice(message, isTrouble: true) } }
@@ -49,12 +42,16 @@ public final class AlbumsModel {
     public var editing: Editing?
 
     public let folium: Folium
+    /// The ways back, also from what was said about photos.
+    public let changes: ChangeLog
     let today: () -> DayOfYear
     /// The state of the catalog that the albums were read from.
     public private(set) var revision: UInt64?
     private var explored: UInt64?
 
-    public init(folium: Folium, today: @escaping () -> DayOfYear = AlbumsModel.thisDay) {
+    public init(folium: Folium, today: @escaping () -> DayOfYear = AlbumsModel.thisDay,
+                changes: ChangeLog? = nil) {
+        self.changes = changes ?? ChangeLog()
         self.folium = folium
         self.today = today
     }
@@ -163,8 +160,11 @@ public final class AlbumsModel {
     @discardableResult
     public func createAlbum(_ name: String, with captures: [Int64] = []) async -> Int64? {
         var made: Int64?
-        await change { made = try $0.createAlbum(name: name, captures: captures) }
-        if made != nil { notice = Notice("Album saved") }
+        await change("Album saved") {
+            let id = try $0.createAlbum(name: name, captures: captures)
+            made = id
+            return Self.puttingAway(id, "Undo New Album")
+        }
         return made
     }
 
@@ -172,26 +172,43 @@ public final class AlbumsModel {
     @discardableResult
     public func createSmartAlbum(_ name: String, rule: SmartRule) async -> Int64? {
         var made: Int64?
-        await change { made = try $0.createSmartAlbum(name: name, rule: rule, discovery: nil) }
-        if made != nil { notice = Notice("Smart Album saved") }
+        await change("Smart Album saved") {
+            let id = try $0.createSmartAlbum(name: name, rule: rule, discovery: nil)
+            made = id
+            return Self.puttingAway(id, "Undo New Smart Album")
+        }
         return made
     }
 
     public func changeName(of album: AlbumInfo, to name: String) async {
-        await change(undo: Undo(title: "Undo Rename") { try $0.renameAlbum(id: album.id, name: album.name) }) {
+        await change("Renamed to “\(name)”") {
             try $0.renameAlbum(id: album.id, name: name)
+            return Change(title: "Undo Rename", isAboutAlbums: true) {
+                try $0.renameAlbum(id: album.id, name: album.name)
+            }
         }
+    }
+
+    /// The way back from a new album. It leaves the sidebar, and can still be brought back.
+    private nonisolated static func puttingAway(_ id: Int64, _ title: String) -> Change {
+        Change(title: title, isAboutAlbums: true) { try $0.putAlbumAway(id: id, away: true) }
     }
 
     /// Takes an album out of the sidebar. It stays as it is and can come back.
     public func putAway(_ album: AlbumInfo) async {
-        await change(undo: Undo(title: "Bring Back “\(album.name)”") {
-            try $0.putAlbumAway(id: album.id, away: false)
-        }) { try $0.putAlbumAway(id: album.id, away: true) }
+        await change("Put “\(album.name)” away. Its photos stay in the library.") {
+            try $0.putAlbumAway(id: album.id, away: true)
+            return Change(title: "Bring Back “\(album.name)”", isAboutAlbums: true) {
+                try $0.putAlbumAway(id: album.id, away: false)
+            }
+        }
     }
 
     public func bringBack(_ album: AlbumInfo) async {
-        await change { try $0.putAlbumAway(id: album.id, away: false) }
+        await change("“\(album.name)” is back") {
+            try $0.putAlbumAway(id: album.id, away: false)
+            return Self.puttingAway(album.id, "Undo Bring Back")
+        }
     }
 
     /// Says something about photos in an album. It can be undone.
@@ -210,27 +227,38 @@ public final class AlbumsModel {
             case (.unsaid, true): "Undo Follow Rule"
             default: "Undo Take Out of “\(album.name)”"
             }
-            undo = Undo(title: title) { _ = try $0.chooseForAlbum(id: album.id, choices: before) }
+            let change = Change(title: title, isAboutAlbums: true) {
+                _ = try $0.chooseForAlbum(id: album.id, choices: before)
+            }
+            changes.add(change)
             message = nil
-            notice = Notice(choice == .include ? "Added to \(album.name)" : "Changed “\(album.name)”. The photos stay in the library.")
+            notice = Notice(choice == .include ? "Added to \(album.name)"
+                                : "Changed “\(album.name)”. The photos stay in the library.", change: change.id)
         } catch {
             message = error.sentence
         }
         await refresh()
     }
 
-    /// Takes back the last change.
-    public func undoLast() async {
-        guard let last = undo else { return }
-        await change { try last.run($0) }
-        if message == nil { notice = Notice("Taken back") }
+    /// Takes a change to an album back.
+    func takeBack(_ change: Change) async {
+        do {
+            try change.run(folium)
+            message = nil
+            notice = Notice("Taken back")
+        } catch {
+            changes.putBack(change)
+            message = error.sentence
+        }
+        await refresh()
     }
 
-    private func change(undo: Undo? = nil, _ command: (Folium) throws -> Void) async {
+    private func change(_ text: String, _ command: (Folium) throws -> Change) async {
         do {
-            try command(folium)
-            self.undo = undo
+            let change = try command(folium)
+            changes.add(change)
             message = nil
+            notice = Notice(text, change: change.id)
         } catch {
             message = error.sentence
         }
@@ -243,8 +271,10 @@ public final class AlbumsModel {
     @discardableResult
     public func save(_ discovery: DiscoveryInfo) async -> Int64? {
         var made: Int64?
-        await change {
-            made = try $0.createSmartAlbum(name: discovery.title, rule: discovery.rule, discovery: discovery.key)
+        await change("Smart Album saved") {
+            let id = try $0.createSmartAlbum(name: discovery.title, rule: discovery.rule, discovery: discovery.key)
+            made = id
+            return Self.puttingAway(id, "Undo New Smart Album")
         }
         await explore()
         return made
@@ -252,9 +282,12 @@ public final class AlbumsModel {
 
     public func dismiss(_ discovery: DiscoveryInfo) async {
         let (key, photos) = (discovery.key, discovery.photos)
-        await change(undo: Undo(title: "Undo Dismiss") {
-            try $0.dismissDiscovery(key: key, photos: photos, dismissed: false)
-        }) { try $0.dismissDiscovery(key: key, photos: photos, dismissed: true) }
+        await change("Not suggested again") {
+            try $0.dismissDiscovery(key: key, photos: photos, dismissed: true)
+            return Change(title: "Undo Dismiss", isAboutAlbums: true) {
+                try $0.dismissDiscovery(key: key, photos: photos, dismissed: false)
+            }
+        }
         await explore()
     }
 
@@ -311,6 +344,11 @@ public final class AlbumsModel {
         }
     }
 
+    private func record(_ change: Change?) {
+        changes.add(change)
+        notice = Notice("Smart Album saved", change: change?.id)
+    }
+
     /// Keeps what was written and closes the editor. If it cannot be kept, the
     /// editor stays open and says why.
     @discardableResult
@@ -323,14 +361,15 @@ public final class AlbumsModel {
                 let before = try folium.albumRule(id: id)
                 let name = try folium.albums().first { $0.id == id }?.name ?? draft.name
                 try folium.changeSmartAlbum(id: id, name: draft.name, rule: rule)
-                undo = before.map { before in
-                    Undo(title: "Undo Change to “\(name)”") {
+                record(before.map { before in
+                    Change(title: "Undo Change to “\(name)”", isAboutAlbums: true) {
                         try $0.changeSmartAlbum(id: id, name: name, rule: before)
                     }
-                }
+                })
             } else {
-                album = try folium.createSmartAlbum(name: draft.name, rule: rule, discovery: draft.discovery)
-                undo = nil
+                let id = try folium.createSmartAlbum(name: draft.name, rule: rule, discovery: draft.discovery)
+                album = id
+                record(Self.puttingAway(id, "Undo New Smart Album"))
             }
             editing = nil
             await refresh()

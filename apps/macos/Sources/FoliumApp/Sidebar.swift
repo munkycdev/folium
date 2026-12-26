@@ -188,7 +188,6 @@ struct Sidebar: View {
                 AlbumRow(album: album, models: models, asking: $asking)
             }
             if !albums.putAway.isEmpty && wanted.isEmpty { putAway }
-            AlbumNotice(models: models)
         } accessory: {
             Menu {
                 Button(library.selected.isEmpty ? "New Album…" : "Add to Album…") { asking = .album(library.selected.isEmpty ? .new : .existing) }

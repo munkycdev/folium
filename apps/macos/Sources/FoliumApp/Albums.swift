@@ -1,22 +1,6 @@
 import FoliumKit
 import SwiftUI
 
-/// What went wrong with an album last, and the way back from the last change.
-struct AlbumNotice: View {
-    let models: Models
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if models.lastChange.isAboutAlbums, let title = models.lastChange.title {
-                Button(title, systemImage: "arrow.uturn.backward") { Task { await models.lastChange.takeBack() } }
-                    .buttonStyle(.link)
-            }
-        }
-        .font(.ui(11.5))
-        .padding(.horizontal, 10)
-    }
-}
-
 /// Where the selected photo belongs, and why.
 struct AlbumMembership: View {
     let model: AlbumsModel

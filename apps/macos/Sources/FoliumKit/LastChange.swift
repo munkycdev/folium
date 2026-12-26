@@ -1,56 +1,70 @@
+import Foundation
+import FoliumBindings
 import Observation
 
-/// What was changed last, photos or an album, so that taking back never reaches past it.
-/// Both models write their way back with every change, even where there is none.
+/// A change that can be taken back, and what to call that.
+public struct Change: Identifiable, Sendable {
+    public let id = UUID()
+    public let title: String
+    /// The photo it was about, if there was only one. Taking the change back returns to it.
+    var photo: Int64?
+    var isAboutAlbums = false
+    let run: @Sendable (Folium) throws -> Void
+}
+
+/// What was changed, photos and albums alike, in the order in which it was done.
 @MainActor
 @Observable
-public final class LastChange {
-    private enum Subject { case photos, albums }
+public final class ChangeLog {
+    /// How many steps back there are at most.
+    public static let kept = 100
 
-    /// Nil before the first change, and after one was taken back.
-    private var subject: Subject?
-    private let library: LibraryModel
-    private let albums: AlbumsModel
+    private(set) var changes: [Change] = []
+    /// Whether the last change has no way back.
+    private(set) var isCut = false
 
-    public init(library: LibraryModel, albums: AlbumsModel) {
-        (self.library, self.albums) = (library, albums)
-        watch(.photos)
-        watch(.albums)
+    public init() {}
+
+    public var last: Change? { changes.last }
+
+    /// Every change is written down. One without a way back ends the list, so that nobody
+    /// takes back an older one and believes it was the last.
+    func add(_ change: Change?) {
+        guard let change else { return (changes, isCut) = ([], true) }
+        changes = changes.suffix(Self.kept - 1) + [change]
+        isCut = false
     }
 
-    private func watch(_ watched: Subject) {
-        withObservationTracking {
-            switch watched {
-            case .photos: _ = library.undo
-            case .albums: _ = albums.undo
-            }
-        } onChange: { [weak self] in
-            // Both models write on the main thread. It counts from here, before any answer.
-            MainActor.assumeIsolated { self?.subject = watched }
-            Task { @MainActor in self?.watch(watched) }
-        }
+    func takeLast() -> Change? { changes.popLast() }
+
+    /// Taking it back has failed. It can be tried again.
+    func putBack(_ change: Change) { changes.append(change) }
+}
+
+/// Goes back through what was changed, step by step.
+@MainActor
+public struct LastChange {
+    private let library: LibraryModel
+    private let albums: AlbumsModel
+    private var log: ChangeLog { library.changes }
+
+    /// Both models have to write to the same log.
+    public init(library: LibraryModel, albums: AlbumsModel) {
+        precondition(library.changes === albums.changes)
+        (self.library, self.albums) = (library, albums)
     }
 
     /// What taking it back is called, or nil if that is not possible.
-    public var title: String? {
-        switch subject {
-        case .photos: library.undo?.title
-        case .albums: albums.undo?.title
-        case nil: nil
-        }
-    }
-
-    public var isAboutAlbums: Bool { subject == .albums }
+    public var title: String? { log.last?.title }
 
     /// Takes the last change back, or says why not.
     public func takeBack() async {
         // A key that came just before may still be at work.
-        await library.finish()
-        guard title != nil else {
-            return library.say(subject == nil ? "There is nothing to take back." : "The last change cannot be taken back.")
+        await library.inTurn { [library, albums, log] in
+            guard let change = log.takeLast() else {
+                return library.say(log.isCut ? "The last change cannot be taken back." : "There is nothing to take back.")
+            }
+            if change.isAboutAlbums { await albums.takeBack(change) } else { await library.takeBack(change) }
         }
-        if isAboutAlbums { await albums.undoLast() } else { await library.undoLast() }
-        // If it failed, it can still be tried again.
-        if title == nil { subject = nil }
     }
 }
