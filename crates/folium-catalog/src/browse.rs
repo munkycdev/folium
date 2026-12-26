@@ -225,9 +225,13 @@ pub(crate) fn kind_bit(kind: MediaKind) -> i64 {
         MediaKind::Raw => 1,
         MediaKind::Image => 2,
         MediaKind::Video => 4,
-        MediaKind::Sidecar | MediaKind::Unrecognised => 8,
+        MediaKind::Sidecar => 8,
+        MediaKind::Unrecognised => 16,
     }
 }
+
+/// The capture `c` is more than a companion file.
+pub(crate) const PHOTO: &str = "c.kinds <> 8";
 
 /// The file `a` has no verified copy on `:volume`.
 const GAP: &str = "(a.archived_on IS NULL OR (a.archived_on <> :volume
@@ -369,6 +373,11 @@ struct Conditions {
 impl Conditions {
     fn new(catalog: &SqliteCatalog, filter: &Filter, everything: bool) -> Result<Self> {
         let mut new = Self { sql: "c.lead_id IS NULL".into(), values: Vec::new() };
+        // A companion is no photo. It can be asked for, and is never left out where copies lack.
+        if filter.kind != Some(MediaKind::Sidecar) && filter.unarchived_on.is_none() {
+            new.sql.push_str(" AND ");
+            new.sql.push_str(PHOTO);
+        }
         if let Some(from) = &filter.from {
             new.and("c.captured >= :from", ":from", from.clone());
         }
@@ -379,7 +388,7 @@ impl Conditions {
             new.word(catalog, n, word)?;
         }
         if let Some(volume) = &filter.unarchived_on {
-            let kind = filter.kind.map_or(15, kind_bit);
+            let kind = filter.kind.map_or(31, kind_bit);
             let few = catalog.few(&GAPS.replace(":volume", "?1"), volume.as_str())?;
             let gap = if few { format!("a.id IN ({GAPS})") } else { GAP.into() };
             new.files(&format!("{gap} AND a.kind & {kind}"), few);
@@ -953,6 +962,37 @@ impl SqliteCatalog {
                 Ok(file)
             })
             .collect()
+    }
+
+    /// The companions that lie beside the files of a photo, by their names: on the drive, or in
+    /// a source or card that has both. Nothing of this is stored. It is what the names say.
+    pub fn companions(&self, capture: i64) -> Result<Vec<String>> {
+        let beside = |table: &str, place: &str, holds: &str| {
+            format!(
+                "SELECT folium_base(k.path) AS name FROM assets a
+                 CROSS JOIN {table} p ON p.asset_id = a.id AND {}
+                 CROSS JOIN {table} k ON k.{place} = p.{place}
+                     AND k.path > folium_stem(p.path) AND k.path < folium_stem(p.path) || '~'
+                     AND {}
+                 JOIN assets s ON s.id = k.asset_id AND s.kind = 8
+                 WHERE a.photo_id = ?1 AND (folium_stem(k.path) = folium_stem(p.path)
+                     OR folium_stem(k.path) = p.path)",
+                holds.replace("$", "p"),
+                holds.replace("$", "k"),
+            )
+        };
+        let drive =
+            beside("archive_copies", "volume", "$.state IN ('verified', 'found-identical')");
+        let source = beside("source_copies", "source_id", "$.available");
+        self.all(&format!("{drive} UNION {source} ORDER BY name"), [capture], |r| r.get(0))
+    }
+
+    /// How many companions are known. They are files of the catalog and no photos.
+    pub fn count_companions(&self) -> Result<u64> {
+        self.db
+            .prepare_cached("SELECT count(*) FROM assets WHERE kind = 8")
+            .and_then(|mut s| s.query_row([], |r| r.get(0)))
+            .map_err(failed)
     }
 
     /// Whether a photo is a Live Photo whose motion no known place has.

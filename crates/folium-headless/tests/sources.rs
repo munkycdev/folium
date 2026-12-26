@@ -499,14 +499,14 @@ fn a_file_is_fetched_once_its_name_allows_it() {
 #[test]
 fn files_of_an_unknown_type_are_a_visible_gap() {
     let mut rig = Rig::new();
-    for name in ["a.jpg", "print.psd", "notes.docx"] {
+    for name in ["a.jpg", "print.pdf", "notes.docx"] {
         rig.services.put(&onedrive(), RemoteFile::new(name, name.as_bytes()));
     }
     rig.run();
     let report = rig.report(&onedrive());
     assert_eq!((report.files, report.verified), (3, 1));
-    assert_eq!(report.unrecognised, ["notes.docx", "print.psd"]);
-    rig.services.withdraw(&onedrive(), "print.psd");
+    assert_eq!(report.unrecognised, ["notes.docx", "print.pdf"]);
+    rig.services.withdraw(&onedrive(), "print.pdf");
     rig.check();
     assert_eq!(rig.report(&onedrive()).unrecognised, ["notes.docx"], "only what is there now");
 }

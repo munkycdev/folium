@@ -454,18 +454,28 @@ impl FeedStore for SqliteCatalog {
     }
 
     fn next_feed_item(&self) -> Result<Option<FeedItem>> {
-        let found = self.all(
-            &format!(
-                "SELECT {ITEM}, i.remote, s.identity FROM batch_items i
-                 JOIN batches b ON b.id = i.batch_id
-                 JOIN feeds f ON f.source_id = b.source_id AND f.connected AND f.failure IS NULL
-                 JOIN sources s ON s.id = b.source_id
-                 WHERE i.state = 'pending' AND i.remote IS NOT NULL ORDER BY i.id LIMIT 1"
-            ),
-            [],
-            |r| Ok(FeedItem { item: item(r)?, remote: r.get(8)?, feed: FeedId(r.get(9)?) }),
-        )?;
-        Ok(found.into_iter().next())
+        for (index, which) in [
+            ("batch_items_photos_to_fetch", "i.kind <> 'sidecar'"),
+            ("batch_items_companions_to_fetch", "i.kind = 'sidecar'"),
+        ] {
+            let found = self.all(
+                &format!(
+                    "SELECT {ITEM}, i.remote, s.identity FROM batch_items i INDEXED BY {index}
+                     CROSS JOIN batches b ON b.id = i.batch_id
+                     JOIN feeds f ON f.source_id = b.source_id AND f.connected
+                         AND f.failure IS NULL
+                     JOIN sources s ON s.id = b.source_id
+                     WHERE i.state = 'pending' AND i.remote IS NOT NULL AND {which}
+                     ORDER BY i.id LIMIT 1"
+                ),
+                [],
+                |r| Ok(FeedItem { item: item(r)?, remote: r.get(8)?, feed: FeedId(r.get(9)?) }),
+            )?;
+            if let Some(item) = found.into_iter().next() {
+                return Ok(Some(item));
+            }
+        }
+        Ok(None)
     }
 
     fn queue_lost(&mut self, archive: &VolumeId) -> Result<usize> {

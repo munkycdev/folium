@@ -5,4 +5,5 @@ pub mod library;
 pub mod providers;
 pub mod remote;
 pub mod synthetic;
+pub mod types;
 pub mod wire;

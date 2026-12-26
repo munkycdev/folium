@@ -969,7 +969,9 @@ where
                 }
             }
             summary.files += 1;
-            summary.undated += usize::from(item.captured.is_none());
+            // A companion has no date of its own.
+            let is_companion = MediaKind::of(item.item.as_str()) == MediaKind::Sidecar;
+            summary.undated += usize::from(item.captured.is_none() && !is_companion);
         }
         summary.shoot = count_shoot(
             items

@@ -157,7 +157,7 @@ fn count_kinds(db: &Connection, lead: i64) -> Result<()> {
     db.prepare_cached(
         "UPDATE captures AS c SET kinds =
              coalesce((SELECT max(a.kind & 1) + max(a.kind & 2) + max(a.kind & 4)
-                  + max(a.kind & 8) FROM captures m JOIN assets a ON a.capture_id = m.id
+                  + max(a.kind & 8) + max(a.kind & 16) FROM captures m JOIN assets a ON a.capture_id = m.id
                   WHERE m.id = c.id OR m.lead_id = c.id), 0)
          WHERE c.id = ?1",
     )

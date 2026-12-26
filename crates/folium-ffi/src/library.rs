@@ -307,6 +307,8 @@ pub struct LibraryDetails {
     pub captured: Option<String>,
     /// Its files, in the order they became known.
     pub files: Vec<LibraryFile>,
+    /// Settings of other programs, voice notes and the like that lie beside its files.
+    pub companions: Vec<String>,
     /// RAW and image files that look like the same shutter release.
     pub pairs: Vec<PossiblePair>,
     /// Whether it is a Live Photo whose motion has not been found anywhere.
@@ -328,6 +330,8 @@ pub struct ArchiveReport {
     pub files: u64,
     /// Files with a verified copy on the archive.
     pub verified: u64,
+    /// Those files of the catalog that belong to a photo and are none.
+    pub companions: u64,
     /// Files that are copied or checked as soon as their card, source or drive is here.
     pub queued: u64,
     /// Files whose copy is gone from the drive, or cannot be read there any more.
@@ -734,6 +738,7 @@ impl Folium {
             keywords: facts.keywords,
             captured: Some(facts.captured).filter(|time| !time.is_empty()),
             files: files.into_iter().map(file).collect(),
+            companions: catalog.companions(capture).map_err(refused)?,
             pairs,
             lacks_motion,
         })
@@ -789,6 +794,7 @@ impl Folium {
         Ok(ArchiveReport {
             files: coverage.files,
             verified: coverage.verified,
+            companions: catalog.count_companions().map_err(refused)?,
             queued: outlook.queued,
             missing: outlook.missing,
             unchecked: outlook.unchecked,
@@ -1078,6 +1084,15 @@ impl Folium {
         for (path, bytes) in sample_library() {
             self.mac.place_on_archive(ARCHIVE, &path, bytes);
         }
+        self.drive_replaced();
+    }
+
+    /// Synthetic: puts one file of each other type on the archive drive, and settings beside one.
+    pub fn simulate_other_types(&self) {
+        for (name, bytes) in folium_testkit::types::TYPES {
+            self.mac.place_on_archive(ARCHIVE, &format!("Types/Sample {name}"), bytes.to_vec());
+        }
+        self.mac.place_on_archive(ARCHIVE, "Types/Sample psd.xmp", b"settings".to_vec());
         self.drive_replaced();
     }
 

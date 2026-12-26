@@ -239,8 +239,11 @@ extension ArchiveReport {
 
     /// What happened on the drive that nobody asked about.
     public var remarks: [String] {
-        guard let scan else { return [] }
         var remarks: [String] = []
+        if companions > 0 {
+            remarks.append("\(counted(Int(companions), "companion file")), such as settings of other programs and voice notes, \(companions == 1 ? "is" : "are") in the catalog and not shown as \(companions == 1 ? "a photo" : "photos"). The filter Format finds \(companions == 1 ? "it" : "them").")
+        }
+        guard let scan else { return remarks }
         if scan.restored > 0 {
             remarks.append("\(counted(Int(scan.restored), "file")) that had gone from the drive \(scan.restored == 1 ? "was" : "were") copied to it again within the last 30 days.")
         }

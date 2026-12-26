@@ -28,6 +28,23 @@ fn count(catalog: &SqliteCatalog, table: &str) -> i64 {
 }
 
 #[test]
+fn companions_come_after_the_photos_and_find_theirs() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let id = batch(&mut catalog, "a", &["1/A.AAE", "1/A.JPG", "1/A.RAF", "1/AB.JPG", "1/B.XMP"]);
+    let volume = VolumeId::new("field");
+    let mut order = Vec::new();
+    while let Some(item) = catalog.next_pending(id).unwrap() {
+        let photo = catalog.photo_of(&item, &volume).unwrap();
+        order.push((item.item.to_string(), photo.map(|photo| photo.name)));
+        catalog.set_item(&item, ItemState::AlreadyArchived).unwrap();
+    }
+    let names: Vec<_> = order.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["1/A.JPG", "1/A.RAF", "1/AB.JPG", "1/A.AAE", "1/B.XMP"]);
+    assert_eq!(order[3].1.as_deref(), Some("1/A.RAF"));
+    assert_eq!(order[4].1, None);
+}
+
+#[test]
 fn every_item_state_survives_storage() {
     for (state, name) in text::tests_table() {
         assert_eq!(item_state(state), name);
@@ -630,6 +647,62 @@ mod browse {
             ..Filter::default()
         };
         assert_eq!(names(&catalog, &day).len(), 2);
+    }
+
+    /// ADR 019: more types are known, and companions are no photos.
+    #[test]
+    fn what_was_an_unknown_type_is_looked_at_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("catalog.db");
+        let old = Connection::open(&file).unwrap();
+        add_functions(&old).unwrap();
+        for migration in &MIGRATIONS[..11] {
+            old.execute_batch(migration).unwrap();
+        }
+        old.pragma_update(None, "user_version", 11).unwrap();
+        old.execute_batch(&format!(
+            "INSERT INTO sources (id, identity, label) VALUES (1, 'a', 'Drive'), (2, 'b', 'Card');
+             INSERT INTO feeds (source_id, provider, scope) VALUES (1, 'onedrive', 'whole');
+             INSERT INTO batches (id, source_id, scope, inventoried)
+                 VALUES (1, 1, 'everything', 1), (2, 2, 'everything', 1);
+             INSERT INTO batch_items (batch_id, path, size, modified, kind, state, remote) VALUES
+                 (1, 'here.psd', 1, 1, 'unrecognised', 'unrecognised', 'r1'),
+                 (1, 'gone.psd', 1, 1, 'unrecognised', 'unrecognised', 'r2'),
+                 (1, 'newer.psd', 1, 1, 'unrecognised', 'unrecognised', 'r3'),
+                 (1, 'notes.pdf', 1, 1, 'unrecognised', 'unrecognised', 'r4'),
+                 (2, 'card.psd', 1, 1, 'unrecognised', 'unrecognised', NULL);
+             INSERT INTO feed_files (source_id, remote, path, size, modified, available, round)
+                 VALUES (1, 'r1', 'here.psd', 1, 1, 1, 1), (1, 'r2', 'gone.psd', 1, 1, 0, 1),
+                 (1, 'r3', 'newer.psd', 2, 2, 1, 1), (1, 'r4', 'notes.pdf', 1, 1, 1, 1);
+             INSERT INTO captures (id, captured, kinds) VALUES
+                 (1, '', 8), (2, '', 8), (3, '', 8), (4, '', 8);
+             INSERT INTO assets (id, sha256, size, capture_id, name, kind) VALUES
+                 (1, '{}', 1, 1, 'chosen.webp', 8), (2, '{}', 1, 2, 'set.XMP', 8),
+                 (3, '{}', 1, 3, 'chosen.MOD', 8), (4, '{}', 1, 4, 'chosen.mxf', 8);",
+            ContentDigest::of(b"1"),
+            ContentDigest::of(b"2"),
+            ContentDigest::of(b"3"),
+            ContentDigest::of(b"4"),
+        ))
+        .unwrap();
+        drop(old);
+        let catalog = SqliteCatalog::open(&file).unwrap();
+        let pending: Vec<String> = catalog
+            .all("SELECT path FROM batch_items WHERE state = 'pending'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(pending, ["here.psd"], "only what the source still has, as it is");
+        assert_eq!(catalog.next_feed_item().unwrap().unwrap().item.item.as_str(), "here.psd");
+        let mut found = names(&catalog, &Filter::default());
+        found.sort();
+        assert_eq!(found, ["chosen.MOD", "chosen.mxf", "chosen.webp"]);
+        let only = |kind| names(&catalog, &Filter { kind: Some(kind), ..Filter::default() });
+        assert_eq!(only(MediaKind::Image), ["chosen.webp"]);
+        assert_eq!(only(MediaKind::Video), ["chosen.mxf"]);
+        assert_eq!(only(MediaKind::Sidecar), ["set.XMP"]);
+        // Nothing without a verified copy is out of sight.
+        let missing = Filter { unarchived_on: Some(volume()), ..Filter::default() };
+        assert_eq!(names(&catalog, &missing).len(), 4);
+        assert_eq!(catalog.tally(&volume()).unwrap().photos, 3);
     }
 
     #[test]

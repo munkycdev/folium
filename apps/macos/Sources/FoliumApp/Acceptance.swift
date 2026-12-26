@@ -449,6 +449,9 @@ struct Acceptance {
             "first-position": library.position,
             "first-photo": library.item(at: 0)?.stem ?? "",
             "without-picture": library.visibleCaptures.count { library.thumbnails[$0] == nil },
+            "names-without-picture": (0..<min(library.total, 100)).compactMap { library.item(at: $0) }
+                .filter { ((try? library.folium.thumbnail(capture: $0.capture)) ?? nil) == nil }
+                .map { ($0.name as NSString).lastPathComponent }.sorted(),
             "notice": models.notice?.text ?? "",
             "focused": navigator.isFocused,
             "texts": buttons.texts.sorted(),

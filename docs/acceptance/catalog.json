@@ -355,6 +355,9 @@
     {"id": "zoom-video", "says": "A video in its actual size is called a still, never a photo without a copy", "do": [["drive", "in"], ["wait"], ["click", "cell-0"], ["key", "c"], ["wait"], ["key", "z"], ["wait"], ["expect", {"part:actual-0": false, "part:actual-1": true, "text:This is a still": true}], ["key", "escape"], ["wait"], ["key", "space"], ["wait"], ["key", "z"], ["wait"]], "expect": {"part:actual": false, "text:This is a still": true}},
     {"id": "names", "says": "Every part that can be clicked has a name for VoiceOver",
       "do": [],
-      "expect": {"unnamed-buttons": 0, "named-buttons": {"at-least": 40}}}
+      "expect": {"unnamed-buttons": 0, "named-buttons": {"at-least": 40}}},
+    {"id": "types", "says": "Each type of image and video that macOS can show has its picture. Photoshop's format for very large images and WebM are the two here that it cannot show, and they are listed all the same", "screen": "types", "do": [["wait"]], "expect": {"total": 24, "names-without-picture": ["Sample psb.psb", "Sample webm.webm"]}},
+    {"id": "types-beside", "says": "Settings that another program keeps beside a photo are named with the photo, and are no photo of their own", "screen": "types", "do": [["key", "k", "command"], ["type", "psd"], ["wait"], ["click", "cell-0"], ["click", "tab-files"], ["wait"]], "expect": {"total": 1, "first-photo": "Sample psd", "part:companions": true, "text:Beside it: Sample psd.xmp": true}},
+    {"id": "types-companions", "says": "The filter Format finds the settings files, and the other images", "screen": "types", "do": [["pick", "filter-format", "Companion files"], ["wait"], ["expect", {"total": 1, "first-photo": "Sample psd", "chosen": 1}], ["pick", "filter-format", "Other images"], ["wait"]], "expect": {"total": 18, "chosen": 1}}
   ]
 }

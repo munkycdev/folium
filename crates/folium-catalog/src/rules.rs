@@ -212,7 +212,7 @@ impl Sql<'_> {
 
     /// What a file does not state is NULL, and what it cannot have is false.
     fn known(column: &str) -> String {
-        format!("CASE WHEN a.kind = 8 AND a.{column} IS NULL THEN 0 ELSE")
+        format!("CASE WHEN a.kind >= 8 AND a.{column} IS NULL THEN 0 ELSE")
     }
 
     fn stated(&mut self, column: &str, wanted: &str) -> String {

@@ -258,6 +258,17 @@ pub struct OpenCopy {
     pub item: BatchItem,
 }
 
+/// A photo with a companion.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Beside {
+    /// How it is called where both came from.
+    pub name: String,
+    /// When it was taken, if known.
+    pub captured: Option<CaptureTime>,
+    /// Where Folium put it on the drive.
+    pub place: Option<ArchivePath>,
+}
+
 /// Durable memory. Every method commits before it returns.
 pub trait Catalog {
     /// Creates a batch for a card. The items may follow later.
@@ -277,7 +288,7 @@ pub trait Catalog {
     fn unfinished_batch(&self, card: &CardId) -> Result<Option<Batch>, CatalogError>;
     /// Every item in a batch, in card order.
     fn items(&self, batch: i64) -> Result<Vec<BatchItem>, CatalogError>;
-    /// The next pending item.
+    /// The next pending item. Companions come last, so that they can lie beside their photo.
     fn next_pending(&self, batch: i64) -> Result<Option<BatchItem>, CatalogError>;
     /// The next pending item whose content nobody knows yet, neither from this batch nor
     /// from an earlier one that read the same path, size and date.
@@ -293,6 +304,10 @@ pub trait Catalog {
         digest: ContentDigest,
         facts: &MediaFacts,
     ) -> Result<Asset, CatalogError>;
+    /// The photo or video that a companion belongs to by its name: from the same import, or
+    /// from the same folder of the source it came from. `None` if there is none.
+    fn photo_of(&self, item: &BatchItem, volume: &VolumeId)
+    -> Result<Option<Beside>, CatalogError>;
     /// A copy of an asset that was written in full and never read back.
     fn unread_copy(
         &self,

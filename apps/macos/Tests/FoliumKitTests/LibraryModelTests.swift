@@ -353,7 +353,7 @@ struct LibraryModelTests {
     /// ADR 018: what the drive shows is said in full, and nothing is left out in silence.
     @Test func whatALookAtTheDriveFoundIsSaid() {
         var report = ArchiveReport(
-            files: 30, verified: 20, queued: 0, missing: 0, unchecked: 10, attention: 0,
+            files: 30, verified: 20, companions: 2, queued: 0, missing: 0, unchecked: 10, attention: 0,
             name: "Field Archive", connected: true,
             scan: ScanAccount(finished: 1_798_000_000, media: 30, unread: 1, other: 2,
                               unreadable: ["locked (no permission)"], libraries: ["Old.photoslibrary"], missing: 0, restored: 1, interrupted: false))
@@ -368,6 +368,7 @@ struct LibraryModelTests {
             == "Read back and matched. 1 file is known only from the drive, with nothing to match")
         #expect(report.gaps == ["Could not be read: locked (no permission)."])
         #expect(report.remarks == [
+            "2 companion files, such as settings of other programs and voice notes, are in the catalog and not shown as photos. The filter Format finds them.",
             "1 file that had gone from the drive was copied to it again within the last 30 days.",
             "1 photo library of another program is left out: Old.photoslibrary. Photos that are only in there are not in Folium.",
             "2 other files on it are hidden or of an unknown type, and left out.",

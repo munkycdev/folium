@@ -79,6 +79,7 @@ next three features.
 | The drive is read by itself | Quality of the code | 3, among them a *Scan* that read a drive which may be damaged, and a test that passed without what it tests | 5, all repaired but one | 4 minutes, 156,000 tokens |
 | The drive is read by itself | Unlogged choices | 7, most of them sentences that were not true in every state | 3 | 2 minutes, 138,000 tokens |
 | The drive is read by itself | One look at the repairs | 3, among them a damaged copy that would have been "to check" for ever, and two window checks that could fail by chance | 3 | 3 minutes, 160,000 tokens |
+| More file types | Challenge to the design, before code | 10 weak points. Most fell away when the link between a photo and its settings file was no longer stored | 0 | 2 minutes, 178,000 tokens |
 
 Both found four of the same: what happens at the end of Compare, twice, a camera's JPEG that passed for
 the actual size, and a step back that did not return each file's own mark. All 18 window checks had

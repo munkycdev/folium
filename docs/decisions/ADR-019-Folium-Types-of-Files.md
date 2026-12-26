@@ -13,32 +13,63 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 ### 1. What Folium takes
 
-- **The name decides, as before.** It tells what a file is for the catalog, and never what is in it.
-- **Pictures**: every type that macOS can show as one, except documents such as PDF.
-- **RAW**: the formats of every maker that is known to Folium, also where macOS cannot show them. **Videos**: the same. A file that macOS cannot show is archived, verified, found and marked like any other. It has no picture, and Folium says why.
-- **An ending that mostly means something else is left out**, because what enters the catalog stays: `ts` (a camcorder's video, and program text), `mod` (the same) and `dat`. They can still be chosen by name on a card.
-- **Files that belong to a photo** (*companions*): settings of other programs, voice notes, small proxies of a camera, tracks and masks.
+- **The name decides, as before.** It says what a file is for the catalog. It is never proof of what is in it.
+- **Images**: every type that macOS 26 says it can show, except documents. A Mac was asked for its list on 26 December 2026.
+- **RAW**: the formats of every maker that Folium knows, also where macOS cannot show them. **Videos**: the same. A file that macOS cannot show is archived, verified, found and marked like any other. It has no picture, and Folium says so.
+- **Files that belong to a photo** (*companion files*): settings of other programs, a camera's small proxies, voice notes, and the subtitles of a drone.
+- **An ending that mostly means something else is left out**, because what enters the catalog stays: `ts`, `mod` and `dat` (video of some camcorders, and program text or data), `cap` and `ptx` (RAW of two makers, and network or project files). On a card they can still be chosen by name.
 
-### 2. What a companion is
+The lists are in `crates/folium-domain/src/media.rs`.
 
-Until now each of them was a photo of its own in the grid, without a picture, and lay in `Undated`, because it says no date. With more types that would fill the Catalog with files that nobody can look at.
+### 2. Companion files
 
-- **A companion joins the photo or video beside it**: from the same import or the same folder of a source or drive, with the same name (`DSCF1.XMP`, and also `DSCF1.RAF.xmp`). If the RAW and the JPEG of that name are one photo, it joins that. If there are several different photos of that name, it joins none. It stands among the files of the photo, and *Not archived yet* counts it.
-- **A companion alone is not shown as a photo.** It is archived and verified like the rest. *Archive status* says how many there are.
-- **It lies beside its photo on the archive drive**, in the folder of the photo's date. So it is copied after the photos of its import. If there is none, it goes to `Undated` as before. What lies in `Undated` already stays there for now (the move out of `Undated` is a feature of its own).
+Until now each of them was a photo of its own in the grid, without a picture, and it lay in `Undated`, because it holds no date. With more types that would fill the Catalog with files that nobody can look at.
+
+- **They are archived and verified like any other file, and hidden from the grid.** *Not archived yet* shows them while they lack a copy. The filter *Format: Companion files* shows them all, and *Archive status* says how many there are.
+- **No link to a photo is stored.** The first design joined each one to its photo in the catalog. The challenge found ten ways in which that link could be wrong or change what Folium says about the photo. The names say enough: the inspector lists under *Files* what lies in the same folder with the same name (`DSCF1.XMP`, and `DSCF1.RAF.xmp`).
+- **A new copy lies beside its photo.** Companions are copied after the photos of their import, into the folder of the photo and under the name that the photo got there. If the photo has no copy that Folium made, the companion goes to the folder of the photo's date. Without a photo it goes to `Undated`.
+- **A file of unknown type that was chosen by name stays in the grid**, because somebody wanted it.
 
 ### 3. Dates
 
-The new types say when they were taken in other places. Folium reads the EXIF block of PNG, WebP, PSD and JPEG XL as well. Where it finds none, the file goes to `Undated`, as before.
+PNG, WebP, PSD and JPEG XL say when they were taken in places of their own. Folium reads them now. Where it finds no date the file goes to `Undated`, as before.
 
 ### 4. What was left out before
 
-- On the archive drive the next list finds them.
-- In a source that reports only changes they would never come again, so what was left alone as unknown there is queued when the catalog is opened with the new types.
-- On a card they come with the next *Import new*. An import that is over is not taken up again by itself.
-- A file of an unknown type that was chosen by name before gets its right type.
+- On the archive drive, the next look finds it.
+- A source that reports only changes would never name it again. So when this version opens the catalog, it queues the files that it left alone there as unknown. It copies one only if the source still has the version that it named.
+- On a card, the next *Import new* brings it. An import that is over is not taken up again.
+
+## What this means for you
+
+| When | Folium now does | What follows | Can it be changed later? |
+| --- | --- | --- | --- |
+| This version first runs with a source connected | Copies the files of the new types that it had left alone there, without asking again | The connection was approved for everything the source has. More space is used on the archive | **The copies stay** |
+| The archive drive holds graphics, icons or surfaces of games | Enters them as photos | **Stored data.** Entries stay. You can reject or filter them | Hard |
+| A folder with music or recordings in WAV is on the drive | Enters each as a companion file, which the grid does not show | They count in *Archive status*, and not as photos | Hard |
+| A settings file arrives later than its photo | From OneDrive and the other sources, puts it beside the photo. From a card in a later import, puts it in `Undated` | From a card the two lie apart | The copy stays |
+| A settings file arrives before its photo | Puts it in `Undated`, and leaves it there when the photo comes | The two lie apart. The move out of `Undated` covers photos only, for now | Easy |
+| Two photos have settings with exactly the same content | Keeps one file on the drive | The second photo has no settings beside it. The rule for identical files covers them too | Hard |
+| You edit a photo in another program, and its settings file changes | Archives the new version as a new file beside the old one | Every version is kept, each under its own name | **The copies stay** |
+
+## Chosen while building, not asked for
+
+| What you see | Why | To change it later |
+| --- | --- | --- |
+| JPEGs called `.jpe`, `.jfif` or `.jif` are under *JPEG*. All types without a filter of their own are under *Other images* | Six filters are quicker to read than fifty | Easy |
+| *Companion files* cannot become a Smart Album | An album holds photos | Easy |
+| Animated images and files with several pages show the first one | One picture for each file, as in the grid | Easy |
+| A file of more than 256 MB has no picture, as before | Folium would have to hold all of it in memory | Easy |
+| Videos of an action camera that macOS does not know by name (`.insv`, `.360`) are shown as the usual kind they are made of. Both show a round or stretched picture | Better than none | Easy |
+| Some RAW formats are given to macOS as a whole file, because Folium cannot find the preview in them | It takes longer than with Fujifilm, Canon, Nikon and Sony | Easy |
 
 ## Not decided here
 
-- PDF, SVG and the documents of drawing programs.
-- Animated pictures show their first frame. So do files with several pages.
+- PDF, SVG, tracks (`.gpx`) and the documents of drawing programs.
+- Whether a settings file should move out of `Undated` together with its photo.
+
+## How it is proven
+
+- `folium-domain`: every ending has one meaning. Dates of the four new kinds, and damaged files that must not stop anything.
+- Scenarios with a recording drive: a companion lies beside its photo, also when the photo's name was taken; a companion alone; the queue of what was left alone in a source, only with the version that it named.
+- `crates/folium-testkit/src/types/`: 24 small synthetic files, one for each type that other programs write. In the running app, `docs/acceptance/catalog.json` asks that each has its picture (`types`), that settings are named with their photo (`types-beside`), and that the filters find them (`types-companions`). PSB and WebM have none, and the check says so.

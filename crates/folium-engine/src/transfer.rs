@@ -6,7 +6,9 @@ use crate::inventory::{
 };
 use crate::{Engine, EngineError, Look, Moving, Step, ports::*};
 use alloc::boxed::Box;
-use folium_domain::{ArchivePath, ContentDigest, MountId, archive_candidate, read_facts};
+use folium_domain::{
+    ArchivePath, ContentDigest, MediaKind, MountId, archive_candidate, beside, read_facts,
+};
 
 /// Give up looking for a free name after this many tries.
 const NAMES: u32 = 10_000;
@@ -317,8 +319,18 @@ where
                 return Ok(None);
             }
         }
+        let name = item.item.as_str();
+        let photo = match MediaKind::of(name) {
+            MediaKind::Sidecar => self.catalog.photo_of(item, &self.designated)?,
+            _ => None,
+        };
+        let captured = item.captured.or(photo.as_ref().and_then(|photo| photo.captured));
         for attempt in 0..NAMES {
-            let Ok(path) = archive_candidate(item.item.as_str(), item.captured, attempt) else {
+            let path = photo
+                .as_ref()
+                .and_then(|photo| beside(name, &photo.name, photo.place.as_ref()?, attempt));
+            let Some(path) = path.or_else(|| archive_candidate(name, captured, attempt).ok())
+            else {
                 break;
             };
             if self.catalog.path_known(&self.designated, &path)? {

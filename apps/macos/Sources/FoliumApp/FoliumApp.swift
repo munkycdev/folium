@@ -88,6 +88,8 @@ enum Showcase: String {
     case sources, explore, gear, edit, shared
     /// A drive full of photos that Folium has listed and not read.
     case unread
+    /// A drive with one file of each type that other programs write, and settings beside a photo.
+    case types
     /// The same drive, read in full. Then another program puts a photo on it.
     case added
     /// A drive that has lost most of what Folium knows.
@@ -193,6 +195,7 @@ enum Showcase: String {
         let library = models.library
         guard self != .empty else { return }
         library.folium.simulateSampleLibrary()
+        if self == .types { library.folium.simulateOtherTypes() }
         if self == .unread {
             // So slow that the reading can be seen.
             library.folium.simulateSlowDriveReads(milliseconds: 60)
@@ -233,6 +236,7 @@ enum Showcase: String {
         switch self {
         case .gap: await library.show(.notArchived)
         case .search: await library.find("harbour")
+        case .types: await library.find("Sample")
         case .explore: models.navigator.open(.explore)
         case .gear: models.navigator.open(ExplorePage.gear)
         case .shared: models.navigator.open(Module.shared)

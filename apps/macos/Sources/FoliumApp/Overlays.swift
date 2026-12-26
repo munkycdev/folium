@@ -330,7 +330,7 @@ struct LargePicture: View {
             } else {
                 VStack(spacing: 10) {
                     Icon(isVideo ? .video : .photo, 31).foregroundStyle(Palette.faint)
-                    Text("No preview yet. It is made when the file can be read.").foregroundStyle(Palette.quiet)
+                    Text("No preview. Folium makes one when it can read the file, and macOS can show its type.").foregroundStyle(Palette.quiet)
                 }
             }
         }

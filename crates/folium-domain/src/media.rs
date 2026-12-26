@@ -18,16 +18,54 @@ pub enum MediaKind {
     Unrecognised,
 }
 
+// What enters the catalog stays, so an ending that mostly means something else is in none of
+// these: `ts` and `mod` (a camcorder's video, and program text), `dat`, `cap` and `ptx`. PDF and
+// the files of drawing programs are documents. ADR 019 has the reasons.
+
+/// What cameras write as RAW, by maker. macOS 26 shows most of these.
+const RAW: &[&str] = &[
+    "raf", "dng", "gpr", // Fujifilm, Adobe and many others, GoPro
+    "cr2", "cr3", "crw", // Canon
+    "nef", "nefx", "nrw", // Nikon
+    "arw", "arq", "axr", "srf", "sr2", // Sony
+    "orf", "ori", "rw2", "rwl", "raw", // Olympus and OM System, Panasonic, Leica
+    "pef", "srw", "x3f", "erf", "mrw", // Pentax, Samsung, Sigma, Epson, Minolta
+    "3fr", "fff", "iiq", "mos", "mef", // Hasselblad, Imacon, Phase One, Leaf, Mamiya
+    "dcr", "kdc", "k25", "dcs", "bay", "mdc", "dxo", // Kodak, Casio, Minolta, DxO
+];
+const IMAGES: &[&str] = &[
+    "jpg", "jpeg", "jpe", "jfif", "jif", "mpo", "jps", "insp", // JPEG, also two in one
+    "heic", "heif", "heics", "hif", "avci", "avif", "avifs", "jxl", "webp", "gif", "png", "apng",
+    "tif", "tiff", "psd", "psb", "bmp", "dib", "tga", "ico", "icns", "pict", "pct", "pic", "sgi",
+    "jp2", "j2k", "j2c", "jpf", "jpx", "exr", "hdr", "pbm", "pgm", "ppm", "pnm", "pfm", "dds",
+    "ktx", "ktx2", "astc", "pvr", "dcm", // Surfaces for games, and medical pictures
+];
+const VIDEOS: &[&str] = &[
+    "mov", "qt", "mp4", "m4v", "avi", "divx", "mts", "m2ts", "m2t", "tod", "mpg", "mpeg", "mpe",
+    "m1v", "m2v", "vob", "3gp", "3gpp", "3g2", "wmv", "asf", "flv", "f4v", "mkv", "webm", "ogv",
+    "mxf", "dv", "insv", "360", "r3d", "braw", "crm",
+];
+/// Settings of other programs, small proxies of a camera, voice notes and subtitles of a flight.
+const COMPANIONS: &[&str] = &[
+    "xmp", "aae", "acr", "dop", "pp3", "arp", "cos", "cop", "cot", "on1", "nksc", "vrd", "dr4",
+    "mie", "thm", "lrv", "lrf", "wav", "srt",
+];
+
 impl MediaKind {
     /// Classifies a file name.
     pub fn of(name: &str) -> Self {
         let extension = name.rsplit_once('.').map_or("", |(_, e)| e).to_ascii_lowercase();
-        match extension.as_str() {
-            "raf" | "dng" | "nef" | "cr2" | "cr3" | "arw" | "orf" | "rw2" | "pef" => Self::Raw,
-            "jpg" | "jpeg" | "heic" | "heif" | "hif" | "png" | "tif" | "tiff" => Self::Image,
-            "mov" | "mp4" | "m4v" | "avi" | "mts" | "m2ts" => Self::Video,
-            "xmp" | "aae" | "thm" | "lrv" | "wav" => Self::Sidecar,
-            _ => Self::Unrecognised,
+        let among = |list: &[&str]| list.contains(&extension.as_str());
+        if among(RAW) {
+            Self::Raw
+        } else if among(IMAGES) {
+            Self::Image
+        } else if among(VIDEOS) {
+            Self::Video
+        } else if among(COMPANIONS) {
+            Self::Sidecar
+        } else {
+            Self::Unrecognised
         }
     }
 
@@ -138,6 +176,34 @@ pub fn archive_candidate(
     ArchivePath::new(format!("{folder}/{name}"))
 }
 
+/// The photo that a companion says it belongs to, by the name both have. `DSCF1.RAF.xmp` names the
+/// photo in full. `DSCF1.XMP` leaves its ending out.
+pub fn stem(path: &str) -> &str {
+    path.rsplit_once('.').map_or(path, |(stem, _)| stem)
+}
+
+/// Where a companion goes so that it lies beside its photo, under the name that the photo got
+/// there. `photo` is how the photo was called where both came from.
+pub fn beside(
+    companion: &str,
+    photo: &str,
+    there: &ArchivePath,
+    attempt: u32,
+) -> Option<ArchivePath> {
+    let there = there.as_str();
+    let place = if let Some(ending) = companion.strip_prefix(photo) {
+        format!("{there}{ending}")
+    } else {
+        format!("{}{}", stem(there), companion.strip_prefix(stem(photo))?)
+    };
+    let place = match (attempt, place.rsplit_once('.')) {
+        (0, _) => place,
+        (n, Some((stem, ending))) => format!("{stem}-{}.{ending}", n + 1),
+        (_, None) => return None,
+    };
+    ArchivePath::new(place).ok()
+}
+
 /// Counts for a sentence like "134 photos and 3 videos".
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ShootCount {
@@ -181,6 +247,22 @@ mod tests {
     use alloc::string::ToString;
 
     #[test]
+    fn an_ending_is_in_one_list_and_says_nothing_else() {
+        let lists = [RAW, IMAGES, VIDEOS, COMPANIONS];
+        let kinds = [MediaKind::Raw, MediaKind::Image, MediaKind::Video, MediaKind::Sidecar];
+        let mut seen = alloc::collections::BTreeSet::new();
+        for (list, kind) in lists.into_iter().zip(kinds) {
+            for ending in list {
+                assert!(seen.insert(ending), "{ending} twice");
+                assert_eq!(MediaKind::of(&format!("A.{}", ending.to_uppercase())), kind);
+            }
+        }
+        for other in ["go.mod", "app.ts", "flight.gpx", "letter.pdf", "raf", "A", ""] {
+            assert_eq!(MediaKind::of(other), MediaKind::Unrecognised, "{other}");
+        }
+    }
+
+    #[test]
     fn dates_parse_only_when_real() {
         let text = "2024-02-29T23:59:58";
         assert_eq!(text.parse::<CaptureTime>().unwrap().to_string(), text);
@@ -207,6 +289,16 @@ mod tests {
         assert_eq!(path("DCIM/100_FUJI/A.RAF", taken, 1), "2026/2026-12-20/A-2.RAF");
         assert_eq!(path("A", None, 2), "Undated/A-3");
         assert!(archive_candidate("..", None, 0).is_err());
+    }
+
+    #[test]
+    fn a_companion_lies_beside_its_photo_under_the_name_it_got() {
+        let there = ArchivePath::new("2026/2026-12-20/A-2.RAF").unwrap();
+        let place = |name, n| beside(name, "1/A.RAF", &there, n).map(|p| p.to_string());
+        assert_eq!(place("1/A.XMP", 0).unwrap(), "2026/2026-12-20/A-2.XMP");
+        assert_eq!(place("1/A.XMP", 1).unwrap(), "2026/2026-12-20/A-2-2.XMP");
+        assert_eq!(place("1/A.RAF.xmp", 0).unwrap(), "2026/2026-12-20/A-2.RAF.xmp");
+        assert_eq!(place("2/A.XMP", 0), None);
     }
 
     #[test]

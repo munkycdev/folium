@@ -228,7 +228,7 @@ struct CatalogTests {
         model.select(1)
         await model.toggleLightbox()
         #expect(model.isInLightbox)
-        await model.show(.videos)
+        await model.show(.section(.videos))
         let video = await captures(model)[0]
         model.select(0)
         await model.toggleLightbox()
@@ -298,11 +298,52 @@ struct CatalogTests {
         }
         await model.narrow { $0.filters.archive = nil }
         var formats = 0
-        for format in PhotoFormat.allCases {
+        for format in PhotoFormat.allCases where format != .companion {
             await model.narrow { $0.filters.format = format }
             formats += model.total
         }
         #expect(formats >= everything, "every photo has some format")
+    }
+
+    /// ADR 019: a companion is no photo, and there is a way to it.
+    @Test func companionsAreFoundAndAreNoPhotos() async throws {
+        let model = try await library()
+        let everything = model.total
+        let photo = try #require(await names(model).first { $0.hasSuffix(".RAF") } )
+        let index = try #require((0..<model.total).first { model.item(at: $0)?.name == photo })
+        model.select(index)
+        let place = try #require(model.details?.files.first?.places.first(where: \.onArchive)?.path)
+        #expect(model.details?.companions == [])
+        let settings = place.replacing(".RAF", with: ".XMP")
+        model.folium.simulateFileOnArchive(path: settings, bytes: Data("settings".utf8))
+        model.folium.simulateFileOnArchive(path: "Elsewhere/drawing.webp", bytes: Data("a picture".utf8))
+        await model.scanAndRead()
+        #expect(model.total == everything + 1)
+        model.select((0..<model.total).first { model.item(at: $0)?.name == photo })
+        #expect(model.details?.companions == [(settings as NSString).lastPathComponent])
+        #expect(model.archive?.companions == 1)
+        await model.narrow { $0.filters.format = .image }
+        #expect(await names(model).contains { $0.hasSuffix("drawing.webp") })
+        await model.narrow { $0.filters.format = .companion }
+        #expect(await names(model).map { ($0 as NSString).lastPathComponent } == [(settings as NSString).lastPathComponent])
+        #expect(!model.view.canBeRule)
+        await model.show(.section(.videos))
+        await model.narrow { $0.filters.format = .companion }
+        #expect(model.total == 0)
+    }
+
+    @Test func filesOfOtherTypesAreInTheLibrary() async throws {
+        let model = try await library()
+        model.folium.simulateOtherTypes()
+        await model.scanAndRead()
+        await model.find("Sample")
+        #expect(model.total == 24)
+        await model.narrow { $0.filters.format = .companion }
+        #expect(await names(model) == ["Sample psd.xmp"])
+        await model.narrow { $0.filters.format = .image }
+        #expect(model.total == 18)
+        await model.narrow { $0.filters.format = .video }
+        #expect(model.total == 5)
     }
 
     func names(_ model: LibraryModel) async -> [String] {
@@ -556,7 +597,7 @@ struct CatalogTests {
         let shapes = try #require(model.pageShapes[0])
         #expect(shapes.count == min(model.total, LibraryModel.pageSize))
         #expect(shapes.contains { $0 < 1 } && shapes.contains { $0 > 1.9 }, "some are upright and some are wide")
-        await model.show(.videos)
+        await model.show(.section(.videos))
         #expect(model.pageShapes[0]?.count == model.total)
     }
 

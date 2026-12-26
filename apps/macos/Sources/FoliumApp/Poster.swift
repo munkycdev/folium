@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// asks for are read, so the length of the video does not matter.
 @Sendable func poster(_ movie: Movie, _ content: MovieContent) async -> Data? {
     let ending = (movie.path as NSString).pathExtension
-    guard let type = UTType(filenameExtension: ending), let place = URL(string: "folium-archive:///movie.\(ending)")
+    guard let type = movieType(ending), let place = URL(string: "folium-archive:///movie.\(ending)")
     else { return nil }
     let source = MovieSource(type: type, size: movie.size, content: content)
     let asset = AVURLAsset(url: place)
@@ -17,6 +17,18 @@ import UniformTypeIdentifiers
     let picture = try? await generator.image(at: .zero).image
     // The loader does not hold on to its source.
     return withExtendedLifetime(source) { picture.flatMap(jpeg) }
+}
+
+/// What kind of file AVFoundation is told that it reads. It believes the name, and does not know
+/// those that cameras give to a usual kind.
+private func movieType(_ ending: String) -> UTType? {
+    switch ending.lowercased() {
+    case "insv", "360": .mpeg4Movie
+    case "mts", "m2ts", "m2t": .mpeg2TransportStream
+    case "vob", "tod", "m1v": .mpeg
+    case "divx": .avi
+    default: UTType(filenameExtension: ending)
+    }
 }
 
 /// Gives AVFoundation the content of a video that has no address on the disk.

@@ -57,6 +57,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/009_drive.sql"),
     include_str!("../migrations/010_ahead.sql"),
     include_str!("../migrations/011_background.sql"),
+    include_str!("../migrations/012_types.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.
@@ -73,7 +74,7 @@ fn add_functions(db: &Connection) -> rusqlite::Result<()> {
         FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
         |call| {
             let path = call.get::<String>(0)?;
-            Ok(path.rsplit_once('.').map_or(path.clone(), |(stem, _)| stem.to_owned()))
+            Ok(folium_domain::stem(&path).to_owned())
         },
     )?;
     db.create_scalar_function(
@@ -355,6 +356,14 @@ fn archive_path(row: &Row<'_>, column: usize) -> rusqlite::Result<ArchivePath> {
     })
 }
 
+/// What is pending, photos first and then their companions. Each has an index of its own, and
+/// has to use it: with any other, every file would be looked at for each one that is copied.
+const PENDING: [&str; 2] = [
+    "batch_items i INDEXED BY batch_items_photos WHERE i.state = 'pending' AND i.kind <> 'sidecar'",
+    "batch_items i INDEXED BY batch_items_companions
+     WHERE i.state = 'pending' AND i.kind = 'sidecar'",
+];
+
 const ITEM: &str = "i.id, i.path, i.size, i.modified, i.captured, i.state,
      (SELECT sha256 FROM assets WHERE id = i.asset_id),
      (SELECT sha256 FROM assets WHERE id = coalesce(i.asset_id, i.known_id))";
@@ -481,13 +490,50 @@ impl Catalog for SqliteCatalog {
     }
 
     fn next_pending(&self, batch: i64) -> Result<Option<BatchItem>> {
+        for pending in PENDING {
+            let found = self.all(
+                &format!("SELECT {ITEM} FROM {pending} AND i.batch_id = ?1 ORDER BY i.id LIMIT 1"),
+                [batch],
+                item,
+            )?;
+            if let Some(item) = found.into_iter().next() {
+                return Ok(Some(item));
+            }
+        }
+        Ok(None)
+    }
+
+    fn photo_of(&self, item: &BatchItem, volume: &VolumeId) -> Result<Option<Beside>> {
         let found = self.all(
-            &format!(
-                "SELECT {ITEM} FROM batch_items i
-                 WHERE i.batch_id = ?1 AND i.state = 'pending' ORDER BY i.id LIMIT 1"
-            ),
-            [batch],
-            item,
+            "WITH beside(path, captured, asset_id) AS (
+                 SELECT p.path, p.captured, p.asset_id FROM batch_items i
+                     JOIN batch_items p ON p.batch_id = i.batch_id
+                         AND p.path >= ?2 AND p.path < ?2 || '~'
+                     WHERE i.id = ?1
+                 UNION ALL SELECT f.path, a.captured, f.asset_id FROM batch_items i
+                     JOIN batches b ON b.id = i.batch_id
+                     JOIN feed_files f ON f.source_id = b.source_id
+                         AND f.path >= ?2 AND f.path < ?2 || '~' AND f.available
+                     JOIN (SELECT s.id, c.captured FROM assets s
+                         JOIN captures c ON c.id = s.capture_id) a ON a.id = f.asset_id
+                     WHERE i.id = ?1 AND i.remote IS NOT NULL)
+             SELECT path, nullif(captured, ''),
+                 (SELECT k.path FROM archive_copies k WHERE k.asset_id = beside.asset_id
+                      AND k.volume = ?3 AND k.created AND k.state = 'verified'
+                      ORDER BY k.id DESC LIMIT 1) AS place
+             FROM beside
+             WHERE (path = ?2 OR folium_stem(path) = ?2) AND folium_kind(path) IN (1, 2, 4)
+             ORDER BY path <> ?2, place IS NULL, nullif(captured, '') IS NULL, folium_kind(path)
+             LIMIT 1",
+            params![item.id, folium_domain::stem(item.item.as_str()), volume.as_str()],
+            |r| {
+                let place: Option<String> = r.get(2)?;
+                Ok(Beside {
+                    name: r.get(0)?,
+                    captured: r.get::<_, Option<String>>(1)?.and_then(|text| text.parse().ok()),
+                    place: place.and_then(|path| ArchivePath::new(path).ok()),
+                })
+            },
         )?;
         Ok(found.into_iter().next())
     }
