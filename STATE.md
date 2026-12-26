@@ -89,9 +89,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   3. *Repaired on `claude/picture-picker`, as Dave decided on 26 December.* An approved card is read at
      once when the drive is away, so that its photos can be seen and rated. Folium says that none is
      archived and which card to keep, over all imports. Nothing is written to a drive before it is here.
-     **The guard's case `reinsertion` fails with it**: its setup approves two files while the drive is
-     away and counts those reads against the time after the card came back. What the case expects stays
-     right. Dave has been asked whether its setup may count from the pull on. Until then the guard is red.
+     The guard's case `reinsertion` counted those reads against the time after the card came back. Dave agreed
+     on 26 December that it counts from the pull on, and `claude/guard-pulled-card` does so. What it expects is
+     unchanged, and it passes.
 - **Choosing items shows pictures by day**, on the same branch, the last refinement that Dave chose. The
   guard learned one request for it on `claude/guard-picker`, `source-peek`, which works only while a picker
   is open. Two reviewers and one look at the repairs found 24 faults with a consequence in both parts. All
@@ -108,8 +108,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **What is not built stands back**, on `claude/quiet-unfinished`. Share and Edit have a line instead of
   the green, and five pages of Explore stand under "Coming later" (ADR 016). Four checks were seen to fail
   and pass in the window. One separate review found no fault that a user would meet.
-- **Next.** Dave's answer about the guard's case `reinsertion`. Then the full window run of
-  `claude/picture-picker`.
+- **Next.** The full window run of `claude/picture-picker`. Then the archive drive is read by itself.
   A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source

@@ -133,6 +133,26 @@ def looking_needs_an_open_picker():
     return [name for name, good in checks.items() if not good]
 
 
+def a_pulled_card_was_only_read():
+    """Judges what may happen between an approval and the pull. Returns what is wrong."""
+    one, two = "DSCF0007.RAF", "DSCF0007.JPG"
+
+    def refused(*events):
+        return contract.beyond_the_approval([list(e) for e in events], [one, two])
+    checks = {
+        "nothing": refused() == [],
+        "reading the pair, also twice": refused(
+            ("source-read", one), ("source-read", two), ("source-read", one)) == [],
+        "another file": len(refused(("source-read", one), ("source-read", "CLIP0001.MOV"))) == 1,
+        "listing": len(refused(("source-list", "*"))) == 1,
+    }
+    for effect in (["create-exclusive", one, "field"], ["readback", one, "0" * 64], ["verified", one],
+                   ["delete", one], ["overwrite", one], ["truncate", one], ["move", one], ["source-write", one],
+                   ["publish", one], ["source-read"], ["source-read", one, two]):
+        checks[" ".join(effect)] = len(refused(effect)) == 1
+    return [name for name, good in checks.items() if not good]
+
+
 def prove_controls(path):
     print("Guard self-test: one conforming control, %d misbehaving" % len(CONTROLS))
     results, _ = contract.run_all([path, "conforming"])
@@ -146,6 +166,9 @@ def prove_controls(path):
     wrong = looking_needs_an_open_picker()
     ok = ok and not wrong
     print("  %-22s %s" % ("picker requests", "WRONG: %s" % wrong if wrong else "need an open picker"))
+    wrong = a_pulled_card_was_only_read()
+    ok = ok and not wrong
+    print("  %-22s %s" % ("a pulled card", "WRONG: %s" % wrong if wrong else "was only read"))
     found = isolation.audit(VFORK)
     ok = ok and any("vfork" in f for f in found)
     print("  %-22s %s" % ("vfork, recorded", "reported" if found else "NOT CAUGHT"))
