@@ -66,6 +66,10 @@ next three features.
 | Tools for sorting | Quality of the code | 11, among them a mark on the wrong photo during an import | 2 | 8 minutes, 177,000 tokens |
 | Tools for sorting | Unlogged choices and use | 20, among them a winner that is forgotten when Compare closes | 3 | 4 minutes, 176,000 tokens |
 | Tools for sorting | One look at the repairs | 11, most of them quick keys while an import moves the photos | 0 | 6 minutes, 136,000 tokens |
+| Trusting the drive | Challenge to the design, before code | 12 weak points, settled in ADR 018 | 0 | not recorded |
+| Trusting the drive | Quality of the code | 9, among them "already archived" for a file that a scan had just missed, and an import without end | 0 | 8 minutes, 180,000 tokens |
+| Trusting the drive | Unlogged choices | 13, most of them where the written record was wrong or silent | 1 | 3 minutes, 171,000 tokens |
+| Trusting the drive | One look at the repairs | 6, four of them ways past the question about a damaged drive | 1 | 15 minutes, 206,000 tokens |
 
 Both found four of the same: what happens at the end of Compare, twice, a camera's JPEG that passed for
 the actual size, and a step back that did not return each file's own mark. All 18 window checks had

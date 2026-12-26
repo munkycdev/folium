@@ -1,10 +1,12 @@
 //! One file on its way from a card or a connected source to the archive.
 
 use crate::feeds::{FeedId, FeedItem, FeedSource, FeedStore};
-use crate::{Engine, EngineError, Moving, Step, ports::*};
-use folium_domain::{
-    ArchivePath, ContentDigest, ContentHasher, MountId, archive_candidate, read_facts,
+use crate::inventory::{
+    Content, ContentReader, DriveReader, DriveStore, FileRead, Finding, Wanted, is_there,
 };
+use crate::{Engine, EngineError, Look, Moving, Step, ports::*};
+use alloc::boxed::Box;
+use folium_domain::{ArchivePath, ContentDigest, MountId, archive_candidate, read_facts};
 
 /// Give up looking for a free name after this many tries.
 const NAMES: u32 = 10_000;
@@ -36,14 +38,15 @@ pub(crate) struct Transfer<R, F> {
     item: BatchItem,
     size: u64,
     stream: R,
-    offset: u64,
-    hasher: ContentHasher,
+    content: ContentReader,
     phase: Phase<F>,
 }
 
 enum Phase<F> {
     /// Reading the card to learn what the file is.
     Comparing,
+    /// Reading files on the drive that may be this one.
+    Looking { content: Content, asset: Asset, read: Option<Box<FileRead>> },
     /// Reading the card again while writing the archive.
     Copying { copy: i64, digest: ContentDigest, path: ArchivePath, file: F },
 }
@@ -51,8 +54,8 @@ enum Phase<F> {
 impl<S, A, C, F> Engine<S, A, C, F>
 where
     S: CardSource,
-    A: ArchiveVolume,
-    C: Catalog + FeedStore,
+    A: ArchiveVolume + DriveReader,
+    C: Catalog + FeedStore + DriveStore,
     F: FeedSource,
 {
     pub(crate) fn begin(&mut self, mount: &MountId, item: BatchItem) -> Result<(), EngineError> {
@@ -94,8 +97,7 @@ where
             size: entry.revision.size,
             item,
             stream,
-            offset: 0,
-            hasher: ContentHasher::default(),
+            content: ContentReader::default(),
             phase: Phase::Comparing,
         });
         Ok(())
@@ -123,7 +125,11 @@ where
     /// Moves the current transfer on by one chunk or one decision.
     pub(crate) fn advance(&mut self) -> Result<Step, EngineError> {
         let Some(mut t) = self.transfer.take() else { return Ok(Step::Worked) };
-        let count = match t.stream.read_at(t.offset, &mut self.buffer) {
+        if matches!(t.phase, Phase::Looking { .. }) {
+            self.look_for_copy(t)?;
+            return Ok(Step::Worked);
+        }
+        let count = match t.stream.read_at(t.content.offset(), &mut self.buffer) {
             Ok(count) => count,
             Err(error) => {
                 let item = t.item.clone();
@@ -138,8 +144,7 @@ where
             return Ok(Step::Worked);
         }
         let bytes = &self.buffer[..count];
-        t.hasher.update(bytes);
-        t.offset += count as u64;
+        t.content.update(bytes);
         if let Phase::Copying { copy, file, .. } = &mut t.phase
             && let Err(error) = file.append(bytes)
         {
@@ -147,7 +152,7 @@ where
             self.archive_failed(copy, &t.item, error)?;
             return Ok(Step::Worked);
         }
-        if matches!(t.phase, Phase::Copying { .. }) && t.offset == t.size {
+        if matches!(t.phase, Phase::Copying { .. }) && t.content.offset() == t.size {
             // Every byte is written. Needing the card again here could strand a
             // whole file as "interrupted" and lead to a second copy of it.
             self.end_of_file(t)?;
@@ -158,8 +163,10 @@ where
     }
 
     fn end_of_file(&mut self, t: Moving<S, A, F>) -> Result<(), EngineError> {
-        let Transfer { origin, mut item, size, mut stream, offset, hasher, phase } = t;
-        let seen = hasher.finish();
+        let Transfer { origin, mut item, size, mut stream, content, phase } = t;
+        let offset = content.offset();
+        let content = content.finish();
+        let seen = content.digest;
         let changed = ItemState::NeedsAttention(Attention::SourceChanged);
         match phase {
             Phase::Comparing if offset != size => Ok(self.catalog.set_item(&item, changed)?),
@@ -170,39 +177,91 @@ where
                 };
                 item.captured = item.captured.or(facts.captured);
                 let asset = self.catalog.observe(&item, seen, &facts)?;
-                if self.catalog.has_verified_copy(&self.designated, &asset)? {
-                    return Ok(self.catalog.set_item(&item, ItemState::AlreadyArchived)?);
-                }
-                if let Some((id, path)) = self.catalog.unread_copy(&self.designated, &asset)? {
-                    return self.verify(OpenCopy { id, path, digest: seen, written: true, item });
-                }
-                let Some((copy, path, file)) = self.create(&item, &asset, size)? else {
-                    return Ok(());
-                };
                 self.transfer = Some(Transfer {
                     origin,
                     item,
                     size,
                     stream,
-                    offset: 0,
-                    hasher: ContentHasher::default(),
-                    phase: Phase::Copying { copy, digest: seen, path, file },
+                    content: ContentReader::default(),
+                    phase: Phase::Looking { content, asset, read: None },
                 });
                 Ok(())
             }
+            Phase::Looking { .. } => Ok(()),
             Phase::Copying { copy, digest, .. } if seen != digest => {
                 // The card gave different bytes the second time.
                 Ok(self.catalog.settle(copy, CopyState::Interrupted, &item, changed)?)
             }
             Phase::Copying { copy, digest, path, file } => {
-                if let Err(error) = file.finish() {
-                    return self.archive_failed(copy, &item, error);
-                }
-                let waiting = ItemState::AwaitingVerification;
-                self.catalog.settle(copy, CopyState::Written, &item, waiting)?;
+                let revision = match file.finish() {
+                    Ok(revision) => revision,
+                    Err(error) => return self.archive_failed(copy, &item, error),
+                };
+                self.catalog.written(copy, &item, revision)?;
                 self.verify(OpenCopy { id: copy, path, digest, written: true, item })
             }
         }
+    }
+
+    /// Reads on in the files on the drive that may hold the same content. Only one
+    /// that was read since the drive arrived counts, because the photographer may
+    /// erase the card when Folium says that a file is already archived.
+    fn look_for_copy(&mut self, mut t: Moving<S, A, F>) -> Result<(), EngineError> {
+        let (Phase::Looking { content, asset, read }, Look::Done(look)) =
+            (&mut t.phase, &self.look)
+        else {
+            // The drive left. The file is still pending.
+            return Ok(());
+        };
+        let (look, asset, digest) = (*look, *asset, content.digest);
+        let wanted = Wanted::Like(asset, t.size, content.head);
+        if let Some(mut reading) = read.take() {
+            match reading.step(&mut self.archive, &self.designated, &mut self.buffer) {
+                Ok(None) => *read = Some(reading),
+                // What cannot be read is no copy, even if it was one once.
+                Ok(Some(finding)) => {
+                    self.catalog.record_read(look, &reading.file, &finding)?;
+                    if !matches!(&finding, Finding::Read(found, _) if found.digest == digest) {
+                        self.lost_copies = true;
+                        self.ask()?;
+                    }
+                }
+                Err(_) => {
+                    self.lost = true;
+                    return Ok(());
+                }
+            }
+            self.transfer = Some(t);
+            return Ok(());
+        }
+        if let Some(copy) = self.catalog.proven_copy(look, &asset)? {
+            match is_there(&mut self.archive, &self.designated, &copy) {
+                Ok(true) => self.catalog.set_item(&t.item, ItemState::AlreadyArchived)?,
+                // The drive changed while it was connected, so the look is worth
+                // nothing any more. The file is still pending.
+                Ok(false) => self.look_again(),
+                Err(_) => self.lost = true,
+            }
+            return Ok(());
+        }
+        if let Some((id, path)) = self.catalog.unread_copy(&self.designated, &asset)? {
+            return self.verify(OpenCopy { id, path, digest, written: true, item: t.item });
+        }
+        if let Some(file) = self.catalog.next_unread(look, &wanted)? {
+            *read = Some(Box::new(FileRead::new(file, &wanted)));
+            self.transfer = Some(t);
+            return Ok(());
+        }
+        if self.question.is_some() {
+            // A scan found something odd in the meantime. The file is still pending.
+            return Ok(());
+        }
+        let Some((copy, path, file)) = self.create(&t.item, &asset, t.size)? else {
+            return Ok(());
+        };
+        t.phase = Phase::Copying { copy, digest, path, file };
+        self.transfer = Some(t);
+        Ok(())
     }
 
     /// Creates a new file under a free name. `None` means the item was settled

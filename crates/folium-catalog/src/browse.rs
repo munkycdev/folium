@@ -160,8 +160,10 @@ pub struct Coverage {
 pub struct Outlook {
     /// Files that are copied or checked as soon as their card, source or drive is here.
     pub queued: u64,
-    /// Files whose copy the last scan did not find.
+    /// Files whose copy is gone from the drive, or cannot be read there any more.
     pub missing: u64,
+    /// Files whose copy is on the drive and has to be read again before it counts.
+    pub unchecked: u64,
     /// Files that stopped on their way.
     pub attention: u64,
 }
@@ -835,11 +837,17 @@ impl SqliteCatalog {
                  (SELECT asset_id FROM open WHERE asset_id IS NOT NULL)),
              lost AS MATERIALIZED (SELECT id FROM gaps WHERE id NOT IN moving
                  AND EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = gaps.id
-                     AND v.volume = :volume AND v.state IN ('missing', 'replaced')))
+                     AND v.volume = :volume
+                     AND v.loss = 'open')),
+             doubtful AS MATERIALIZED (SELECT id FROM gaps WHERE id NOT IN moving
+                 AND id NOT IN lost AND EXISTS (SELECT 1 FROM archive_copies v
+                     WHERE v.asset_id = gaps.id AND v.volume = :volume AND v.state = 'changed'))
              SELECT (SELECT count(*) FROM open WHERE asset_id IS NULL)
                      + (SELECT count(*) FROM moving),
                  (SELECT count(*) FROM lost),
-                 (SELECT count(*) FROM gaps WHERE id NOT IN moving AND id NOT IN lost)
+                 (SELECT count(*) FROM doubtful),
+                 (SELECT count(*) FROM gaps WHERE id NOT IN moving AND id NOT IN lost
+                     AND id NOT IN doubtful)
                      + (SELECT count(*) FROM batches b JOIN batch_items i ON i.batch_id = b.id
                         WHERE i.state >= 'attention:' AND i.state < 'attention;'
                         AND i.asset_id IS NULL
@@ -849,7 +857,12 @@ impl SqliteCatalog {
         );
         let counted = self.db.prepare_cached(&sql).and_then(|mut s| {
             s.query_row(&[(":volume", volume.as_str())], |r| {
-                Ok(Outlook { queued: r.get(0)?, missing: r.get(1)?, attention: r.get(2)? })
+                Ok(Outlook {
+                    queued: r.get(0)?,
+                    missing: r.get(1)?,
+                    unchecked: r.get(2)?,
+                    attention: r.get(3)?,
+                })
             })
         });
         counted.map_err(failed)
@@ -915,7 +928,8 @@ impl SqliteCatalog {
                      FROM source_copies s JOIN sources o ON o.id = s.source_id
                      WHERE s.asset_id = ?1
                      UNION ALL
-                     SELECT volume, path, state, verified_at, 1 FROM archive_copies
+                     SELECT volume, path, CASE WHEN loss IN ('found', 'copied') THEN 'moved'
+                         ELSE state END, verified_at, 1 FROM archive_copies
                      WHERE asset_id = ?1 AND state NOT IN ('name-taken', 'never-created')",
                     [asset],
                     |r| {

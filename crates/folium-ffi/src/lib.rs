@@ -10,12 +10,13 @@ mod sources;
 
 use folium_catalog::{KnownCopy, SqliteCatalog};
 use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MediaKind, MountId, VolumeId};
+use folium_engine::inventory::Question;
 use folium_engine::ports::Attention;
 use folium_engine::{Decision, Engine, Step};
 use folium_testkit::providers::SyntheticServices;
 use folium_testkit::synthetic::{SyntheticFile, SyntheticMac, contract_shoot};
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::{thread, time::Duration};
 
@@ -67,6 +68,31 @@ pub enum Waiting {
     WrongDrive,
     /// The archive is full.
     Space,
+    /// The drive shows no file, although it held some. `answer_drive` looks again.
+    LooksEmpty,
+    /// The drive is there and cannot be listed. `answer_drive` looks again.
+    CannotList,
+    /// This many known files are lost at once. `answer_drive` goes on.
+    ManyGone {
+        /// How many.
+        files: u64,
+    },
+    /// This many places on the drive cannot be opened. `answer_drive` goes on.
+    Closed {
+        /// How many.
+        places: u64,
+    },
+}
+
+/// What the drive is read for, apart from copying.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum Inspection {
+    /// Nothing.
+    Nothing,
+    /// Its files are being listed. Nothing is copied before that ends.
+    Listing,
+    /// Files that changed or moved are being read.
+    Checking,
 }
 
 /// Why a file stopped.
@@ -206,6 +232,10 @@ pub struct Folium {
     /// Stop takes effect between two chunks.
     callers: AtomicU32,
     mounts: AtomicU32,
+    /// Counts every time the drive comes or goes. A scan is good for one connection.
+    connections: AtomicU32,
+    /// Whether *Scan* runs.
+    scanning: AtomicBool,
 }
 
 fn count(n: usize) -> u32 {
@@ -225,6 +255,12 @@ impl Folium {
         while self.callers.load(Ordering::SeqCst) > 0 {
             thread::yield_now();
         }
+    }
+
+    /// The synthetic drive holds something else now, as if it had been away.
+    pub(crate) fn drive_replaced(&self) {
+        self.connections.fetch_add(1, Ordering::SeqCst);
+        self.engine().archive_changed();
     }
 
     fn insert(
@@ -273,6 +309,8 @@ impl Folium {
             services,
             callers: AtomicU32::new(0),
             mounts: AtomicU32::new(0),
+            connections: AtomicU32::new(0),
+            scanning: AtomicBool::new(false),
         }))
     }
 
@@ -371,9 +409,39 @@ impl Folium {
                         folium_engine::Waiting::Archive => Waiting::Archive,
                         folium_engine::Waiting::WrongVolume => Waiting::WrongDrive,
                         folium_engine::Waiting::Space => Waiting::Space,
+                        folium_engine::Waiting::Answer(question) => match question {
+                            Question::LooksEmpty => Waiting::LooksEmpty,
+                            Question::CannotList => Waiting::CannotList,
+                            Question::ManyGone(files) => Waiting::ManyGone { files },
+                            Question::Closed(places) => Waiting::Closed { places },
+                        },
                     });
                 }
             }
+        }
+    }
+
+    /// The photographer has read this about the drive, and says: go on, or look again.
+    /// Nothing happens if it is no longer what stands in the way.
+    pub fn answer_drive(&self, shown: Waiting) -> Result<(), FoliumError> {
+        let shown = match shown {
+            Waiting::LooksEmpty => Question::LooksEmpty,
+            Waiting::CannotList => Question::CannotList,
+            Waiting::ManyGone { files } => Question::ManyGone(files),
+            Waiting::Closed { places } => Question::Closed(places),
+            Waiting::Nothing | Waiting::Archive | Waiting::WrongDrive | Waiting::Space => {
+                return Ok(());
+            }
+        };
+        self.engine().answer(shown).map_err(refused)
+    }
+
+    /// What the drive is being read for at this moment, apart from copying.
+    pub fn inspection(&self) -> Inspection {
+        match self.engine().inspection() {
+            None => Inspection::Nothing,
+            Some(folium_engine::Inspection::Listing) => Inspection::Listing,
+            Some(folium_engine::Inspection::Checking) => Inspection::Checking,
         }
     }
 
@@ -401,7 +469,7 @@ impl Folium {
     /// Synthetic: connects a drive by identity, or disconnects with `None`.
     pub fn simulate_archive(&self, volume: Option<String>) {
         self.mac.attach_archive(volume.as_deref());
-        self.engine().archive_changed();
+        self.drive_replaced();
     }
 
     /// Synthetic: places these sample files on the archive, already verified.
@@ -416,8 +484,10 @@ impl Folium {
             });
             self.mac.place_on_archive(ARCHIVE, &path, file.bytes);
         }
-        let mut engine = self.engine();
-        engine.catalog_mut().record_verified(&VolumeId::new(ARCHIVE), &known).map_err(refused)
+        let archive = VolumeId::new(ARCHIVE);
+        self.engine().catalog_mut().record_verified(&archive, &known).map_err(refused)?;
+        self.drive_replaced();
+        Ok(())
     }
 
     /// Synthetic: makes the archive return wrong bytes on read-back.

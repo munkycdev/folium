@@ -11,7 +11,7 @@ use crate::ports::{CatalogError, Revision, SourceError, SourceStream};
 use crate::{BatchItem, SourceEntry};
 use alloc::{string::String, vec::Vec};
 use core::convert::Infallible;
-use folium_domain::{CaptureTime, ItemId};
+use folium_domain::{CaptureTime, ItemId, VolumeId};
 
 /// Identifies a connected source, such as one account or one export folder.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -162,4 +162,7 @@ pub trait FeedStore {
     fn check_feeds(&mut self) -> Result<(), CatalogError>;
     /// The next file to fetch from a source that is not set aside.
     fn next_feed_item(&self) -> Result<Option<FeedItem>, CatalogError>;
+    /// Queues files again whose copy on the archive no longer counts, if a connected
+    /// source has them. Each version of a file gets one attempt for each loss.
+    fn queue_lost(&mut self, archive: &VolumeId) -> Result<usize, CatalogError>;
 }

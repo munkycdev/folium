@@ -494,8 +494,9 @@ struct DrivePanel: View {
                 HStack(spacing: 6) {
                     Text(archive?.name ?? "Archive").font(.ui(13, .bold))
                     Spacer()
-                    Circle().fill(archive?.connected == true ? Palette.sage : Palette.copper).frame(width: 6, height: 6)
-                    Text(archive?.connected == true ? "Connected" : "Offline")
+                    let asks = models.importer.waiting.isQuestion
+                    Circle().fill(archive?.connected == true && !asks ? Palette.sage : Palette.copper).frame(width: 6, height: 6)
+                    Text(asks ? "Needs you" : archive?.connected == true ? "Connected" : "Offline")
                         .font(.ui(12))
                         .foregroundStyle(Palette.quiet)
                 }
@@ -530,7 +531,7 @@ struct DrivePanel: View {
         .part("drive")
         .help("Archive status · \(archive?.account ?? "")")
         .accessibilityLabel("Archive drive \(archive?.name ?? "")")
-        .accessibilityValue("\(archive?.connected == true ? "Connected" : "Offline"), \(archive?.account ?? "")")
+        .accessibilityValue("\(models.importer.waiting.isQuestion ? "Needs you" : archive?.connected == true ? "Connected" : "Offline"), \(archive?.account ?? "")")
     }
 }
 

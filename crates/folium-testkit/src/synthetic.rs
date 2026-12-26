@@ -294,9 +294,14 @@ impl NewFile for SyntheticNewFile {
         Ok(())
     }
 
-    fn finish(self) -> Result<(), ArchiveError> {
-        let mounted = self.mac.world().mounted.as_deref() == Some(&self.volume);
-        mounted.then_some(()).ok_or(ArchiveError::Unavailable)
+    fn finish(self) -> Result<Revision, ArchiveError> {
+        let world = self.mac.world();
+        if world.mounted.as_deref() != Some(&self.volume) {
+            return Err(ArchiveError::Unavailable);
+        }
+        let file = world.volumes.get(&self.volume).and_then(|v| v.get(&self.path));
+        let size = file.ok_or(ArchiveError::NotFound)?.len() as u64;
+        Ok(Revision { size, modified: MODIFIED })
     }
 }
 

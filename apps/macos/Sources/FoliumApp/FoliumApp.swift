@@ -13,7 +13,7 @@ struct FoliumApp: App {
             // The engine has no other constructor. This build cannot open real media.
             let importer = ImportModel(folium: try Folium.synthetic(catalogPath: nil), paceMilliseconds: 4)
             importer.folium.simulateArchive(volume: "field")
-            if Showcase.requested == .connected { importer.simulateCardInserted() }
+            if Showcase.requested == .connected { importer.simulateCardInserted() } else { importer.startWork() }
             let library = LibraryModel(folium: importer.folium, shrink: { shrink($0) }, poster: poster,
                                        enlarge: { shrink($0, to: 2560) })
             // What today suggests must not change what a check finds.
@@ -85,6 +85,10 @@ enum Showcase: String {
     case library, files, list, adaptive, paired, search, gap, empty
     case asking, importing, picker, finished, resume, problem
     case sources, explore, gear, edit, shared
+    /// A drive full of photos that Folium has listed and not read.
+    case unread
+    /// A drive that has lost most of what Folium knows.
+    case lostMany = "lost-many"
     case quickLook = "quick-look"
     case smartAlbum = "smart-album"
     case ruleEditor = "rule-editor"
@@ -109,7 +113,7 @@ enum Showcase: String {
     /// What the window asks from the start.
     var asks: Asking? {
         switch self {
-        case .sources: .archive(coverage: false)
+        case .sources, .unread, .lostMany: .archive(coverage: false)
         case .sourcesFilled: .archive(coverage: true)
         default: nil
         }
@@ -147,6 +151,11 @@ enum Showcase: String {
         let library = models.library
         guard self != .empty else { return }
         library.folium.simulateSampleLibrary()
+        if self == .unread {
+            models.importer.startWork()
+            await models.importer.settle()
+            return await library.reload()
+        }
         await library.scanArchive()
         repeat {
             await library.makeThumbnails()
@@ -156,6 +165,18 @@ enum Showcase: String {
         if self == .gap {
             library.folium.simulateFileVanished(path: "2026/2026-12-20/DSCF6069.RAF")
             await library.scanArchive()
+        }
+        if self == .lostMany {
+            await library.look(at: 0..<30)
+            for photo in (0..<30).compactMap({ library.item(at: $0)?.capture }) {
+                let files = (try? library.folium.libraryDetails(capture: photo).files) ?? []
+                for place in files.flatMap(\.places) where place.onArchive {
+                    library.folium.simulateFileVanished(path: place.path)
+                }
+            }
+            models.importer.startWork()
+            await models.importer.settle()
+            return await library.reload()
         }
         if self == .paired { await library.confirmPairs() }
         library.folium.simulateArchive(volume: nil)

@@ -170,7 +170,7 @@ struct LibraryModelTests {
         await model.scanArchive()
         #expect(model.message == ScanOutcome.wrongDrive.explanation)
         #expect(model.archive?.verified == before?.verified)
-        #expect(model.archive?.gaps == ["The last scan did not finish."])
+        #expect(model.archive?.gaps == [])
     }
 
     @Test func aPictureThatCannotBeMadeIsNotTriedForever() async throws {
@@ -346,6 +346,29 @@ struct LibraryModelTests {
         model.select(0)
         #expect(model.details?.files.allSatisfy { $0.onlyCopy && $0.archiveStatus == "Verified · only copy" } == true)
         #expect(await model.photosOnlyOnArchive() == 1)
+    }
+
+    /// ADR 018: what the drive shows is said in full, and nothing is left out in silence.
+    @Test func whatALookAtTheDriveFoundIsSaid() {
+        var report = ArchiveReport(
+            files: 30, verified: 20, queued: 0, missing: 0, unchecked: 10, attention: 0,
+            name: "Field Archive", connected: true,
+            scan: ScanAccount(finished: 1_798_000_000, media: 30, unread: 1, other: 2,
+                              unreadable: ["locked (no permission)"], missing: 0, restored: 1, interrupted: false))
+        let english = Locale(identifier: "en_US")
+        #expect(report.queue == "20 verified · 10 to check" && report.trouble == 0)
+        #expect(report.account == "20 files verified, 10 to be read again")
+        #expect(report.scanned(locale: english)?.hasSuffix("1 file on it has not been read yet.") == true)
+        #expect(report.gaps == ["Could not be read: locked (no permission)."])
+        #expect(report.remarks == [
+            "1 file that had gone from the drive was copied to it again within the last 30 days.",
+            "2 other files on it are hidden or of an unknown type, and left out.",
+        ])
+        report.scan?.unreadable = ["a (x)", "b (x)", "c (x)", "d (x)", "e (x)"]
+        report.scan?.interrupted = true
+        #expect(report.gaps == ["The latest look at the drive did not finish.",
+                                "Could not be read: a (x), b (x), c (x), and 2 more."])
+        #expect(Waiting.looksEmpty.answer == "Look again" && Waiting.closed(places: 1).answer == "Go on")
     }
 
     @Test func aLostCopyIsNotCalledQueued() async throws {

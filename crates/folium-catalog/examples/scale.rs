@@ -7,8 +7,56 @@
 
 use folium_catalog::{Cursor, Filter, NextPreview, Order, Set, SqliteCatalog, Unit, Within};
 use folium_domain::{Bounds, Criterion, MediaKind, Rule, VolumeId, YearDay};
+use folium_engine::feeds::FeedStore;
+use folium_engine::inventory::{DriveEntry, DriveStore, Wanted};
+use folium_engine::ports::Revision;
 use std::error::Error;
 use std::time::{Duration, Instant};
+
+/// The drive returns with every known file but five (ADR 018).
+fn look_again(
+    mut catalog: SqliteCatalog,
+    captures: u32,
+    field: &VolumeId,
+) -> Result<SqliteCatalog, Box<dyn Error>> {
+    let known = |n: &u32| !n.is_multiple_of(1000);
+    let file = |path: String, size: u32| DriveEntry {
+        path,
+        found: Ok(Revision { size: size.into(), modified: 1 }),
+    };
+    let mut drive: Vec<DriveEntry> = Vec::new();
+    for i in 1..=captures {
+        let video = i.is_multiple_of(10);
+        if known(&i) {
+            let kind = if video { "MOV" } else { "RAF" };
+            drive.push(file(format!("DCIM/DSCF{i:06}.{kind}"), 50_000_000 + i));
+        }
+        if !video && known(&(i + captures)) {
+            drive.push(file(format!("DCIM/DSCF{i:06}.JPG"), 9_000_000 + i));
+        }
+    }
+    drive.sort_by(|a, b| a.path.cmp(&b.path));
+    drive.drain(500..505);
+    let started = Instant::now();
+    let look = catalog.open_look(field)?;
+    let mut pages = Vec::new();
+    for page in drive.chunks(1000) {
+        let step = Instant::now();
+        catalog.record_listing(look, page)?;
+        pages.push(step.elapsed());
+    }
+    report("record a page of the drive", &pages);
+    let step = Instant::now();
+    assert!(catalog.complete_look(look)?);
+    report("compare the drive with the catalog", &[step.elapsed()]);
+    let step = Instant::now();
+    assert_eq!(catalog.lost_at_once(look)?, 5);
+    assert_eq!(catalog.next_unread(look, &Wanted::Doubtful)?, None);
+    assert_eq!(catalog.queue_lost(field)?, 0);
+    report("find what is lost", &[step.elapsed()]);
+    println!("look at {} files: {:.1?} in all", drive.len(), started.elapsed());
+    Ok(catalog)
+}
 
 fn main() -> Result<(), Box<dyn Error>> {
     let captures: u32 = std::env::args().nth(1).map_or(Ok(100_000), |n| n.parse())?;
@@ -129,6 +177,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     measure("discoveries", || {
         catalog.discoveries(YearDay { month: 12, day: 20 }, &field).map(|d| d.len())
     })?;
+    let catalog = look_again(catalog, captures, &field)?;
     let started = Instant::now();
     let point = catalog.save_recovery_point(dir.path())?;
     report("save and check a recovery point", &[started.elapsed()]);

@@ -447,7 +447,8 @@ private struct DetailsTab: View {
         var names: [String] = []
         for place in files.flatMap(\.places) where !names.contains(place.storage) { names.append(place.storage) }
         return names.map { name in
-            let here = files.map { file in file.places.filter { $0.storage == name } }
+            // A copy that was moved or made again is there under another name.
+            let here = files.map { file in file.places.filter { $0.storage == name && !($0.onArchive && $0.state == .gone) } }
             let known = here.flatMap { $0 }
             let isArchive = known.contains(where: \.onArchive)
             if let trouble = known.first(where: { $0.state != .seen && $0.state != .verified }) {

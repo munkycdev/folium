@@ -14,7 +14,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 ## Settled by the existing decisions
 
 - **A restart asks again.** Approval to read a card lives in memory only. Progress is stored. ADR 006 says to ask when continuity is uncertain.
-- **Every approved file is read in full before anything is written.** Name, size and date never decide that a file is already archived. One open covers both passes, and the second pass must match the first.
+- **Every approved file is read in full before anything is written.** Name, size and date never decide that a file is already archived. One open covers both passes, and the second pass must match the first. What counts as already archived is decided by a look at the drive, not by the catalog alone (ADR 018).
 - **A same-named file on the drive is compared before it is avoided.** If its content is identical, it is recorded as the copy. Otherwise the new file gets another name.
 - **A failed checksum waits for a person.** The damaged copy stays. Folium does not try again by itself.
 - **Cancelling keeps the batch.** Resume import covers the original outstanding files only. If the app stopped before listing the card, there is no list to hold it to, so only Import new is offered.

@@ -24,7 +24,7 @@ ARGS.add_argument("--evidence")
 OPTIONS = ARGS.parse_args()
 sys.path.insert(0, os.path.abspath(OPTIONS.guard))
 import contract  # noqa: E402
-from host import Candidate, CandidateFailed, Card, CardItem, Host, Volume  # noqa: E402
+from host import MODIFIED, Candidate, CandidateFailed, Card, CardItem, Host, Volume  # noqa: E402
 from isolation import Sandbox  # noqa: E402
 
 DAY = "2026-12-20T09:30:00"
@@ -381,6 +381,164 @@ def names_already_taken():
         need(len(w.field.files) == 3, "copied an identical file again")
 
 
+def after_an_import(change, names=NAMES):
+    """Archives a card, changes the drive while Folium does not look, and imports it again."""
+    with World() as w:
+        source = card(names)
+        mount = w.insert(source)
+        w.decide(mount, "new")
+        w.run()
+        need(w.batch()["complete"], w.batch())
+        w.eject(mount)
+        w.mount_archive(None)
+        w.run()
+        change(w.field)
+        kept = {p: b for p, b in w.field.files.items()}
+        w.mount_archive(w.field)
+        w.run()
+        mount = w.insert(source)
+        w.decide(mount, "new")
+        waiting = w.run()["waiting"]
+        if waiting.startswith("Answer"):
+            need(w.batch()["created"] == 0 and w.field.files == kept, "wrote without an answer")
+            w.do("answer")
+            again = w.run()["waiting"]
+            if waiting == "Answer(LooksEmpty)":
+                need(again == waiting and w.field.files == kept, "wrote to an empty drive")
+                return w.batch()["created"], waiting
+        s = w.batch()
+        need(s["complete"], s)
+        need(all(w.field.files[p] == b for p, b in kept.items()), "changed a file that was there")
+        need(len(w.field.files) == len(kept) + s["created"], w.field.files.keys())
+        whole = set(w.field.files.values())
+        need(all(source.items[n].data in whole for n in names), "said archived, and it is not")
+        files = dict(w.field.files)
+        w.decide(mount, "new")
+        w.run()
+        need(w.batch()["created"] == 0 and w.field.files == files, "a second run wrote again")
+        return s["created"], waiting
+
+
+def rename(volume, old, new):
+    volume.files[new] = volume.files.pop(old)
+
+
+def copies_that_changed_while_nobody_looked():
+    first = FOLDER + "A.RAF"
+
+    def moved(v):
+        rename(v, first, "elsewhere/renamed.RAF")
+
+    def removed(v):
+        v.files.pop(first)
+
+    def binned(v):
+        rename(v, first, ".Trashes/501/A.RAF")
+
+    def cut(v):
+        v.files[first] = v.files[first][:3]
+
+    def edited(v):
+        v.files[first] = v.files[first][:-1] + b"?"
+
+    def hour(v):
+        v.modified = {p: MODIFIED + 3600 for p in v.files}
+    for change, created in ((moved, 0), (removed, 1), (binned, 1), (cut, 1), (edited, 1), (hour, 0)):
+        got = after_an_import(change)
+        need(got == (created, "Nothing"), "%s: %s" % (change.__name__, got))
+    return "moved and every date an hour later: 0 new files. Gone, binned, cut and edited: 1 each"
+
+
+def a_drive_that_was_never_scanned():
+    with World() as w:
+        source = card(NAMES)
+        w.field.files = {"old backup: 2026/x.RAF": source.items["A.RAF"].data,
+                         ".Trashes/501/A.JPG": source.items["A.JPG"].data,
+                         "old/._B.MOV": source.items["B.MOV"].data,
+                         "old/same size.RAF": source.items["A.RAF"].data[::-1]}
+        mount = w.insert(source)
+        w.decide(mount, "new")
+        w.run()
+        s = w.batch()
+        need((s["created"], s["already_archived"], s["complete"]) == (2, 1, True), s)
+
+
+def the_drive_leaves_during_the_listing():
+    with World() as w:
+        source = card(NAMES)
+        w.field.files = {"z/A.RAF": source.items["A.RAF"].data, "m/other.RAF": b"other"}
+        lists = []
+
+        def hook(host, message):
+            if message["op"] == "archive-list":
+                lists.append(message)
+                if len(lists) == 2:
+                    host.volume = None
+        w.host.hooks = [hook]
+        w.do("archive-mounted", volume="field")
+        w.run()
+        need(len(lists) == 2, lists)
+        w.host.hooks = []
+        rename(w.field, "z/A.RAF", "a/A.RAF")
+        w.mount_archive(w.field)
+        mount = w.insert(source)
+        w.decide(mount, "new")
+        w.run()
+        s = w.batch()
+        need((s["created"], s["already_archived"]) == (2, 1), s)
+
+
+def a_folder_that_cannot_be_opened():
+    with World() as w:
+        source = card(["A.RAF"])
+        w.field.files = {"locked/A.RAF": source.items["A.RAF"].data, ".Spotlight-V100/x": b"x"}
+        w.field.closed = {"locked": "no permission", ".Spotlight-V100": "no permission"}
+        mount = w.insert(source)
+        w.decide(mount, "new")
+        waiting = w.run()["waiting"]
+        need(waiting == "Answer(Closed(1))" and w.batch()["created"] == 0, waiting)
+        w.field.closed.pop("locked")
+        w.mount_archive(w.field)
+        need(w.run()["waiting"] == "Nothing", "system folders held it up")
+        need(w.batch()["already_archived"] == 1, w.batch())
+    with World() as w:
+        w.field.files, w.field.closed = {"locked/x.RAF": b"x"}, {"locked": "no permission"}
+        mount = w.insert(source)
+        w.decide(mount, "new")
+        w.run()
+        w.do("answer")
+        w.run()
+        need(w.batch()["created"] == 1, w.batch())
+        need(w.run()["waiting"] == "Nothing", "asked twice in one connection")
+        w.mount_archive(w.field)
+        need(w.run()["waiting"] == "Answer(Closed(1))", "an answer is good for one connection")
+
+
+def many_copies_gone_at_once():
+    names = ["%02d.RAF" % n for n in range(30)]
+
+    def all_but_one(v):
+        v.files = {p: b for p, b in v.files.items() if p.endswith("/00.RAF")}
+
+    def everything(v):
+        v.files = {}
+    got = after_an_import(all_but_one, names), after_an_import(everything, names)
+    need(got == ((29, "Answer(ManyGone(29))"), (0, "Answer(LooksEmpty)")), got)
+    with World() as w:
+        source = card(names)
+        mount = w.insert(source)
+        w.decide(mount, "new")
+        w.run()
+        away, w.field.files = w.field.files, {}
+        for state in ({FOLDER + "00.RAF": source.items["00.RAF"].data}, away):
+            w.mount_archive(None)
+            w.field.files = dict(state)
+            w.mount_archive(w.field)
+            waiting = w.run()["waiting"]
+        need(waiting == "Nothing", "still asks after everything came back")
+    return "nothing is written until the answer, and the question goes away when the files return"
+
+
 def repeated_names_and_repeated_content():
     with World() as w:
         source = card([], items={
@@ -620,6 +778,8 @@ SCENARIOS = [
     card_changes_between_reads, mismatch_then_retry, cancel_mid_copy, picker,
     repeated_clicks_and_two_cards, card_swapped_without_notice, the_same_photo_on_two_cards,
     crash_before_the_inventory, unusual_files, whole_shoot_with_a_restart,
+    copies_that_changed_while_nobody_looked, a_drive_that_was_never_scanned,
+    the_drive_leaves_during_the_listing, a_folder_that_cannot_be_opened, many_copies_gone_at_once,
 ]
 
 
