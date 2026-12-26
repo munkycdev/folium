@@ -195,8 +195,9 @@ struct Acceptance {
 
     private func click(_ part: String, _ modifier: String?, count: Int = 1) async {
         guard let place = await point(part, 0.5, 0.5) else { return }
-        // After a menu SwiftUI can miss a click for which no pointer has moved.
-        let byHand = Self.menu != nil && modifier == nil && count == 1
+        // SwiftUI can miss a click for which no pointer has moved, above all after a menu. Where a real
+        // pointer is lent, it does every plain click, as a person would.
+        let byHand = (Hand.isLent || Self.menu != nil) && modifier == nil && count == 1
         if byHand {
             Self.menu = nil
             let rest = NSEvent.mouseLocation
