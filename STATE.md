@@ -95,10 +95,16 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Choosing items shows pictures by day**, on the same branch, the last refinement that Dave chose. The
   guard learned one request for it on `claude/guard-picker`, `source-peek`, which works only while a picker
   is open. Two reviewers and one look at the repairs found 24 faults with a consequence in both parts. All
-  are repaired. ADR 018 lists what Claude chose, and what it leaves.
-- **Waits for Dave's answer, do not build.** What counts as a second place, which date chooses
-  the folder on the drive, what happens to files of unknown types, and whether you can tell Folium
-  that photos deleted in the camera are gone on purpose.
+  are repaired. ADR 018 lists what Claude chose, and what it leaves. In the window all 9 checks of a trip pass
+  on GitHub's Mac at 8b2fbd5, and all 20 of the picker after the repair of a fault that they found: a row
+  that was made while the dates were read kept only its first photo. The full window run is still to come.
+- **Dave answered on 26 December, to be built next.** The archive drive is scanned by itself in the
+  background when it is plugged in, without a button (ADR 018 left that open). And Folium shows every
+  type of image that it can render, and supports as many types of files as possible.
+- **Waits for Dave's answer, do not build.** What counts as a second place, and when a photo that Dave
+  deleted in its source stops being shown, which is about display only and removes no file. Which date
+  chooses the folder on the drive: Dave does not like that the first folder is permanent, or `Undated`.
+  And whether Dave can tell Folium that photos deleted in the camera are gone on purpose.
 - **What is not built stands back**, on `claude/quiet-unfinished`. Share and Edit have a line instead of
   the green, and five pages of Explore stand under "Coming later" (ADR 016). Four checks were seen to fail
   and pass in the window. One separate review found no fault that a user would meet.
