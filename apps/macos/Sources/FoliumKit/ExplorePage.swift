@@ -1,4 +1,4 @@
-/// The pages of Explore, in the order of its sidebar.
+/// The pages of Explore. `sections` has the order of the sidebar.
 public enum ExplorePage: String, CaseIterable, Identifiable, Codable, Sendable {
     case home, anniversary, recent
     case places, timeline, people, trips, subjects

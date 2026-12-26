@@ -92,8 +92,13 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
      arrives.
 - **Waits for Dave's answer, do not build.** What counts as a second place, which date chooses
   the folder on the drive, and what happens to files of unknown types.
-- **Next.** Read the full window runs of PR 10, 11 and 12. Then part 3 of ADR 018 with Dave, and the other refinements that Dave chose: card items as pictures by day, and quieter Share and Edit
-  buttons. A first real source for M3 still needs Dave's choice.
+- **What is not built stands back**, on `claude/quiet-unfinished`. Share and Edit have a line instead of
+  the green, and five pages of Explore stand under "Coming later" (ADR 016). Four checks were seen to fail
+  and pass in the window. One separate review found no fault that a user would meet.
+- **Next.** Read the full window runs of PR 10, 11 and 12. Then, once Dave has answered,
+  part 3 of ADR 018, which reads pictures and dates from a card. The last refinement that Dave chose, the items
+  of a card as pictures by day, needs the same reading and is built with it or after it, not twice.
+  A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,
