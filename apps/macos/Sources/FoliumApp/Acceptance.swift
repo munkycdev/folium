@@ -134,6 +134,19 @@ struct Acceptance {
                 await mouse(.leftMouseUp, place)
                 try? await Task.sleep(for: .milliseconds(120))
             }
+            case "hands": Self.usesHands = words[0] == "on"
+            case "moved-click": if let place = await point(words[0], 0.5, 0.5) {
+                await mouse(.mouseMoved, NSPoint(x: place.x - 8, y: place.y)); await mouse(.mouseMoved, place)
+                await click(words[0], nil)
+            }
+            case "right-click": if let place = await point(words[0], 0.5, 0.5) {
+                Self.menu = nil
+                await mouse(.mouseMoved, place); await mouse(.rightMouseDown, place); await mouse(.rightMouseUp, place)
+                for _ in 0..<30 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                Self.trace("RIGHT \(Self.menu?.items.map(\.title) ?? [])")
+                Self.menu?.cancelTracking()
+                try? await Task.sleep(for: .milliseconds(400))
+            }
             case "pause": try? await Task.sleep(for: .seconds(1))
             case "order": Self.trace("ORDER \(models.library.view.order)")
             case "key": await press(words[0], words.dropFirst().first)
@@ -195,11 +208,32 @@ struct Acceptance {
 
     private func mouse(_ kind: NSEvent.EventType, _ place: NSPoint, _ flags: NSEvent.ModifierFlags = [],
                        count: Int = 1) async {
+        if Self.usesHands, await hand(kind, place, flags, count) { return }
         let event = NSEvent.mouseEvent(
             with: kind, location: place, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1)
         if let event { NSApp.postEvent(event, atStart: false) }
         try? await Task.sleep(for: .milliseconds(30))
+    }
+
+    private static var usesHands = false
+    private static var asked = 0
+
+    /// Asks tools/look.py to move and press the real pointer.
+    private func hand(_ kind: NSEvent.EventType, _ place: NSPoint, _ flags: NSEvent.ModifierFlags, _ count: Int) async -> Bool {
+        let arguments = CommandLine.arguments
+        guard let flag = arguments.firstIndex(of: "--hands"), let main = NSScreen.screens.first else { return false }
+        let point = window.convertPoint(toScreen: place)
+        Self.asked += 1
+        print("FOLIUM-HAND \(kind.rawValue) \(point.x) \(main.frame.height - point.y) \(count) \(flags.contains(.control) ? 1 : 0)")
+        fflush(stdout)
+        for _ in 0..<400 {
+            let done = (try? Data(contentsOf: URL(filePath: arguments[flag + 1])).count) ?? 0
+            if done >= Self.asked { break }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        try? await Task.sleep(for: .milliseconds(30))
+        return true
     }
 
     private func click(_ part: String, _ modifier: String?, count: Int = 1) async {

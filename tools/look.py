@@ -47,6 +47,39 @@ BEHIND = False
 KEEP = None
 
 
+def lend_hands(app, said, done):
+    import ctypes, ctypes.util, time
+    G = ctypes.CDLL(ctypes.util.find_library("ApplicationServices"))
+    class Point(ctypes.Structure): _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+    G.CGEventCreateMouseEvent.restype = ctypes.c_void_p
+    G.CGEventCreateMouseEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, Point, ctypes.c_uint32]
+    G.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+    G.CGEventSetFlags.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
+    G.CGEventSetIntegerValueField.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int64]
+    G.CFRelease.argtypes = [ctypes.c_void_p]
+    G.CGPreflightPostEventAccess.restype = ctypes.c_bool
+    if not getattr(lend_hands, "told", False):
+        print("HANDS allowed:", G.CGPreflightPostEventAccess(), flush=True); lend_hands.told = True
+    end, at, rest = time.time() + 90, 0, ""
+    while app.poll() is None:
+        if time.time() > end:
+            app.kill()
+            raise subprocess.TimeoutExpired("open", 90)
+        if os.path.exists(said):
+            with open(said, errors="replace") as f:
+                f.seek(at); new = f.read(); at = f.tell()
+            lines = (rest + new).split("\n"); rest = lines.pop()
+            for line in lines:
+                if line.startswith("FOLIUM-HAND "):
+                    kind, x, y, count, control = line.split()[1:]
+                    event = G.CGEventCreateMouseEvent(None, int(kind), Point(float(x), float(y)), 1 if kind in "34" else 0)
+                    G.CGEventSetIntegerValueField(event, 1, int(count))
+                    if control == "1": G.CGEventSetFlags(event, 0x40000)
+                    G.CGEventPost(0, event); G.CFRelease(event)
+                    with open(done, "a") as f: f.write(".")
+        time.sleep(0.003)
+
+
 def in_front(options):
     """Runs the app as a person starts it. Only a bundle that `open` starts comes to the front."""
     with tempfile.TemporaryDirectory(prefix="folium-look-") as work:
@@ -58,8 +91,10 @@ def in_front(options):
                            "CFBundlePackageType": "APPL", "NSHighResolutionCapable": True}, f)
         said = os.path.join(work, "said")
         try:
-            subprocess.run(["open", "-n", "-W", "--stdout", said, os.path.dirname(contents), "--args"] + options,
-                           check=True, timeout=90)
+            done = os.path.join(work, "done")
+            open(done, "w").close()
+            app = subprocess.Popen(["open", "-n", "-W", "--stdout", said, os.path.dirname(contents), "--args"] + options + ["--hands", done])
+            lend_hands(app, said, done)
         except subprocess.TimeoutExpired:
             # `open` ends, but the app that it started does not.
             subprocess.run(["pkill", "-f", os.path.join(contents, "MacOS", "FoliumApp")])
