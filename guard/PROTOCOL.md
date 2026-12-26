@@ -32,7 +32,8 @@ Replies are `{"ok": …}` or `{"err": code}`.
 | --- | --- | --- |
 | `source-list` | `mount` | None while approved. Recorded as a violation otherwise. |
 | `source-open` | `mount`, `item` | `source-read` |
-| `source-read`, `source-close` | `handle`, `offset`, `len` | Part of the open read |
+| `source-peek` | `mount`, `item` | None while the picker for this card is open. Kept in the host's log. Otherwise `source-read` and a violation |
+| `source-read`, `source-close` | `handle`, `offset`, `len` | Part of the open read. It ends with the approval, or with the picker |
 | `archive-volume`, `archive-free` | | None (mount information) |
 | `archive-create` | `volume`, `path` | `create-exclusive`, with the volume that is **actually** mounted |
 | `archive-append`, `archive-finish` | `handle`, `data` | Part of the creation |

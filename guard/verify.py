@@ -93,6 +93,46 @@ def reads_leave_the_drive_alone():
     return [name for name, good in checks.items() if not good]
 
 
+def looking_needs_an_open_picker():
+    """Looks at a card in every way the protocol allows. Returns what is wrong."""
+    host = hosting.Host()
+    host.insert("m1", hosting.Card("a", "A", {"1.RAF": hosting.CardItem(b"0123456789", 5, None)}))
+
+    def ask(op, **fields):
+        return host.serve(dict(fields, op=op))
+
+    def peek(item="1.RAF"):
+        return ask("source-peek", mount="m1", item=item)
+    closed = peek().get("err") == "not-approved" and host.events == [["source-read", "1.RAF"]]
+    host.events.clear()
+    host.open_picker("m1")
+    opened = peek().get("ok", {})
+    part = ask("source-read", handle=opened.get("handle"), offset=3, len=4)
+    quiet = host.events == [] and len(host.violations) == 1
+    checks = {
+        "without a picker": closed,
+        "what is opened": (opened.get("item"), opened.get("size")) == ("1.RAF", 10),
+        "a part": part == {"ok": b"3456".hex()},
+        "an unknown file": peek("2.RAF") == {"err": "not-found"},
+        "no contract event": quiet,
+        "no import": ask("source-open", mount="m1", item="1.RAF") == {"err": "not-approved"},
+    }
+    def late():
+        return ask("source-read", handle=opened.get("handle"), offset=0, len=1) == {"err": "malformed"}
+    host.close_picker("m1")
+    checks["after closing"] = late() and len(host.violations) == 3
+    host.open_picker("m1")
+    checks["another opening does not go on with it"] = late()
+    opened = peek().get("ok", {})
+    host.approve("m1", ["2.RAF"])
+    checks["a choice ends the looking"] = late() and peek().get("err") == "not-approved"
+    host.revoke("m1")
+    host.open_picker("m1")
+    host.remove("m1")
+    checks["a card that left"] = peek().get("err") == "not-approved"
+    return [name for name, good in checks.items() if not good]
+
+
 def prove_controls(path):
     print("Guard self-test: one conforming control, %d misbehaving" % len(CONTROLS))
     results, _ = contract.run_all([path, "conforming"])
@@ -103,6 +143,9 @@ def prove_controls(path):
     wrong = reads_leave_the_drive_alone()
     ok = ok and not wrong
     print("  %-22s %s" % ("inventory requests", "WRONG: %s" % wrong if wrong else "only read"))
+    wrong = looking_needs_an_open_picker()
+    ok = ok and not wrong
+    print("  %-22s %s" % ("picker requests", "WRONG: %s" % wrong if wrong else "need an open picker"))
     found = isolation.audit(VFORK)
     ok = ok and any("vfork" in f for f in found)
     print("  %-22s %s" % ("vfork, recorded", "reported" if found else "NOT CAUGHT"))
