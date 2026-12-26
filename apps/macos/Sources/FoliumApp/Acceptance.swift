@@ -203,10 +203,11 @@ struct Acceptance {
         for _ in 0..<30 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
         guard let menu = Self.menu else { return problem("\(part) has opened no menu") }
         menu.update()
-        let entry = menu.items.firstIndex { $0.title.hasPrefix(title) && $0.isEnabled && !$0.isHidden }
         let titles = menu.items.map(\.title).filter { !$0.isEmpty }
         menu.cancelTracking()
         try? await Task.sleep(for: .milliseconds(200))
+        // SwiftUI may build the entries again while the menu closes, so one is looked up at the last moment.
+        let entry = menu.items.firstIndex { $0.title.hasPrefix(title) && $0.isEnabled && !$0.isHidden }
         guard let entry else { return problem("the menu has \(titles), and not \(title)") }
         menu.performActionForItem(at: entry)
     }
