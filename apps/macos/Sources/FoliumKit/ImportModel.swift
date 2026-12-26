@@ -31,6 +31,8 @@ public final class ImportModel {
     public private(set) var lastImport: ImportSummary?
     public private(set) var waiting = Waiting.nothing
     public private(set) var isWorking = false
+    /// What Folium reads on the drive, apart from copying to it.
+    public private(set) var inspection = Inspection.nothing
     public private(set) var message: String?
     public private(set) var picker: [PickerItem]?
     public var selection: Set<String> = []
@@ -99,9 +101,10 @@ public final class ImportModel {
         }
     }
 
-    /// The photographer has read what is odd about the drive, and lets Folium write to it.
+    /// The photographer has read what is odd about the drive, and lets Folium go on or look
+    /// again. If something else stands in the way by now, that is shown first.
     public func goOn() {
-        attempt { try folium.answerDrive() }
+        attempt { try folium.answerDrive(shown: waiting) }
         startWork()
     }
 
@@ -160,6 +163,7 @@ public final class ImportModel {
                     ?? shown ?? cards.first
             }
             lastImport = try folium.lastImport()
+            inspection = folium.inspection()
         } catch {
             message = error.sentence
         }

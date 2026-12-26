@@ -2,15 +2,17 @@
 
 use crate::{Result, SqliteCatalog, describe, failed, pairing, upsert_asset};
 use folium_domain::{MediaKind, VolumeId};
-use folium_engine::inventory::{DriveEntry, DriveStore, Finding, Question, UnreadFile, Wanted};
+use folium_engine::inventory::{DriveEntry, DriveFile, DriveStore, Finding, Wanted};
 use folium_engine::ports::{Asset, CatalogError, Revision};
 use rusqlite::{OptionalExtension, Transaction, params};
 
-/// If more known copies than this are gone at once, Folium asks before it writes.
-const MANY: u64 = 20;
+/// Where Windows keeps its own files, at the top of a drive. `lost+found` is not among
+/// them, because a repair of the drive puts photos there.
+const SYSTEM: [&str; 2] = ["System Volume Information", "$RECYCLE.BIN"];
 
-/// Where operating systems keep their own files, at the top of a drive.
-const SYSTEM: [&str; 3] = ["System Volume Information", "$RECYCLE.BIN", "lost+found"];
+/// The date of a file whose date nobody has seen. No file has it, so the next look
+/// asks for another reading.
+const NO_DATE: i64 = i64::MIN;
 
 /// Whether a file belongs to the system: the Trash, the companions that macOS writes,
 /// and everything else that is hidden. None of these is ever a copy of a photo.
@@ -19,8 +21,8 @@ fn is_system(path: &str) -> bool {
         || SYSTEM.contains(&path.split('/').next().unwrap_or_default())
 }
 
-/// The coverage of the latest scan of a drive. A finished scan speaks only for
-/// what the drive showed at that time.
+/// The coverage of the latest look that ended, or of the latest one if none did. It
+/// speaks only for what the drive showed at that time.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ScanReport {
     /// When it started, in seconds since 1970.
@@ -37,8 +39,12 @@ pub struct ScanReport {
     pub incomplete: u64,
     /// Files and folders that could not be examined, with the reason.
     pub unreadable: Vec<(String, String)>,
-    /// Known copies that should have been there and were not.
+    /// Files whose copy is lost, and whose content is nowhere else on the drive.
     pub missing: u64,
+    /// Files that were lost within the last 30 days, and copied to the drive again.
+    pub restored: u64,
+    /// A later look began and did not reach the end.
+    pub interrupted: bool,
 }
 
 impl SqliteCatalog {
@@ -47,12 +53,21 @@ impl SqliteCatalog {
         let found = self
             .all(
                 "SELECT id, started, ended, media, other, incomplete,
-                     (SELECT count(*) FROM archive_copies c
-                      WHERE c.volume = scans.volume AND c.state = 'missing'),
+                     (SELECT count(DISTINCT c.asset_id) FROM archive_copies c
+                      WHERE c.volume = scans.volume AND c.loss IN ('open', 'accepted')
+                      AND NOT EXISTS (SELECT 1 FROM archive_copies v
+                          WHERE v.asset_id = c.asset_id AND v.volume = c.volume
+                          AND v.state IN ('verified', 'found-identical'))),
                      (SELECT count(*) FROM drive_files f WHERE f.volume = scans.volume
                       AND f.look >= scans.id AND f.asset_id IS NULL AND f.problem IS NULL
-                      AND NOT f.incomplete)
-                 FROM scans WHERE volume = ?1 ORDER BY id DESC LIMIT 1",
+                      AND NOT f.incomplete),
+                     (SELECT count(DISTINCT c.asset_id) FROM archive_copies c
+                      JOIN scans l ON l.id = c.lost_in
+                      WHERE c.volume = scans.volume AND c.loss = 'copied'
+                      AND l.started > unixepoch() - 30 * 86400),
+                     EXISTS (SELECT 1 FROM scans l
+                      WHERE l.volume = scans.volume AND l.id > scans.id)
+                 FROM scans WHERE volume = ?1 ORDER BY ended IS NULL, id DESC LIMIT 1",
                 [volume.as_str()],
                 |r| {
                     let report = ScanReport {
@@ -64,6 +79,8 @@ impl SqliteCatalog {
                         unreadable: Vec::new(),
                         missing: r.get(6)?,
                         unread: r.get(7)?,
+                        restored: r.get(8)?,
+                        interrupted: r.get(9)?,
                     };
                     Ok((r.get::<_, i64>(0)?, report))
                 },
@@ -129,7 +146,9 @@ fn list(tx: &Transaction<'_>, look: i64, volume: &str, path: &str, now: Revision
              head = CASE WHEN size = excluded.size AND modified = excluded.modified
                  THEN head END,
              problem = NULL, size = excluded.size, modified = excluded.modified,
-             incomplete = excluded.incomplete, look = max(look, excluded.look)",
+             incomplete = excluded.incomplete, look = max(look, excluded.look)
+         -- The page may be older than a copy that was finished and read meanwhile.
+         WHERE coalesce(proven, 0) < excluded.look",
     )
     .and_then(|mut s| s.execute(params![volume, path, now.size, now.modified, incomplete, look]))
     .map_err(failed)?;
@@ -155,7 +174,7 @@ impl DriveStore for SqliteCatalog {
         tx.commit().map_err(failed)
     }
 
-    fn complete_look(&mut self, look: i64, believe_empty: bool) -> Result<bool> {
+    fn complete_look(&mut self, look: i64) -> Result<bool> {
         self.previews.start_again();
         let tx = self.db.transaction().map_err(failed)?;
         let volume = volume_of(&tx, look)?;
@@ -169,50 +188,52 @@ impl DriveStore for SqliteCatalog {
                 |r| r.get(0),
             )
             .map_err(failed)?;
-        if empty && !believe_empty {
+        if empty {
             return Ok(false);
         }
         let known =
             "volume = ?2 AND state IN ('verified', 'found-identical', 'changed', 'missing')";
-        for (state, when) in [
+        const LOST: &str = "loss = coalesce(loss, 'open'), lost_in = coalesce(lost_in, ?1)";
+        // A copy inside a folder that could not be opened is neither lost nor confirmed.
+        let closed = "EXISTS (SELECT 1 FROM scan_problems p WHERE p.scan_id = ?1
+             AND (archive_copies.path = p.path
+                 OR substr(archive_copies.path, 1, length(p.path) + 1) = p.path || '/'))";
+        for (set, when) in [
             // It is back, or what was read says that it is still right.
             (
-                "verified",
+                "state = 'verified', loss = NULL, lost_in = NULL",
                 format!(
-                    "EXISTS (SELECT 1 FROM {MET} AND f.asset_id = archive_copies.asset_id)
-                 AND state IN ('changed', 'missing')"
+                    "state IN ('changed', 'missing') AND EXISTS
+                     (SELECT 1 FROM {MET} AND f.asset_id = archive_copies.asset_id)"
                 ),
             ),
             // Other content is there now. This row remains as history.
             (
-                "replaced",
+                &format!("state = 'replaced', {LOST}"),
                 format!("EXISTS (SELECT 1 FROM {MET} AND f.asset_id <> archive_copies.asset_id)"),
             ),
             // It does not count until it was read again.
-            ("changed", format!("EXISTS (SELECT 1 FROM {MET} AND f.asset_id IS NULL)")),
-        ] {
-            let sql =
-                format!("UPDATE archive_copies SET state = '{state}' WHERE {known} AND {when}");
-            tx.execute(&sql, params![look, volume]).map_err(failed)?;
-        }
-        // A copy inside a folder that could not be opened is not missing.
-        let lost = tx
-            .execute(
-                &format!(
-                    "UPDATE archive_copies SET state = 'missing', lost_in = ?1
-                     WHERE {known} AND state <> 'missing' AND NOT EXISTS (SELECT 1 FROM {MET})
-                     AND NOT EXISTS (SELECT 1 FROM scan_problems p WHERE p.scan_id = ?1
-                         AND (archive_copies.path = p.path
-                             OR substr(archive_copies.path, 1, length(p.path) + 1) = p.path || '/'))"
+            (
+                "state = 'changed'",
+                format!(
+                    "EXISTS (SELECT 1 FROM {MET} AND f.asset_id IS NULL)
+                     OR NOT EXISTS (SELECT 1 FROM {MET}) AND {closed}"
                 ),
+            ),
+            (
+                &format!("state = 'missing', {LOST}"),
+                format!("state <> 'missing' AND NOT EXISTS (SELECT 1 FROM {MET}) AND NOT {closed}"),
+            ),
+        ] {
+            tx.execute(
+                &format!("UPDATE archive_copies SET {set} WHERE {known} AND ({when})"),
                 params![look, volume],
             )
             .map_err(failed)?;
+        }
+        settle_losses(&tx, "volume = ?1", params![volume])?;
         let ended = tx
-            .execute(
-                "UPDATE scans SET ended = unixepoch(), asks = ?2 WHERE id = ?1 AND ended IS NULL",
-                params![look, lost as u64 > MANY],
-            )
+            .execute("UPDATE scans SET ended = unixepoch() WHERE id = ?1 AND ended IS NULL", [look])
             .map_err(failed)?;
         if ended != 1 {
             return Err(CatalogError("a look can end once".into()));
@@ -221,86 +242,77 @@ impl DriveStore for SqliteCatalog {
         Ok(true)
     }
 
-    fn open_question(&self, look: i64) -> Result<Option<Question>> {
-        let count = |sql: &str| {
-            self.db
-                .prepare_cached(sql)
-                .and_then(|mut s| s.query_row([look], |r| r.get::<_, u64>(0)))
-                .map_err(failed)
-        };
-        // Files that came back since do not need an answer any more.
-        let gone = count(
-            "SELECT count(*) FROM scans s JOIN archive_copies c ON c.volume = s.volume
-                 AND c.lost_in = s.id AND c.state = 'missing'
-             WHERE s.asks AND s.volume = (SELECT volume FROM scans WHERE id = ?1)",
-        )?;
-        if gone > MANY {
-            return Ok(Some(Question::ManyGone(gone)));
-        }
-        let closed = count(
-            "SELECT count(*) FROM scan_problems p JOIN scans s ON s.id = p.scan_id
-             WHERE p.scan_id = ?1 AND p.listed AND NOT EXISTS (SELECT 1 FROM accepted_places a
-                 WHERE a.volume = s.volume AND a.path = p.path)",
-        )?;
-        Ok((closed > 0).then_some(Question::Closed(closed)))
+    fn lost_at_once(&self, look: i64) -> Result<u64> {
+        self.number(
+            "SELECT coalesce(max(n), 0) FROM (SELECT count(*) AS n FROM archive_copies
+             WHERE volume = (SELECT volume FROM scans WHERE id = ?1) AND loss = 'open'
+             GROUP BY lost_in)",
+            look,
+        )
     }
 
-    fn answer(&mut self, look: i64, question: Question) -> Result<()> {
+    fn let_go(&mut self, look: i64) -> Result<()> {
         self.run(
-            if matches!(question, Question::Closed(_)) {
-                "INSERT INTO accepted_places (volume, path)
-                 SELECT s.volume, p.path FROM scan_problems p JOIN scans s ON s.id = p.scan_id
-                 WHERE p.scan_id = ?1 AND p.listed ON CONFLICT DO NOTHING"
-            } else {
-                "UPDATE scans SET asks = 0
-                 WHERE asks AND volume = (SELECT volume FROM scans WHERE id = ?1)"
-            },
+            "UPDATE archive_copies SET loss = 'accepted'
+             WHERE volume = (SELECT volume FROM scans WHERE id = ?1) AND loss = 'open'",
             [look],
         )
         .map(drop)
     }
 
-    fn next_unread(&self, look: i64, wanted: &Wanted) -> Result<Option<UnreadFile>> {
+    fn closed_places(&self, look: i64) -> Result<u64> {
+        self.number("SELECT count(*) FROM scan_problems WHERE scan_id = ?1 AND listed", look)
+    }
+
+    fn next_unread(&self, look: i64, wanted: &Wanted) -> Result<Option<DriveFile>> {
         const FOUND: &str = "SELECT f.path, f.size, f.modified FROM";
-        const READABLE: &str = "f.look >= ?1 AND f.problem IS NULL AND NOT f.incomplete";
+        const UNREAD: &str = "f.asset_id IS NULL AND f.problem IS NULL AND NOT f.incomplete
+             AND f.look >= ?1";
         const VOLUME: &str = "(SELECT volume FROM scans WHERE id = ?1)";
         let read = |r: &rusqlite::Row<'_>| {
             let revision = Revision { size: r.get(1)?, modified: r.get(2)? };
-            Ok(UnreadFile { path: r.get(0)?, revision })
+            Ok(DriveFile { path: r.get(0)?, revision })
         };
         let found = match wanted {
             Wanted::Unknown => self.all(
                 &format!(
-                    "{FOUND} drive_files f WHERE f.volume = {VOLUME} AND f.asset_id IS NULL
-                     AND {READABLE} ORDER BY f.path LIMIT 1"
+                    "{FOUND} drive_files f WHERE f.volume = {VOLUME} AND {UNREAD}
+                     ORDER BY f.path LIMIT 1"
                 ),
                 [look],
                 read,
             ),
+            // A lost copy that was made good again is not read a second time.
             Wanted::Doubtful => self.all(
                 &format!(
                     "SELECT * FROM (
                          {FOUND} archive_copies c JOIN drive_files f
                              ON f.volume = c.volume AND f.path = c.path
                          WHERE c.volume = {VOLUME} AND c.state = 'changed'
-                         AND f.asset_id IS NULL AND {READABLE} LIMIT 1)
+                         AND coalesce(c.loss, 'open') IN ('open', 'accepted')
+                         AND {UNREAD} LIMIT 1)
                      UNION ALL SELECT * FROM (
                          {FOUND} archive_copies c JOIN assets a ON a.id = c.asset_id
                              JOIN drive_files f ON f.volume = c.volume AND f.size = a.size
-                         WHERE c.volume = {VOLUME} AND c.state = 'missing'
-                         AND f.asset_id IS NULL AND {READABLE} LIMIT 1)
+                         WHERE c.volume = {VOLUME} AND c.loss IN ('open', 'accepted')
+                         AND {UNREAD} LIMIT 1)
                      LIMIT 1"
                 ),
                 [look],
                 read,
             ),
+            // Known files first. Then those that nobody has read, or whose first part
+            // is the same.
             Wanted::Like(asset, size, head) => self.all(
                 &format!(
-                    "{FOUND} drive_files f WHERE f.volume = {VOLUME} AND f.size = ?2
-                     AND (f.asset_id = ?3
-                         OR f.asset_id IS NULL AND (f.head IS NULL OR f.head = ?4))
-                     AND (f.proven IS NULL OR f.proven < ?1) AND {READABLE}
-                     ORDER BY f.asset_id IS NULL, f.path LIMIT 1"
+                    "SELECT * FROM ({FOUND} drive_files f WHERE f.asset_id = ?3
+                         AND f.volume = {VOLUME} AND f.look >= ?1 AND f.problem IS NULL
+                         AND NOT f.incomplete AND coalesce(f.proven, 0) < ?1 LIMIT 1)
+                     UNION ALL SELECT * FROM ({FOUND} drive_files f WHERE f.volume = {VOLUME}
+                         AND f.size = ?2 AND f.head = ?4 AND {UNREAD} LIMIT 1)
+                     UNION ALL SELECT * FROM ({FOUND} drive_files f WHERE f.volume = {VOLUME}
+                         AND f.size = ?2 AND f.head IS NULL AND {UNREAD} LIMIT 1)
+                     LIMIT 1"
                 ),
                 params![look, size, asset.id, head.to_string()],
                 read,
@@ -309,7 +321,7 @@ impl DriveStore for SqliteCatalog {
         Ok(found.into_iter().next())
     }
 
-    fn record_read(&mut self, look: i64, file: &UnreadFile, finding: &Finding) -> Result<()> {
+    fn record_read(&mut self, look: i64, file: &DriveFile, finding: &Finding) -> Result<()> {
         if matches!(finding, Finding::Read(..)) {
             self.previews.start_again();
         }
@@ -326,10 +338,15 @@ impl DriveStore for SqliteCatalog {
         };
         match finding {
             Finding::Different(head) => {
-                note("head = ?5", &head.to_string())?;
+                // If it was known, it is not what it was. Reading it in full will tell.
+                if note("asset_id = NULL, head = ?5", &head.to_string())? == 1 {
+                    doubt(&tx, &volume, path, None)?;
+                }
             }
             Finding::Unreadable(why) => {
                 if note("problem = ?5", why)? == 1 {
+                    // What cannot be read cannot be a backup.
+                    doubt(&tx, &volume, path, Some(look))?;
                     problem(&tx, look, path, why, false)?;
                     count(&tx, look, "media", -1)?;
                 }
@@ -351,13 +368,54 @@ impl DriveStore for SqliteCatalog {
         tx.commit().map_err(failed)
     }
 
-    fn has_proven_copy(&self, look: i64, asset: &Asset) -> Result<bool> {
-        self.exists(
-            "SELECT 1 FROM drive_files WHERE asset_id = ?2 AND look >= ?1 AND proven >= ?1
-             AND volume = (SELECT volume FROM scans WHERE id = ?1)",
+    fn proven_copy(&self, look: i64, asset: &Asset) -> Result<Option<DriveFile>> {
+        let found = self.all(
+            "SELECT path, size, modified FROM drive_files
+             WHERE asset_id = ?2 AND look >= ?1 AND proven >= ?1
+             AND volume = (SELECT volume FROM scans WHERE id = ?1) LIMIT 1",
             params![look, asset.id],
-        )
+            |r| {
+                let revision = Revision { size: r.get(1)?, modified: r.get(2)? };
+                Ok(DriveFile { path: r.get(0)?, revision })
+            },
+        )?;
+        Ok(found.into_iter().next())
     }
+}
+
+impl SqliteCatalog {
+    fn number(&self, sql: &str, look: i64) -> Result<u64> {
+        self.db
+            .prepare_cached(sql)
+            .and_then(|mut s| s.query_row([look], |r| r.get(0)))
+            .map_err(failed)
+    }
+}
+
+/// A known copy at this place does not count any more, and is lost if a look says so.
+fn doubt(tx: &Transaction<'_>, volume: &str, path: &str, lost: Option<i64>) -> Result<()> {
+    tx.execute(
+        "UPDATE archive_copies SET state = 'changed',
+             loss = CASE WHEN ?3 IS NULL THEN loss ELSE coalesce(loss, 'open') END,
+             lost_in = coalesce(lost_in, ?3)
+         WHERE volume = ?1 AND path = ?2 AND state IN ('verified', 'found-identical', 'changed')",
+        params![volume, path, lost],
+    )
+    .map_err(failed)?;
+    settle_losses(tx, "volume = ?1 AND path = ?2", params![volume, path])
+}
+
+/// A copy is not lost if the drive has the same content somewhere else.
+fn settle_losses(tx: &Transaction<'_>, which: &str, values: &[&dyn rusqlite::ToSql]) -> Result<()> {
+    tx.prepare_cached(&format!(
+        "UPDATE archive_copies SET loss = 'found' WHERE {which}
+         AND loss IN ('open', 'accepted') AND EXISTS (SELECT 1 FROM archive_copies v
+             WHERE v.asset_id = archive_copies.asset_id AND v.volume = archive_copies.volume
+             AND v.state IN ('verified', 'found-identical'))"
+    ))
+    .and_then(|mut s| s.execute(values))
+    .map(drop)
+    .map_err(failed)
 }
 
 /// Records that a file on the drive holds this content.
@@ -371,16 +429,17 @@ fn has_copy(
 ) -> Result<()> {
     // Other content was here before. That row remains as history.
     tx.execute(
-        "UPDATE archive_copies SET state = 'replaced'
+        "UPDATE archive_copies SET state = 'replaced', loss = coalesce(loss, 'open'),
+             lost_in = coalesce(lost_in, ?4)
          WHERE volume = ?1 AND path = ?2 AND asset_id <> ?3
          AND state IN ('verified', 'found-identical', 'missing', 'changed')",
-        params![volume, path, asset],
+        params![volume, path, asset, look],
     )
     .map_err(failed)?;
     let known = tx
         .execute(
             "UPDATE archive_copies SET state = 'verified', verified_at = unixepoch(),
-                 modified = ?4, last_scan = ?5
+                 modified = ?4, last_scan = ?5, loss = NULL, lost_in = NULL
              WHERE id = (SELECT id FROM archive_copies
                  WHERE volume = ?1 AND path = ?2 AND asset_id = ?3
                  AND state IN ('verified', 'found-identical', 'missing', 'changed', 'replaced')
@@ -397,38 +456,40 @@ fn has_copy(
         )
         .map_err(failed)?;
     }
-    Ok(())
+    settle_losses(tx, "volume = ?1 AND (asset_id = ?2 OR path = ?3)", params![volume, asset, path])
 }
 
 /// Notes a copy that Folium wrote or compared itself, so that the present look knows
 /// it too. Earlier rows about the same file at the same place are history then.
 pub(crate) fn proved(tx: &Transaction<'_>, copy: i64) -> Result<()> {
-    tx.execute(
+    let run = |sql: &str, values: &[&dyn rusqlite::ToSql]| {
+        tx.execute(sql, values).map(drop).map_err(failed)
+    };
+    run(
         "UPDATE archive_copies SET state = 'replaced' WHERE id <> ?1
          AND state IN ('missing', 'changed', 'verified', 'found-identical')
          AND (volume, path) = (SELECT volume, path FROM archive_copies WHERE id = ?1)",
-        [copy],
-    )
-    .map_err(failed)?;
-    tx.execute(
+        &[&copy],
+    )?;
+    // What the drive had before Folium came has the date that the look saw, if any did.
+    run(
         "INSERT INTO drive_files (volume, path, size, modified, look, asset_id, proven)
-         SELECT c.volume, c.path, a.size, c.modified, s.id, a.id, s.id
+         SELECT c.volume, c.path, a.size, coalesce(c.modified, ?2), s.id, a.id, s.id
          FROM archive_copies c JOIN assets a ON a.id = c.asset_id
          JOIN (SELECT max(id) AS id, volume FROM scans GROUP BY volume) s ON s.volume = c.volume
-         WHERE c.id = ?1 AND c.modified IS NOT NULL
-         ON CONFLICT DO UPDATE SET size = excluded.size, modified = excluded.modified,
+         WHERE c.id = ?1
+         ON CONFLICT DO UPDATE SET size = excluded.size,
+             modified = CASE WHEN excluded.modified = ?2 AND look = excluded.look
+                 AND size = excluded.size THEN modified ELSE excluded.modified END,
              incomplete = 0, look = excluded.look, asset_id = excluded.asset_id, head = NULL,
              proven = excluded.proven, problem = NULL",
-        [copy],
+        &[&copy, &NO_DATE],
+    )?;
+    run(
+        "UPDATE archive_copies SET loss = CASE WHEN c.created THEN 'copied' ELSE 'found' END
+         FROM archive_copies c WHERE c.id = ?1 AND archive_copies.id <> ?1
+         AND archive_copies.asset_id = c.asset_id AND archive_copies.volume = c.volume
+         AND archive_copies.loss IN ('open', 'accepted')",
+        &[&copy],
     )
-    .map_err(failed)?;
-    // The drive already had it, so the look has met it and knows its date.
-    tx.execute(
-        "UPDATE drive_files SET asset_id = c.asset_id, proven = drive_files.look
-         FROM archive_copies c WHERE c.id = ?1 AND c.modified IS NULL
-         AND drive_files.volume = c.volume AND drive_files.path = c.path",
-        [copy],
-    )
-    .map(drop)
-    .map_err(failed)
 }

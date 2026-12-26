@@ -58,7 +58,7 @@ struct ImportScreen: View {
             "Its list of files was read for the picker. No file has been opened or copied."
         case .asking: "Nothing on it has been read since it was connected."
         case .leftAlone: "Folium is leaving it alone."
-        case .importing: "Finished files stay on the archive. You can stop and resume later."
+        case .importing: model.inspection.explanation ?? "Finished files stay on the archive. You can stop and resume later."
         case .waiting(let reason): reason.explanation
         case .finished: model.lastImport?.account ?? ""
         case .problems: "Everything already on the archive has been kept."

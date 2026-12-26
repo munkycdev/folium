@@ -18,9 +18,10 @@ CREATE TABLE drive_files (
     problem    TEXT,
     PRIMARY KEY (volume, path)
 ) STRICT;
-CREATE INDEX drive_files_by_size ON drive_files (volume, size, path) WHERE NOT incomplete;
 CREATE INDEX drive_files_by_asset ON drive_files (asset_id) WHERE asset_id IS NOT NULL;
 CREATE INDEX drive_files_unread ON drive_files (volume, path)
+    WHERE asset_id IS NULL AND problem IS NULL AND NOT incomplete;
+CREATE INDEX drive_files_unread_by_size ON drive_files (volume, size, head, path)
     WHERE asset_id IS NULL AND problem IS NULL AND NOT incomplete;
 
 -- What an earlier scan read is still known. A copy that Folium wrote has no date
@@ -32,23 +33,19 @@ WHERE c.modified IS NOT NULL AND c.last_scan IS NOT NULL
     AND c.state IN ('verified', 'found-identical')
 ON CONFLICT DO NOTHING;
 
--- The look that did not find a copy any more.
+-- The look that found a copy to be gone, unreadable, or replaced by other content.
 ALTER TABLE archive_copies ADD COLUMN lost_in INTEGER REFERENCES scans;
-CREATE INDEX archive_copies_lost ON archive_copies (volume, asset_id, lost_in)
-    WHERE state IN ('missing', 'changed', 'replaced');
--- Whether so many copies were gone that Folium has to ask before it writes.
-ALTER TABLE scans ADD COLUMN asks INTEGER NOT NULL DEFAULT 0;
+-- What became of it: 'open', 'accepted' once the photographer knows and says go on,
+-- 'found' elsewhere on the drive, or 'copied' again.
+ALTER TABLE archive_copies ADD COLUMN loss TEXT
+    CHECK (loss IN ('open', 'accepted', 'found', 'copied'));
+UPDATE archive_copies SET loss = 'accepted' WHERE state IN ('missing', 'replaced');
+CREATE INDEX archive_copies_lost ON archive_copies (volume, loss, lost_in, asset_id)
+    WHERE loss IS NOT NULL;
+CREATE INDEX archive_copies_changed ON archive_copies (volume, path) WHERE state = 'changed';
 -- Whether the listing met it, and not the reading of a file.
 ALTER TABLE scan_problems ADD COLUMN listed INTEGER NOT NULL DEFAULT 0;
 
--- Places that cannot be examined, and about which the photographer said: go on.
-CREATE TABLE accepted_places (
-    volume      TEXT NOT NULL,
-    path        TEXT NOT NULL,
-    accepted_at INTEGER NOT NULL DEFAULT (unixepoch()),
-    PRIMARY KEY (volume, path)
-) STRICT;
 CREATE TRIGGER keep_drive_files BEFORE DELETE ON drive_files BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
-CREATE TRIGGER keep_accepted_places BEFORE DELETE ON accepted_places BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
 -- A lost copy is looked for among the items that once brought it.
 CREATE INDEX batch_items_by_asset ON batch_items (asset_id) WHERE asset_id IS NOT NULL;

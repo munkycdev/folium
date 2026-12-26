@@ -636,7 +636,6 @@ fn a_disconnected_source_keeps_its_history() {
     assert_eq!(rig.drive().len(), 2);
 }
 
-/// Stops the work at every possible point, in every way, and lets it recover.
 /// ADR 018: what the drive has lost comes back if a source has it, once for each loss.
 #[test]
 fn a_lost_copy_is_fetched_again() {
@@ -704,6 +703,7 @@ fn a_moved_copy_is_found_and_not_fetched() {
     assert_eq!(rig.services.requests(&onedrive()), opened);
 }
 
+/// Stops the work at every possible point, in every way, and lets it recover.
 #[test]
 fn any_interruption_recovers_without_loss_or_repetition() {
     #[derive(Clone, Copy, Debug, PartialEq)]

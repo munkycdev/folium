@@ -77,7 +77,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
      queued again. It is now, if a connected source has it. A card is never read for this.
      More than 20 files gone at once lead to a question before anything is written.
      Evidence: five new scenarios and two engine tests, seen to fail first. All 26 scenarios
-     pass. The guard first learned two requests that can only read, `archive-list` and
+     passed, and two separate reviewers still found more than 20 faults. They are repaired, with
+     15 tests in `crates/folium-headless/tests/drive.rs`. The guard first learned two requests that can only read, `archive-list` and
      `archive-read`, on `claude/guard-reads-drive`, for Dave to review.
   3. A photo is not in the catalog until its bytes are read for the copy, so nothing can be seen
      or sorted while the drive is away. ADR 006 asks for a browsable catalog as soon as metadata

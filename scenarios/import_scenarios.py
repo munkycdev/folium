@@ -402,7 +402,10 @@ def after_an_import(change, names=NAMES):
         if waiting.startswith("Answer"):
             need(w.batch()["created"] == 0 and w.field.files == kept, "wrote without an answer")
             w.do("answer")
-            w.run()
+            again = w.run()["waiting"]
+            if waiting == "Answer(LooksEmpty)":
+                need(again == waiting and w.field.files == kept, "wrote to an empty drive")
+                return w.batch()["created"], waiting
         s = w.batch()
         need(s["complete"], s)
         need(all(w.field.files[p] == b for p, b in kept.items()), "changed a file that was there")
@@ -506,8 +509,9 @@ def a_folder_that_cannot_be_opened():
         w.do("answer")
         w.run()
         need(w.batch()["created"] == 1, w.batch())
+        need(w.run()["waiting"] == "Nothing", "asked twice in one connection")
         w.mount_archive(w.field)
-        need(w.run()["waiting"] == "Nothing", "asked twice about the same folder")
+        need(w.run()["waiting"] == "Answer(Closed(1))", "an answer is good for one connection")
 
 
 def many_copies_gone_at_once():
@@ -519,7 +523,7 @@ def many_copies_gone_at_once():
     def everything(v):
         v.files = {}
     got = after_an_import(all_but_one, names), after_an_import(everything, names)
-    need(got == ((29, "Answer(ManyGone(29))"), (30, "Answer(LooksEmpty)")), got)
+    need(got == ((29, "Answer(ManyGone(29))"), (0, "Answer(LooksEmpty)")), got)
     with World() as w:
         source = card(names)
         mount = w.insert(source)

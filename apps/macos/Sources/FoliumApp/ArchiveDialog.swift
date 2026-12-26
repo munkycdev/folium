@@ -52,7 +52,8 @@ struct ArchiveDialog: View {
     private var explanation: String {
         let reason = models.importer.waiting
         let drive = if report?.connected == true {
-            reason == .space || reason.isQuestion ? reason.explanation : "The drive is connected."
+            reason == .space || reason.isQuestion ? reason.explanation
+                : models.importer.inspection.explanation ?? "The drive is connected."
         } else if reason == .wrongDrive {
             reason.explanation
         } else {
@@ -211,8 +212,10 @@ struct ArchiveDialog: View {
             .part("source-\(index)")
         }
         if let report, let scan = report.scan {
-            Line(title: report.name, detail: report.scanned() ?? "The last look at the drive did not finish.") {
+            Line(title: report.name, detail: report.scanned() ?? "The latest look at the drive did not finish.") {
                 Text(counted(Int(scan.media), "file")).font(.ui(13)).monospacedDigit()
+            } more: {
+                ForEach(report.remarks, id: \.self) { remark($0, Palette.quiet) }
             }
             .part("source-drive")
         }
@@ -247,14 +250,16 @@ struct ArchiveDialog: View {
     }
 }
 
-/// Lets Folium write to a drive about which something is odd. The words beside it say what.
+/// Answers what is odd about a drive. The words beside it say what that is.
 struct GoOn: View {
     let model: ImportModel
 
     var body: some View {
-        Button("Go on") { model.goOn() }
+        Button(model.waiting.answer) { model.goOn() }
             .buttonStyle(.folium)
-            .help("Folium writes to the drive again. It never changes a file that is there.")
+            .help(model.waiting.answer == "Go on"
+                ? "Folium writes to the drive again. It never changes a file that is there."
+                : "Folium lists the drive again. It writes nothing before it sees your files.")
             .part("go-on")
     }
 }

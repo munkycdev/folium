@@ -2,7 +2,7 @@
 
 use crate::feeds::{FeedId, FeedItem, FeedSource, FeedStore};
 use crate::inventory::{
-    Content, ContentReader, DriveReader, DriveStore, FileRead, Finding, Wanted,
+    Content, ContentReader, DriveReader, DriveStore, FileRead, Finding, Wanted, is_there,
 };
 use crate::{Engine, EngineError, Look, Moving, Step, ports::*};
 use alloc::boxed::Box;
@@ -218,14 +218,11 @@ where
         if let Some(mut reading) = read.take() {
             match reading.step(&mut self.archive, &self.designated, &mut self.buffer) {
                 Ok(None) => *read = Some(reading),
+                // What cannot be read is no copy, even if it was one once.
                 Ok(Some(finding)) => {
                     self.catalog.record_read(look, &reading.file, &finding)?;
-                    if let Finding::Unreadable(_) = finding {
-                        // It may well be the same photograph. Trying again leaves
-                        // this file out and makes a copy.
-                        let unread = ItemState::NeedsAttention(Attention::ArchiveFailed);
-                        return Ok(self.catalog.set_item(&t.item, unread)?);
-                    }
+                    self.lost_copies |=
+                        !matches!(&finding, Finding::Read(found, _) if found.digest == digest);
                 }
                 Err(_) => {
                     self.lost = true;
@@ -235,8 +232,15 @@ where
             self.transfer = Some(t);
             return Ok(());
         }
-        if self.catalog.has_proven_copy(look, &asset)? {
-            return Ok(self.catalog.set_item(&t.item, ItemState::AlreadyArchived)?);
+        if let Some(copy) = self.catalog.proven_copy(look, &asset)? {
+            match is_there(&mut self.archive, &self.designated, &copy) {
+                Ok(true) => self.catalog.set_item(&t.item, ItemState::AlreadyArchived)?,
+                // The drive changed while it was connected, so the look is worth
+                // nothing any more. The file is still pending.
+                Ok(false) => self.look_again(),
+                Err(_) => self.lost = true,
+            }
+            return Ok(());
         }
         if let Some((id, path)) = self.catalog.unread_copy(&self.designated, &asset)? {
             return self.verify(OpenCopy { id, path, digest, written: true, item: t.item });
@@ -244,6 +248,10 @@ where
         if let Some(file) = self.catalog.next_unread(look, &wanted)? {
             *read = Some(Box::new(FileRead::new(file, &wanted)));
             self.transfer = Some(t);
+            return Ok(());
+        }
+        if self.question.is_some() {
+            // A scan found something odd in the meantime. The file is still pending.
             return Ok(());
         }
         let Some((copy, path, file)) = self.create(&t.item, &asset, t.size)? else {
