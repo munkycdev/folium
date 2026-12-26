@@ -25,7 +25,7 @@ jobs:
       - name: Build, test, draw and use the Mac app
         run: |
           python3 -B tools/app.py
-          python3 -B tools/look.py --keep shots --only undo-last menu-keep-out drop-album drop-lightbox drop-smart drop-row whole-words menu-take-out stop
+          python3 -B tools/look.py --keep shots --only menu-keep-out drop-album drop-lightbox drop-smart drop-row menu-take-out focus-exit rate-tile rate-quickly archive-waiting stop
       - name: Keep what macOS wrote about an app that stopped
         if: ${{ failure() }}
         run: sleep 5; mkdir -p shots/stopped && cp ~/Library/Logs/DiagnosticReports/FoliumApp* shots/stopped/ || true
