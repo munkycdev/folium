@@ -3,17 +3,27 @@ import Foundation
 
 /// The places under Library in the sidebar.
 public enum LibrarySection: String, CaseIterable, Identifiable, Codable, Sendable {
-    case all, flagged, unrated, videos, raw, lightbox, notArchived
+    case all, flagged, rejected, unrated, videos, raw, lightbox, notArchived
 
     public var id: Self { self }
 
-    /// Those with a row of their own. The archive status leads to the last one.
-    public static let listed = allCases.filter { $0 != .notArchived }
+    /// Those with a row of their own. The archive status leads to the last one. Rejected
+    /// photos have a row while there are some, or while it is open.
+    public static func listed(in tally: LibraryTally?, at scope: LibraryScope) -> [LibrarySection] {
+        allCases.filter {
+            switch $0 {
+            case .notArchived: false
+            case .rejected: (tally?.rejected ?? 0) > 0 || scope == .section(.rejected)
+            default: true
+            }
+        }
+    }
 
     fileprivate func narrow(_ filter: inout LibraryFilter) -> RuleCriterion? {
         switch self {
         case .all: return nil
         case .flagged: return .flagged(wanted: true)
+        case .rejected: return .rejected(wanted: true)
         case .unrated: return .rating(range: ValueRange(low: 0, high: 0))
         case .videos: filter.kind = .video
         case .raw: filter.kind = .raw
@@ -28,6 +38,7 @@ public enum LibrarySection: String, CaseIterable, Identifiable, Codable, Sendabl
         switch self {
         case .all: tally.photos
         case .flagged: tally.flagged
+        case .rejected: tally.rejected
         case .unrated: tally.unrated
         case .videos: tally.videos
         case .raw: tally.raw
@@ -95,12 +106,19 @@ public struct GridFilters: Hashable, Codable, Sendable {
     public var camera: String?
     /// 1 to 5, meaning that many or more.
     public var stars: Int?
+    /// Nil in a view that was pinned before there were rejections.
+    private var withoutRejected: Bool?
     public var archive: ArchiveFilter?
     /// `2025-10-08`, `2025-10` or `2025`.
     public var period: String?
     public private(set) var findings: [Finding] = []
 
     public init() {}
+
+    public var leavesRejectedOut: Bool {
+        get { withoutRejected == true }
+        set { withoutRejected = newValue ? true : nil }
+    }
 
     public func finding(on page: ExplorePage) -> Finding? { findings.first { $0.page == page } }
 
@@ -117,6 +135,7 @@ public struct GridFilters: Hashable, Codable, Sendable {
         if let format { rules.append(format.rule) }
         if let camera { rules.append(.condition(criterion: .camera(name: camera))) }
         if let stars { rules.append(.condition(criterion: .rating(range: ValueRange(low: Double(stars), high: nil)))) }
+        if leavesRejectedOut { rules.append(.condition(criterion: .rejected(wanted: false))) }
         switch archive {
         case .verified: rules.append(.condition(criterion: .archived(wanted: true)))
         case .unverified: filter.notArchived = true

@@ -91,6 +91,10 @@ struct QuickLook: View {
                 Stars(rating: Int(library.details?.rating ?? 0), size: 19, width: 23, height: 26) { stars in
                     Task { await library.rate(stars) }
                 }
+                verdict("Flag · P", .flag, library.details?.flagged == true, "quick-look-flag") { await library.toggleFlag() }
+                verdict("Reject · X", .close, library.details?.rejected == true, "quick-look-reject") {
+                    await library.toggleRejection()
+                }
                 Text(library.details?.captured.map(PhotoTime.text) ?? "No date")
                     .font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit()
                 Spacer()
@@ -116,6 +120,12 @@ struct QuickLook: View {
         .part("quick-look")
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Quick Look")
+    }
+
+    private func verdict(_ name: String, _ sign: Glyph, _ isOn: Bool, _ part: String,
+                         _ run: @escaping () async -> Void) -> some View {
+        IconButton(name: name, sign: sign, isOn: isOn, width: 26, height: 26, size: 15) { Task { await run() } }
+            .part(part)
     }
 
     /// "2 of 38 · Preview". Originals can be offline, so it says what this is.

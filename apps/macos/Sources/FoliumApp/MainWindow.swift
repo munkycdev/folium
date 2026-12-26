@@ -729,6 +729,7 @@ private struct Keys: ViewModifier {
         switch key {
         case "0", "1", "2", "3", "4", "5": Task { await models.library.rate(Int(key) ?? 0) }
         case "p": Task { await models.library.toggleFlag() }
+        case "x": Task { await models.library.toggleRejection() }
         case "b": Task { await models.library.toggleLightbox() }
         default: return false
         }

@@ -127,6 +127,8 @@ pub enum Criterion {
     Rating(Bounds),
     /// Whether it is a pick.
     Flagged(bool),
+    /// Whether it was rejected.
+    Rejected(bool),
     /// It has this keyword. Capitals of A to Z do not matter.
     Keyword(String),
 }
@@ -141,6 +143,7 @@ impl Criterion {
                 | Self::TimeOfDay { .. }
                 | Self::Rating(_)
                 | Self::Flagged(_)
+                | Self::Rejected(_)
                 | Self::Keyword(_)
         )
     }
@@ -174,7 +177,7 @@ impl Criterion {
                 let most = bounds.high.or(bounds.low);
                 bounds.makes_sense() && most.is_some_and(|stars| stars <= 5.0)
             }
-            Self::Archived(_) | Self::Flagged(_) => true,
+            Self::Archived(_) | Self::Flagged(_) | Self::Rejected(_) => true,
             Self::Taken { from, before } => {
                 !(from.is_empty() && before.is_empty())
                     && (from.is_empty() || moment(from))
@@ -212,6 +215,7 @@ impl Criterion {
             | Self::TimeOfDay { .. }
             | Self::Rating(_)
             | Self::Flagged(_)
+            | Self::Rejected(_)
             | Self::Keyword(_) => unreachable!("asked of the capture"),
         }
     }
@@ -226,6 +230,7 @@ impl Criterion {
                 )
             }
             Self::Flagged(wanted) => Some(capture.flagged == *wanted),
+            Self::Rejected(wanted) => Some(capture.rejected == *wanted),
             Self::Keyword(name) => {
                 Some(capture.keywords.iter().any(|known| known.eq_ignore_ascii_case(name)))
             }
@@ -476,6 +481,8 @@ pub struct CaptureFacts {
     pub rating: u8,
     /// Whether it is a pick.
     pub flagged: bool,
+    /// Whether it was rejected. A photo is never both.
+    pub rejected: bool,
     /// Its keywords.
     pub keywords: Vec<String>,
 }

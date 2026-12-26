@@ -160,6 +160,36 @@ struct CatalogTests {
         #expect(again.total == 1)
     }
 
+    /// ADR 017: a rejected photo stays where it is, and nothing but its mark changes.
+    @Test func rejectedPhotosStayAndCanBeTakenBack() async throws {
+        let model = try await library()
+        let all = await captures(model)
+        let archive = model.archive
+        model.select(0)
+        await model.toggleFlag()
+        model.toggle(1)
+        await model.toggleRejection()
+        #expect(model.tally?.rejected == 2 && model.tally?.flagged == 0, "it takes the place of a flag")
+        #expect(model.notice?.text == "Rejected 2 items" && model.undo?.title == "Undo Reject")
+        #expect(await captures(model) == all && model.item(at: 1)?.rejected == true)
+        #expect(model.archive == archive, "nothing about the copies has changed")
+        await settled { model.sum?.rejected == true }
+        await model.undoLast()
+        #expect(model.tally?.rejected == 0 && model.tally?.flagged == 1, "one step takes both back")
+
+        await model.toggleRejection()
+        await model.narrow { $0.filters.leavesRejectedOut = true }
+        #expect(await captures(model) == Array(all.dropFirst(2)))
+        #expect(model.view.filters.chips.map(\.name) == ["Rejected left out"])
+        #expect(model.view.canBeRule, "a Smart Album can ask for it")
+        await model.show(.rejected)
+        #expect(await captures(model) == Array(all.prefix(2)))
+        model.select(0)
+        await model.toggleRejection()
+        #expect(model.total == 1 && model.notice?.text == "Rejection taken back")
+        #expect(model.selection == all[1], "the next one takes its place")
+    }
+
     @Test func severalPhotosAddUpAndOneCanBeKept() async throws {
         let model = try await library()
         let all = await captures(model)
@@ -235,8 +265,11 @@ struct CatalogTests {
         let model = try await library()
         model.select(0)
         await model.rate(2)
+        model.select(1)
+        await model.toggleRejection()
         let tally = try #require(model.tally)
-        for section in LibrarySection.listed {
+        #expect(LibrarySection.listed(in: tally, at: model.scope).contains(.rejected))
+        for section in LibrarySection.listed(in: model.tally, at: model.scope) {
             await model.show(section)
             #expect(section.count(in: tally).map(Int.init) == model.total, "\(section)")
         }

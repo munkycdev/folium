@@ -780,8 +780,21 @@ public final class LibraryModel {
         await inTurn {
             let photos = self.marked
             guard let sum = await self.added(Set(photos)), sum.photos > 0 else { return }
-            await self.mark(photos, .flag(on: !sum.flagged), sum.flagged ? "Undo Unflag" : "Undo Flag",
+            await self.mark(photos, .judged(verdict: sum.flagged ? .undecided : .pick),
+                            sum.flagged ? "Undo Unflag" : "Undo Flag",
                             sum.flagged ? "Flag cleared" : "Flagged \(counted(photos.count, "item"))")
+        }
+    }
+
+    /// Rejects the selected photos, or takes that back if all of them are. They stay in every
+    /// view, and nothing happens to their files.
+    public func toggleRejection() async {
+        await inTurn {
+            let photos = self.marked
+            guard let sum = await self.added(Set(photos)), sum.photos > 0 else { return }
+            await self.mark(photos, .judged(verdict: sum.rejected ? .undecided : .reject),
+                            sum.rejected ? "Undo Take Rejection Back" : "Undo Reject",
+                            sum.rejected ? "Rejection taken back" : "Rejected \(counted(photos.count, "item"))")
         }
     }
 

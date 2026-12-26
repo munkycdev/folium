@@ -118,6 +118,11 @@ pub enum RuleCriterion {
         /// Whether it should be.
         wanted: bool,
     },
+    /// Whether it was rejected.
+    Rejected {
+        /// Whether it should be.
+        wanted: bool,
+    },
     /// A keyword that the photo has.
     Keyword {
         /// The keyword.
@@ -222,6 +227,7 @@ impl From<RuleCriterion> for Criterion {
             RuleCriterion::TimeOfDay { from, to } => Self::TimeOfDay { from, to },
             RuleCriterion::Rating { range } => Self::Rating(range.into()),
             RuleCriterion::Flagged { wanted } => Self::Flagged(wanted),
+            RuleCriterion::Rejected { wanted } => Self::Rejected(wanted),
             RuleCriterion::Keyword { name } => Self::Keyword(name),
         }
     }
@@ -256,6 +262,7 @@ impl From<&Criterion> for RuleCriterion {
             Criterion::TimeOfDay { from, to } => Self::TimeOfDay { from: *from, to: *to },
             Criterion::Rating(bounds) => Self::Rating { range: bounds.into() },
             Criterion::Flagged(wanted) => Self::Flagged { wanted: *wanted },
+            Criterion::Rejected(wanted) => Self::Rejected { wanted: *wanted },
             Criterion::Keyword(name) => Self::Keyword { name: name.clone() },
         }
     }

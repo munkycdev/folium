@@ -1,7 +1,7 @@
 //! Stars, flags, keywords, the Lightbox, pinned views and orders.
 
 use crate::browse::kind_bit;
-use crate::{Filter, Mark, Order, Outlook, Set, SqliteCatalog, Together, Within};
+use crate::{Filter, Mark, Order, Outlook, Set, SqliteCatalog, Together, Verdict, Within};
 use folium_domain::{Criterion, MediaKind, Rule, VolumeId};
 use rusqlite::params;
 
@@ -62,10 +62,10 @@ fn marks_can_be_changed_and_taken_back() {
 
     // All or none of them.
     let revision = catalog.revision();
-    assert!(catalog.mark(&[a, 999], Mark::Flagged(true)).is_err());
+    assert!(catalog.mark(&[a, 999], Mark::Judged(Verdict::Pick)).is_err());
     assert!(catalog.mark(&[a], Mark::Rating(6)).is_err());
     assert_eq!(shown(&catalog, Order::Newest)[1], (a, 0, false, false));
-    catalog.mark(&[a], Mark::Flagged(true)).unwrap();
+    catalog.mark(&[a], Mark::Judged(Verdict::Pick)).unwrap();
     assert!(catalog.revision() > revision, "the grid notices");
 }
 
@@ -76,7 +76,7 @@ fn a_pair_keeps_the_marks_of_both_files() {
     let mut catalog = SqliteCatalog::in_memory().unwrap();
     let raw = add(&catalog, "a.RAF", "2026-01-01T10:00:00");
     let jpeg = add(&catalog, "a.JPG", "2026-01-01T10:00:00");
-    catalog.mark(&[raw], Mark::Flagged(true)).unwrap();
+    catalog.mark(&[raw], Mark::Judged(Verdict::Pick)).unwrap();
     catalog.mark(&[jpeg], Mark::Rating(4)).unwrap();
     catalog.mark(&[jpeg], Mark::Gathered(true)).unwrap();
     catalog.set_keyword(&[jpeg], "Sea", true).unwrap();
@@ -97,6 +97,58 @@ fn a_pair_keeps_the_marks_of_both_files() {
     assert_eq!(shown(&catalog, Order::Newest), [(raw, 1, true, true)]);
     catalog.answer_pairing(pairing, false).unwrap();
     assert!(shown(&catalog, Order::Newest).iter().all(|entry| entry.1 == 1));
+}
+
+/// ADR 017: a rejection is a word about a photo, never both that and a flag, and nothing
+/// else follows from it.
+#[test]
+fn a_rejection_and_a_flag_take_each_others_place() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let a = add(&catalog, "a.JPG", "2026-01-01T10:00:00");
+    let b = add(&catalog, "b.JPG", "2026-01-02T10:00:00");
+    let verdicts = |catalog: &SqliteCatalog| -> Vec<_> {
+        let page = catalog.page(&Filter::default(), None, 100).unwrap();
+        page.into_iter().map(|e| (e.capture, e.flagged, e.rejected)).collect()
+    };
+    catalog.mark(&[a], Mark::Rating(4)).unwrap();
+    catalog.mark(&[a], Mark::Judged(Verdict::Pick)).unwrap();
+    let before = catalog.mark(&[a, b], Mark::Judged(Verdict::Reject)).unwrap();
+    assert_eq!(before, [(a, Mark::Judged(Verdict::Pick)), (b, Mark::Judged(Verdict::None))]);
+    assert_eq!(verdicts(&catalog), [(b, false, true), (a, false, true)], "both are still there");
+    let tally = catalog.tally(&archive()).unwrap();
+    assert_eq!((tally.photos, tally.flagged, tally.rejected), (2, 0, 2));
+    assert!(catalog.together(&[a, b], &archive()).unwrap().rejected);
+    assert_eq!(catalog.facts(a, &archive()).unwrap().rating, 4, "the stars stay");
+
+    // One step takes both halves back.
+    catalog.mark_each(&before).unwrap();
+    assert_eq!(verdicts(&catalog), [(b, false, false), (a, true, false)]);
+    catalog.mark(&[b], Mark::Judged(Verdict::Reject)).unwrap();
+    catalog.mark(&[b], Mark::Judged(Verdict::Pick)).unwrap();
+    assert_eq!(verdicts(&catalog)[0], (b, true, false));
+}
+
+/// A flag on either file counts more than a rejection of the other.
+#[test]
+fn a_pair_is_rejected_only_if_no_file_is_flagged() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let raw = add(&catalog, "a.RAF", "2026-01-01T10:00:00");
+    let jpeg = add(&catalog, "a.JPG", "2026-01-01T10:00:00");
+    let pairing = pair(&catalog, raw, jpeg);
+    let verdict = |catalog: &SqliteCatalog, capture| {
+        let facts = catalog.facts(capture, &archive()).unwrap();
+        (facts.flagged, facts.rejected)
+    };
+    catalog.mark(&[jpeg], Mark::Judged(Verdict::Reject)).unwrap();
+    catalog.answer_pairing(pairing, true).unwrap();
+    assert_eq!(verdict(&catalog, raw), (false, true));
+    catalog.answer_pairing(pairing, false).unwrap();
+    catalog.mark(&[raw], Mark::Judged(Verdict::Pick)).unwrap();
+    catalog.answer_pairing(pairing, true).unwrap();
+    assert_eq!(verdict(&catalog, raw), (true, false));
+    catalog.answer_pairing(pairing, false).unwrap();
+    assert_eq!(verdict(&catalog, raw), (true, false));
+    assert_eq!(verdict(&catalog, jpeg), (false, true), "each has its own again");
 }
 
 #[test]
@@ -154,7 +206,7 @@ fn the_sidebar_counts_photos_and_not_files() {
     let pairing = pair(&catalog, raw, jpeg);
     catalog.answer_pairing(pairing, true).unwrap();
     catalog.mark(&[raw], Mark::Rating(3)).unwrap();
-    catalog.mark(&[clip], Mark::Flagged(true)).unwrap();
+    catalog.mark(&[clip], Mark::Judged(Verdict::Pick)).unwrap();
     catalog.mark(&[clip], Mark::Gathered(true)).unwrap();
     catalog
         .db

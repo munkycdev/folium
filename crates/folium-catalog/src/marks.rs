@@ -11,10 +11,22 @@ use rusqlite::{Connection, params};
 pub enum Mark {
     /// 0 to 5 stars. 0 means unrated.
     Rating(u8),
-    /// Whether it is a pick.
-    Flagged(bool),
+    /// Whether it is a pick, or the opposite.
+    Judged(Verdict),
     /// Whether it is in the Lightbox.
     Gathered(bool),
+}
+
+/// What the photographer thinks of a photo while sorting. It is never both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Verdict {
+    /// Nothing yet.
+    #[default]
+    None,
+    /// A flag.
+    Pick,
+    /// Not wanted among the good ones. The photo stays wherever it is.
+    Reject,
 }
 
 /// How many photos each place in the sidebar holds.
@@ -24,6 +36,8 @@ pub struct Tally {
     pub photos: u64,
     /// Those with a flag.
     pub flagged: u64,
+    /// Those that were rejected.
+    pub rejected: u64,
     /// Those without a star.
     pub unrated: u64,
     /// Those with a video.
@@ -51,6 +65,8 @@ pub struct Together {
     pub verified: u64,
     /// Whether each has a flag.
     pub flagged: bool,
+    /// Whether each was rejected.
+    pub rejected: bool,
     /// Whether each is in the Lightbox.
     pub gathered: bool,
     /// Their stars, if all have the same.
@@ -71,11 +87,12 @@ pub struct Pin {
 }
 
 /// Shows on a lead what its companions are marked with too. Joining two files must
-/// not hide a star or a flag that one of them had.
+/// not hide a star or a flag that one of them had, so a flag outweighs a rejection.
 pub(crate) fn show_marks(db: &Connection, lead: i64) -> Result<()> {
     db.prepare_cached(
-        "UPDATE captures AS c SET (rating, flagged, gathered) =
+        "UPDATE captures AS c SET (rating, flagged, rejected, gathered) =
              (SELECT coalesce(max(k.rating), 0), coalesce(max(k.flagged), 0),
+                  coalesce(max(k.rejected) AND NOT max(k.flagged), 0),
                   coalesce(max(k.gathered), 0)
               FROM captures m JOIN marks k ON k.capture_id = m.id
               WHERE m.id = c.id OR m.lead_id = c.id)
@@ -108,34 +125,47 @@ impl SqliteCatalog {
         for &(capture, mark) in changes {
             // It may have joined another photo since the grid was drawn.
             let capture = lead(&tx, capture)?;
-            let (column, value) = match mark {
+            let columns: &[(&str, u8)] = match mark {
                 Mark::Rating(stars) if stars > 5 => {
                     return Err(CatalogError("a rating has at most five stars".into()));
                 }
-                Mark::Rating(stars) => ("rating", stars),
-                Mark::Flagged(yes) => ("flagged", yes.into()),
-                Mark::Gathered(yes) => ("gathered", yes.into()),
+                Mark::Rating(stars) => &[("rating", stars)],
+                Mark::Judged(verdict) => &[
+                    ("flagged", (verdict == Verdict::Pick) as u8),
+                    ("rejected", (verdict == Verdict::Reject) as u8),
+                ],
+                Mark::Gathered(yes) => &[("gathered", yes as u8)],
             };
-            let old: u8 = tx
-                .prepare_cached(&format!("SELECT {column} FROM captures WHERE id = ?1"))
-                .and_then(|mut s| s.query_row([capture], |r| r.get(0)))
+            let (stars, flagged, rejected, gathered) = tx
+                .prepare_cached(
+                    "SELECT rating, flagged, rejected, gathered FROM captures WHERE id = ?1",
+                )
+                .and_then(|mut s| {
+                    s.query_row([capture], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+                })
                 .map_err(failed)?;
             before.push((
                 capture,
                 match mark {
-                    Mark::Rating(_) => Mark::Rating(old),
-                    Mark::Flagged(_) => Mark::Flagged(old != 0),
-                    Mark::Gathered(_) => Mark::Gathered(old != 0),
+                    Mark::Rating(_) => Mark::Rating(stars),
+                    Mark::Judged(_) => Mark::Judged(match (flagged, rejected) {
+                        (true, _) => Verdict::Pick,
+                        (_, true) => Verdict::Reject,
+                        _ => Verdict::None,
+                    }),
+                    Mark::Gathered(_) => Mark::Gathered(gathered),
                 },
             ));
-            tx.prepare_cached(&format!(
-                "INSERT INTO marks (capture_id, {column})
-                 SELECT id, ?2 FROM captures WHERE id = ?1 OR lead_id = ?1
-                 ON CONFLICT (capture_id) DO UPDATE
-                 SET {column} = excluded.{column}, changed_at = unixepoch()"
-            ))
-            .and_then(|mut s| s.execute(params![capture, value]))
-            .map_err(failed)?;
+            for (column, value) in columns {
+                tx.prepare_cached(&format!(
+                    "INSERT INTO marks (capture_id, {column})
+                     SELECT id, ?2 FROM captures WHERE id = ?1 OR lead_id = ?1
+                     ON CONFLICT (capture_id) DO UPDATE
+                     SET {column} = excluded.{column}, changed_at = unixepoch()"
+                ))
+                .and_then(|mut s| s.execute(params![capture, value]))
+                .map_err(failed)?;
+            }
             show_marks(&tx, capture)?;
         }
         tx.commit().map_err(failed)?;
@@ -194,7 +224,7 @@ impl SqliteCatalog {
             .db
             .prepare_cached(
                 "SELECT count(*), coalesce(sum(kinds & 4 <> 0), 0), coalesce(min(flagged), 0),
-                     coalesce(min(gathered), 0),
+                     coalesce(min(rejected), 0), coalesce(min(gathered), 0),
                      CASE WHEN min(rating) = max(rating) THEN min(rating) END
                  FROM captures WHERE id IN (SELECT value FROM json_each(?1))",
             )
@@ -204,8 +234,9 @@ impl SqliteCatalog {
                         photos: r.get(0)?,
                         videos: r.get(1)?,
                         flagged: r.get(2)?,
-                        gathered: r.get(3)?,
-                        rating: r.get(4)?,
+                        rejected: r.get(3)?,
+                        gathered: r.get(4)?,
+                        rating: r.get(5)?,
                         ..Together::default()
                     })
                 })
@@ -253,7 +284,7 @@ impl SqliteCatalog {
             .prepare_cached(
                 "SELECT count(*), coalesce(sum(flagged), 0), coalesce(sum(rating = 0), 0),
                      coalesce(sum(kinds & 4 <> 0), 0), coalesce(sum(kinds & 1 <> 0), 0),
-                     coalesce(sum(gathered), 0),
+                     coalesce(sum(gathered), 0), coalesce(sum(rejected), 0),
                      (SELECT count(DISTINCT a.photo_id) FROM archive_copies v
                       JOIN assets a ON a.id = v.asset_id
                       WHERE v.volume = ?1 AND v.state IN ('verified', 'found-identical'))
@@ -268,7 +299,8 @@ impl SqliteCatalog {
                         videos: r.get(3)?,
                         raw: r.get(4)?,
                         gathered: r.get(5)?,
-                        archived: r.get(6)?,
+                        rejected: r.get(6)?,
+                        archived: r.get(7)?,
                         sources: Vec::new(),
                     })
                 })

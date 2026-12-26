@@ -285,10 +285,14 @@ impl SqliteCatalog {
 
     /// Everything a rule can ask about one capture, for explaining an answer.
     pub fn facts(&self, capture: i64, archive: &VolumeId) -> Result<CaptureFacts> {
-        let (captured, rating, flagged) = self
+        let (captured, rating, flagged, rejected) = self
             .db
-            .prepare_cached("SELECT captured, rating, flagged FROM captures WHERE id = ?1")
-            .and_then(|mut s| s.query_row([capture], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))))
+            .prepare_cached(
+                "SELECT captured, rating, flagged, rejected FROM captures WHERE id = ?1",
+            )
+            .and_then(|mut s| {
+                s.query_row([capture], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            })
             .map_err(failed)?;
         let files = self.all(
             "SELECT a.id, a.name, a.kind, a.camera, a.lens, a.iso, a.aperture, a.focal_length,
@@ -332,6 +336,7 @@ impl SqliteCatalog {
             files: files.collect::<Result<_>>()?,
             rating,
             flagged,
+            rejected,
             keywords: self.keywords(capture)?,
         })
     }

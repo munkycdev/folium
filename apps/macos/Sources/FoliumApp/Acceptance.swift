@@ -391,12 +391,14 @@ struct Acceptance {
         state["lead-position"] = library.selectedIndex
         state["lead-rating"] = library.details.map { Int($0.rating) }
         state["lead-flagged"] = library.details?.flagged
+        state["lead-rejected"] = library.details?.rejected
         for album in models.albums.albums {
             state["in-\(album.name)"] = models.albums.counts[album.id].map { Int($0.photos) }
         }
         if let tally {
             state["count-raw"] = Int(tally.raw)
             state["count-flagged"] = Int(tally.flagged)
+            state["count-rejected"] = Int(tally.rejected)
             state["count-unrated"] = Int(tally.unrated)
             state["count-lightbox"] = Int(tally.lightbox)
         }

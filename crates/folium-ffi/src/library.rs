@@ -166,6 +166,8 @@ pub struct GridPhoto {
     pub rating: u8,
     /// Whether it is a pick.
     pub flagged: bool,
+    /// Whether it was rejected.
+    pub rejected: bool,
     /// Whether it is in the Lightbox.
     pub in_lightbox: bool,
     /// Where it can be found: a source that has it, or the archive.
@@ -282,6 +284,8 @@ pub struct LibraryDetails {
     pub rating: u8,
     /// Whether it is a pick.
     pub flagged: bool,
+    /// Whether it was rejected.
+    pub rejected: bool,
     /// In alphabetical order.
     pub keywords: Vec<String>,
 }
@@ -381,6 +385,7 @@ fn item(entry: GridEntry) -> GridPhoto {
         duration: entry.duration,
         rating: entry.rating,
         flagged: entry.flagged,
+        rejected: entry.rejected,
         in_lightbox: entry.gathered,
         archived: entry.archived_on.as_deref() == Some(ARCHIVE),
         single: entry.single,
@@ -577,6 +582,7 @@ impl Folium {
         Ok(LibraryDetails {
             rating: facts.rating,
             flagged: facts.flagged,
+            rejected: facts.rejected,
             keywords: facts.keywords,
             captured: Some(facts.captured).filter(|time| !time.is_empty()),
             files: files.into_iter().map(file).collect(),

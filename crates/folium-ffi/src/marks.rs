@@ -2,7 +2,7 @@
 //! catalog, and no file is changed for it.
 
 use crate::{ARCHIVE, Folium, FoliumError, count, refused};
-use folium_catalog::{Mark, Pin};
+use folium_catalog::{Mark, Pin, Verdict};
 use folium_domain::VolumeId;
 
 /// Something to say about a photo.
@@ -13,10 +13,10 @@ pub enum PhotoMark {
         /// 0 to 5. 0 means unrated.
         stars: u8,
     },
-    /// Whether it is a pick.
-    Flag {
-        /// Whether it is.
-        on: bool,
+    /// Whether it is a pick, or the opposite.
+    Judged {
+        /// One takes the place of the other.
+        verdict: PhotoVerdict,
     },
     /// Whether it is in the Lightbox.
     Lightbox {
@@ -25,11 +25,26 @@ pub enum PhotoMark {
     },
 }
 
+/// What the photographer thinks of a photo while sorting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum PhotoVerdict {
+    /// Nothing yet.
+    Undecided,
+    /// A flag.
+    Pick,
+    /// Rejected. The photo and its files stay as they are.
+    Reject,
+}
+
 impl From<PhotoMark> for Mark {
     fn from(mark: PhotoMark) -> Self {
         match mark {
             PhotoMark::Rating { stars } => Self::Rating(stars),
-            PhotoMark::Flag { on } => Self::Flagged(on),
+            PhotoMark::Judged { verdict } => Self::Judged(match verdict {
+                PhotoVerdict::Undecided => Verdict::None,
+                PhotoVerdict::Pick => Verdict::Pick,
+                PhotoVerdict::Reject => Verdict::Reject,
+            }),
             PhotoMark::Lightbox { on } => Self::Gathered(on),
         }
     }
@@ -39,7 +54,13 @@ impl From<Mark> for PhotoMark {
     fn from(mark: Mark) -> Self {
         match mark {
             Mark::Rating(stars) => Self::Rating { stars },
-            Mark::Flagged(on) => Self::Flag { on },
+            Mark::Judged(verdict) => Self::Judged {
+                verdict: match verdict {
+                    Verdict::None => PhotoVerdict::Undecided,
+                    Verdict::Pick => PhotoVerdict::Pick,
+                    Verdict::Reject => PhotoVerdict::Reject,
+                },
+            },
             Mark::Gathered(on) => Self::Lightbox { on },
         }
     }
@@ -61,6 +82,8 @@ pub struct LibraryTally {
     pub photos: u32,
     /// Those with a flag.
     pub flagged: u32,
+    /// Those that were rejected.
+    pub rejected: u32,
     /// Those without a star.
     pub unrated: u32,
     /// Those with a video.
@@ -99,6 +122,8 @@ pub struct PhotoSum {
     pub verified: u32,
     /// Whether each has a flag.
     pub flagged: bool,
+    /// Whether each was rejected.
+    pub rejected: bool,
     /// Whether each is in the Lightbox.
     pub in_lightbox: bool,
     /// Their stars, if all have the same.
@@ -160,6 +185,7 @@ impl Folium {
             files: number(sum.files),
             verified: number(sum.verified),
             flagged: sum.flagged,
+            rejected: sum.rejected,
             in_lightbox: sum.gathered,
             rating: sum.rating,
             keywords: sum.keywords,
@@ -173,6 +199,7 @@ impl Folium {
         Ok(LibraryTally {
             photos: photos(tally.photos),
             flagged: photos(tally.flagged),
+            rejected: photos(tally.rejected),
             unrated: photos(tally.unrated),
             videos: photos(tally.videos),
             raw: photos(tally.raw),
