@@ -18,7 +18,7 @@ struct FoliumApp: App {
                                        enlarge: { shrink($0, to: 2560) })
             // What today suggests must not change what a check finds.
             let albums = AlbumsModel(folium: importer.folium, today: Showcase.requested == nil ? AlbumsModel.thisDay
-                                        : { DayOfYear(month: 7, day: 19) })
+                                        : { DayOfYear(month: 7, day: 19) }, changes: library.changes)
             _models = State(initialValue: Models(navigator: Navigator(library: library), importer: importer,
                                                  sources: SourcesModel(folium: importer.folium), albums: albums,
                                                  lastChange: LastChange(library: library, albums: albums)))

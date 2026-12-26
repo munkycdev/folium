@@ -188,7 +188,6 @@ struct Sidebar: View {
                 AlbumRow(album: album, models: models, asking: $asking)
             }
             if !albums.putAway.isEmpty && wanted.isEmpty { putAway }
-            AlbumNotice(models: models)
         } accessory: {
             Menu {
                 Button(library.selected.isEmpty ? "New Album…" : "Add to Album…") { asking = .album(library.selected.isEmpty ? .new : .existing) }
@@ -280,7 +279,7 @@ struct Sidebar: View {
         .padding(.top, 4)
     }
 
-    static func sign(for source: String) -> Glyph {
+    nonisolated static func sign(for source: String) -> Glyph {
         switch source {
         case "OneDrive": .cloud
         case "Apple Photos": .apple

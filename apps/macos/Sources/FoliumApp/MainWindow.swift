@@ -41,6 +41,15 @@ struct Models {
         }
     }
 
+    /// Takes the last change back. An album that goes away with it is not left on the screen.
+    @MainActor func takeBack() async {
+        let shown = albums.albums
+        await lastChange.takeBack()
+        guard case .album(let id, _) = library.scope, shown.contains(where: { $0.id == id }),
+              albums.album(id)?.putAway == true else { return }
+        await navigator.show(.section(.all))
+    }
+
     /// Moves the selection, and brings it to the screen.
     @MainActor func step(_ offset: Int) {
         Task {
@@ -89,6 +98,7 @@ struct MainWindow: View {
             .background { WindowSetup(isFocused: navigator.isFocused || navigator.isDark, isAsking: hasDialog) }
             .modifier(Keys(models: models, asking: $asking, searching: $searching))
             .modifier(Upkeep(models: models))
+            .onChange(of: goesOn, initial: true) { library.goesOn = goesOn }
             .onChange(of: question, initial: true) { _, card in
                 // A new card has a question for the photographer.
                 if let card { navigator.ask(about: card) }
@@ -99,6 +109,8 @@ struct MainWindow: View {
     }
 
     @State private var width = 1400.0
+    fileprivate static let goesOnKey = "next photo after a rating"
+    @AppStorage(goesOnKey) private var goesOn = false
 
     private var hasDialog: Bool { asking != nil || models.albums.editing != nil || models.importer.picker != nil }
     private var isCovered: Bool { hasDialog || navigator.overlay != nil }
@@ -265,6 +277,7 @@ struct HeaderBar: View {
     @Binding var asking: Asking?
     var searching: FocusState<Bool>.Binding
     @AppStorage("sidebar width") private var sidebar = 216.0
+    @AppStorage(MainWindow.goesOnKey) private var goesOn = false
     @Environment(\.windowWidth) private var window
 
     static let height: CGFloat = 60
@@ -434,6 +447,7 @@ struct HeaderBar: View {
                 Toggle("Sidebar", isOn: $navigator.showsSidebar)
                 Button("Compare photos  C") { Task { await navigator.toggleCompare() } }.disabled(library.total < 2)
                 Toggle("Focus mode  ⇧F", isOn: Binding { navigator.isFocused } set: { _ in navigator.toggleFocus() })
+                Toggle("Next photo after a rating", isOn: $goesOn)
                 Divider()
                 Toggle("Timeline  T", isOn: Binding { navigator.hasTimeline } set: { _ in
                     Task { await navigator.toggleTimeline() }
@@ -447,7 +461,7 @@ struct HeaderBar: View {
                 }
                 Button("Guide and shortcuts") { asking = .help }
                 Divider()
-                Button("\(models.lastChange.title ?? "Nothing to Take Back")  ⌘Z") { Task { await models.lastChange.takeBack() } }
+                Button("\(models.lastChange.title ?? "Nothing to Take Back")  ⌘Z") { Task { await models.takeBack() } }
                     .disabled(models.lastChange.title == nil)
             } label: {
                 Icon(.more, 17).foregroundStyle(Palette.quiet)
@@ -677,7 +691,7 @@ private struct Keys: ViewModifier {
         }
         if isEscape { return navigator.escape() }
         if flags == .command, key == "z" {
-            Task { await models.lastChange.takeBack() }
+            Task { await models.takeBack() }
             return true
         }
         if navigator.overlay != nil { return flags.isEmpty && handleLarge(key) }

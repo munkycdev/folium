@@ -42,8 +42,10 @@ public final class LibraryModel {
     public private(set) var pageShapes: [Int: [Double]] = [:]
     /// Where the grid should go next. The screen follows it.
     public private(set) var destination: Destination?
-    /// The way back from the last thing said about photos.
-    public private(set) var undo: Undo?
+    /// The ways back from what was said about photos and albums.
+    public let changes: ChangeLog
+    /// Whether a mark on the one selected photo goes on to the next one.
+    public var goesOn = false
     /// What was done last.
     public private(set) var notice: Notice?
 
@@ -53,12 +55,6 @@ public final class LibraryModel {
         /// Whether it belongs at the top. Otherwise the grid moves as little as it can.
         public let onTop: Bool
         let id = UUID()
-    }
-
-    /// A change that can be taken back, and what to call it.
-    public struct Undo: Sendable {
-        public let title: String
-        let run: @Sendable (Folium) throws -> Void
     }
 
     public var scope: LibraryScope { view.scope }
@@ -104,7 +100,8 @@ public final class LibraryModel {
     /// `enlarge` makes a JPEG that fills a screen.
     public init(folium: Folium, shrink: @escaping @Sendable (Data) -> Data?,
                 poster: @escaping Poster = { _, _ in nil },
-                enlarge: @escaping @Sendable (Data) -> Data? = { $0 }) {
+                enlarge: @escaping @Sendable (Data) -> Data? = { $0 }, changes: ChangeLog? = nil) {
+        self.changes = changes ?? ChangeLog()
         self.folium = folium
         self.shrink = shrink
         self.poster = poster
@@ -199,7 +196,7 @@ public final class LibraryModel {
 
     /// Does what somebody asked for once everything before it is done and on the screen. A
     /// second key can come before the catalog has answered the first, and means the next photo.
-    private func inTurn(_ work: @escaping @MainActor () async -> Void) async {
+    func inTurn(_ work: @escaping @MainActor () async -> Void) async {
         let before = turn
         let mine = Task {
             await before?.value
@@ -208,12 +205,6 @@ public final class LibraryModel {
         }
         turn = mine
         await mine.value
-    }
-
-    /// Waits until everything that was asked for is done.
-    func finish() async {
-        await turn?.value
-        await answer()
     }
 
     /// Those who wait for an answer to be on the screen.
@@ -755,7 +746,7 @@ public final class LibraryModel {
         await inTurn {
             guard let details = self.details else { return }
             let isSame = Int(details.rating) == stars && self.selected.count == 1
-            await self.give(isSame ? 0 : stars, to: self.marked)
+            await self.give(isSame ? 0 : stars, to: self.marked, goingOn: self.goesOn)
         }
     }
 
@@ -770,9 +761,9 @@ public final class LibraryModel {
         }
     }
 
-    private func give(_ stars: Int, to photos: [Int64]) async {
-        let text = stars == 0 ? "Rating cleared" : "\(counted(photos.count, "item")) rated \(stars) / 5"
-        await mark(photos, .rating(stars: UInt8(stars)), "Undo Rating", text)
+    private func give(_ stars: Int, to photos: [Int64], goingOn: Bool = false) async {
+        let text = stars == 0 ? "Rating cleared" : "\(named(photos, goingOn)) rated \(stars) / 5"
+        await mark(photos, .rating(stars: UInt8(stars)), "Undo Rating", text, goingOn: goingOn && stars > 0)
     }
 
     /// Flags the selected photos, or takes the flag off if all have one.
@@ -782,7 +773,8 @@ public final class LibraryModel {
             guard let sum = await self.added(Set(photos)), sum.photos > 0 else { return }
             await self.mark(photos, .judged(verdict: sum.flagged ? .undecided : .pick),
                             sum.flagged ? "Undo Unflag" : "Undo Flag",
-                            sum.flagged ? "Flag cleared" : "Flagged \(counted(photos.count, "item"))")
+                            sum.flagged ? "Flag cleared" : "Flagged \(self.named(photos, self.goesOn))",
+                            goingOn: self.goesOn && !sum.flagged)
         }
     }
 
@@ -794,7 +786,8 @@ public final class LibraryModel {
             guard let sum = await self.added(Set(photos)), sum.photos > 0 else { return }
             await self.mark(photos, .judged(verdict: sum.rejected ? .undecided : .reject),
                             sum.rejected ? "Undo Take Rejection Back" : "Undo Reject",
-                            sum.rejected ? "Rejection taken back" : "Rejected \(counted(photos.count, "item"))")
+                            sum.rejected ? "Rejection taken back" : "Rejected \(self.named(photos, self.goesOn))",
+                            goingOn: self.goesOn && !sum.rejected)
         }
     }
 
@@ -818,12 +811,39 @@ public final class LibraryModel {
     }
 
     private func mark(_ photos: [Int64], _ mark: PhotoMark, _ title: String,
-                      _ text: @autoclosure () -> String) async {
+                      _ text: @autoclosure () -> String, goingOn: Bool = false) async {
         guard !photos.isEmpty else { return }
-        await change(text()) { folium in
+        let place = selectedIndex
+        let isDone = await change(text()) { folium in
             let before = try folium.markPhotos(captures: photos, mark: mark)
-            return Undo(title: title) { _ = try $0.restoreMarks(marks: before) }
+            return Change(title: title, photo: photos.count == 1 ? photos[0] : nil) {
+                _ = try $0.restoreMarks(marks: before)
+            }
         }
+        if isDone, goingOn, let place, photos.count == 1 { await goOn(from: photos[0], at: place) }
+    }
+
+    /// What the message calls the photos. After going on, another one is on the screen, so
+    /// the name says which was meant.
+    private func named(_ photos: [Int64], _ goingOn: Bool) -> String {
+        guard goingOn, photos.count == 1, let photo = selectedIndex.flatMap(item(at:)), photo.capture == photos[0]
+        else { return counted(photos.count, "item") }
+        return photo.stem
+    }
+
+    /// Selects the photo after one that was just marked. If that one has left the view, the
+    /// next one is selected already.
+    private func goOn(from photo: Int64, at place: Int) async {
+        guard selected == [photo], let now = selectedIndex else { return }
+        // A rating can move a photo to another place. The next one is the one that followed it.
+        await goTo(now > place ? place : place + 1)
+    }
+
+    private func goTo(_ index: Int) async {
+        guard index < total else { return }
+        if item(at: index) == nil { await look(at: index..<index + 1) }
+        select(index)
+        reveal(index)
     }
 
     /// The keywords in a text that has commas between them.
@@ -868,7 +888,7 @@ public final class LibraryModel {
                 let done = try changes.map { change in
                     (change, try folium.setKeyword(captures: photos, name: change.name, on: change.on))
                 }
-                return Undo(title: title) { folium in
+                return Change(title: title, photo: photos.count == 1 ? photos[0] : nil) { folium in
                     for (change, changed) in done where !changed.isEmpty {
                         _ = try folium.setKeyword(captures: changed, name: change.name, on: !change.on)
                     }
@@ -883,7 +903,7 @@ public final class LibraryModel {
         guard let text = view.pinned else { return }
         await change("Pinned to the sidebar") { folium in
             let id = try folium.pinView(name: name, view: text)
-            return Undo(title: "Undo Pin") { try $0.putPinAway(id: id, away: true) }
+            return Change(title: "Undo Pin") { try $0.putPinAway(id: id, away: true) }
         }
     }
 
@@ -898,30 +918,51 @@ public final class LibraryModel {
     public func unpin(_ pin: PinnedView) async {
         await change("Unpinned from the sidebar") { folium in
             try folium.putPinAway(id: pin.id, away: true)
-            return Undo(title: "Undo Unpin") { try $0.putPinAway(id: pin.id, away: false) }
+            return Change(title: "Undo Unpin") { try $0.putPinAway(id: pin.id, away: false) }
         }
     }
 
-    public func undoLast() async {
-        await inTurn {
-            guard let last = self.undo else { return }
-            await self.change("Taken back") { folium in
-                try last.run(folium)
-                return nil
-            }
-        }
-    }
-
-    private func change(_ text: @autoclosure () -> String, _ command: (Folium) throws -> Undo?) async {
+    /// Takes a change to photos back, and returns to the photo it was about.
+    func takeBack(_ change: Change) async {
         do {
-            undo = try command(folium)
+            try change.run(folium)
             await reload()
-            say(text())
+            if let photo = change.photo, selected.count < 2, selection != photo { await goBack(to: photo) }
+            say("Taken back")
         } catch {
-            message = error.sentence
-            // Quick Look hides what stands above the photos.
-            notice = Notice(error.sentence, isTrouble: true)
+            changes.putBack(change)
+            fail(error)
         }
+    }
+
+    /// Selects a photo again if it is in the present view.
+    private func goBack(to photo: Int64) async {
+        let (folium, view, mine) = (folium, view, generation)
+        let place = await Task.detached {
+            try? folium.libraryPlace(filter: view.filter, order: view.order, capture: photo)
+        }.value
+        if let place, place.shown, mine == generation { await goTo(Int(place.index)) }
+    }
+
+    /// Does something that can be taken back. Returns whether it was done.
+    @discardableResult
+    private func change(_ text: @autoclosure () -> String, _ command: (Folium) throws -> Change) async -> Bool {
+        do {
+            let change = try command(folium)
+            changes.add(change)
+            await reload()
+            notice = Notice(text(), change: change.id)
+            return true
+        } catch {
+            fail(error)
+            return false
+        }
+    }
+
+    private func fail(_ error: any Error) {
+        message = error.sentence
+        // Quick Look hides what stands above the photos.
+        notice = Notice(error.sentence, isTrouble: true)
     }
 
     private func attempt(_ command: () throws -> Void) {
@@ -939,7 +980,7 @@ public final class LibraryModel {
         attempt {
             try folium.answerPair(pairing: pair.pairing, together: together)
             // This has no way back, and an older change must not take its place.
-            undo = nil
+            changes.add(nil)
         }
         await reload()
     }
@@ -948,7 +989,7 @@ public final class LibraryModel {
     public func confirmPairs() async {
         do {
             try folium.confirmPairs(expected: UInt32(waitingPairs))
-            undo = nil
+            changes.add(nil)
             await reload()
         } catch {
             await reload()
