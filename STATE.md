@@ -107,13 +107,15 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   and pass in the window. One separate review found no fault that a user would meet.
 - **The archive drive is read by itself**, on `claude/scan-by-itself` (ADR 018, part 4). A challenge to the
   design found 10 weak points before any code, and all are settled. Each safeguard has a test that was seen
-  to fail without it. **UI NOT VERIFIED** until its window run is read.
+  to fail without it. Two separate reviews then found 10 faults with a consequence, and all are repaired:
+  *Scan* no longer reads on its own past a card or past the question about a damaged drive, and a copy that
+  disappears from inside another program's library is reported. **UI NOT VERIFIED** until its window run is read.
 - **Confirmed by Dave on 26 December, to be built after that**, on synthetic files, with the full review and
   a change to AGENTS.md and the guard for Dave to review: moving pictures with identical content on the
   archive drive into a Duplicates folder when Dave presses Move, and moving photos out of `Undated` once
   their date is known. Nothing is deleted or overwritten, and every move can be put back. Also: a photo
   that was deleted at its source stays if the archive has it, and otherwise leaves the grid, with its entry.
-- **Next.** Two separate reviews of the drive that is read by itself, and its window run. Then more types of files.
+- **Next.** The window run of the drive that is read by itself. Then more types of files.
   A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source

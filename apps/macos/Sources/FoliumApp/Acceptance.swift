@@ -108,8 +108,15 @@ struct Acceptance {
             case "picture": Snapshot.draw(window)
             case "wait": await settle()
             case "wait-for-drive":
-                await models.importer.settleDrive()
-                await models.library.refresh()
+                let (importer, library) = (models.importer, models.library)
+                repeat {
+                    await importer.settleDrive()
+                    try? await Task.sleep(for: .milliseconds(300))
+                } while library.isScanning || importer.isWorking || importer.isReadingDrive
+                // The window has to notice by itself what is new.
+                for _ in 0..<100 where library.revision != library.folium.libraryRevision() {
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
                 await settle()
             case "click": await click(words[0], words.dropFirst().first)
             case "double-click":

@@ -148,7 +148,7 @@ struct LastChangeTests {
         let next = try folium.libraryCaptures(
             filter: library.view.filter, order: library.view.order, skip: UInt32(edge + 1), limit: 1)
         folium.simulateSampleLibrary()
-        _ = try folium.scanArchive()
+        try folium.scanAndRead()
         await library.toggleFlag()
         #expect(library.selection == next.first)
         #expect(library.selectedIndex.map { $0 > edge + 1 } == true, "older photos came before it")

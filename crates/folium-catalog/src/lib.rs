@@ -56,6 +56,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/008_sorting.sql"),
     include_str!("../migrations/009_drive.sql"),
     include_str!("../migrations/010_ahead.sql"),
+    include_str!("../migrations/011_background.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.

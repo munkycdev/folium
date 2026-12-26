@@ -11,7 +11,7 @@ struct HasteTests {
         folium.simulateSampleLibrary()
         folium.simulateArchive(volume: "field")
         let library = LibraryModel(folium: folium, shrink: { $0 })
-        await library.scanArchive()
+        await library.scanAndRead()
         if withCard {
             let card = ImportModel(folium: folium)
             card.simulateCardInserted()
@@ -147,7 +147,7 @@ struct HasteTests {
         await albums.refresh()
         folium.simulateSampleLibrary()
         folium.simulateArchive(volume: "field")
-        await LibraryModel(folium: folium, shrink: { $0 }).scanArchive()
+        await LibraryModel(folium: folium, shrink: { $0 }).scanAndRead()
         await albums.refresh()
         #expect(!albums.choices.cameras.isEmpty)
     }

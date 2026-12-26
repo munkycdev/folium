@@ -25,7 +25,7 @@ struct TimelineStripTests {
         let folium = try Folium.synthetic(catalogPath: nil)
         folium.simulateSampleLibrary()
         folium.simulateArchive(volume: "field")
-        _ = try folium.scanArchive()
+        try folium.scanAndRead()
         let library = LibraryModel(folium: folium, shrink: { $0 })
         await library.reload()
         let mark = try #require(library.marks.first)

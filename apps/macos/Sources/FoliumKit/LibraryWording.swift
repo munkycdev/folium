@@ -166,17 +166,19 @@ extension ArchiveReport {
         let day = Date(timeIntervalSince1970: TimeInterval(ended))
             .formatted(.dateTime.month(.abbreviated).day().year().locale(locale))
         let files = "\(counted(Int(scan.unread), "file")) on it"
+        let known = scan.libraries.isEmpty ? "This includes files that are only on the drive."
+            : "This includes files that are only on the drive, but none in \(counted(scan.libraries.count, "library of another program", "libraries of other programs"))."
         return "Last look · \(day). " + (
-            scan.unread == 0 ? "This includes files that are only on the drive."
+            scan.unread == 0 ? known
                 : isReading ? "Folium is reading what is on it. \(counted(Int(scan.unread), "file")) to go."
                 : connected ? "\(files) \(scan.unread == 1 ? "has" : "have") not been read yet."
                 : "\(files) \(scan.unread == 1 ? "has" : "have") not been read yet. Folium goes on when the drive is back.")
     }
 
-    /// What "Verified" means for the files that were on the drive before Folium.
+    /// What "Verified" means for the files that Folium knows only from the drive.
     public static func verified(found: UInt64) -> String {
         found == 0 ? "Read back and matched"
-            : "Read back and matched. \(counted(Int(found), "file was", "files were")) there before, with nothing to match"
+            : "Read back and matched. \(counted(Int(found), "file is", "files are")) known only from the drive, with nothing to match"
     }
 
     /// Files that do not get to the archive by themselves.

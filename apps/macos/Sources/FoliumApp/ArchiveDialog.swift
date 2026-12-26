@@ -78,7 +78,8 @@ struct ArchiveDialog: View {
                 .accessibilityAddTraits(.isHeader)
                 .part("archive-known")
             if let ended = report?.scanned(isReading: models.importer.isReadingDrive) {
-                Text(ended).font(.ui(12)).foregroundStyle(Palette.quiet).frame(height: 16.8)
+                Text(ended).font(.ui(12)).foregroundStyle(Palette.quiet).frame(minHeight: 16.8)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             ForEach((report?.gaps ?? []) + [library.message].compactMap { $0 }, id: \.self) { gap in
                 Text(gap).font(.ui(12)).foregroundStyle(Palette.copper).frame(minHeight: 16.8)
@@ -242,7 +243,7 @@ struct ArchiveDialog: View {
             Button {
                 Task {
                     await library.scanArchive()
-                    // What the scan found can be missing in a source, or bring something back.
+                    // What the scan found is read, can be missing in a source, or bring something back.
                     models.importer.startWork()
                 }
             } label: {
@@ -250,7 +251,7 @@ struct ArchiveDialog: View {
             }
             .buttonStyle(.folium)
             .disabled(library.isScanning || report?.connected != true)
-            .help("Reads the drive. Nothing on it changes.")
+            .help("Looks for files that are new on the drive. Nothing on it changes.")
             .part("archive-scan")
             Button("Done", action: close).buttonStyle(.foliumPrimary).part("archive-done")
         }

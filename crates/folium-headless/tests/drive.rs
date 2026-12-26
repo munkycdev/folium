@@ -722,3 +722,32 @@ fn a_drive_that_may_be_damaged_is_not_read_for_hours() {
     rig.run();
     assert!(rig.read_rest(|_, _| ()));
 }
+
+#[test]
+fn photos_that_are_moved_one_after_the_other_meanwhile_are_not_copied_again() {
+    let mut rig = Rig::new(64);
+    rig.put_all(&numbered(5));
+    rig.run();
+    // All dates are new, so every copy is read again. By then the first one is somewhere else,
+    // and after the new look so are the others.
+    rig.drive.faults().later = 1;
+    rig.engine.archive_changed();
+    for moved in [1, 4] {
+        while rig.engine.look_to_read().is_none() {
+            rig.engine.step().unwrap();
+        }
+        let there = rig.drive.paths().into_iter().filter(|path| !path.starts_with("Sorted"));
+        for path in there.take(moved) {
+            let bytes = rig.drive.0.contents_of(ARCHIVE)[&path].clone();
+            rig.drive.0.hide_on_archive(ARCHIVE, &path);
+            rig.drive.0.place_on_archive(ARCHIVE, &format!("Sorted/{path}"), bytes);
+        }
+        rig.engine.step().unwrap();
+    }
+    assert_eq!(rig.run(), Waiting::Nothing);
+    let outlook = rig.engine.catalog().outlook(&volume()).unwrap();
+    assert_eq!((outlook.missing, rig.drive.paths().len()), (0, 5), "in doubt, and not lost");
+    assert_eq!(rig.verified(), 1, "nothing in doubt counts as a backup");
+    rig.reconnect();
+    assert_eq!((rig.verified(), rig.drive.paths().len()), (5, 5));
+}

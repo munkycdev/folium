@@ -257,10 +257,12 @@ impl FileRead {
     }
 }
 
-/// How a scan ended.
+/// How a look at a drive ended, or the reading that follows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ScanEnd {
-    /// Everything the drive showed was examined.
+    /// Everything on the drive was listed, in this look.
+    Listed(i64),
+    /// Everything the look has shown was read, or says why not.
     Complete,
     /// The drive showed nothing, although it should hold files. That is more
     /// likely an empty mount folder than an empty drive, so nothing is concluded.
@@ -271,9 +273,9 @@ pub enum ScanEnd {
     Drive(ArchiveError),
 }
 
-/// Looks at a drive, and then reads every media file that is not known. `stop` has
-/// to say yes when the drive was unplugged in between, because a look is good for
-/// one connection.
+/// Lists a drive to its end, and concludes what is known, new or gone. It reads no file. `stop`
+/// has to say yes when the drive was unplugged in between, because a look is good for one
+/// connection.
 pub fn scan(
     drive: &mut impl DriveReader,
     store: &mut impl DriveStore,
@@ -302,7 +304,7 @@ pub fn scan(
     if !store.complete_look(look)? {
         return Ok(ScanEnd::LooksEmpty);
     }
-    read_rest(drive, store, volume, look, stop)
+    Ok(ScanEnd::Listed(look))
 }
 
 /// Reads every media file that a look has shown and that is not known. `stop` is asked before

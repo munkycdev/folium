@@ -774,7 +774,7 @@ mod scanning {
     use super::browse::names;
     use super::*;
     use crate::ScanReport;
-    use folium_engine::inventory::{DriveEntry, DriveReader, ScanEnd, scan};
+    use folium_engine::inventory::{DriveEntry, DriveReader, ScanEnd, read_rest, scan};
     use folium_engine::ports::ArchiveError;
     use std::collections::BTreeMap;
 
@@ -876,7 +876,10 @@ mod scanning {
     }
 
     fn run(drive: &mut Drive, catalog: &mut SqliteCatalog) -> ScanEnd {
-        scan(drive, catalog, &volume(), || false).unwrap()
+        match scan(drive, catalog, &volume(), || false).unwrap() {
+            ScanEnd::Listed(look) => read_rest(drive, catalog, &volume(), look, || false).unwrap(),
+            end => end,
+        }
     }
 
     fn state(catalog: &SqliteCatalog) -> Vec<(String, String, String)> {
@@ -949,6 +952,7 @@ mod scanning {
             files: [
                 ("Mac/Old.photoslibrary/originals/1.HEIC", ("an original", 1)),
                 ("Mac/Old.photoslibrary/resources/derivatives/1.jpeg", ("a small one", 1)),
+                // Small pictures of photos that are somewhere else. Nobody misses them.
                 ("Mac/Previews.LRDATA/1.jpg", ("a preview", 1)),
                 ("Mac/seen.JPG", ("a photo", 1)),
                 ("Mac/single.photoslibrary.jpg", ("another photo", 1)),
@@ -959,12 +963,49 @@ mod scanning {
         let mut catalog = SqliteCatalog::in_memory().unwrap();
         assert_eq!(run(&mut drive, &mut catalog), ScanEnd::Complete);
         let found = report(&catalog);
-        assert_eq!(found.libraries, ["Mac/Old.photoslibrary", "Mac/Previews.LRDATA"]);
-        assert_eq!((found.media, found.other, found.unreadable.len()), (2, 0, 0));
+        assert_eq!(found.libraries, ["Mac/Old.photoslibrary"]);
+        assert_eq!((found.media, found.other, found.unreadable.len()), (2, 1, 0));
         assert_eq!(catalog.coverage(&volume()).unwrap().files, 2, "nothing in them has entered");
         assert_eq!(catalog.files_found_on(&volume()).unwrap(), 2, "read, and never compared");
         let look: i64 = catalog.all("SELECT max(id) FROM scans", [], |r| r.get(0)).unwrap()[0];
         assert_eq!(catalog.closed_places(look).unwrap(), 0, "nobody is asked about them");
+    }
+
+    #[test]
+    fn a_known_copy_in_a_library_is_followed() {
+        let inside = "Mac/Old.photoslibrary/originals/1.HEIC";
+        for closed in [false, true] {
+            let mut catalog = SqliteCatalog::in_memory().unwrap();
+            let path = ArchivePath::new(inside).unwrap();
+            let known = KnownCopy { path, digest: ContentDigest::of(b"an original"), size: 11 };
+            catalog.record_verified(&volume(), &[known]).unwrap();
+            let files = [(inside, ("an original", 1)), ("Mac/seen.JPG", ("a photo", 1))];
+            let mut drive = Drive { files: files.into(), ..Drive::default() };
+            run(&mut drive, &mut catalog);
+            assert_eq!(catalog.coverage(&volume()).unwrap().verified, 2);
+            drive.files.remove(inside);
+            drive.files.insert("Mac/Old.photoslibrary/originals/2.HEIC", ("another", 1));
+            drive.blocked = closed.then_some("Mac/Old.photoslibrary");
+            run(&mut drive, &mut catalog);
+            // In a folder that did not open nothing is lost. In one that was left out it is.
+            assert_eq!(report(&catalog).missing, u64::from(!closed));
+            assert_eq!(catalog.coverage(&volume()).unwrap().verified, 1);
+            let look: i64 = catalog.all("SELECT max(id) FROM scans", [], |r| r.get(0)).unwrap()[0];
+            assert_eq!(catalog.closed_places(look).unwrap(), 0, "nobody is asked about it");
+        }
+    }
+
+    #[test]
+    fn the_next_file_comes_from_the_index_alone() {
+        let catalog = SqliteCatalog::in_memory().unwrap();
+        let steps = catalog
+            .all(
+                &format!("EXPLAIN QUERY PLAN {}", crate::scans::NEXT_UNKNOWN),
+                rusqlite::params![1, 5, "a.JPG"],
+                |r| r.get::<_, String>(3),
+            )
+            .unwrap();
+        assert!(!steps.iter().any(|step| step.contains("TEMP B-TREE")), "{steps:?}");
     }
 
     #[test]
@@ -994,7 +1035,7 @@ mod scanning {
     }
 
     #[test]
-    fn what_is_read_for_hours_is_told_at_intervals() {
+    fn what_is_held_is_told_in_the_end() {
         let mut catalog = SqliteCatalog::in_memory().unwrap();
         let before = catalog.revision();
         let end = catalog.hold(|catalog| run(&mut drive(), catalog));

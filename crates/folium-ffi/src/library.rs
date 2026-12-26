@@ -512,8 +512,8 @@ fn period(bucket: Bucket) -> LibraryDay {
     }
 }
 
-/// Lets a scan share the catalog. Each call holds it briefly, so browsing goes
-/// on while a large drive is read.
+/// Lets a look at the drive, and the reading after it, share the catalog. Each call holds it
+/// briefly, so browsing goes on while a large drive is read.
 struct SharedCatalog<'a> {
     folium: &'a Folium,
     /// Whether anything was read.
@@ -799,14 +799,14 @@ impl Folium {
         })
     }
 
-    /// How many verified files Folium did not write to the archive itself. They were read in
-    /// full, and there was nothing to compare them with.
+    /// How many verified files are known only from the archive. They were read in full, and
+    /// there was nothing to compare them with.
     pub fn files_found_on_archive(&self) -> Result<u64, FoliumError> {
         self.engine().catalog().files_found_on(&VolumeId::new(ARCHIVE)).map_err(refused)
     }
 
-    /// Reads what the archive drive holds, without changing it. Call it away
-    /// from the main thread. What an interrupted scan has read stays known.
+    /// Looks at the archive drive again. It lists the files and reads none of them: that is for
+    /// `read_drive`, which waits for everything else. Call it away from the main thread.
     pub fn scan_archive(&self) -> Result<ScanOutcome, FoliumError> {
         let volume = VolumeId::new(ARCHIVE);
         let connections = || self.connections.load(Ordering::SeqCst);
@@ -815,10 +815,9 @@ impl Folium {
         let end = scan(&mut self.mac.clone(), &mut SharedCatalog::new(self), &volume, || {
             connections() != before
         });
-        self.engine().catalog_mut().release();
         self.scanning.store(false, Ordering::SeqCst);
         Ok(match end.map_err(refused)? {
-            ScanEnd::Complete => ScanOutcome::Finished,
+            ScanEnd::Listed(_) | ScanEnd::Complete => ScanOutcome::Finished,
             ScanEnd::Stopped => ScanOutcome::NoArchive,
             ScanEnd::LooksEmpty => ScanOutcome::LooksEmpty,
             ScanEnd::Drive(ArchiveError::Unavailable) => ScanOutcome::NoArchive,

@@ -4,7 +4,7 @@
 use folium_catalog::{FeedReport, FileEvidence, Filter, MissingParts, Provider, SqliteCatalog};
 use folium_domain::{CardId, MountId, VolumeId};
 use folium_engine::feeds::{FeedId, FeedScope, FeedStore};
-use folium_engine::inventory::{ScanEnd, scan};
+use folium_engine::inventory::{ScanEnd, read_rest, scan};
 use folium_engine::ports::{Attention, BatchScope, Catalog};
 use folium_engine::{Decision, Engine, Step, Waiting};
 use folium_testkit::providers::{RemoteFile, SyntheticServices};
@@ -251,7 +251,10 @@ fn the_archive_becomes_the_union_of_all_sources() {
     let volume = VolumeId::new(ARCHIVE);
     rig.mac.place_on_archive(ARCHIVE, "Old/DSCF9.RAF", b"only on the drive".to_vec());
     let mut mac = rig.mac.clone();
-    assert_eq!(scan(&mut mac, rig.catalog_mut(), &volume, || false).unwrap(), ScanEnd::Complete);
+    let end = scan(&mut mac, rig.catalog_mut(), &volume, || false).unwrap();
+    let ScanEnd::Listed(look) = end else { panic!("{end:?}") };
+    let end = read_rest(&mut mac, rig.catalog_mut(), &volume, look, || false).unwrap();
+    assert_eq!(end, ScanEnd::Complete);
     let live = vec![
         RemoteFile::new("IMG_1.HEIC", b"still").with_motion("IMG_1.MOV"),
         RemoteFile::new("IMG_1.MOV", b"motion"),

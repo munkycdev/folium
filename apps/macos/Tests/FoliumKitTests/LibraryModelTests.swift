@@ -13,7 +13,7 @@ struct LibraryModelTests {
         folium.simulateSampleLibrary()
         folium.simulateArchive(volume: "field")
         let model = LibraryModel(folium: folium, shrink: shrink, poster: poster)
-        await model.scanArchive()
+        await model.scanAndRead()
         if !connected { folium.simulateArchive(volume: nil) }
         await model.reload()
         return model
@@ -45,7 +45,7 @@ struct LibraryModelTests {
         folium.simulateSampleLibrary()
         folium.simulateArchive(volume: "field")
         let model = LibraryModel(folium: folium, shrink: { _ in Data("small".utf8) }, enlarge: sharp)
-        await model.scanArchive()
+        await model.scanAndRead()
         await model.look(at: 0..<model.total)
         let photos = (0..<model.total).compactMap { model.item(at: $0) }.filter { !$0.hasVideo }.map(\.capture)
 
@@ -154,7 +154,7 @@ struct LibraryModelTests {
         let file = try #require(model.details?.files.first)
         #expect(file.archived)
         model.folium.simulateFileVanished(path: try #require(file.places.first).path)
-        await model.scanArchive()
+        await model.scanAndRead()
         #expect(model.archive?.gaps == ["1 known copy not found."])
         #expect(model.details?.files.first?.archiveStatus == "Not on the archive")
         await model.show(.notArchived)
@@ -249,7 +249,7 @@ struct LibraryModelTests {
         let folium = try Folium.synthetic(catalogPath: nil)
         folium.simulateSampleLibrary()
         folium.simulateArchive(volume: "field")
-        _ = try folium.scanArchive()
+        try folium.scanAndRead()
         let model = LibraryModel(folium: folium, shrink: { _ in
             Thread.sleep(forTimeInterval: 0.05)
             return nil
@@ -278,7 +278,7 @@ struct LibraryModelTests {
             let folium = try Folium.synthetic(catalogPath: place)
             folium.simulateSampleLibrary()
             folium.simulateArchive(volume: "field")
-            _ = try folium.scanArchive()
+            try folium.scanAndRead()
             let model = LibraryModel(folium: folium, shrink: { $0 })
             await model.reload()
             model.select((0..<model.total).first { model.item(at: $0)?.hasVideo == false })
@@ -365,7 +365,7 @@ struct LibraryModelTests {
             .hasSuffix("Folium is reading what is on it. 1 file to go.") == true)
         #expect(ArchiveReport.verified(found: 0) == "Read back and matched")
         #expect(ArchiveReport.verified(found: 1)
-            == "Read back and matched. 1 file was there before, with nothing to match")
+            == "Read back and matched. 1 file is known only from the drive, with nothing to match")
         #expect(report.gaps == ["Could not be read: locked (no permission)."])
         #expect(report.remarks == [
             "1 file that had gone from the drive was copied to it again within the last 30 days.",
@@ -374,6 +374,9 @@ struct LibraryModelTests {
         ])
         report.scan?.unreadable = ["a (x)", "b (x)", "c (x)", "d (x)", "e (x)"]
         report.scan?.interrupted = true
+        report.scan?.unread = 0
+        #expect(report.scanned(locale: english)?.hasSuffix(
+            "only on the drive, but none in 1 library of another program.") == true)
         #expect(report.gaps == ["The latest look at the drive did not finish.",
                                 "Could not be read: a (x), b (x), c (x), and 2 more."])
         #expect(Waiting.looksEmpty.answer == "Look again" && Waiting.closed(places: 1).answer == "Go on")
@@ -386,7 +389,7 @@ struct LibraryModelTests {
         model.select(0)
         let path = try #require(model.details?.files.first?.places.first { $0.onArchive }?.path)
         folium.simulateFileVanished(path: path)
-        await model.scanArchive()
+        await model.scanAndRead()
         let report = try #require(model.archive)
         #expect(report.missing == 1 && report.queued == 0 && report.trouble == 1)
         #expect(report.queue == "\(report.verified) verified · 1 needs attention" && report.share < 1)

@@ -246,7 +246,10 @@ public final class ImportModel {
             // What it has found can raise a question, or need a new look at the drive.
             case .success(true): startWork()
             case .success(false): if again { readDrive() }
-            case .failure(let error): message = error.sentence
+            case .failure(let error):
+                message = error.sentence
+                // What happened meanwhile may have put it right.
+                if again { readDrive() }
             }
         }
     }

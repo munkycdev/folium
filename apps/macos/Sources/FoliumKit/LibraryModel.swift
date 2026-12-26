@@ -1085,7 +1085,8 @@ public final class LibraryModel {
 
     // MARK: Archive
 
-    /// Reads what the archive drive holds. Nothing on it changes.
+    /// Looks at the archive drive again. What is new on it is read once `ImportModel.startWork`
+    /// has nothing else to do.
     public func scanArchive() async {
         guard !isScanning else { return }
         isScanning = true
@@ -1097,10 +1098,9 @@ public final class LibraryModel {
         case .success(let outcome): message = outcome.explanation
         case .failure(let error): message = error.sentence
         }
-        await makeThumbnails()
     }
 
-    /// How many verified files were on the drive before Folium, and nothing else has them.
+    /// How many verified files are known only from the drive.
     public func filesFoundOnArchive() async -> UInt64 {
         let folium = folium
         return await Task.detached { (try? folium.filesFoundOnArchive()) ?? 0 }.value

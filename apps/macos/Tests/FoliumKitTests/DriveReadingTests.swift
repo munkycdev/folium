@@ -29,12 +29,19 @@ struct DriveReadingTests {
         #expect(library.total > 20)
         #expect(library.archive?.verified == library.archive?.files)
         #expect(await library.filesFoundOnArchive() == library.archive?.files)
+        importer.simulateCardInserted()
+        await importer.settle()
+        let before = await library.filesFoundOnArchive()
+        importer.importNew()
+        await importer.settleDrive()
+        #expect(await library.filesFoundOnArchive() <= before, "what a card has too was compared")
         // With nothing left it comes to rest.
         importer.startWork()
         await importer.settleDrive()
         #expect(!importer.isWorking && !importer.isReadingDrive)
     }
 
+    /// That it really waits is shown in `crates/folium-ffi/src/background_tests.rs`.
     @Test func aCardDoesNotWaitForIt() async throws {
         let (importer, library) = try newDrive(slow: 15)
         importer.startWork()
@@ -43,15 +50,11 @@ struct DriveReadingTests {
         #expect(importer.isReadingDrive)
         importer.simulateCardInserted()
         await importer.settle()
-        // So slow that a file is hardly read between two looks, however busy this computer is.
+        // So slow that the drive is still read afterwards, however busy this computer is.
         importer.folium.simulateSlowDriveReads(milliseconds: 150)
         importer.importNew()
-        let left = await unread(library)
         await importer.settle()
         #expect(importer.phase == .finished)
-        // The file that was being read may have ended just before.
-        let after = await unread(library)
-        #expect(after + 1 >= left && left > 0, "\(left) before, \(after) after")
         #expect(importer.isReadingDrive)
         importer.folium.simulateSlowDriveReads(milliseconds: 0)
         await importer.settleDrive()
@@ -92,6 +95,24 @@ struct DriveReadingTests {
         await importer.settleDrive()
         #expect(await unread(library) == 0)
         #expect(library.archive?.scan?.interrupted == false)
+    }
+
+    @Test func whatAnotherProgramBringsIsFoundByAScan() async throws {
+        let (importer, library) = try newDrive()
+        importer.startWork()
+        await importer.settleDrive()
+        await library.reload()
+        let before = library.total
+        library.folium.simulateFileOnArchive(path: "Elsewhere/new.JPG", bytes: Data("a photo".utf8))
+        importer.startWork()
+        await importer.settleDrive()
+        await library.reload()
+        #expect(library.total == before, "nobody has looked")
+        await library.scanArchive()
+        importer.startWork()
+        await importer.settleDrive()
+        await library.reload()
+        #expect(library.total == before + 1)
     }
 
     /// Photos that come in above must not push away what somebody looks at.

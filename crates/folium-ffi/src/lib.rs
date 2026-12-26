@@ -3,6 +3,8 @@
 //! The app sends commands and reads state. It never sees the catalog, a file
 //! handle or a pass. The only constructor builds a synthetic Mac.
 
+#[cfg(test)]
+mod background_tests;
 mod collections;
 mod library;
 mod marks;
@@ -440,6 +442,7 @@ impl Folium {
     /// When something that the open picker shows was taken, by its own account. An error means
     /// that the card is gone or the picker closed.
     pub fn picker_date(&self, mount: String, name: String) -> Result<Option<String>, FoliumError> {
+        let _busy = self.busy();
         match self.engine().facts_for_picker(&MountId::new(mount), &ItemId::new(name)) {
             Ok(facts) => Ok(facts.captured.map(|time| time.to_string())),
             Err(SourceError::Gone) => Err(refused(NO_CARD)),
@@ -454,6 +457,7 @@ impl Folium {
         mount: String,
         item: PickerItem,
     ) -> Result<PickerImage, FoliumError> {
+        let _busy = self.busy();
         let (mount_id, name) = (MountId::new(&*mount), ItemId::new(&*item.name));
         let whole = 0..item.size;
         let found = match item.kind {
@@ -633,10 +637,9 @@ impl Folium {
         self.mac.slow_drive_reads(Duration::from_millis(milliseconds.into()));
     }
 
-    /// Synthetic: puts a file on the archive that Folium did not write.
+    /// Synthetic: another program puts a file on the archive, and nobody tells Folium.
     pub fn simulate_file_on_archive(&self, path: String, bytes: Vec<u8>) {
         self.mac.place_on_archive(ARCHIVE, &path, bytes);
-        self.drive_replaced();
     }
 
     /// Synthetic: pulls the archive when the next finished copy is checked.
