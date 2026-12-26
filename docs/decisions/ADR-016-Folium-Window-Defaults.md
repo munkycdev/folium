@@ -11,7 +11,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 - **A mark belongs to the photo, not to one of its files.** When a RAW and a JPEG are joined, the photo shows the highest rating and any flag that either had. Separating them gives each its own marks back.
 - **Unrated means zero stars.** A rejection is a mark of its own (ADR 017).
 - **Pressing the same star again takes the rating off** when one photo is selected. With several selected, every photo gets that rating.
-- **Every mark can be undone once.** Command-Z takes back the last change only, to photos or to an album. If that one has no way back, Folium says so and does not reach for an older one.
+- **Every mark can be taken back.** Command-Z goes back step by step through changes to photos and albums (ADR 017). If the last change has no way back, Folium says so and does not reach for an older one.
 - **A photo that leaves the view gives its place to the next one.** Rating in Unrated and taking photos out of an album can go on with the arrow keys. A mark never reaches a photo that is no longer shown.
 - **A key that comes before the last one is done waits for it.** Two quick ratings in Unrated go to two photos. A click on a row that is about to go selects nothing.
 - **Stars on a tile are for that photo.** Other selected photos stay selected and get none.

@@ -32,25 +32,38 @@ They are built in this order, one at a time, each with its checks first.
 
 ### 2. A step to the next photo after a rating
 
-An option, off at first. Stars, a flag and a rejection by key or in Quick Look then move on to the
-next photo if one photo is selected. If the photo leaves the view because of the mark, the photo that
-takes its place is the next one.
+- "Next photo after a rating" in the More menu, off at first. Stars, a flag or a rejection on the one
+  selected photo then go on to the next one. The message names the photo that got the mark.
+- Taking a mark off is a correction and stays. Several selected photos, stars on a tile and Compare
+  stay too.
+- If the photo leaves the view because of the mark, the photo that takes its place is the next one, so
+  none is skipped. In the order by rating, the next one is the photo that followed before.
 
 ### 3. Several steps back
 
-Photos and albums share one list of the last 100 changes. Command-Z goes through it, and the message
-after a change has a button Undo. A change that cannot be taken back ends the list, so that an older
-one is never taken back past it.
+- Photos and albums share one list of the last 100 changes. Command-Z goes through it, and the
+  message after a change has a button Undo. The list lasts until Folium quits.
+- Taking a mark back returns to its photo if that is in the view.
+- A new album can be taken back. It is put away, and can still be brought back.
+- A change that cannot be taken back, such as an answer about a pair, ends the list, so that an older
+  one is never taken back in its place.
 
 ### 4. Compare that picks winners
 
-The photo on the left is kept, the one on the right challenges it. The arrow keys bring in the next
-or the previous challenger among the photos compared, or around the photo if only one was selected.
-Return makes the challenger the kept one. Stars, flag and rejection work for either side.
+- The photo on the left is kept, and the one on the right challenges it. The arrow keys bring in the
+  next or the previous challenger. Return keeps the challenger, and the next photo comes.
+- With several photos selected, only these take part. With one, all photos around it do, at most 500
+  in each direction.
+- Keys mark the side with the copper frame, at first the right one. Tab changes it, and each side has
+  buttons of its own. After the last photo the frame is on the winner.
+- **Nothing is marked by itself.** Losing a comparison is no rejection.
 
 ### 5. Zoom
 
-Z changes between the whole picture and its actual size, in Quick Look and in Compare, where both
-sides move together. Actual size needs the original. It is opened for reading only, while the drive is
-connected. Otherwise the window says that only a preview can be shown, and never passes one off as
-the original (ADR 007).
+- Z changes between the whole photo and its actual size, one pixel of the photo for one pixel of the
+  screen. A drag moves it. The place stays for the next photo, and both sides of Compare share it.
+- Actual size needs the original. The verified copy on the archive is read while the drive is
+  connected, and nothing of it is written or kept. Of a RAW file without a JPEG beside it, the JPEG that
+  the camera has put inside is shown, and the window says so.
+- Without the drive the window says that this is a preview, and what to connect. A preview never
+  passes for the original (ADR 007).

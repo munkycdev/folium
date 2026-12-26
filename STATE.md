@@ -36,6 +36,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   place. They are repaired, and 112 Swift tests pass. **UI NOT VERIFIED** for these ten until
   GitHub's Mac has run them. Before them, 211 of 221 checks passed on Dave's Mac, none
   failed, and 10 needed an unlocked screen.
+- **Tools for sorting**, on `claude/sorting-tools`, stacked on `claude/review-fixes`. Dave put
+  them before new screens. A reject mark that hides nothing and touches no file, going on after
+  a rating, a hundred steps back with an Undo button, Compare that picks winners, and zoom to
+  the pixels of the original (ADR 017). 122 Swift tests pass on Linux. **UI NOT VERIFIED**: 17 new
+  window checks are written, and GitHub's Mac has not passed them yet.
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
   with a regression test except the scroll position. None could remove a file. M0's
   guard became stricter: `guard/trusted.py`, `guard/isolation.py`, `guard/verify.py`.
@@ -59,9 +64,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   Large previews stop at 20 GB, about 25,000 photos. Photos beyond that show the small
   picture and say so. In the rule editor a time of year inside five groups is
   about 18 points too wide.
-- **Next.** Dave decided on 25 December 2026: tools for sorting a shoot come first, then the
-  other refinements, before new screens. In this order: Compare that picks winners, zoom, a
-  reject mark, going on after a rating, several undo steps. A first real source for M3 still needs Dave's choice.
+- **Next.** Run the sorting tools in the window, and let a separate Claude try them. Then the
+  other refinements that Dave chose: card items as pictures by day, and quieter Share and Edit
+  buttons. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

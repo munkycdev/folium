@@ -1,4 +1,5 @@
 import FoliumKit
+import ImageIO
 import SwiftUI
 
 /// Something over the whole window. The window behind it is dim and blurred, and takes
@@ -48,8 +49,10 @@ struct Viewer: View {
                     QuickLook(models: models, height: space.size.height * 0.65).frame(width: width)
                 }
             case .compare:
-                Layer(beside: navigator.close) {
-                    CompareView(models: models, height: space.size.height * 0.51).frame(width: width)
+                if let pair = navigator.comparison {
+                    Layer(beside: navigator.close) {
+                        CompareView(models: models, pair: pair, height: space.size.height * 0.51).frame(width: width)
+                    }
                 }
             case nil: EmptyView()
             }
@@ -74,6 +77,7 @@ struct QuickLook: View {
                     .accessibilityAddTraits(.isHeader)
                 Text(place(item)).font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit()
                 Spacer()
+                ZoomButton(zoom: navigator.zoom)
                 IconButton(name: "Lights out · L", sign: .moon, size: 17, action: navigator.toggleDark)
                     .part("quick-look-dark")
                 IconButton(name: "Close", sign: .close, size: 17, action: navigator.close).part("quick-look-close")
@@ -81,7 +85,7 @@ struct QuickLook: View {
             .padding(.leading, 19)
             .padding(.trailing, 20)
             .frame(height: 56)
-            LargePicture(library: library, capture: library.selection, isVideo: item?.hasVideo == true)
+            LargePicture(library: library, capture: library.selection, isVideo: item?.isVideo == true, zoom: navigator.zoom)
                 .frame(height: height)
                 .background(Palette.behind)
                 .overlay(alignment: .leading) { step(-1, "Previous photo", .back).padding(.leading, 12) }
@@ -136,16 +140,7 @@ struct QuickLook: View {
     }
 
     private func step(_ offset: Int, _ name: String, _ sign: Glyph) -> some View {
-        Button { models.step(offset) } label: {
-            Icon(sign, 17)
-                .foregroundStyle(.white)
-                .frame(width: 38, height: 38)
-                .background(Color(0x111111).opacity(0.6), in: .circle)
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .help(name)
-        .accessibilityLabel(name)
+        RoundButton(name: name, sign: sign) { models.step(offset) }
         .part(offset < 0 ? "quick-look-previous" : "quick-look-next")
         .offset(y: 2.2)
     }
@@ -156,7 +151,7 @@ struct DarkPicture: View {
     let models: Models
 
     var body: some View {
-        LargePicture(library: models.library, capture: models.library.selection)
+        LargePicture(library: models.library, capture: models.library.selection, zoom: models.navigator.zoom)
             .background(Color(0x080808))
             .overlay(alignment: .topTrailing) {
                 IconButton(name: "Lights on · L", sign: .close, size: 17, action: models.navigator.close).padding(14)
@@ -168,9 +163,10 @@ struct DarkPicture: View {
     }
 }
 
-/// Two photos beside each other.
+/// Two photos beside each other. The left one is kept, the right one challenges it.
 struct CompareView: View {
     let models: Models
+    let pair: Comparison
     /// The height of the pictures.
     let height: CGFloat
 
@@ -179,9 +175,18 @@ struct CompareView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             DialogHead(eyebrow: "Side by side · Previews", title: "Compare frames", close: models.navigator.close)
+                .overlay(alignment: .trailing) {
+                    HStack(spacing: 10) {
+                        Text("← → next frame   /   Return keeps the right one   /   Tab changes sides")
+                            .font(.ui(12)).foregroundStyle(Palette.quiet).lineLimit(1)
+                            .part("compare-keys")
+                        ZoomButton(zoom: models.navigator.zoom)
+                    }
+                    .padding(.trailing, 42)
+                }
             HStack(alignment: .top, spacing: 6) {
-                ForEach(Array(models.navigator.compared.enumerated()), id: \.element) { index, capture in
-                    photo(capture).part("compare-\(index)")
+                ForEach(Comparison.Side.allCases, id: \.self) { side in
+                    photo(side).part("compare-\(side.rawValue)")
                 }
             }
         }
@@ -192,33 +197,99 @@ struct CompareView: View {
         .accessibilityLabel("Compare")
     }
 
-    private func photo(_ capture: Int64) -> some View {
-        let details = try? library.folium.libraryDetails(capture: capture)
+    private func photo(_ side: Comparison.Side) -> some View {
+        let capture = pair[side]
+        // Read again after every mark.
+        let details = library.revision.flatMap { _ in try? library.folium.libraryDetails(capture: capture) }
         let name = details?.files.first?.name ?? ""
+        let isMarked = pair.side == side
         return VStack(spacing: 4.6) {
-            LargePicture(library: library, capture: capture)
+            LargePicture(library: library, capture: capture, zoom: models.navigator.zoom, part: "actual-\(side.rawValue)")
+                .opacity(details?.rejected == true ? 0.35 : 1)
                 .frame(height: height)
                 .background(Palette.behind)
+                .overlay { if isMarked { Rectangle().strokeBorder(Palette.copper, lineWidth: 2).part("compare-side-\(side.rawValue)") } }
+                .overlay(alignment: .leading) { if side == .challenger { step(-1, "Previous frame", .back).padding(.leading, 12) } }
+                .overlay(alignment: .trailing) { if side == .challenger { step(1, "Next frame", .forward).padding(.trailing, 12) } }
+                .contentShape(.rect)
+                .onTapGesture { pair.side = side }
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(name).font(.ui(14)).lineLimit(1).truncationMode(.middle)
-                    Text(details?.captured.map(PhotoTime.text) ?? "No date")
-                        .font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit()
+                    Text([details?.captured.map(PhotoTime.text) ?? "No date", pair.place(side)]
+                        .compactMap { $0 }.joined(separator: " · "))
+                        .font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit().lineLimit(1)
                 }
                 Spacer()
-                Button {
-                    models.navigator.close()
-                    library.select(capture: capture)
-                    if let index = library.selectedIndex { library.reveal(index) }
-                } label: { Signed("Select", .check) }
-                    .buttonStyle(.folium)
-                    .accessibilityLabel("Select \(name)")
+                Stars(rating: Int(details?.rating ?? 0), size: 16, width: 19, height: 26, part: "compare-\(side.rawValue)-star") { stars in
+                    Task { await pair.rate(stars, side) }
+                }
+                IconButton(name: "Flag · P", sign: .flag, isOn: details?.flagged == true, width: 26, height: 26, size: 15) {
+                    Task { await pair.toggleFlag(side) }
+                }
+                .part("compare-\(side.rawValue)-flag")
+                IconButton(name: "Reject · X", sign: .close, isOn: details?.rejected == true, width: 26, height: 26, size: 14) {
+                    Task { await pair.toggleRejection(side) }
+                }
+                .part("compare-\(side.rawValue)-reject")
+                if side == .challenger {
+                    Button { pair.keepChallenger() } label: { Signed("Keep this one", .check) }
+                        .buttonStyle(.folium)
+                        .part("compare-keep")
+                } else {
+                    Button {
+                        models.navigator.close()
+                        library.select(capture: capture)
+                        if let index = library.selectedIndex { library.reveal(index) }
+                    } label: { Signed("Select", .check) }
+                        .buttonStyle(.folium)
+                        .accessibilityLabel("Select \(name)")
+                        .part("compare-select")
+                }
             }
             .frame(height: 39.4)
             .padding(12)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(name)
+    }
+
+    private func step(_ offset: Int, _ name: String, _ sign: Glyph) -> some View {
+        RoundButton(name: name, sign: sign) { pair.step(offset) }
+            .part(offset < 0 ? "compare-previous" : "compare-next")
+            .opacity(pair.canStep(offset) ? 1 : 0.35)
+    }
+}
+
+/// Shows the actual size, or the whole photo again.
+private struct ZoomButton: View {
+    let zoom: Zoom
+
+    var body: some View {
+        IconButton(name: zoom.isOn ? "Whole photo · Z" : "Actual size · Z", sign: .search, isOn: zoom.isOn, size: 17) {
+            zoom.toggle()
+        }
+        .part("zoom")
+    }
+}
+
+/// A round button on a picture.
+struct RoundButton: View {
+    let name: String
+    let sign: Glyph
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Icon(sign, 17)
+                .foregroundStyle(.white)
+                .frame(width: 38, height: 38)
+                .background(Color(0x111111).opacity(0.6), in: .circle)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .help(name)
         .accessibilityLabel(name)
     }
 }
@@ -229,8 +300,13 @@ struct LargePicture: View {
     let library: LibraryModel
     let capture: Int64?
     var isVideo = false
+    /// Nil where there is no way to ask for the actual size.
+    var zoom: Zoom?
+    /// The name of the picture in its actual size, for the acceptance checks.
+    var part = "actual"
 
     @State private var large: (capture: Int64, picture: LibraryModel.LargePicture)?
+    @State private var actual: (capture: Int64, answer: ActualPicture.Answer)?
 
     /// The picture of the grid stands in while the large one is read.
     private var data: Data? {
@@ -251,20 +327,121 @@ struct LargePicture: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay {
+            if let zoom, zoom.isOn, let actual, actual.capture == capture, let picture = actual.answer.picture {
+                ActualPicture(picture: picture, zoom: zoom, part: part)
+            }
+        }
         .overlay(alignment: .bottom) {
-            if let large, large.capture == capture, large.picture.isSmall, !isVideo {
-                Text("Small preview. A sharp one is made when the archive is connected.")
+            if let remark {
+                Text(remark.text)
                     .font(.ui(12)).foregroundStyle(.white)
                     .padding(.horizontal, 10)
                     .frame(height: 26)
                     .background(Color(0x111111).opacity(0.6), in: .capsule)
                     .padding(.bottom, 12)
-                    .part("small-preview")
+                    .allowsHitTesting(false)
+                    .part(remark.part)
             }
         }
         .task(id: capture) {
             guard let capture, let picture = await library.largePicture(capture), !Task.isCancelled else { return }
             large = (capture, picture)
         }
+        .task(id: isZoomed ? capture : nil) {
+            guard isZoomed, let capture else { return actual = nil }
+            // Of a video there is only a still.
+            guard !isVideo else { return actual = (capture, .init(remark: "This is a still. A video has no actual size here.")) }
+            let answer = await ActualPicture.read(capture, library)
+            if !Task.isCancelled { actual = (capture, answer) }
+        }
+    }
+
+    private var isZoomed: Bool { zoom?.isOn == true }
+
+    /// What this picture is, where that is not plain. It never passes for more than it is.
+    private var remark: (text: String, part: String)? {
+        if isZoomed {
+            guard let actual, actual.capture == capture else { return ("Reading the original…", "actual-reading") }
+            return (actual.answer.remark, actual.answer.picture == nil ? "actual-missing" : "actual-remark")
+        }
+        guard let large, large.capture == capture, large.picture.isSmall, !isVideo else { return nil }
+        return ("Small preview. A sharp one is made when the archive is connected.", "small-preview")
+    }
+}
+
+/// A photo with one of its pixels on each pixel of the screen. A drag moves it.
+struct ActualPicture: View {
+    /// What was read for a photo.
+    struct Answer: @unchecked Sendable {
+        // An image never changes once it is made.
+        var picture: CGImage?
+        let remark: String
+    }
+
+    let picture: CGImage
+    let zoom: Zoom
+    let part: String
+    @State private var start: CGPoint?
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        let size = CGSize(width: CGFloat(picture.width) / scale, height: CGFloat(picture.height) / scale)
+        GeometryReader { frame in
+            let offset = zoom.offset(size: size, in: frame.size)
+            Image(decorative: picture, scale: scale)
+                .interpolation(.none)
+                .fixedSize()
+                .part(part)
+                // Between two pixels everything would look soft.
+                .position(x: whole(frame.size.width / 2 + offset.width - size.width / 2) + size.width / 2,
+                          y: whole(frame.size.height / 2 + offset.height - size.height / 2) + size.height / 2)
+        }
+        .background(Palette.behind)
+        .clipped()
+        .contentShape(.rect)
+        .overlay {
+            GeometryReader { frame in
+                Color.clear.contentShape(.rect).gesture(DragGesture(minimumDistance: 2).onChanged { drag in
+                    let from = start ?? zoom.middle
+                    start = from
+                    zoom.drag(from: from, by: drag.translation, size: size, in: frame.size)
+                }.onEnded { _ in start = nil })
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Actual size")
+        .accessibilityAddTraits(.isImage)
+    }
+
+    private func whole(_ length: CGFloat) -> CGFloat { (length * scale).rounded() / scale }
+
+    /// Reads and draws the original away from the main thread.
+    static func read(_ capture: Int64, _ library: LibraryModel) async -> Answer {
+        switch await library.actualSize(capture) {
+        case .preview(let reason): return Answer(remark: reason)
+        case .picture(let data, let name):
+            return await Task.detached {
+                guard let picture = decoded(data) else {
+                    return Answer(remark: "This is a preview. macOS cannot show the original.")
+                }
+                return Answer(picture: picture, remark: name)
+            }.value
+        }
+    }
+
+    /// All pixels of an image, turned the right way up.
+    private nonisolated static func decoded(_ data: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = facts[kCGImagePropertyPixelWidth] as? Int,
+              let height = facts[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(width, height),
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 }

@@ -43,15 +43,16 @@ pub enum NextPreview {
 /// The file whose picture a capture shows, if it is a photo that can be read from
 /// the volume `?1`. `c` is the capture. `CROSS JOIN` keeps SQLite from starting with all
 /// the copies on the volume, which takes hundreds of times as long.
-const SHOWN: &str = "CROSS JOIN assets a ON a.id =
+const READABLE: &str = "CROSS JOIN assets a ON a.id =
          (SELECT b.id FROM assets b
               CROSS JOIN archive_copies h ON h.asset_id = b.id AND h.volume = ?1
                    AND h.state IN ('verified', 'found-identical')
           WHERE b.photo_id = c.id AND b.kind IN (1, 2)
           ORDER BY b.kind DESC LIMIT 1)
      CROSS JOIN archive_copies k ON k.asset_id = a.id AND k.volume = ?1
-          AND k.state IN ('verified', 'found-identical')
-     WHERE NOT EXISTS (SELECT 1 FROM thumbnails.previews p
+          AND k.state IN ('verified', 'found-identical')";
+/// The same without those that have a preview already.
+const WITHOUT: &str = "WHERE NOT EXISTS (SELECT 1 FROM thumbnails.previews p
                        WHERE p.asset_id = a.id AND p.sha256 = a.sha256)
           AND a.id NOT IN (SELECT asset_id FROM temp.set_aside)";
 const JOB: &str = "SELECT a.id, k.path, coalesce(a.embedded_at, 0),
@@ -59,7 +60,7 @@ const JOB: &str = "SELECT a.id, k.path, coalesce(a.embedded_at, 0),
 
 fn next_question() -> String {
     format!(
-        "{JOB} {SHOWN} AND c.id < ?2 AND c.id >= ?2 - {STEP} AND c.lead_id IS NULL
+        "{JOB} {READABLE} {WITHOUT} AND c.id < ?2 AND c.id >= ?2 - {STEP} AND c.lead_id IS NULL
          ORDER BY c.id DESC LIMIT 1"
     )
 }
@@ -76,9 +77,32 @@ impl SqliteCatalog {
     /// already or that the volume cannot give it.
     pub fn preview_job(&self, volume: &VolumeId, capture: i64) -> Result<Option<ThumbnailJob>> {
         self.db
-            .prepare_cached(&format!("{JOB} {SHOWN} AND c.id = ?2 LIMIT 1"))
+            .prepare_cached(&format!("{JOB} {READABLE} {WITHOUT} AND c.id = ?2 LIMIT 1"))
             .and_then(|mut s| s.query_row(params![volume.as_str(), capture], job).optional())
             .map(|found| found.map(|(job, _)| job))
+            .map_err(failed)
+    }
+
+    /// The file that shows a photo in its actual size, if the volume has a verified copy of
+    /// it: a rendered picture if there is one, or else the RAW file. Returns its name, and
+    /// whether only a picture inside the file is to be read.
+    pub fn original_job(
+        &self,
+        volume: &VolumeId,
+        capture: i64,
+    ) -> Result<Option<(ThumbnailJob, String, bool)>> {
+        self.db
+            .prepare_cached(&format!(
+                "SELECT a.id, k.path, coalesce(a.embedded_at, 0),
+                     coalesce(a.embedded_size, a.size), c.id, a.name, a.embedded_at IS NOT NULL
+                 FROM captures c {READABLE} WHERE c.id = ?2 LIMIT 1"
+            ))
+            .and_then(|mut s| {
+                s.query_row(params![volume.as_str(), capture], |r| {
+                    Ok((job(r)?.0, r.get::<_, Option<_>>(5)?.unwrap_or_default(), r.get(6)?))
+                })
+                .optional()
+            })
             .map_err(failed)
     }
 

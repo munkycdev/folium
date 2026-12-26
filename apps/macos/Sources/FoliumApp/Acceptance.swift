@@ -129,6 +129,10 @@ struct Acceptance {
             // Nobody clicks for that. A card can come while anything is on the screen.
             case "card":
                 if words[0] == "in" { models.importer.simulateCardInserted() } else { models.importer.simulateCardRemoved() }
+            // The archive drive comes or goes while something is on the screen.
+            case "drive":
+                models.library.folium.simulateArchive(volume: words[0] == "in" ? "field" : nil)
+                await models.library.reload()
             default: problem("unknown step \(name)")
             }
         }
@@ -315,7 +319,7 @@ struct Acceptance {
     }
 
     private static let named: [String: (String, UInt16)] = [
-        "return": ("\r", 36), "escape": ("\u{1B}", 53), "space": (" ", 49),
+        "return": ("\r", 36), "tab": ("\t", 48), "escape": ("\u{1B}", 53), "space": (" ", 49),
         "left": ("\u{F702}", 123), "right": ("\u{F703}", 124), "down": ("\u{F701}", 125), "up": ("\u{F700}", 126),
         "home": ("\u{F729}", 115), "end": ("\u{F72B}", 119),
     ]
@@ -393,6 +397,28 @@ struct Acceptance {
         state["lead-rating"] = library.details.map { Int($0.rating) }
         state["lead-flagged"] = library.details?.flagged
         state["lead-rejected"] = library.details?.rejected
+        state["zoomed"] = navigator.zoom.isOn
+        state["zoom-middle"] = [navigator.zoom.middle.x, navigator.zoom.middle.y].map { ($0 * 100).rounded() / 100 }
+        // The sample photos fit on a screen with fine pixels, and then there is nothing to move.
+        let fits = (Parts.frames["actual"]?.height ?? 0) <= (Parts.frames["quick-look-picture"]?.height ?? 0)
+        state["zoom-moved"] = fits || navigator.zoom.middle != CGPoint(x: 0.5, y: 0.5)
+        // One pixel of the photo belongs on one pixel of the screen.
+        for part in ["actual", "actual-0", "actual-1"] {
+            let scale = window.backingScaleFactor
+            state["\(part)-pixels"] = Parts.frames[part].map { [$0.width * scale, $0.height * scale] }
+        }
+        if let pair = navigator.comparison {
+            func position(_ photo: Int64) -> Int? { (0..<library.total).first { library.item(at: $0)?.capture == photo } }
+            state["kept"] = position(pair.kept)
+            state["challenger"] = position(pair.challenger)
+            state["marks-side"] = "\(pair.side)"
+            for side in Comparison.Side.allCases {
+                let details = try? library.folium.libraryDetails(capture: pair[side])
+                state["\(side)-marks"] = details.map {
+                    "\($0.rating)" + ($0.flagged ? " flagged" : "") + ($0.rejected ? " rejected" : "")
+                }
+            }
+        }
         for album in models.albums.albums {
             state["in-\(album.name)"] = models.albums.counts[album.id].map { Int($0.photos) }
         }
