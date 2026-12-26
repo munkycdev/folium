@@ -20,7 +20,8 @@ mod text;
 mod thumbnails;
 
 pub use browse::{
-    Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Order, Set, Unit, Within,
+    Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Order, Outlook, Set,
+    Unit, Within,
 };
 pub use collections::{Choice, Collection, Discovery, Found, Theme};
 pub use feeds::{FeedReport, MissingParts, Provider};
@@ -47,6 +48,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/004_collections.sql"),
     include_str!("../migrations/005_marks.sql"),
     include_str!("../migrations/006_posters.sql"),
+    include_str!("../migrations/007_search.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.

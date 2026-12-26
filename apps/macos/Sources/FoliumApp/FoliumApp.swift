@@ -13,15 +13,15 @@ struct FoliumApp: App {
             // The engine has no other constructor. This build cannot open real media.
             let importer = ImportModel(folium: try Folium.synthetic(catalogPath: nil), paceMilliseconds: 4)
             importer.folium.simulateArchive(volume: "field")
+            if Showcase.requested == .connected { importer.simulateCardInserted() }
             let library = LibraryModel(folium: importer.folium, shrink: { shrink($0) }, poster: poster,
                                        enlarge: { shrink($0, to: 2560) })
+            // What today suggests must not change what a check finds.
+            let albums = AlbumsModel(folium: importer.folium, today: Showcase.requested == nil ? AlbumsModel.thisDay
+                                        : { DayOfYear(month: 7, day: 19) })
             _models = State(initialValue: Models(navigator: Navigator(library: library), importer: importer,
-                                                 sources: SourcesModel(folium: importer.folium),
-                                                 albums: AlbumsModel(
-                                                    folium: importer.folium,
-                                                    // What today suggests must not change what a check finds.
-                                                    today: Showcase.requested == nil ? AlbumsModel.thisDay
-                                                        : { DayOfYear(month: 7, day: 19) })))
+                                                 sources: SourcesModel(folium: importer.folium), albums: albums,
+                                                 lastChange: LastChange(library: library, albums: albums)))
         } catch {
             fatalError("The synthetic catalog could not be created: \(error.localizedDescription)")
         }
@@ -91,6 +91,14 @@ enum Showcase: String {
     case sourcesFilled = "sources-filled"
     case wrongDrive = "wrong-drive"
     case needsCard = "needs-card"
+    /// Two cards that both wait for an answer.
+    case twoCards = "two-cards"
+    /// A card that was imported completely, and is here again.
+    case again = "card-again"
+    /// A card that takes seconds to import, so that Stop comes in time on any Mac.
+    case slowCard = "slow-card"
+    /// A card that was there before Folium was.
+    case connected
 
     static var requested: Showcase? {
         let arguments = CommandLine.arguments
@@ -115,7 +123,8 @@ enum Showcase: String {
             await models.sources.simulateSources()
             if self == .sourcesFilled { await models.sources.simulateGapsFilled() }
             await models.library.reload()
-        case .asking, .importing, .picker, .finished, .resume, .problem, .wrongDrive, .needsCard:
+        case .asking, .importing, .picker, .finished, .resume, .problem, .wrongDrive, .needsCard, .twoCards, .again,
+             .slowCard:
             models.navigator.open(.importing)
             await play(models.importer)
         default: await play(in: models)
@@ -202,6 +211,7 @@ enum Showcase: String {
         try? model.folium.simulateAlreadyArchived(names: known)
         if self == .wrongDrive { model.simulateArchive("other") }
         if self == .problem { model.folium.simulateCorruptReadBack(corrupt: true) }
+        if self == .slowCard { model.folium.simulateSlowDrive(milliseconds: 20) }
         model.simulateCardInserted()
         await model.settle()
         switch self {
@@ -214,6 +224,9 @@ enum Showcase: String {
             model.chooseItems()
             model.selection = ["DSCF0007.RAF", "DSCF0007.JPG"]
             model.importSelected()
+            await model.settle()
+            // The drive answers well again, so that trying again can work.
+            model.folium.simulateCorruptReadBack(corrupt: false)
         case .needsCard, .resume:
             model.importNew()
             while (model.lastImport?.verified ?? 0) < 200 {
@@ -222,6 +235,12 @@ enum Showcase: String {
             }
             model.simulateCardRemoved()
             if self == .resume { model.simulateCardInserted() }
+        case .twoCards: model.simulateOtherCardInserted()
+        case .again:
+            model.importNew()
+            await model.settle()
+            model.simulateCardRemoved()
+            model.simulateCardInserted()
         // The other screens are played above.
         default: break
         }

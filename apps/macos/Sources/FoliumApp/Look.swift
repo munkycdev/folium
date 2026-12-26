@@ -25,6 +25,8 @@ enum Palette {
     static let quiet = Color(0xA3AFA6)
     static let heading = Color(0x99A69D)
     static let faint = Color(0x778278)
+    /// An empty star. It has at least 3.4 : 1 on everything it stands on.
+    static let hollow = Color(0x7F8A82)
     static let soft = Color(0xB3D5BC)
     /// The sign of a button that is on.
     static let lit = Color(0xBCD3C1)
@@ -118,7 +120,7 @@ struct Stars: View {
             ForEach(1...5, id: \.description) { star in
                 Button { rate(star) } label: {
                     Icon(.star, size, isFilled: star <= rating)
-                        .foregroundStyle(star <= rating ? Palette.copper : Color(0x646E67))
+                        .foregroundStyle(star <= rating ? Palette.copper : Palette.hollow)
                         .frame(width: width, height: height)
                         .contentShape(.rect)
                 }

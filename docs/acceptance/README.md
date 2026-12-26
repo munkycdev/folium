@@ -8,6 +8,14 @@ A screen is finished when its checks pass **and** every row below that belongs t
 check. Without a run the result is `UI NOT VERIFIED`, never a pass. The same goes for a check
 that could not be done, because the screen was locked or another app was in front.
 
+The step `card` puts the sample card in or takes it out, and `album-error` lets a change to an
+album fail, because nobody clicks for that. `choose` opens the menu of a
+part with Control and a click, and does what one of its entries does. `drag-to`
+drags one part onto another. macOS gives a drop to whatever window lies there, so the window
+first moves to a free place. Without one, or while somebody uses the Mac, the result is
+`NOT VERIFIED`. The fact `in-NAME` is how many photos an album holds, and `first-photo` is the
+name of the first one.
+
 A click on a row of a system list needs an unlocked screen. Such a check moves the pointer first,
 so that it counts as not verified behind a locked one.
 
@@ -18,11 +26,11 @@ screen on GitHub's Mac showed that it is.
 
 | Screen | Checks |
 | --- | --- |
-| Catalog | `catalog.json`: 65 positions, 18 colours, 74 checks of what clicks and keys do |
-| Explore | `explore.json`: 60 positions, 11 colours, 29 checks of what clicks and keys do |
-| Import | `import.json`: 5 positions, 2 colours, 8 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 13 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
-| Archive status | `archive.json`: 11 positions, 6 colours, 18 checks of what clicks and keys do |
-| Album details | `albums.json`: 9 checks, two of them with positions, one with colours |
+| Catalog | `catalog.json`: 65 positions, 18 colours, 98 checks of what clicks and keys do |
+| Explore | `explore.json`: 60 positions, 11 colours, 30 checks of what clicks and keys do |
+| Import | `import.json`: 5 positions, 2 colours, 12 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 23 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
+| Archive status | `archive.json`: 11 positions, 6 colours, 19 checks of what clicks and keys do |
+| Album details | `albums.json`: 18 checks, two of them with positions, one with colours |
 | Rule editor | `rules.json`: 8 positions, 3 colours, 12 checks of what clicks and keys do. The mockup has no such dialog, so the numbers come from its others |
 | Edit, Shared | Not built. Each page says so |
 
@@ -46,14 +54,17 @@ that it does not exist.
 | One entry for each capture, files apart in the inspector | Checked: engine tests, `tabs` |
 | Inspector that can be hidden | Checked: `inspector` |
 | Inspector that can be resized | Checked: `resize-panels` |
-| Selecting several photos | Checked: `select`, `several-look`, `keep-first`, `select-all-key` |
-| Ratings and flags, by key and click | Checked: `rate-key`, `rate-click`, `flag-key`, `flag-click` |
+| Selecting several photos | Checked: `select`, `several-look`, `keep-first`, `select-box`, `select-all-key` |
+| Sorting, from the menu and the headings of the list | Checked: `sort`, `headings`, `heading-archive` |
+| Capture folders | Checked: `folders` |
+| Ratings and flags, by key and click | Checked: `rate-key`, `rate-click`, `rate-tile`, `rate-quickly`, `flag-key`, `flag-click` |
 | Keywords | Checked: `tag`, `keywords-dialog`, `keywords-edit` |
-| Lightbox across screens | Checked: `lightbox`, `lightbox-look`, `lightbox-empty` |
+| Lightbox across screens | Checked: `lightbox`, `lightbox-look`, `lightbox-empty`, `albums/drop-lightbox`, `explore/drop-lightbox` |
+| Albums, made, filled and emptied by hand | Checked: `album-new`, `album-dialog`, `menu-take-out`, `albums/drop-album`, `albums/drop-row`. Nobody has seen the picture under the pointer during a drag |
 | Compare | Checked: `compare`, `compare-look`, `compare-many`. It shows the large previews |
 | Quick Look | Checked: `quick-look`, `quick-look-place`, `quick-look-keys`, `sharp`. It shows the large preview, not the original |
 | Pinned views | Checked: `pin` |
-| Search for names and keywords | Checked: `search`, `tag` |
+| Search for names, keywords, cameras, lenses, dates and kinds | Checked: `search`, `search-words`, `tag`, engine tests |
 | Search for places | Missing. Folium reads no positions |
 | Filters for format, camera, rating and archive | Built |
 | Filters by colour label | Missing. The mockup's swatches are left out |
@@ -67,7 +78,7 @@ that it does not exist.
 | --- | --- |
 | Follows capture time, hides for other orders, comes back on request | Checked: `sort` |
 | Groups by day, month or year, and by hour for one day | Checked: Swift tests |
-| A preview with pictures, date, videos and flags | Checked in part: `timeline-hover` proves that it appears, `timeline-gone` that a search may take its photos away |
+| A preview with pictures, date, videos and flags | Checked in part: `timeline-hover` proves that it appears with pictures, `timeline-gone` that a search may take its photos away |
 | Dragging moves the grid and keeps the selection | Checked: `timeline-drag` |
 | Home and End | Checked: `timeline-keys` |
 | Arrow keys on the timeline | Checked: `timeline-steps` |

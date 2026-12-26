@@ -5,7 +5,7 @@
 //! The catalog holds a RAW and JPEG pair for most captures, spread over twenty
 //! years. No media files are involved. Results depend on the machine.
 
-use folium_catalog::{Cursor, Filter, NextPreview, Set, SqliteCatalog, Unit, Within};
+use folium_catalog::{Cursor, Filter, NextPreview, Order, Set, SqliteCatalog, Unit, Within};
 use folium_domain::{Bounds, Criterion, MediaKind, Rule, VolumeId, YearDay};
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -37,6 +37,26 @@ fn main() -> Result<(), Box<dyn Error>> {
     measure("first page of videos", || catalog.page(&videos, None, 200).map(|p| p.len()))?;
     measure("search a file name", || catalog.page(&name, None, 200).map(|p| p.len()))?;
     measure("search a name most files have", || catalog.page(&common, None, 200).map(|p| p.len()))?;
+    for (text, words) in [("camera", "x-t5"), ("camera, month and kind", "x-t5 july raw")] {
+        let filter = Filter { name: Some(words.into()), ..all.clone() };
+        measure(&format!("search a {text}"), || catalog.page(&filter, None, 200).map(|p| p.len()))?;
+        measure(&format!("search a {text}, by day"), || {
+            catalog.timeline(&filter, Unit::Day).map(|t| t.len())
+        })?;
+    }
+    for order in [Order::Newest, Order::Rating, Order::Name] {
+        measure(&format!("place of a photo, {order:?}"), || {
+            catalog.place(&all, order, 4242).map(|p| p.unwrap_or_default())
+        })?;
+    }
+    for order in [Order::Newest, Order::Name] {
+        measure(&format!("select everything, {order:?}"), || {
+            catalog.captures(&all, order, 0, u32::MAX).map(|p| p.len())
+        })?;
+    }
+    let every = catalog.captures(&all, Order::Newest, 0, u32::MAX)?;
+    measure("which of all are still shown", || catalog.shown(&all, &every).map(|p| p.len()))?;
+    measure("what waits for the archive", || catalog.outlook(&field).map(|o| o.attention))?;
     measure("files missing from the archive", || catalog.page(&gap, None, 200).map(|p| p.len()))?;
     measure("RAW missing from the archive", || catalog.page(&raw_gap, None, 200).map(|p| p.len()))?;
     measure("date strip by month", || catalog.timeline(&all, Unit::Month).map(|t| t.len()))?;

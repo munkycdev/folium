@@ -43,7 +43,9 @@ struct EditScreen: View {
                     ForEach(near, id: \.self) { index in
                         let item = library.item(at: index)
                         let isShown = index == library.selectedIndex
-                        Button { library.select(index) } label: {
+                        Button {
+                            if item?.isVideo == true { library.say("A video cannot be edited.") } else { library.select(index) }
+                        } label: {
                             VStack(spacing: 5) {
                                 Picture(data: item.flatMap { library.thumbnails[$0.capture] }, isVideo: item?.hasVideo == true)
                                     .frame(width: 84, height: 57)
@@ -56,6 +58,7 @@ struct EditScreen: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        .part("strip-\(index)")
                         .accessibilityLabel(item?.name ?? "Loading")
                         .accessibilityAddTraits(isShown ? .isSelected : [])
                     }

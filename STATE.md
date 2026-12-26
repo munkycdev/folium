@@ -27,6 +27,17 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   under the pointer on the timeline. Places, People & pets, Events & trips, Colours and Recently
   rediscovered are not built and say why, like Edit and Shared. The engine gained ratings, flags, keywords, the Lightbox and pinned views
   (ADR 016).
+- **Repairs of the window**, on `claude/review-fixes` (draft PR 9). A second Claude used the
+  finished window and found faults that 177 passing checks had missed. `docs/reviews/Window.md`
+  lists each with the check that holds it now. Rating keeps its place, an only copy is never
+  shown as safe, every card gets its question, search finds cameras, lenses, dates and kinds,
+  photos can be dragged into albums, and the headings of the list sort. A third Claude then
+  found ten faults of haste and size, such as a rating that lands on a photo of the last
+  place. They are repaired, and 112 Swift tests pass. GitHub's Mac ran all 226 checks
+  (commit 1851704): 223 passed, with every check of these ten among them. Three failed because
+  of how the check itself dragged a photo or opened its menu. That is repaired, and the run
+  on the pull request shows the result. **NOT VERIFIED**: that a real right click opens the
+  menu of a photo. The checks use Control and a click.
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
   with a regression test except the scroll position. None could remove a file. M0's
   guard became stricter: `guard/trusted.py`, `guard/isolation.py`, `guard/verify.py`.
@@ -48,11 +59,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   card arrives. The guard is enforced only by convention until a protected branch
   requires it. No adapter for real media exists, and none is authorised.
   Large previews stop at 20 GB, about 25,000 photos. Photos beyond that show the small
-  picture and say so. "Review shoot" opens all photos by date added, because the engine
-  cannot filter for one import. In the rule editor a time of year inside five groups is
+  picture and say so. In the rule editor a time of year inside five groups is
   about 18 points too wide.
-- **Next.** Repair what the independent review of the finished screens finds. No new
-  features before that. A first real source for M3 still needs Dave's choice.
+- **Next.** Dave decided on 25 December 2026: tools for sorting a shoot come first, then the
+  other refinements, before new screens. In this order: Compare that picks winners, zoom, a
+  reject mark, going on after a rating, several undo steps. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

@@ -10,7 +10,10 @@ struct Toast: View {
     var body: some View {
         ZStack {
             if let shown {
-                Text(shown.text)
+                HStack(spacing: 8) {
+                    if shown.isTrouble { Image(systemName: "exclamationmark.triangle").accessibilityHidden(true) }
+                    Text(shown.text)
+                }
                     .font(.ui(13))
                     .foregroundStyle(Color(0x1B271E))
                     .lineLimit(1)
@@ -29,7 +32,7 @@ struct Toast: View {
             guard let notice = models.notice else { return }
             shown = notice
             AccessibilityNotification.Announcement(notice.text).post()
-            try? await Task.sleep(for: .seconds(2.4))
+            try? await Task.sleep(for: .seconds(notice.isTrouble ? 6 : 2.4))
             if !Task.isCancelled { shown = nil }
         }
     }

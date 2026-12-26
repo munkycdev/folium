@@ -10,6 +10,7 @@ use folium_engine::ports::*;
 use std::collections::BTreeMap;
 use std::ops::Bound;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 /// Every synthetic file has this modification time.
 const MODIFIED: i64 = 1_797_759_000;
@@ -49,6 +50,7 @@ struct World {
     room: Option<u64>,
     unplug_after: Option<usize>,
     leave_at_read_back: bool,
+    read_back_takes: Duration,
     events: Vec<Vec<String>>,
 }
 
@@ -102,6 +104,11 @@ impl SyntheticMac {
     /// Makes read-back return a digest that cannot be right.
     pub fn corrupt_read_back(&self, corrupt: bool) {
         self.world().corrupt_read_back = corrupt;
+    }
+
+    /// Makes each read-back take this long, so that somebody can interrupt an import.
+    pub fn slow_down(&self, read_back: Duration) {
+        self.world().read_back_takes = read_back;
     }
 
     /// Limits the free space that drives report, or lifts the limit.
@@ -250,6 +257,8 @@ impl ArchiveVolume for SyntheticMac {
         volume: &VolumeId,
         path: &ArchivePath,
     ) -> Result<ContentDigest, ArchiveError> {
+        let takes = self.world().read_back_takes;
+        std::thread::sleep(takes);
         let digest = {
             let mut world = self.world();
             if std::mem::take(&mut world.leave_at_read_back) {

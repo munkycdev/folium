@@ -89,7 +89,22 @@ extension LibraryFile {
     /// Whether the archive holds this very file. Another file of the same photo
     /// never counts.
     public var archiveStatus: String {
-        archived ? "Verified on the archive" : "Not on the archive"
+        !archived ? "Not on the archive" : onlyCopy ? "Verified · only copy" : "Verified on the archive"
+    }
+}
+
+extension GridPhoto {
+    /// Whether a verified copy is on the drive and another place has every file as well.
+    public var isSafe: Bool { archived && !single }
+
+    /// What the list says about its copies.
+    public var copies: String { !archived ? "Not yet" : single ? "Only copy" : "Verified" }
+}
+
+extension SourceGap {
+    /// The archive counts such a file itself.
+    public var isStoppedFile: Bool {
+        if case .stopped = self { true } else { false }
     }
 }
 
@@ -135,10 +150,40 @@ extension ArchiveReport {
         return "Last scan · \(day). This includes files that are only on the drive."
     }
 
-    /// "30 verified · 13 queued". Queued files wait for the drive or for their source.
+    /// Files that do not get to the archive by themselves.
+    public var trouble: UInt64 { missing + attention }
+
+    /// "30 verified · 13 queued". Queued files wait for the drive, for their card or for their
+    /// source. What needs the photographer goes before what comes by itself.
     public var queue: String {
-        let waiting = files - verified
-        return waiting == 0 ? "\(verified) verified" : "\(verified) verified · \(waiting) queued"
+        if trouble > 0 { return "\(verified) verified · \(trouble) \(trouble == 1 ? "needs" : "need") attention" }
+        return queued == 0 ? "\(verified) verified" : "\(verified) verified · \(queued) queued"
+    }
+
+    /// What to say where no photo lacks a copy. Files that have not come from their card or
+    /// source yet have no photo to show.
+    public var nothingListed: (title: String, detail: String) {
+        let waiting = queued + missing + attention
+        guard waiting > 0 else {
+            return ("Nothing is missing", "Every file Folium knows about has a verified copy on the archive.")
+        }
+        return ("Files are still waiting",
+                "\(counted(Int(waiting), "file")) \(waiting == 1 ? "has" : "have") no verified copy on the archive yet, and no photo to show here. Archive status says where they are.")
+    }
+
+    /// All of it, for a tooltip and for VoiceOver.
+    public var account: String {
+        var parts = ["\(counted(Int(verified), "file")) verified"]
+        if queued > 0 { parts.append("\(queued) queued") }
+        if missing > 0 { parts.append("\(missing) not found in the last scan") }
+        if attention > 0 { parts.append("\(attention) stopped") }
+        return parts.joined(separator: ", ")
+    }
+
+    /// How much of everything that is known has reached the archive.
+    public var share: Double {
+        let all = verified + queued + trouble
+        return all == 0 ? 0 : Double(verified) / Double(all)
     }
 
     /// What the scans have not established.
@@ -167,13 +212,14 @@ extension LibraryScope {
         case .archive(let name): name
         case .folder(let period): DateMark(period: period, index: 0, captures: 0, videos: 0).title()
         case .rule(_, let name): name
+        case .shoot(_, let card): "Import from \(card)"
         case .album: nil
         }
     }
 }
 
 extension LibraryOrder {
-    public static let all: [LibraryOrder] = [.added, .newest, .oldest, .rating, .name]
+    public static let all: [LibraryOrder] = [.added, .newest, .oldest, .rating, .name, .safety]
 
     public var title: String {
         switch self {
@@ -182,6 +228,7 @@ extension LibraryOrder {
         case .oldest: "Oldest first"
         case .rating: "Highest rated"
         case .name: "File name"
+        case .safety: "Archive status"
         }
     }
 }

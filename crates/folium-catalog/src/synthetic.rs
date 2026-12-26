@@ -11,6 +11,7 @@ impl SqliteCatalog {
         let tx = self.db.transaction().map_err(failed)?;
         tx.execute_batch(&format!(
             "INSERT INTO sources (id, identity, label) VALUES (1, 'synthetic', 'Synthetic');
+             INSERT INTO feeds (source_id, provider, scope, due) VALUES (1, 'onedrive', 'whole', 0);
              CREATE TEMP TABLE n AS WITH RECURSIVE s(i) AS
                  (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < {captures})
                  SELECT i, strftime('%Y-%m-%dT%H:%M:%S', '2006-01-01',

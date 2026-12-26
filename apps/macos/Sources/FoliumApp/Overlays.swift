@@ -91,7 +91,7 @@ struct QuickLook: View {
                 Stars(rating: Int(library.details?.rating ?? 0), size: 19, width: 23, height: 26) { stars in
                     Task { await library.rate(stars) }
                 }
-                Text(library.details?.captured.map(PhotoTime.short) ?? "No date")
+                Text(library.details?.captured.map(PhotoTime.text) ?? "No date")
                     .font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit()
                 Spacer()
                 QuietButton(library.isInLightbox ? "In Lightbox" : "Lightbox", .lightbox, isOn: library.isInLightbox) {
@@ -102,8 +102,8 @@ struct QuickLook: View {
                     .disabled(library.details?.captured == nil)
                     .part("quick-look-day")
                 Button { navigator.open(.shared) } label: { Signed("Share", .share) }.buttonStyle(.folium)
-                if item?.hasVideo != true || item?.hasImage == true || item?.hasRaw == true {
-                    Button { navigator.open(.edit) } label: { Signed("Edit photo", .adjust) }
+                if library.details?.isVideo != true {
+                    Button { models.edit() } label: { Signed("Edit photo", .adjust) }
                         .buttonStyle(.foliumPrimary)
                 }
             }
@@ -121,7 +121,7 @@ struct QuickLook: View {
     /// "2 of 38 · Preview". Originals can be offline, so it says what this is.
     private func place(_ item: GridPhoto?) -> String {
         let number = library.selectedIndex.map { "\(($0 + 1).formatted()) of \(library.total.formatted())" }
-        let kind = item.map { $0.hasVideo && !$0.hasImage && !$0.hasRaw ? "Video still · \($0.badge)" : "Preview" }
+        let kind = item.map { $0.isVideo ? "Video still · \($0.badge)" : "Preview" }
         return [number, kind].compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -168,7 +168,7 @@ struct CompareView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            DialogHead(eyebrow: "Side by side · Previews", title: "Compare photos", close: models.navigator.close)
+            DialogHead(eyebrow: "Side by side · Previews", title: "Compare frames", close: models.navigator.close)
             HStack(alignment: .top, spacing: 6) {
                 ForEach(Array(models.navigator.compared.enumerated()), id: \.element) { index, capture in
                     photo(capture).part("compare-\(index)")
@@ -192,7 +192,7 @@ struct CompareView: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(name).font(.ui(14)).lineLimit(1).truncationMode(.middle)
-                    Text(details?.captured.map(PhotoTime.short) ?? "No date")
+                    Text(details?.captured.map(PhotoTime.text) ?? "No date")
                         .font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit()
                 }
                 Spacer()

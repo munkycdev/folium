@@ -6,8 +6,8 @@
 use crate::browse::CHOICE;
 use crate::{Filter, Result, Set, SqliteCatalog, Unit, Within, failed, rules};
 use folium_domain::{
-    Answer, Bounds, CaptureFacts, CaptureTime, Criterion, FileFacts, MediaKind, Rule, VolumeId,
-    YearDay,
+    Answer, Bounds, CaptureFacts, CaptureTime, CardId, Criterion, FileFacts, MediaKind, Rule,
+    VolumeId, YearDay,
 };
 use folium_engine::ports::CatalogError;
 use rusqlite::{OptionalExtension, params};
@@ -352,6 +352,17 @@ impl SqliteCatalog {
         self.gear("lens")
     }
 
+    /// The cameras or the lenses, in no useful order, without looking at every file.
+    pub(crate) fn names_of(&self, column: &str) -> Result<Vec<String>> {
+        let sql = format!(
+            "WITH RECURSIVE known(name) AS (SELECT min({column}) FROM assets
+                 UNION ALL SELECT (SELECT min({column}) FROM assets WHERE {column} > known.name)
+                     FROM known WHERE known.name IS NOT NULL)
+             SELECT name FROM known WHERE name IS NOT NULL"
+        );
+        self.all(&sql, [], |r| r.get(0))
+    }
+
     fn gear(&self, column: &str) -> Result<Vec<String>> {
         let sql = format!(
             "SELECT {column} FROM assets WHERE {column} IS NOT NULL
@@ -365,6 +376,17 @@ impl SqliteCatalog {
         self.all("SELECT identity, label FROM sources ORDER BY label, id", [], |r| {
             Ok((r.get(0)?, r.get(1)?))
         })
+    }
+
+    /// The card of the most recent import.
+    pub fn last_card(&self) -> Result<Option<CardId>> {
+        let found = self.all(
+            "SELECT s.identity FROM batches b JOIN sources s ON s.id = b.source_id
+             WHERE s.id NOT IN (SELECT source_id FROM feeds) ORDER BY b.id DESC LIMIT 1",
+            [],
+            |r| r.get::<_, String>(0),
+        )?;
+        Ok(found.into_iter().next().map(CardId::new))
     }
 
     /// What is worth suggesting on this day of the year. Suggestions that were

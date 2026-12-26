@@ -162,13 +162,12 @@ struct AlbumsModelTests {
         let library = LibraryModel(folium: model.folium, shrink: { $0 })
         await library.show(.album(id))
         library.select(1)
-        let captured = library.item(at: 1)?.captured
         await model.choose(.unsaid, for: [some[1]], in: album)
         #expect(model.counts[id]?.photos == 2)
-        // The inspector still speaks about the photo that has just left the grid.
+        // The next photo takes the place of the one that has just left.
         await library.refresh()
-        #expect(library.total == 2 && library.selectedIndex == nil && library.selection == some[1])
-        #expect(captured != nil && library.details?.captured == captured)
+        #expect(library.total == 2 && library.selectedIndex == 1 && library.selection == some[2])
+        #expect(library.details != nil && library.selected == [some[2]])
         await model.undoLast()
         await model.putAway(album)
         #expect(model.albums.isEmpty && model.putAway.map(\.id) == [id])

@@ -13,7 +13,7 @@ use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MediaKind, Mount
 use folium_engine::ports::Attention;
 use folium_engine::{Decision, Engine, Step};
 use folium_testkit::providers::SyntheticServices;
-use folium_testkit::synthetic::{SyntheticMac, contract_shoot};
+use folium_testkit::synthetic::{SyntheticFile, SyntheticMac, contract_shoot};
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -111,6 +111,8 @@ pub struct ProblemFile {
 /// The account of a card's most recent import.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ImportSummary {
+    /// Identifies this import, to look at its photos.
+    pub id: i64,
     /// Files approved.
     pub files: u32,
     /// New files that were copied and read back.
@@ -142,6 +144,7 @@ pub struct ImportSummary {
 impl From<folium_engine::Summary> for ImportSummary {
     fn from(s: folium_engine::Summary) -> Self {
         Self {
+            id: s.batch,
             files: count(s.files),
             copied: count(s.copied),
             already_archived: count(s.already_archived),
@@ -174,6 +177,8 @@ pub struct CardState {
     pub standing: Standing,
     /// Files an interrupted import still needs.
     pub resumable: u32,
+    /// Whether an import approved during this insertion has read all its files.
+    pub imported: bool,
     /// The most recent import from this card, if any.
     pub summary: Option<ImportSummary>,
 }
@@ -220,6 +225,19 @@ impl Folium {
         while self.callers.load(Ordering::SeqCst) > 0 {
             thread::yield_now();
         }
+    }
+
+    fn insert(
+        &self,
+        card: &str,
+        label: &str,
+        files: Vec<SyntheticFile>,
+    ) -> Result<String, FoliumError> {
+        let mount = format!("m{}", self.mounts.fetch_add(1, Ordering::SeqCst) + 1);
+        self.mac.insert_card(&mount, files);
+        let (id, card) = (MountId::new(&*mount), CardId::new(card));
+        self.engine().card_mounted(id, card, label.to_owned()).map_err(refused)?;
+        Ok(mount)
     }
 
     fn decide(&self, mount: &str, decision: Decision) -> Result<(), FoliumError> {
@@ -275,15 +293,19 @@ impl Folium {
                         folium_domain::Standing::Approved(_) => Standing::Approved,
                     },
                     resumable: count(p.resumable),
+                    imported: p.imported,
                     summary: summary.map(ImportSummary::from),
                 })
             })
             .collect()
     }
 
-    /// The sample card's most recent import, whether or not it is connected.
+    /// The most recent import from any card, whether or not it is connected.
     pub fn last_import(&self) -> Result<Option<ImportSummary>, FoliumError> {
-        let summary = self.engine().summary(&CardId::new(CARD)).map_err(refused)?;
+        let engine = self.engine();
+        let card = engine.catalog().last_card().map_err(refused)?;
+        let summary =
+            card.map(|card| engine.summary(&card)).transpose().map_err(refused)?.flatten();
         Ok(summary.map(ImportSummary::from))
     }
 
@@ -357,11 +379,17 @@ impl Folium {
 
     /// Synthetic: inserts the sample card and returns its mount.
     pub fn simulate_card_inserted(&self) -> Result<String, FoliumError> {
-        let mount = format!("m{}", self.mounts.fetch_add(1, Ordering::SeqCst) + 1);
-        self.mac.insert_card(&mount, contract_shoot());
-        let (id, card) = (MountId::new(&*mount), CardId::new(CARD));
-        self.engine().card_mounted(id, card, "X-T5 card A".to_owned()).map_err(refused)?;
-        Ok(mount)
+        self.insert(CARD, "X-T5 card A", contract_shoot())
+    }
+
+    /// Synthetic: inserts another card, with a few of the same files and one of its own.
+    pub fn simulate_other_card_inserted(&self) -> Result<String, FoliumError> {
+        let mut files: Vec<_> = contract_shoot().into_iter().take(4).collect();
+        if let Some(first) = files.first_mut() {
+            first.bytes = b"synthetic: another photo".to_vec();
+            first.name = "DSCF9001.RAF".into();
+        }
+        self.insert("x-t5-b", "X-T5 card B", files)
     }
 
     /// Synthetic: pulls the card.
@@ -395,6 +423,11 @@ impl Folium {
     /// Synthetic: makes the archive return wrong bytes on read-back.
     pub fn simulate_corrupt_read_back(&self, corrupt: bool) {
         self.mac.corrupt_read_back(corrupt);
+    }
+
+    /// Synthetic: makes the drive take this long to check each copy.
+    pub fn simulate_slow_drive(&self, milliseconds: u32) {
+        self.mac.slow_down(std::time::Duration::from_millis(milliseconds.into()));
     }
 
     /// Synthetic: pulls the archive when the next finished copy is checked.

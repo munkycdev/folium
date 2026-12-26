@@ -48,6 +48,8 @@ public enum LibraryScope: Hashable, Codable, Sendable {
     case folder(String)
     /// An album. `undecided` shows the photos its rule cannot judge.
     case album(Int64, undecided: Bool = false)
+    /// What one import brought, and the card it came from.
+    case shoot(Int64, String)
     /// A suggestion, or a page of Explore, and its name.
     case rule(SmartRule, String)
 }
@@ -168,6 +170,7 @@ public struct LibraryView: Hashable, Codable, Sendable {
         case .folder(let period): rules.append(.taken(in: period))
         case .album(let id, let undecided): (filter.album, filter.undecided) = (id, undecided)
         case .rule(let rule, _): filter.rule = rule
+        case .shoot(let id, _): filter.import = id
         }
         rules += filters.narrow(&filter)
         if !rules.isEmpty { filter.also = rules.count == 1 ? rules[0] : .allOf(rules: rules) }
@@ -190,24 +193,25 @@ public struct LibraryView: Hashable, Codable, Sendable {
     /// Whether the timeline can run beside the grid.
     public var followsTime: Bool { order == .newest || order == .oldest }
 
-    /// The rule that finds the same photos, if there is one, for saving it as a Smart Album.
-    public var rule: SmartRule? {
+    /// Whether a rule can find the same photos, so that they can become a Smart Album.
+    public var canBeRule: Bool { rule(searching: .allOf(rules: [])) != nil }
+
+    /// The rule that finds the same photos, if there is one. `search` is the rule for the
+    /// words, which the engine knows.
+    func rule(searching search: SmartRule?) -> SmartRule? {
         var rules: [SmartRule] = []
         let filter = filter
         if let rule = filter.rule { rules.append(rule) }
         if let also = filter.also { rules.append(also) }
-        if !search.isEmpty {
-            rules.append(.anyOf(rules: [.condition(criterion: .name(text: search)),
-                                        .condition(criterion: .keyword(name: search))]))
-        }
+        if let search, !self.search.isEmpty { rules.append(search) }
         switch filter.kind {
         case .raw: rules.append(.condition(criterion: .kind(kind: .raw)))
         case .video: rules.append(.condition(criterion: .kind(kind: .video)))
         default: break
         }
         if filter.notArchived { rules.append(.condition(criterion: .archived(wanted: false))) }
-        // An album and the Lightbox are no rules, and neither is "only on the drive".
-        if filter.album != nil || filter.lightbox || filter.onlyOnArchive || rules.isEmpty { return nil }
+        // An album, an import and the Lightbox are no rules, and neither is "only on the drive".
+        if filter.import != nil || filter.album != nil || filter.lightbox || filter.onlyOnArchive || rules.isEmpty { return nil }
         return rules.count == 1 ? rules[0] : .allOf(rules: rules)
     }
 

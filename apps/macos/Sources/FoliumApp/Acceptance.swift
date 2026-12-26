@@ -32,6 +32,10 @@ private struct Part: ViewModifier {
 
     let name: String
     @State private var owner = UUID()
+    /// Where it was last. A list can take a part away and bring it back without moving it.
+    @State private var last = Last()
+
+    @MainActor private final class Last { var place: Place? }
 
     func body(content: Content) -> some View {
         content
@@ -41,6 +45,10 @@ private struct Part: ViewModifier {
                 // A part can take another name and stay where it is.
                 if old.name != new.name { Parts.remove(old.name, owner) }
                 Parts.place(new.name, owner, new.frame)
+                last.place = new
+            }
+            .onAppear {
+                if let place = last.place, place.name == name { Parts.place(name, owner, place.frame) }
             }
             .onDisappear { Parts.remove(name, owner) }
     }
@@ -82,6 +90,7 @@ struct Acceptance {
         }
         // So that nothing that belongs to coming to the front happens during the first step.
         try? await Task.sleep(for: .milliseconds(200))
+        watchMenus()
         await Acceptance(models: models, window: window).play(steps)
         // Without this line the app stopped on the way.
         print("FOLIUM-DONE all steps")
@@ -110,8 +119,16 @@ struct Acceptance {
             case "drag-by":
                 let width = Parts.frames[words[0]]?.width ?? 1
                 await drag(words[0], (0.5, 0.5), (0.5 + numbers[0] / width, 0.5))
-            case "let-go": if let place = point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
+            case "let-go": if let place = await point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
             case "hover": await hover(words[0], numbers[0])
+            case "choose": await choose(words[1], from: words[0])
+            // No click asks for an album that is not there.
+            case "album-error":
+                await models.albums.putAway(AlbumInfo(id: -1, name: "Nowhere", smart: false, putAway: false))
+            case "drag-to": await drag(words[0], to: words[1])
+            // Nobody clicks for that. A card can come while anything is on the screen.
+            case "card":
+                if words[0] == "in" { models.importer.simulateCardInserted() } else { models.importer.simulateCardRemoved() }
             default: problem("unknown step \(name)")
             }
         }
@@ -121,12 +138,21 @@ struct Acceptance {
 
     /// Waits until the library has answered and the window has been drawn.
     private func settle() async {
-        repeat { try? await Task.sleep(for: .milliseconds(300)) } while models.library.isLoading || models.importer.isWorking
+        var before: [String: CGRect]
+        var looks = 0
+        repeat {
+            before = Parts.frames
+            looks += 1
+            try? await Task.sleep(for: .milliseconds(300))
+            // A slow Mac can have the answer and still be placing the parts. What never comes to rest is not waited for.
+        } while models.library.isLoading || models.importer.isWorking || (Parts.frames != before && looks < 20)
     }
 
     // MARK: Events
 
-    private func point(_ part: String, _ x: Double, _ y: Double) -> NSPoint? {
+    private func point(_ part: String, _ x: Double, _ y: Double) async -> NSPoint? {
+        // Nobody clicks what is not there yet.
+        for _ in 0..<20 where Parts.frames[part] == nil { try? await Task.sleep(for: .milliseconds(100)) }
         guard let frame = Parts.frames[part], let view = window.contentView else {
             problem("\(part) is not on the screen")
             return nil
@@ -144,15 +170,47 @@ struct Acceptance {
     }
 
     private func click(_ part: String, _ modifier: String?, count: Int = 1) async {
-        guard let place = point(part, 0.5, 0.5) else { return }
+        guard let place = await point(part, 0.5, 0.5) else { return }
         await mouse(.leftMouseDown, place, flags(modifier), count: count)
         await mouse(.leftMouseUp, place, flags(modifier), count: count)
         // The first of two clicks must not take longer than macOS allows.
         try? await Task.sleep(for: .milliseconds(count == 1 ? 120 : 300))
     }
 
+    /// The menu that opened last.
+    private static var menu: NSMenu?
+
+    private static func watchMenus() {
+        NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+            // AppKit says so on the main thread, and nobody else is about to use the menu.
+            nonisolated(unsafe) let opened = note.object as? NSMenu
+            // The menu bar says so too, for keys and by itself.
+            MainActor.assumeIsolated { if opened !== NSApp.mainMenu { menu = opened } }
+        }
+    }
+
+    /// Opens the menu of a part, with Control and a click, and does what one of its entries does. The
+    /// entry is not clicked, because a menu closes as soon as anything else happens on the Mac.
+    private func choose(_ title: String, from part: String) async {
+        guard let place = await point(part, 0.5, 0.5) else { return }
+        Self.menu = nil
+        // A click with Control, which means the same to macOS. SwiftUI opens no menu for the first right
+        // click that an app makes for itself, only for the second one at the same place.
+        await mouse(.leftMouseDown, place, .control)
+        for _ in 0..<30 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        guard let menu = Self.menu else { return problem("\(part) has opened no menu") }
+        menu.update()
+        let titles = menu.items.map(\.title).filter { !$0.isEmpty }
+        menu.cancelTracking()
+        try? await Task.sleep(for: .milliseconds(200))
+        // SwiftUI may build the entries again while the menu closes, so one is looked up at the last moment.
+        let entry = menu.items.firstIndex { $0.title.hasPrefix(title) && $0.isEnabled && !$0.isHidden }
+        guard let entry else { return problem("the menu has \(titles), and not \(title)") }
+        menu.performActionForItem(at: entry)
+    }
+
     private func drag(_ part: String, _ from: (Double, Double), _ to: (Double, Double), letsGo: Bool = true) async {
-        guard let start = point(part, from.0, from.1), let end = point(part, to.0, to.1) else { return }
+        guard let start = await point(part, from.0, from.1), let end = await point(part, to.0, to.1) else { return }
         await mouse(.leftMouseDown, start)
         for step in 1...8 {
             let share = Double(step) / 8
@@ -160,6 +218,75 @@ struct Acceptance {
                                                    y: start.y + (end.y - start.y) * share))
         }
         if letsGo { await mouse(.leftMouseUp, end) }
+    }
+
+    /// Drags one part onto another. macOS leads it from the first movement on, and gives the
+    /// drop to whatever window lies there on the screen. It must never be that of another app.
+    private func drag(_ part: String, to target: String) async {
+        guard let start = await point(part, 0.5, 0.4), let end = await point(target, 0.5, 0.5) else { return }
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        guard NSApp.isActive || session?["CGSSessionScreenIsLocked"] as? Bool == true else {
+            return problem("NOT VERIFIED: a drag would disturb whoever uses this Mac")
+        }
+        if let others = uncover([start, end]) { return problem("NOT VERIFIED: over the place of the drop lies \(others)") }
+        let board = NSPasteboard(name: .drag)
+        let before = board.changeCount
+        await mouse(.leftMouseDown, start)
+        // macOS takes over once it has the photos. A button that is let go before that drops nothing.
+        // The pointer has to keep moving, because a busy app can miss the first steps.
+        for step in 1...200 where board.changeCount == before {
+            await mouse(.leftMouseDragged, NSPoint(x: start.x + Double(4 + step % 12), y: start.y))
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        if board.changeCount == before { problem("\(part) cannot be dragged") }
+        for step in 1...20 {
+            let share = Double(step) / 20
+            await mouse(.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * share,
+                                                   y: start.y + (end.y - start.y) * share))
+        }
+        // Nobody lets go before the place has lit up. One that takes nothing never does.
+        for step in 0..<40 where Parts.frames["drop-here"] == nil {
+            await mouse(.leftMouseDragged, NSPoint(x: end.x + Double(step % 3), y: end.y))
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        await mouse(.leftMouseUp, end)
+        // Until the photos have arrived, nothing says that something is on its way.
+        try? await Task.sleep(for: .milliseconds(500))
+    }
+
+    /// These lie over the whole screen and let drops through.
+    private static let system: Set = ["Dock", "Window Server", "Control Center", "Notification Center"]
+
+    /// Moves the window to where nothing lies over these points of it, if there is such a place.
+    /// Otherwise it names what lies there.
+    private func uncover(_ points: [NSPoint]) -> String? {
+        let above = CGWindowListCopyWindowInfo(.optionOnScreenAboveWindow, CGWindowID(window.windowNumber)) as? [[String: Any]] ?? []
+        let height = NSScreen.screens.first?.frame.height ?? 0
+        let others = above.compactMap { other -> (owner: String, frame: CGRect)? in
+            let owner = other[kCGWindowOwnerName as String] as? String ?? "an unknown app"
+            // Those of the system itself lie over everything and take no drops.
+            guard let layer = other[kCGWindowLayer as String] as? Int, layer < 1000,
+                  !Self.system.contains(owner),
+                  let bounds = other[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
+            return (owner, CGRect(x: frame.minX, y: height - frame.maxY, width: frame.width, height: frame.height))
+        }
+        func isFree(_ origin: NSPoint) -> Bool {
+            points.allSatisfy { point in
+                let place = CGPoint(x: origin.x + point.x, y: origin.y + point.y)
+                return NSScreen.screens.contains { $0.visibleFrame.contains(place) } && !others.contains { $0.frame.contains(place) }
+            }
+        }
+        if isFree(window.frame.origin) { return nil }
+        for screen in NSScreen.screens.map(\.visibleFrame) {
+            for x in stride(from: screen.minX, through: screen.maxX, by: 40) {
+                for y in stride(from: screen.minY, through: screen.maxY, by: 40) where isFree(NSPoint(x: x, y: y)) {
+                    window.setFrameOrigin(NSPoint(x: x, y: y))
+                    if isFree(window.frame.origin) { return nil }
+                }
+            }
+        }
+        return Set(others.map(\.owner)).sorted().joined(separator: ", ") + ", or the edge of the screen"
     }
 
     /// macOS passes on that the pointer moved only while the real one is in the window,
@@ -181,9 +308,9 @@ struct Acceptance {
 
     private func hover(_ part: String, _ height: Double) async {
         bringUnderPointer()
-        if let place = point(part, 0.5, height) { movePointer(to: place) }
+        if let place = await point(part, 0.5, height) { movePointer(to: place) }
         for nudge in [0.0, 0.01, 0.0] {
-            if let place = point(part, 0.5, height + nudge) { await mouse(.mouseMoved, place) }
+            if let place = await point(part, 0.5, height + nudge) { await mouse(.mouseMoved, place) }
         }
     }
 
@@ -235,15 +362,19 @@ struct Acceptance {
         let height = window.contentView?.bounds.height ?? 0
         let width = window.contentView?.bounds.width ?? 0
         // A lazy grid keeps some tiles that have just left the screen.
-        let shown = Parts.frames.filter {
+        var shown = Parts.frames.filter {
             $0.value.intersects(CGRect(x: 0, y: 0, width: width, height: height)) && $0.value.width > 0
+        }
+        if let close = window.standardWindowButton(.closeButton), !close.isHidden {
+            let place = close.convert(close.bounds, to: nil)
+            shown["window-close"] = CGRect(x: place.minX, y: height - place.maxY, width: place.width, height: place.height)
         }
         let buttons = Self.buttons(in: window)
         var state: [String: Any] = [
             "window": [width, height],
             "parts": shown.mapValues { [$0.minX, $0.minY, $0.width, $0.height].map { ($0 * 10).rounded() / 10 } },
             "module": navigator.module.rawValue,
-            "title": navigator.title { _ in nil },
+            "title": models.title,
             "layout": navigator.layout.rawValue,
             "import": String("\(importer.phase)".prefix { $0 != "(" }),
             "imported": Int(importer.lastImport?.verified ?? 0),
@@ -258,6 +389,7 @@ struct Acceptance {
             "date": library.currentMark?.period ?? "",
             "landed": library.landed != nil,
             "first-position": library.position,
+            "first-photo": library.item(at: 0)?.stem ?? "",
             "without-picture": library.visibleCaptures.count { library.thumbnails[$0] == nil },
             "notice": models.notice?.text ?? "",
             "focused": navigator.isFocused,
@@ -269,6 +401,9 @@ struct Acceptance {
         state["lead-position"] = library.selectedIndex
         state["lead-rating"] = library.details.map { Int($0.rating) }
         state["lead-flagged"] = library.details?.flagged
+        for album in models.albums.albums {
+            state["in-\(album.name)"] = models.albums.counts[album.id].map { Int($0.photos) }
+        }
         if let tally {
             state["count-raw"] = Int(tally.raw)
             state["count-flagged"] = Int(tally.flagged)
