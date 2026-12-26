@@ -1,8 +1,8 @@
 # ADR 018 · What Folium may believe about the drive, and when a photo appears
 
-**25 December 2026** · Draft of a design. Nothing is built. It waits for a challenge by a separate agent, and its choices about stored data wait for Dave.
+**26 December 2026** · A design, not built. A separate agent challenged the first draft on 26 December 2026 and found twelve weak points. This version settles them. Parts 1 and 2 repair faults against rules that Dave has already set. Part 3 adds stored data and waits for Dave.
 
-An inventory of choices that nobody asked for found three places where Folium breaks AGENTS.md, ADR 002 or ADR 006. This is the design for their repair.
+An inventory of choices that nobody asked for found three places where Folium breaks AGENTS.md, ADR 002 or ADR 006.
 
 | Today | The rule |
 | --- | --- |
@@ -12,40 +12,71 @@ An inventory of choices that nobody asked for found three places where Folium br
 
 ## 1. Look before believing
 
-**When the drive returns, Folium lists it.** Names, sizes and dates only, nothing is read. No copy starts before the list is complete. A listed file that the catalog does not know, or that changed, is remembered as *unread*.
+**Folium keeps one record of what the drive showed**: path, size, date, and the content once it was read. *Archived* and *needs a copy* are questions to that record. They are no longer states that somebody has to remember to change.
 
-**Two files with different sizes cannot be the same.** So before a photo is copied, Folium reads only the unread files of exactly its size. If one has the same content, that is the copy. This finds every identical file without reading the whole drive first, which would take many hours for 4.5 TB.
+- **When the drive returns, Folium lists it.** Names, sizes and dates only. No copy starts before the list is complete.
+- **A list is good for one connection.** If the drive leaves in between, the next list starts from the top. The drive may have changed on another Mac.
+- **Hidden files and folders are never a copy.** That covers the Trash of the drive, the `._` files of macOS and Folium's own snapshots. They are counted as skipped, so that nothing is left out in silence.
+- **A folder that cannot be opened** is named to Dave. Copies known to be inside it are neither lost nor confirmed. Folders that belong to macOS do not hold anything up. Any other makes copying wait for Dave's answer, because an identical file may be inside.
+- **Names** are compared as the drive gives them, from the top of the volume, with the drive's own rules for capitals and accents.
 
-**Before a file is reported as archived, its copy is looked up on the drive**, by path, size and date. If it is gone or changed, it does not count.
+**A date can only ask for a second look.** A copy whose size or date differs from the record is read again. Same content: it counts, and the new date is noted. Other content: it no longer counts, and the photo needs a copy. Folium also records size and date of each file right after writing it, which it does not do today.
 
-The full scan stays a button. It fills the catalog and reads what is unread, but nothing depends on it any more.
+**Before a copy is made**, Folium compares the photo with unread files of exactly the same size. Files with different sizes cannot be the same. It compares the first megabyte, and reads only those in full that match. The whole drive never has to be read first.
+
+**Before Folium says that a photo from a card or a source is already archived**, it reads the copy on the drive back once in this connection. ADR 012 says that name, size and date never decide this. Somebody may erase the card because of that sentence.
+
+While the drive is away, *archived* means as of the last look, and Folium shows its date.
 
 ## 2. Bring back what disappeared
 
-When the list is complete and a known copy is not in it, Folium first looks for it among the unread files of the same size, because somebody may have moved it. If it was moved, the new place is recorded.
+**A photo needs a copy when no copy counts, a connected source has it, and nothing is under way for it.** Folium asks this when the drive returns, and again when a source does. A source that was away at the time of the loss is therefore not forgotten. Each loss gets one attempt for each version of the source file, so a failure cannot repeat without end.
 
-Otherwise the photo goes back into the queue, if a connected source still has it. A card is read only after a new decision (ADR 006), so for a photo that came from a card Folium says which card would bring it back.
-
-A folder that cannot be opened, or a drive that looks empty, leads to no conclusion, as today.
+- A file that was only moved is found among the unread files first. Its new place is recorded, and nothing is copied.
+- A card is never read for this. That takes a new decision (ADR 006). Folium says which card had the photo.
+- A photo that nobody has any more stays in the catalog, with its marks and its small picture, and is shown as lost from the drive.
+- **If more than 20 known copies are gone at once, Folium writes nothing and asks.** The drive may be damaged, and writing to it could destroy what can still be rescued. A drive that shows nothing leads to no conclusion, as today.
+- The new copy gets the free name back if nothing is there now. A RAW and its JPEG keep the same name.
 
 ## 3. Show a photo before it is archived
 
-**Cards and exports.** Without the drive, Folium reads the approved files once from the card, learns their content and facts, and makes the small picture. The photo is then complete in every way except that it has no copy. It shows as *Queued*. Nothing about stored identity changes.
+This part waits for Dave.
 
-**Cloud sources.** Reading a whole library to show it would download everything. There a photo needs a place in the catalog before its content is known. When the content arrives and turns out to be a photo that Folium already has, the two become one.
+**Cards.** Without the drive, Folium reads the approved files once from the card, learns their content and facts, and makes the small picture. The photo is then complete in every way except that it has no copy.
 
-The first part comes first. The second comes before a real OneDrive account.
+- A new state, *Read, not copied yet*, is stored for it.
+- The copy reads the card again. If the content differs from the first time, Folium stops, says so, and keeps the first entry as not archived. It never makes a second photo out of it.
+- *Keep the card* belongs to the photo, not to the import. Using the card for the next shoot cannot make the sentence disappear.
+- The small picture may be the only one left if the card is erased too early. It is then no longer something that can be made again, so it joins the recovery copies of the catalog, at the larger size.
+
+**Cloud sources.** Reading a whole library to show it would download everything. There a photo needs a place in the catalog before its content is known. When the content arrives and turns out to be a photo that Folium already has, the two have to become one. This needs its own design before a real OneDrive account.
 
 ## What this means for Dave
 
 | When | Folium | Consequence | To change it later |
 | --- | --- | --- | --- |
-| The drive returns | Lists it before copying | A wait before the first copy. It has to be measured with 500,000 files | Easy |
-| You delete a photo from the drive yourself | Copies it again if a source still has it | The drive cannot be thinned out by hand. That follows from the rule never to mirror a deletion | Easy |
-| You import a card on a trip | Reads every file from the card then, and again for the copy | The card is read twice, and its photos can be rated at once | Easy |
-| You wipe that card before the drive returns | Has the small picture and your ratings, and no original | Folium has to say *Not archived yet, keep the card* until the copy is verified | Hard. The original is gone |
-| Two entries turn out to be the same cloud photo | Joins them. The higher rating and all keywords and albums stay | As with a RAW and its JPEG | Hard, stored data |
+| The drive returns | Lists it before copying | A wait before the first copy. It is measured with 500,000 files before this merges | Easy |
+| You delete a photo from the drive yourself | Copies it again if a source still has it, and says so | The drive cannot be thinned out by hand. That follows from the rule never to mirror a deletion | Easy |
+| More than 20 files are gone at once | Asks before it copies anything | Nothing is archived until you answer | Easy |
+| You import a card whose photos are all archived | Reads every copy on the drive once | That import takes about as long as a first one | Easy |
+| Part 3: you import a card on a trip | Reads the card then, and again for the copy | The card is read twice, and its photos can be rated at once | Moderate |
+| Part 3: you erase that card before the drive returns | Has a picture and your ratings, and no original | Folium has to say *Not archived yet, keep the card* until the copy is verified | **Cannot be undone.** The original is gone |
+
+## Not decided here
+
+- Whether photos that are only on the drive are read and shown without pressing *Scan*. Until then the button stays, and Folium says how many files it has not read.
+- What joins when two cloud entries are one photo: ratings that differ, a rejection, or an earlier answer to keep them apart.
 
 ## How it is proven
 
-Scenarios with synthetic files, seen to fail first: a drive never scanned that already holds the photo under another name; a file moved, removed or replaced since the last look; the drive changed while Folium was closed; a folder that cannot be opened; an empty mount folder; removed copies with the source connected, away, and on a card; the trip without the drive, a restart, and then the drive. Each asserts the exact number of new files, and that no file was moved, replaced or removed.
+Scenarios with synthetic files, each seen to fail first:
+
+1. A drive that was never scanned holds the photo under another name, in the Trash, and as a `._` file.
+2. A copy is moved, removed, cut short, or edited with the same size and date.
+3. The drive leaves in the middle of the list, and a file moves meanwhile.
+4. A folder cannot be opened. The mount folder is empty. All but one file is gone.
+5. Copies are gone while the source is connected, away and later back, and on a card.
+6. Every date on the drive shifts by an hour.
+7. Folium stops between any two steps.
+
+Each asserts the exact number of new files, that a second run writes nothing, and that no file was moved, replaced or removed.
