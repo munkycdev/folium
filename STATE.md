@@ -77,9 +77,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   1. *Repaired on `claude/trust-the-drive`.* Folium trusted its last scan of
      the drive. It now lists the drive in each connection before it copies, and reads a copy
      back before it says that a photo is already archived.
-     The window is verified in part: 249 of 250 checks passed on GitHub's Mac at 6dd88f1. The last full
-     run is on PR 12. `lost-many-asks` expects the sidebar's words behind an
-     open dialog and still fails. Correcting that check needs Dave's word.
+     The window is verified in part: 249 of 250 checks passed on GitHub's Mac at 6dd88f1. The other one,
+     `lost-many-asks`, looked for the sidebar's words behind an open dialog. Dave agreed on 26 December to
+     correct it, and `lost-many` looks for them with the dialog closed.
   2. *Repaired on the same branch.* A verified copy that disappeared was never
      queued again. It is now, if a connected source has it. A card is never read for this.
      More than 20 files gone at once lead to a question before anything is written.
