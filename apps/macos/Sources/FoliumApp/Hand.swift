@@ -14,11 +14,11 @@ enum Hand {
 
     static var isLent: Bool { answers != nil }
 
-    /// Does one thing at a point of the screen, and waits until it is done.
-    static func perform(_ kind: NSEvent.EventType, at point: NSPoint) async {
+    /// Does one thing at a point of the screen, and waits until it is done. The second click of two has the count 2.
+    static func perform(_ kind: NSEvent.EventType, at point: NSPoint, count: Int = 1) async {
         guard let answers, let main = NSScreen.screens.first else { return }
         asked += 1
-        print("FOLIUM-HAND \(kind.rawValue) \(point.x) \(main.frame.height - point.y)")
+        print("FOLIUM-HAND \(kind.rawValue) \(point.x) \(main.frame.height - point.y) \(count)")
         fflush(stdout)
         for _ in 0..<400 where ((try? Data(contentsOf: answers).count) ?? 0) < asked {
             try? await Task.sleep(for: .milliseconds(5))
