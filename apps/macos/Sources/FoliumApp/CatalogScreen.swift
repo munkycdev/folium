@@ -277,7 +277,7 @@ struct SortRow: View {
     }
 
     private var timeline: some View {
-        Button { Task { await navigator.toggleTimeline() } } label: {
+        Button { Acceptance.trace("toggle"); Task { await navigator.toggleTimeline(); Acceptance.trace("toggled") } } label: {
             HStack(spacing: 7) {
                 Icon(.calendar, 14)
                 Text("Timeline").font(.ui(12))

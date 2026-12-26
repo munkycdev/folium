@@ -94,6 +94,9 @@ def once(screen, steps):
     tagged = [line.split(" ", 1) for line in said.splitlines()
               if line.startswith("FOLIUM-") and " " in line]
     problems = [text for tag, text in tagged if tag == "FOLIUM-PROBLEM"]
+    for tag, text in tagged:
+        if tag == "FOLIUM-TRACE":
+            print("        | " + text)
     if not any(tag == "FOLIUM-DONE" for tag, _ in tagged) and not problems:
         # What it said last can be cut off.
         problems.append("the app stopped before it had finished")

@@ -26,6 +26,7 @@ extension Models {
     }
 
     @MainActor fileprivate func drop(_ photos: [Int64], on place: PhotoPlace) async {
+        Acceptance.trace("drop \(photos) selected \(library.selected) sum \((try? library.folium.sumOf(captures: photos))?.inLightbox as Any)")
         switch place {
         case .album(let album): await albums.choose(.include, for: photos, in: album)
         case .lightbox:
@@ -54,8 +55,10 @@ struct PhotoTarget: ViewModifier {
                 .overlay { if isOver { light.part("drop-here").allowsHitTesting(false) } }
                 .contentShape(.rect)
                 .onDrop(of: [draggedPhotos], isTargeted: $isOver) { items in
+                    Acceptance.trace("dropped \(items.count)")
                     guard let item = items.first else { return false }
-                    _ = item.loadDataRepresentation(for: draggedPhotos) { data, _ in
+                    _ = item.loadDataRepresentation(for: draggedPhotos) { data, error in
+                        Acceptance.trace("loaded \(data?.count ?? -1) \(String(describing: error))")
                         guard let photos = data.flatMap({ try? JSONDecoder().decode([Int64].self, from: $0) }) else { return }
                         Task { await models.drop(photos, on: place) }
                     }

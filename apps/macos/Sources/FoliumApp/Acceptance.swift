@@ -74,6 +74,10 @@ struct Acceptance {
         return try? JSONSerialization.jsonObject(with: Data(arguments[flag + 1].utf8)) as? [[Any]]
     }
 
+    nonisolated static func trace(_ text: String) {
+        print("FOLIUM-TRACE \(Int(ProcessInfo.processInfo.systemUptime * 1000) % 1000000) \(text)")
+    }
+
     /// Plays the steps in the main window, and quits.
     static func play(_ steps: [[Any]], on models: Models) async {
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else {
@@ -91,6 +95,17 @@ struct Acceptance {
         // So that nothing that belongs to coming to the front happens during the first step.
         try? await Task.sleep(for: .milliseconds(200))
         watchMenus()
+        trace("start active \(NSApp.isActive) key \(window.isKeyWindow) frame \(window.frame)")
+        NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+            let hit = event.window?.contentView?.hitTest(event.locationInWindow)
+            trace("event \(event.type.rawValue) at \(event.locationInWindow) window \(event.window?.title ?? "none") hit \(hit.map { "\(type(of: $0))" } ?? "nothing") active \(NSApp.isActive) key \(NSApp.keyWindow.map { "\(type(of: $0))" } ?? "none")")
+            return event
+        }
+        for name in [NSApplication.didResignActiveNotification, NSApplication.didBecomeActiveNotification,
+                     NSWindow.didResignKeyNotification, NSWindow.didBecomeKeyNotification,
+                     NSMenu.didBeginTrackingNotification, NSMenu.didEndTrackingNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in trace(name.rawValue) }
+        }
         await Acceptance(models: models, window: window).play(steps)
         // Without this line the app stopped on the way.
         print("FOLIUM-DONE all steps")
@@ -101,6 +116,7 @@ struct Acceptance {
         await settle()
         for step in steps {
             guard let name = step.first as? String else { continue }
+            Self.trace("step \(step)")
             let words = step.dropFirst().compactMap { $0 as? String }
             let numbers = step.compactMap { $0 is String ? nil : ($0 as? NSNumber)?.doubleValue }
             switch name {
@@ -246,6 +262,7 @@ struct Acceptance {
             await mouse(.leftMouseDragged, NSPoint(x: start.x + Double(4 + step % 12), y: start.y))
             try? await Task.sleep(for: .milliseconds(20))
         }
+        Self.trace("drag began \(board.changeCount != before) from \(start) to \(end) frame \(window.frame)")
         if board.changeCount == before { problem("\(part) cannot be dragged") }
         for step in 1...20 {
             let share = Double(step) / 20
@@ -257,6 +274,7 @@ struct Acceptance {
             await mouse(.leftMouseDragged, NSPoint(x: end.x + Double(step % 3), y: end.y))
             try? await Task.sleep(for: .milliseconds(50))
         }
+        Self.trace("lit \(Parts.frames["drop-here"] as Any)")
         await mouse(.leftMouseUp, end)
         // Until the photos have arrived, nothing says that something is on its way.
         try? await Task.sleep(for: .milliseconds(500))
