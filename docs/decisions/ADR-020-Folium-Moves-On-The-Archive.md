@@ -23,59 +23,91 @@ Everything else in the rule stands. This is no approval to run on a real drive.
 
 ## Defaults
 
+A challenge to the first version of this design found 13 weak points that had to be settled before any code. They are settled below.
+
 ### 1. One request that can move, and nothing else
 
-- The storage gets one new request, `relocate(volume, from, to, revision)`. It is a rename on one drive that **fails if something has the new name**, and fails if the file at the old name does not have the size and date that were read. On macOS this is `renamex_np` with `RENAME_EXCL`. A drive format that cannot do it safely refuses, and Folium says so. It never copies and removes instead.
-- There are only two kinds of moves, and their reverse. The type of the request can express nothing else: *aside* (`x/y.JPG` to `Duplicates/x/y.JPG`) and *dated* (`Undated/y.JPG` to `2019/2019-07-04/y.JPG`), each with a number if the name is taken.
-- **The guard learns the request first**, in a change of its own for Dave to review. Its host refuses a move unless: the kind of the path fits, a person approved exactly this file in this run, the content was read in full after the approval, for *aside* a second file with the same bytes outside `Duplicates` was read in full after the approval and is still there, and nothing has the new name. After every case it compares the drive before and after: the same contents, the same number of files.
+- The storage gets one new request, `relocate`. It renames a file on one drive and **fails if something has the new name**. On macOS this is `renamex_np` with `RENAME_EXCL`. Folium never copies and removes instead.
+- It knows two kinds of moves and their reverse: *aside* (`x/y.JPG` to `Duplicates/x/y.JPG`) and *dated* (`Undated/y.JPG` to `2019/2019-07-04/y.JPG`), each with a number if the name is taken. For *aside* it is also told which file stays, and refuses unless both are ordinary files and **not the same file under two names**. Links are never followed, neither here nor when the drive is listed.
+- **A drive format is accepted only if it renames exclusively and keeps a journal**: APFS and HFS+. On exFAT an interrupted rename can damage the entry of a file. There the pages say that moves are not possible, before they show any list.
+- Between the check of a file and its rename another program can still replace it. No file system offers both in one step. So the check afterwards is what counts (part 2).
+- **The guard learns the request first**, in a change of its own for Dave to review. Its host refuses a move unless the paths fit the kind, a person approved exactly this file, and the content was read in full after that. For *aside* the file that stays must have been read in full too, have the same bytes, lie outside `Duplicates`, and be another file. For *dated* the folder must fit the approved date. After every case it compares the drive before and after: the same contents, the same number of files. `guard/boundaries.py` forbids every rename outside the one file that will hold it.
 
-### 2. The log comes before the move
+### 2. Each move
 
-- A table `moves` gets a row in the state *planned* before anything happens: the drive, both paths, the content, the kind, the reason (which copy stays, or which date and where it is from), and the time. Then the file is renamed, then read back in full at its new place, then the row becomes *moved* in the same transaction that changes what the catalog knows of the copy.
-- **If Folium stops in between**, the next look at the drive settles each planned row by what is there: only the old file, so nothing happened. Only the new one, so it is read and then counts as moved. Both or neither, so it needs attention and nothing is done.
-- *Put back* is a move of its own with its own row. It works while the file still is where Folium put it and has the same content, and nothing has the old name. Otherwise it says why not.
-- A reading after the move that does not match stops all further moves and is shown. Nothing is tried to repair it.
+**When.** Only after a look at the drive has ended and no question about it is open, never during a list, a background reading or an import. An import goes first.
+
+**In this order:**
+
+1. All files of a group are checked: the size and date on the list, their content, read in full, and all new names. If anything differs, the group is left as it is and named.
+2. All moves of the group are written into the table `moves` in the state *planned*: drive, both paths, content, reason, time.
+3. Each file is renamed and flushed to the drive. Then it is read in full from the drive at its new place. For *aside* the file that stays is looked at again.
+4. In one transaction the row becomes *moved* and the catalog follows: the known copy gets its new path and stays the same copy, so that settings that come later still find their photo. The old path counts as empty.
+
+**If Folium or the drive stops in between**, the next look settles each planned row before it draws any conclusion. The file is at the old place: nothing happened, and the group goes on if its approval still stands. It is at the new place: it is read, and then it is moved. Both or neither: it needs attention, and nothing is done. Until a group is complete it says *1 of 3 moved*. The rows of the last connection are looked at once more too, because a drive can forget a rename that was not written yet.
+
+**If the content after a move is not the one that was checked**, all moves stop. The file is named as *not a duplicate, do not remove it*, and *Put back* is offered at once.
+
+***Put back*** is a move with its own row and the same checks. It works while the file is where Folium put it, with the same content, and its old name is free. Otherwise it says why not.
 
 ### 3. Duplicates
 
-**Which ones are offered.** Folium knows the content of each file on the drive (ADR 018). Two or more files with the same content are a group if they are pictures: images or RAW. Left out, and counted with the reason:
+**Which ones are offered.** Files with the same content are a group if they are images or RAW and their content is known at their present size and date. Left out, and counted with the reason:
 
-- a picture that is part of a Live Photo, or that has a video of the same name beside it
-- a file that has settings or voice notes beside it that would stay behind alone
-- files inside the library of another program, and files that were not read since the last look
-- files that are in `Duplicates` already
+- a picture that is part of a Live Photo, or has a video of the same name beside it
+- a file with settings or voice notes beside it, which would stay behind alone
+- a RAW and its JPEG that would end up in two folders
+- names that Folium cannot write, and paths that would be too long
+- files in the libraries of other programs, and files that are in `Duplicates` already
 
-**Which one stays.** The one with the oldest file date. If dates are equal: the one in a folder with its capture date, then the shortest path, then the alphabet. The page shows which one stays and each one that moves, with their folders and dates. A group can be taken out of the list, and that is remembered.
+**Which one stays.** The one with the oldest modification date on the drive. A file whose date nobody has seen has no date and never wins by it. If dates are equal: the one in the folder of its capture date, then the shortest path, then the alphabet. The page shows both folders and dates for each. A group can be left out, and that is remembered.
 
-**The page.** *Archive status* gets a line *Identical pictures*, with the number of files and the space they take, and *Show* opens the list. *Move to Duplicates* says how many files it moves. The approval is for exactly the files on the list at that moment, and it is not stored: after a restart Folium asks again. Moving goes on in the background, one file at a time, and *Stop* works between two files. An import goes first.
+**The approval.** *Move to Duplicates* says how many files it moves, and covers exactly the files on the list at that moment. It is not stored. After a restart Folium asks again. *Stop* works between two groups.
 
-**For each file, in this order**: the drive is the archive and no question about it is open. The copy that stays is read in full and has the content. The file that moves is read in full and has the content. The row is written. The file is renamed. It is read in full again.
+**A file in `Duplicates` never counts as a copy, for any purpose.** It is in no count, no warning uses it as a second copy, and it never makes a photo *already archived*. Its absence raises no question, because Dave is meant to clean that folder. It does not answer for a file that was lost outside either.
 
-**What counts afterwards.** A file in `Duplicates` that is identical to a file outside is a *duplicate*. It is in no count of copies, no warning uses it as a second copy, and it raises no question when it is gone, because Dave is meant to clean that folder. If the file outside is gone and the one in `Duplicates` is still there, that one counts as the copy again, and *Archive status* offers to put it back. So Folium does not bring back what Dave cleaned up, and never says that nothing is left while something is.
-
-The same rule applies to a folder with that name that Dave made: what is only in there counts as a copy, as today.
+- If nothing with its content is left outside, Folium says **Only in Duplicates. Put it back.** An import or a connected source writes a new copy outside.
+- **Before Dave cleans up**, the page says for how many files in there an identical file outside was read today, and names those that are the only ones. It never says that the folder is safe to empty as a whole unless that is so.
+- This holds for a folder of that name that was there before Folium, too. Photos that are only in there are shown, and say so.
 
 ### 4. Out of Undated
 
-**A date that Dave types.** The inspector offers *Add date* for a photo or video without one, also for several at once. A day is needed, the time is optional. The date is stored in the catalog as Dave's, beside what the file says, and can be changed. It never goes into a file. If the file lies in `Undated` on the archive, it moves at once, or as soon as the drive is there.
+**A date that Dave types.** The inspector offers *Add date* for a photo or video without one, also for several at once. A day is needed, the time is optional. A day without a time is stored as such, shows no time, and never makes two files one photo. The date is stored in the catalog as Dave's, beside what the file says. It never goes into a file.
 
-**A date that Folium found.** From two places only: the date that Google Photos kept beside a file of its export, and a file name that has a full date in one of the common forms (`IMG_20190704_153012`, `2019-07-04 15.30.12`, `Screenshot_2019-07-04-…`, `IMG-20190704-WA0001`). A date before 1990 or in the future is no date. Each photo shows where its date is from. The page *Undated* lists them, each can be changed or left out, and *Use these dates and move* does both for the ones on the list.
+**Typing it is one request to move exactly these files to that date.** It is stored, so that it survives until the drive is there, also after a restart. The move uses it up, and so does *Put back*. A file that Dave put back stays in `Undated`, whatever its date.
 
-**What moves together**: all files in `Undated` that belong to the photo, and settings that lie beside them. They get the same number if one of the names is taken, so that they still belong together. If one of them cannot move, none does.
+**A date that Folium found.** The page *Undated* lists every file in the folder for which it knows a date, says where it is from, and waits for *Move*:
 
-**Until the drive is there**, the new date shows in the Catalog, and the file is counted as *waits to be moved*.
+| Where from | What the page says |
+| --- | --- |
+| Another copy of the same file, or a type that Folium could not read before | The date in the file |
+| A camera's file name, such as `IMG_20190704_153012` | From the name |
+| `IMG-20190704-WA0001` | From the name. WhatsApp writes the day on which it sent or received the picture |
+| The export of Google Photos | Google's time is in UTC. The day can be off by one |
 
-**If Dave changes a typed date later**, the file is not moved a second time, because it is no longer in `Undated`. *Put back* and typing again does it.
+A date before 1990 or in the future is no date. Each one can be changed or left out.
+
+**What moves together.** Files that are one photo in the Catalog, or that had the same folder and the same name at one source, and the settings beside them. A RAW and a JPEG that only share a name in `Undated` may be from two cameras. The page and *Add date* then show both, and Dave chooses.
+
+**The new names.** The photo gets the first free name that no settings of another photo have (ADR 019). Settings follow that name, so they never look like those of another photo.
 
 ### 5. What else sees the moves
 
-- A look at the drive finds a moved file at its new place. It knows it from the log, so nothing is read twice and nothing is lost.
-- The question about more than 20 lost files never counts files that Folium moved.
-- If a source or a card brings the same photo again, it is archived already.
+- The absence of a file from its **old** place after a logged move is no loss. Its absence from the new place is one, and it counts for the question about more than 20 lost files, except in `Duplicates`.
+- A catalog that was restored from before the moves does not know them. It may ask about many lost files until it has read them at their new places.
 - Lightroom and other programs lose track of a moved file. The page says so before the first move.
+
+## What this means for you
+
+| When | Folium does | What follows | Can it be changed later? |
+| --- | --- | --- | --- |
+| An older copy lies in a folder of your own, and the newer one in the folder of its date | Keeps the one in your folder and moves the dated one | The folder of the date no longer holds that picture. The Catalog shows it as before | Put back |
+| You copied files between drives, so that all dates are the day of copying | Goes by the folder, and then by the shortest path | The one that stays may not be the first one you ever had. They are identical | Put back |
+| You empty `Duplicates` | Notices nothing and asks nothing | Those files are gone. What the page named as the only one is gone for good | **No** |
+| Your drive is formatted as exFAT | Offers no moves | Duplicates and undated files stay where they are | Only with another format |
+| You type a wrong date | Moves the file to that day | *Put back*, then type it again | Put back |
 
 ## Not decided here
 
 - Duplicates of videos and Live Photos. Similar pictures that are not identical.
-- Moving files between date folders, or renaming anything.
-- Which real drive formats can do it. exFAT may not. That is measured before any real drive.
+- Moving files between the folders of dates, or renaming anything.
