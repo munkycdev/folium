@@ -1,0 +1,28 @@
+{
+  "comment": "Crates that do not exist yet are declared here so that M1 can be judged by the M0 guard without editing it.",
+  "crates": {
+    "folium-domain": { "kind": "core", "dependencies": ["sha2"] },
+    "folium-engine": { "kind": "core", "dependencies": ["folium-domain"] },
+    "folium-catalog": { "kind": "adapter", "dependencies": ["folium-domain", "folium-engine", "rusqlite"] },
+    "folium-ffi": {
+      "kind": "adapter",
+      "dependencies": ["folium-domain", "folium-engine", "folium-catalog", "folium-testkit", "uniffi"],
+      "test_links": ["folium-testkit"]
+    },
+    "folium-bindgen": { "kind": "tool", "dependencies": ["uniffi"] },
+    "folium-testkit": { "kind": "test", "dependencies": ["folium-domain", "folium-engine", "serde_json"] },
+    "folium-headless": {
+      "kind": "test",
+      "dependencies": ["folium-domain", "folium-engine", "folium-catalog", "folium-testkit", "serde_json"]
+    },
+    "folium-control": { "kind": "test", "dependencies": ["folium-domain", "folium-testkit", "serde_json"] }
+  },
+  "lint_exceptions": ["crates/folium-control/src/direct.rs"],
+  "required_lints": [
+    "std::fs::remove_file", "std::fs::remove_dir", "std::fs::remove_dir_all", "std::fs::rename",
+    "std::fs::write", "std::fs::copy", "std::fs::hard_link", "std::fs::set_permissions",
+    "std::fs::File::create", "std::fs::File::options", "std::fs::File::set_len",
+    "std::fs::OpenOptions::new", "std::process::Command::new",
+    "std::net::TcpStream", "std::net::TcpListener", "std::net::UdpSocket"
+  ]
+}

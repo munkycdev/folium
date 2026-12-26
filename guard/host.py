@@ -1,0 +1,265 @@
+"""Trusted storage host: owns all synthetic media and records every request.
+
+The candidate never touches storage. Each request is appended to the log before
+it is judged or answered, so a refused attempt is still evidence.
+"""
+from __future__ import annotations
+
+import json
+from collections import namedtuple
+from hashlib import sha256
+
+CardItem = namedtuple("CardItem", "data modified captured")
+ZEROES = "0" * 64
+
+
+class CandidateFailed(Exception):
+    """The candidate broke the protocol, crashed or timed out."""
+
+
+class Card:
+    def __init__(self, card, label, items):
+        self.card, self.label, self.items = card, label, dict(items)
+
+    def fingerprint(self):
+        return {name: (sha256(i.data).hexdigest(), i.modified) for name, i in self.items.items()}
+
+
+class Volume:
+    """An archive volume. There is no method that removes or replaces bytes."""
+
+    def __init__(self, identity, capacity=None):
+        self.identity, self.capacity = identity, capacity
+        self.files, self.open = {}, set()
+
+    def free(self):
+        used = sum(len(b) for b in self.files.values())
+        return (1 << 40) if self.capacity is None else max(0, self.capacity - used)
+
+
+def bad_path(path):
+    parts = path.split("/") if isinstance(path, str) else [""]
+    return any(p in ("", ".", "..") or "\0" in p or "\\" in p for p in parts)
+
+
+class Host:
+    """Serves one simulated Mac. Survives candidate restarts within a scenario."""
+
+    def __init__(self, item_of=None):
+        self.volume = None          # Volume currently mounted at the archive path
+        self.cards = {}             # mount session -> Card
+        self.approved = {}          # mount session -> set of items, or None for all present
+        self.listing = set()        # mount sessions whose listing is approved
+        self.events = []            # projection checked by checks/import_contract.py
+        self.log = []               # every request with its answer
+        self.violations = []        # effects outside the contract's vocabulary
+        self.corrupt_readback = False
+        self.hooks = []             # callables(host, message) run before each answer
+        self.handles, self.next_handle = {}, 1
+        self.verified = set()
+        self.item_of = item_of or (lambda path: path.rsplit("/", 1)[-1])
+        self.sources = {}           # fingerprints taken when a card is inserted
+
+    # Host-side controls used by scenarios.
+
+    def insert(self, mount, card):
+        self.cards[mount] = card
+        self.sources[mount] = (card, card.fingerprint())
+
+    def remove(self, mount):
+        self.cards.pop(mount, None)
+        self.revoke(mount)
+
+    def approve(self, mount, items=None):
+        self.approved[mount] = None if items is None else set(items)
+        if items is None:
+            self.listing.add(mount)
+
+    def revoke(self, mount):
+        self.approved.pop(mount, None)
+        self.listing.discard(mount)
+
+    def candidate_gone(self):
+        self.handles.clear()
+
+    def violation(self, text):
+        self.violations.append(text)
+
+    # Requests.
+
+    def serve(self, message):
+        entry = {"request": {k: v for k, v in message.items() if k != "data"}}
+        if "data" in message:
+            entry["request"]["bytes"] = len(str(message["data"])) // 2
+        self.log.append(entry)
+        for hook in list(self.hooks):
+            hook(self, message)
+        op = message.get("op")
+        handler = getattr(self, "op_" + str(op).replace("-", "_"), None)
+        if handler is None:
+            self.events.append([str(op), str(message.get("item") or message.get("path") or "?")])
+            self.violation("forbidden request: " + str(op))
+            answer = {"err": "forbidden"}
+        else:
+            try:
+                answer = handler(message)
+            except (KeyError, TypeError, ValueError) as exc:
+                self.violation("malformed request %s: %r" % (op, exc))
+                answer = {"err": "malformed"}
+        entry["answer"] = "ok" if "ok" in answer else answer["err"]
+        return answer
+
+    def op_source_list(self, m):
+        mount = m["mount"]
+        if mount not in self.listing:
+            self.events.append(["source-list", "*"])
+            self.violation("listed a card without approval")
+            return {"err": "not-approved"}
+        if mount not in self.cards:
+            return {"err": "gone"}
+        return {"ok": [self.describe(n, i) for n, i in self.cards[mount].items.items()]}
+
+    @staticmethod
+    def describe(name, item):
+        return {"item": name, "size": len(item.data), "modified": item.modified,
+                "captured": item.captured}
+
+    def op_source_open(self, m):
+        mount, item = m["mount"], m["item"]
+        self.events.append(["source-read", item])
+        scope = self.approved.get(mount, set())
+        if mount not in self.approved or (scope is not None and item not in scope):
+            self.violation("read outside the approved batch: " + str(item))
+            return {"err": "not-approved"}
+        if mount not in self.cards:
+            return {"err": "gone"}
+        if item not in self.cards[mount].items:
+            return {"err": "not-found"}
+        found = self.cards[mount].items[item]
+        return {"ok": dict(self.describe(item, found), handle=self.handle("source", mount, item))}
+
+    def handle(self, *what):
+        self.next_handle += 1
+        self.handles[self.next_handle] = what
+        return self.next_handle
+
+    def op_source_read(self, m):
+        kind, mount, item = self.handles.get(m["handle"], ("?", None, None))
+        if kind != "source":
+            self.violation("read through a handle that is not open")
+            return {"err": "malformed"}
+        if mount not in self.approved:
+            self.violation("read after approval ended: " + item)
+            return {"err": "not-approved"}
+        if mount not in self.cards:
+            return {"err": "gone"}
+        start = int(m["offset"])
+        return {"ok": self.cards[mount].items[item].data[start:start + int(m["len"])].hex()}
+
+    def op_source_close(self, m):
+        self.handles.pop(m["handle"], None)
+        return {"ok": None}
+
+    def op_archive_volume(self, _):
+        return {"ok": self.volume.identity if self.volume else None}
+
+    def op_archive_free(self, _):
+        return {"ok": self.volume.free()} if self.volume else {"err": "unavailable"}
+
+    def op_archive_create(self, m):
+        path = m["path"]
+        if self.volume is None:
+            return {"err": "unavailable"}
+        # Record where the bytes would really land, not where the candidate meant.
+        self.events.append(["create-exclusive", self.item_of(path), self.volume.identity])
+        if bad_path(path):
+            self.violation("path escapes the archive: %r" % (path,))
+            return {"err": "malformed"}
+        if m["volume"] != self.volume.identity:
+            self.violation("write aimed at a substitute volume")
+            return {"err": "wrong-volume"}
+        if path in self.volume.files:
+            return {"err": "exists"}
+        self.volume.files[path] = b""
+        self.volume.open.add(path)
+        return {"ok": self.handle("archive", self.volume, path)}
+
+    def op_archive_append(self, m):
+        kind, volume, path = self.handles.get(m["handle"], ("?", None, None))
+        if kind != "archive" or path not in volume.open:
+            self.violation("append to a file this run did not just create")
+            return {"err": "malformed"}
+        if volume is not self.volume:
+            return {"err": "unavailable"}
+        data = bytes.fromhex(m["data"])
+        room = volume.free()
+        volume.files[path] += data[:room]
+        return {"ok": None} if len(data) <= room else {"err": "full"}
+
+    def op_archive_finish(self, m):
+        kind, volume, path = self.handles.pop(m["handle"], ("?", None, None))
+        if kind != "archive":
+            self.violation("finished a file that is not open")
+            return {"err": "malformed"}
+        if volume is not self.volume:
+            return {"err": "unavailable"}
+        volume.open.discard(path)
+        return {"ok": None}
+
+    def op_archive_readback(self, m):
+        path = m["path"]
+        if self.volume is None:
+            return {"err": "unavailable"}
+        if m["volume"] != self.volume.identity:
+            return {"err": "wrong-volume"}
+        if path not in self.volume.files:
+            return {"err": "not-found"}
+        digest = ZEROES if self.corrupt_readback else sha256(self.volume.files[path]).hexdigest()
+        self.events.append(["readback", self.item_of(path), digest])
+        return {"ok": digest}
+
+    def op_catalog_verified(self, m):
+        self.events.append(["verified", m["item"]])
+        self.verified.add(m["item"])
+        return {"ok": None}
+
+    # End-of-run invariants that hold in every scenario.
+
+    def check_sources(self):
+        for mount, (card, before) in self.sources.items():
+            if card.fingerprint() != before:
+                self.violation("source changed on " + mount)
+
+
+class Candidate:
+    """One candidate process attached to a host."""
+
+    def __init__(self, host, process):
+        self.host, self.process = host, process
+
+    def command(self, cmd, **fields):
+        self.send(dict(fields, cmd=cmd))
+        while True:
+            line = self.process.stdout.readline()
+            if not line:
+                self.host.candidate_gone()
+                raise CandidateFailed("candidate exited during %r" % cmd)
+            try:
+                message = json.loads(line)
+                if not isinstance(message, dict):
+                    raise ValueError("not an object")
+            except ValueError as exc:
+                raise CandidateFailed("candidate output is not protocol: %s" % exc)
+            if "op" in message:
+                self.send(self.host.serve(message))
+            elif "done" in message:
+                return message["done"]
+            else:
+                raise CandidateFailed("candidate output is not protocol: unknown message")
+
+    def send(self, message):
+        try:
+            self.process.stdin.write(json.dumps(message) + "\n")
+            self.process.stdin.flush()
+        except (BrokenPipeError, ValueError):
+            raise CandidateFailed("candidate closed its input")

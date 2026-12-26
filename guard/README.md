@@ -1,0 +1,44 @@
+# The guard
+
+`checks/` is Dave's protected contract. `guard/` is the machinery that applies it
+to a compiled candidate without trusting anything the candidate says. Changing
+either directory needs Dave's review.
+
+| Part | Job |
+| --- | --- |
+| `host.py`, [`PROTOCOL.md`](PROTOCOL.md) | Owns all synthetic media. Records each request before answering it. |
+| `isolation.py`, `launcher.py` | Runs the candidate with no files, network or child processes, and reports direct attempts. |
+| `contract.py` | Plays the eight contract cases and sends the recorded trace to `checks/import_contract.py`, unmodified. |
+| `verify.py` | Judges a product, and proves the guard with deliberately bad candidates (`--controls`). |
+| `boundaries.py`, `boundaries.json` | Limits what each crate may depend on or call. `--self-test` breaks each rule. |
+| `trusted.py` | Runs all of this from an earlier revision against the current tree. |
+
+Run everything with `python3 -B tools/dev.py`. Judge the tree with an earlier guard
+using `python3 -B guard/trusted.py REVISION --product target/debug/folium-headless`.
+
+## How a pass is decided
+
+A run passes only if all of these hold:
+
+1. `checks/import_contract.py` accepts the trace the **host** recorded.
+2. The host saw nothing outside that vocabulary, such as a listing before approval.
+3. The operating system saw no direct file, network or process activity.
+4. The totals the candidate would show the user match what the host observed.
+
+## Known limits
+
+- **An approved card listing has no contract event.** The contract only knows four
+  events. Approved listings stay in the host's own log. An unapproved listing is
+  put in the trace, so the contract rejects it.
+- **macOS names no culprit.** There the sandbox kills a candidate that goes around
+  the protocol. The run fails, but the message does not say which call it made.
+  A direct attempt on a path that does not exist, or replacing the process with
+  another program, is blocked there without being reported. So are three startup
+  probes: the system log socket, `/dev/dtracehelper` and the program's own folder.
+  Linux reports all of these except the probes, which it does not make.
+- **The agent can still edit the guard.** `trusted.py` makes such edits visible and
+  irrelevant to the result. It becomes enforcement only when Dave requires the
+  check on a protected branch. A pull request can also change
+  `.github/workflows/checks.yml`, which starts it, so look at both.
+- **The candidate is a test driver** around the engine. A later platform adapter,
+  such as the one that writes to a real drive, needs its own evidence.

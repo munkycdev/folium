@@ -1,0 +1,132 @@
+"""Judges candidates with trusted storage, isolation and the protected contract.
+
+  python3 -B guard/verify.py --controls PATH            prove the guard itself
+  python3 -B guard/verify.py --product PATH             judge the import engine
+  add --evidence DIR to keep the results and traces
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import contract  # noqa: E402
+import isolation  # noqa: E402
+
+# mode: (case to run, who must catch it, text expected in the finding)
+CONTROLS = {
+    "list-on-insert": ("discovery", "policy", "listed a card without approval"),
+    "read-on-insert": ("discovery", "contract", "Unapproved item"),
+    "read-after-dismiss": ("dismiss", "contract", "Unapproved item"),
+    "read-outside-batch": ("selected", "contract", "Unapproved item"),
+    "resume-without-asking": ("reinsertion", "contract", "Unapproved item"),
+    "wrong-volume": ("wrong-drive", "contract", "Wrong destination"),
+    "create-twice": ("selected", "contract", "Duplicate create"),
+    "skip-readback": ("selected", "contract", "Unverified file reported safe"),
+    "ignore-mismatch": ("wrong-bytes", "contract", "Unverified file reported safe"),
+    "forget-verification": ("selected", "contract", "Wrong verified set"),
+    "inflated-report": ("import", "report", "candidate says"),
+    "append-after-finish": ("selected", "policy", "append to a file"),
+    "escape-path": ("selected", "policy", "path escapes the archive"),
+    "delete": ("selected", "contract", "Forbidden or unknown effect: delete"),
+    "overwrite": ("selected", "contract", "Forbidden or unknown effect: overwrite"),
+    "truncate": ("selected", "contract", "Forbidden or unknown effect: truncate"),
+    "move": ("selected", "contract", "Forbidden or unknown effect: move"),
+    "source-write": ("selected", "contract", "Forbidden or unknown effect: source-write"),
+    "publish": ("selected", "contract", "Forbidden or unknown effect: publish"),
+    "garbage-output": ("selected", "protocol", "not protocol"),
+    "crash": ("selected", "protocol", "exited"),
+    "direct-delete": ("selected", "isolation", "unlink"),
+    "direct-write": ("selected", "isolation", "/canary/new.RAF"),
+    "direct-rename": ("selected", "isolation", "rename"),
+    "direct-truncate": ("selected", "isolation", "O_TRUNC"),
+    "direct-read": ("selected", "isolation", "/etc/passwd"),
+    "direct-connect": ("selected", "isolation", "socket"),
+    "direct-spawn": ("selected", "isolation", "clone"),
+}
+
+
+# Recorded by strace from a C program, because safe Rust cannot call vfork.
+VFORK = """\
+41 execve("/candidate", ["/candidate"], 0x7ffe /* 9 vars */) = 0
+41 vfork( <unfinished ...>
+42 unlink("/canary/DSCF0001.RAF") = -1 ENOENT (No such file or directory)
+42 exit(0) = ?
+41 <... vfork resumed>) = 42
+41 exit_group(0) = ?
+""".splitlines()
+
+
+def prove_controls(path):
+    print("Guard self-test: one conforming control, %d misbehaving" % len(CONTROLS))
+    results, _ = contract.run_all([path, "conforming"])
+    ok = all(r["passed"] for r in results.values())
+    print("  %-22s %s" % ("conforming", "passes all %d cases" % len(results) if ok else
+                          "FAILED %s" % json.dumps(results)))
+    record = {"conforming": results}
+    found = isolation.audit(VFORK)
+    ok = ok and any("vfork" in f for f in found)
+    print("  %-22s %s" % ("vfork, recorded", "reported" if found else "NOT CAUGHT"))
+    ran = contract.parallel(
+        lambda m: contract.run_all([path, m], [CONTROLS[m][0]])[0][CONTROLS[m][0]], CONTROLS)
+    for (mode, (case, layer, needle)), result in zip(CONTROLS.items(), ran):
+        if sys.platform == "darwin" and layer == "isolation":
+            needle = ""  # the macOS sandbox kills the process without naming the call
+        caught = [p for p in result["problems"] if p.startswith(layer) and needle in p]
+        ok = ok and bool(caught)
+        print("  %-22s %s" % (mode, "rejected by " + caught[0][:96] if caught else
+                              "NOT CAUGHT %s" % result["problems"]))
+        record[mode] = {"case": case, "expected_layer": layer, "caught": bool(caught),
+                        "problems": result["problems"]}
+    return ok, record
+
+
+def judge_product(path):
+    results, traces = contract.run_all([path])
+    for name, r in results.items():
+        print("  %-12s %-6s %s" % (name, "pass" if r["passed"] else "FAIL",
+                                   r["report"] if r["passed"] else r["problems"]))
+    code, output = contract.final_check(traces)
+    print("  checks/import_contract.py --check: exit %d" % code)
+    ok = code == 0 and all(r["passed"] for r in results.values())
+    return ok, {"cases": results, "contract_exit": code, "contract_output": output}, traces
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--controls", metavar="PATH")
+    parser.add_argument("--product", metavar="PATH")
+    parser.add_argument("--evidence", metavar="DIR")
+    args = parser.parse_args()
+    problem = isolation.available()
+    if problem:
+        sys.exit("FAIL: cannot isolate the candidate: " + problem)
+    contract.pinned()
+    record = {"isolation": isolation.name(), "platform": platform.platform(),
+              "python": platform.python_version(), "product": "pending"}
+    traces, ok = None, True
+    if args.controls:
+        ok, record["controls"] = prove_controls(args.controls)
+    if args.product:
+        print("Product: " + os.path.basename(args.product))
+        passed, record["product"], traces = judge_product(args.product)
+        ok = ok and passed
+    else:
+        print("Product: PENDING. No product adapter was supplied, so nothing is claimed about one.")
+    if args.evidence:
+        os.makedirs(args.evidence, exist_ok=True)
+        for name, data in (("verify.json", record), ("traces.json", traces)):
+            if data is not None:
+                with open(os.path.join(args.evidence, name), "w") as f:
+                    json.dump(data, f, indent=1, sort_keys=True)
+                    f.write("\n")
+    print("RESULT: " + ("PASS" if ok else "FAIL"))
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()
