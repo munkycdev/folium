@@ -39,7 +39,10 @@ impl SqliteCatalog {
                  SELECT 1, a.name, a.size, 0, c.captured, a.id
                  FROM assets a JOIN captures c ON c.id = a.capture_id;
              INSERT INTO archive_copies (volume, path, asset_id, state, created, verified_at)
-                 SELECT 'field', a.name, a.id, 'verified', 1, 0 FROM assets a WHERE a.id % 1000 <> 0;"
+                 SELECT 'field', a.name, a.id, 'verified', 1, 0 FROM assets a WHERE a.id % 1000 <> 0;
+             INSERT INTO scans (id, volume, ended, known_copies) VALUES (1, 'field', 0, 0);
+             INSERT INTO drive_files (volume, path, size, modified, look, asset_id)
+                 SELECT 'field', a.name, a.size, 1, 1, a.id FROM assets a WHERE a.id % 1000 <> 0;"
         ))
         .map_err(failed)?;
         tx.commit().map_err(failed)?;

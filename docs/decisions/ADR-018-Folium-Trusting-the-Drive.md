@@ -1,6 +1,6 @@
 # ADR 018 · What Folium may believe about the drive, and when a photo appears
 
-**26 December 2026** · A design, not built. A separate agent challenged the first draft on 26 December 2026 and found twelve weak points. This version settles them. Parts 1 and 2 repair faults against rules that Dave has already set. Part 3 adds stored data and waits for Dave.
+**26 December 2026** · Parts 1 and 2 are built and repair faults against rules that Dave has already set. Part 3 adds stored data and waits for Dave: a design, not built. A separate agent challenged the first draft and found twelve weak points. This version settles them.
 
 An inventory of choices that nobody asked for found three places where Folium breaks AGENTS.md, ADR 002 or ADR 006.
 
@@ -55,12 +55,25 @@ This part waits for Dave.
 
 | When | Folium | Consequence | To change it later |
 | --- | --- | --- | --- |
-| The drive returns | Lists it before copying | A wait before the first copy. It is measured with 500,000 files before this merges | Easy |
+| The drive returns | Lists it before copying | A wait before the first copy. Folium's own share is about 11 seconds for 500,000 files. How long a real drive takes to list them is **not measured** | Easy |
 | You delete a photo from the drive yourself | Copies it again if a source still has it, and says so | The drive cannot be thinned out by hand. That follows from the rule never to mirror a deletion | Easy |
 | More than 20 files are gone at once | Asks before it copies anything | Nothing is archived until you answer | Easy |
 | You import a card whose photos are all archived | Reads every copy on the drive once | That import takes about as long as a first one | Easy |
 | Part 3: you import a card on a trip | Reads the card then, and again for the copy | The card is read twice, and its photos can be rated at once | Moderate |
 | Part 3: you erase that card before the drive returns | Has a picture and your ratings, and no original | Folium has to say *Not archived yet, keep the card* until the copy is verified | **Cannot be undone.** The original is gone |
+
+## Chosen while building, not asked for
+
+| What you see | Why | To change it later |
+| --- | --- | --- |
+| Folium looks at the drive when it starts, not only when you press *Scan* | Otherwise an import begins with an old picture of the drive | Easy |
+| The question about many missing files, or folders that cannot be opened, has one button, *Go on*. *Stop* leaves everything as it is | The other answer is to do nothing | Easy |
+| Your *Go on* for a folder that cannot be opened is remembered for that folder, and not asked again | The same folder would stop every import | Easy |
+| A small drive that has lost everything asks too, although fewer than 20 files are gone | An empty mount folder looks the same | Easy |
+| If a file on the drive with exactly the same size cannot be read, the photo first asks for attention. Trying again makes a second copy | It may be the same photo. A second copy is the safe mistake | Easy |
+| *Archive status* says how many files on the drive nobody has read yet. *Scan* reads them | A list alone does not show what is in them | Easy |
+| The finished import in the list still says how many files were verified that day, although copies may have been lost since | It is a record of that day. The count under *Archive* is the current one | Easy |
+| A lost photo keeps its page. *File locations* there names the card it was read from | Folium does not ask for the card by itself | Easy |
 
 ## Not decided here
 
@@ -80,5 +93,7 @@ Scenarios with synthetic files, each seen to fail first:
 5. Copies are gone while the source is connected, away and later back, and on a card.
 6. Every date on the drive shifts by an hour.
 7. Folium stops between any two steps.
+
+The figure for 500,000 files comes from `cargo run --release -p folium-catalog --features synthetic --example scale -- 260000` in the cloud: 11.2 seconds to record 493,735 files, of which 0.9 seconds compare them with the catalog. Finding what is lost then takes under a millisecond.
 
 Each asserts the exact number of new files, that a second run writes nothing, and that no file was moved, replaced or removed.

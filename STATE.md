@@ -68,22 +68,24 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   picture and say so. In the rule editor a time of year inside five groups is
   about 18 points too wide.
 - **Faults against our own rules**, found on 26 December 2026 by an inventory of choices nobody
-  asked for, and confirmed in the code. They come after the sorting tools and before any real
-  drive or account. Archive and stored data, so the full review of ADR 011: a challenge to the
-  design first, then two reviewers.
-  1. Folium trusts its last scan of the drive. `has_verified_copy` asks the catalog alone, so a
-     file that was moved or removed since still counts as archived, and a drive that was never
-     scanned gets second copies. AGENTS.md asks to reconcile with the current contents, ADR 002
-     for an inventory before a backfill.
-  2. A verified copy that disappears is marked missing and never queued again, although a source
-     still has it. AGENTS.md asks to queue missing files automatically.
+  asked for, and confirmed in the code. Archive and stored data, so the full review of ADR 011:
+  a challenge to the design first, then two reviewers. ADR 018 is the design.
+  1. *Repaired on `claude/trust-the-drive`, UI NOT VERIFIED.* Folium trusted its last scan of
+     the drive. It now lists the drive in each connection before it copies, and reads a copy
+     back before it says that a photo is already archived.
+  2. *Repaired on the same branch, UI NOT VERIFIED.* A verified copy that disappeared was never
+     queued again. It is now, if a connected source has it. A card is never read for this.
+     More than 20 files gone at once lead to a question before anything is written.
+     Evidence: five new scenarios and two engine tests, seen to fail first. All 26 scenarios
+     pass. The guard first learned two requests that can only read, `archive-list` and
+     `archive-read`, on `claude/guard-reads-drive`, for Dave to review.
   3. A photo is not in the catalog until its bytes are read for the copy, so nothing can be seen
      or sorted while the drive is away. ADR 006 asks for a browsable catalog as soon as metadata
      arrives.
 - **Waits for Dave's answer, do not build.** What counts as a second place, which date chooses
   the folder on the drive, and what happens to files of unknown types.
-- **Next.** The run of the sorting tools on GitHub's Mac. Then the design against the three
-  faults above, and the other refinements that Dave chose: card items as pictures by day, and quieter Share and Edit
+- **Next.** The run of the sorting tools and of the repaired faults on GitHub's Mac, and the two
+  reviews of the repair. Then part 3 of ADR 018 with Dave, and the other refinements that Dave chose: card items as pictures by day, and quieter Share and Edit
   buttons. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
