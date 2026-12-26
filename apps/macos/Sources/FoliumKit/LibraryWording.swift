@@ -12,6 +12,7 @@ extension LibrarySection {
         case .raw: "RAW files"
         case .lightbox: "Lightbox"
         case .notArchived: "Not archived"
+        case .departed: "Deleted at source"
         }
     }
 }
@@ -100,6 +101,11 @@ extension LibraryFile {
         if !archived && places.contains(where: { $0.state == .aside }) {
             return "Only in Duplicates. Take it out before you clean that folder. Archive status says how."
         }
+        if let departed {
+            let day = Date(timeIntervalSince1970: TimeInterval(departed)).formatted(date: .abbreviated, time: .omitted)
+            let how = places.contains { $0.state == .deleted } ? "deleted" : "replaced"
+            return "It was \(how) at its source before it was archived. Folium noticed on \(day), and has no copy of this file."
+        }
         guard needsItsCard else { return nil }
         let cards = places.filter { !$0.onArchive && !$0.lasting }
         func names(_ places: [FilePlace]) -> String {
@@ -139,6 +145,8 @@ extension PlaceState {
         case .unchecked: "To be read again before it counts"
         case .aside: "In Duplicates"
         case .gone: "No longer there"
+        case .deleted: "Deleted there"
+        case .replaced: "Replaced there"
         }
     }
 }
@@ -209,6 +217,14 @@ extension ArchiveReport {
         }
         return ("Files are still waiting",
                 "\(counted(Int(waiting), "file")) \(waiting == 1 ? "has" : "have") no verified copy on the archive yet, and no photo to show here. Archive status says where they are.")
+    }
+
+    /// What was deleted at a source and is nowhere else, for its line. Nil if there is nothing.
+    public var gone: (detail: String, count: String)? {
+        guard departed + deletedUnread > 0 else { return nil }
+        let unread = deletedUnread == 0 ? ""
+            : ". \(counted(Int(deletedUnread), departed == 0 ? "file was" : "more file was", departed == 0 ? "files were" : "more files were")) deleted before Folium could read \(deletedUnread == 1 ? "it" : "them")"
+        return ("Before the archive had them" + unread, counted(Int(departed), "photo"))
     }
 
     /// All of it, for a tooltip and for VoiceOver.

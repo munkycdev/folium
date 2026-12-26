@@ -4,8 +4,8 @@
 use crate::collections::SmartRule;
 use crate::{ARCHIVE, ARCHIVE_NAME, Folium, FoliumError, count, refused};
 use folium_catalog::{
-    Bucket, FileEvidence, GridEntry, NextPreview, Order, Pairing, Set, SqliteCatalog, ThumbnailJob,
-    Unit, Unsaved, Within,
+    Bucket, FileEvidence, GridEntry, Left, NextPreview, Order, Pairing, Set, SqliteCatalog,
+    ThumbnailJob, Unit, Unsaved, Within,
 };
 use folium_domain::{ItemId, MediaKind, MountId, VolumeId};
 use folium_engine::inventory::{
@@ -56,6 +56,9 @@ pub struct LibraryFilter {
     /// Photos from this import.
     #[uniffi(default = None)]
     pub import: Option<i64>,
+    /// Photos that were deleted at their source and are nowhere else, in place of all others.
+    #[uniffi(default = false)]
+    pub departed: bool,
 }
 
 /// What comes first. Photos without a date come last when ordered by time.
@@ -123,6 +126,7 @@ impl From<LibraryFilter> for folium_catalog::Filter {
         Self {
             within: place.into_iter().chain(also).collect(),
             batch: filter.import,
+            departed: filter.departed,
             gathered: filter.lightbox,
             only_on: filter.only_on_archive.then(|| VolumeId::new(ARCHIVE)),
             name: Some(filter.name.trim().to_owned()).filter(|name| !name.is_empty()),
@@ -249,8 +253,12 @@ pub enum PlaceState {
     Unchecked,
     /// In the folder for duplicates. That is there to be cleaned, so it never counts.
     Aside,
-    /// The source no longer has it.
+    /// The source no longer has it, or has it under another name.
     Gone,
+    /// It was deleted at the source.
+    Deleted,
+    /// The source has another version of it.
+    Replaced,
 }
 
 /// One file of a photo.
@@ -268,6 +276,9 @@ pub struct LibraryFile {
     pub only_copy: bool,
     /// Whether only cards ever held it, so that one of them has to be kept.
     pub needs_its_card: bool,
+    /// When Folium noticed that it is gone from everywhere, in seconds since 1970, if it is.
+    #[uniffi(default = None)]
+    pub departed: Option<i64>,
     /// Every known place.
     pub places: Vec<FilePlace>,
     /// Maker and model.
@@ -345,6 +356,12 @@ pub struct ArchiveReport {
     pub unchecked: u64,
     /// Files that stopped on their way.
     pub attention: u64,
+    /// Photos that were deleted at their source and are nowhere else.
+    #[uniffi(default = 0)]
+    pub departed: u64,
+    /// Files that were deleted at their source before Folium could read them.
+    #[uniffi(default = 0)]
+    pub deleted_unread: u64,
     /// What the drive is called.
     pub name: String,
     /// Whether the archive drive is connected now.
@@ -481,6 +498,8 @@ fn file(evidence: FileEvidence) -> LibraryFile {
             path: copy.path,
             lasting: copy.lasting,
             state: match copy.state.as_str() {
+                _ if copy.left == Some(Left::Deleted) => PlaceState::Deleted,
+                _ if copy.left == Some(Left::Replaced) => PlaceState::Replaced,
                 "seen" => PlaceState::Seen,
                 "verified" | "found-identical" => PlaceState::Verified,
                 "aside" => PlaceState::Aside,
@@ -503,6 +522,7 @@ fn file(evidence: FileEvidence) -> LibraryFile {
         archived,
         only_copy,
         needs_its_card: evidence.never_saved,
+        departed: evidence.departed,
         places,
         camera: evidence.shot.camera,
         lens: evidence.shot.lens,
@@ -786,6 +806,7 @@ impl Folium {
         let catalog = engine.catalog_mut();
         let coverage = catalog.coverage(&volume).map_err(refused)?;
         let outlook = catalog.outlook(&volume).map_err(refused)?;
+        let departed = catalog.departed().map_err(refused)?;
         let scan = catalog.last_scan(&volume).map_err(refused)?.map(|report| ScanAccount {
             finished: report.ended,
             media: report.media,
@@ -809,6 +830,8 @@ impl Folium {
             missing: outlook.missing,
             unchecked: outlook.unchecked,
             attention: outlook.attention,
+            departed: departed.photos,
+            deleted_unread: departed.unread,
             name: ARCHIVE_NAME.into(),
             connected,
             scan,

@@ -11,7 +11,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 - **One queue, card first.** Every page of a source's listing becomes queue entries in the same transaction that stores where to continue. An approved card is served between any two files of the backlog.
 - **Listing does not wait for the archive.** Folium learns what exists while the drive is away. Only copying waits.
 - **Silence proves something only at the end of a whole listing.** Until then, and always for exports and selections, a file that is not mentioned stays as it was. If a listing that held files comes back empty, it is not believed.
-- **A removal changes one fact.** That copy is marked as gone. If the file was never fetched, it is reported as missing.
+- **A removal changes one fact.** That copy is marked as gone. If the file was never fetched, its source names it, and it needs no attention any more. ADR 022 says when a photo leaves the Catalog because of this.
 - **A changed file is another file.** The earlier version keeps its catalog entry and its archived copy. A version that was replaced before Folium could fetch it is not recoverable, and only its listing is kept.
 - **A renamed file is not fetched again.** The archived copy keeps its name.
 - **A reduced version is never fetched in place of an original.** The gap is shown with the source's reason.

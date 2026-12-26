@@ -1,0 +1,22 @@
+{
+  "screen": "deleted",
+  "window": [1400, 860],
+  "parts": {},
+  "text": [],
+  "colours": {},
+  "checks": [
+    {"id": "departed-line", "says": "Archive status says how many photos were deleted at their source and are nowhere else", "do": [["click", "drive"], ["wait"]], "expect": {"part:archive-page": true, "part:archive-departed": true, "text:Deleted at source": true, "text:2 photos": true, "text:1 more file was deleted before Folium could read it": true}},
+    {"id": "departed-no-line", "says": "Where nothing was deleted there is no such line", "screen": "library", "do": [["click", "drive"], ["wait"]], "expect": {"part:archive-page": true, "part:archive-departed": false}},
+    {"id": "departed-view", "says": "The line leads to these photos, and the view says what became of them", "do": [["click", "drive"], ["wait"], ["click", "archive-departed"], ["wait"]], "expect": {"part:archive-page": false, "total": 2, "title": "Deleted at source", "part:departed-note": true, "text:Folium has no copy of these photos": true}},
+    {"id": "departed-grid", "says": "The Catalog does not show such a photo, and a search does not find it", "do": [["key", "k", "command"], ["wait"], ["type", "Bridge"], ["key", "return"], ["wait"]], "expect": {"total": 0}},
+    {"id": "departed-version", "says": "Of a photo that was edited at its source only the new version is shown", "do": [["key", "k", "command"], ["wait"], ["type", "Market"], ["key", "return"], ["wait"]], "expect": {"total": 1, "first-photo": "Market"}},
+    {"id": "departed-files", "says": "Its files say where it was deleted, and since when Folium knows", "do": [["click", "drive"], ["wait"], ["click", "archive-departed"], ["wait"], ["key", "k", "command"], ["wait"], ["type", "Bridge"], ["key", "return"], ["wait"], ["expect", {"total": 1}], ["click", "cell-0"], ["wait"], ["click", "tab-files"], ["wait"]], "expect": {"text:Deleted there": true, "text:Folium noticed on": true, "text:Only known location": false}},
+    {"id": "departed-replaced", "says": "An older version says that it was replaced, not deleted", "do": [["click", "drive"], ["wait"], ["click", "archive-departed"], ["wait"], ["key", "k", "command"], ["wait"], ["type", "Market"], ["key", "return"], ["wait"], ["expect", {"total": 1}], ["click", "cell-0"], ["wait"], ["click", "tab-files"], ["wait"]], "expect": {"text:Replaced there": true, "text:Deleted there": false}},
+    {"id": "departed-half", "says": "A photo stays if one of its files is left, and the other one says that it is gone", "do": [["key", "k", "command"], ["wait"], ["type", "Lake"], ["key", "return"], ["wait"], ["expect", {"total": 1}], ["click", "cell-0"], ["wait"], ["click", "tab-files"], ["wait"]], "expect": {"part:file-1": true, "text:Deleted there": true, "text:Verified on the archive": true}},
+    {"id": "departed-no-gap", "says": "What is gone is no gap, because nothing can be done about it", "do": [["click", "drive"], ["wait"]], "expect": {"text:0 gaps": true, "part:archive-attention": true}},
+    {"id": "departed-named", "says": "A file that was deleted before Folium could read it is named with its source", "do": [["click", "drive"], ["wait"], ["click", "coverage-toggle"], ["wait"]], "expect": {"text:Ferry.jpg: it was gone before it was copied": true}},
+    {"id": "departed-back", "says": "Once a source has it again the photo is back by itself, with its stars", "do": [["click", "drive"], ["wait"], ["click", "archive-departed"], ["wait"], ["source", "back"], ["wait"], ["expect", {"total": 1}], ["click", "sidebar-all"], ["wait"], ["key", "k", "command"], ["wait"], ["type", "Bridge"], ["key", "return"], ["wait"], ["expect", {"total": 1}], ["click", "cell-0"], ["wait"]], "expect": {"lead-rating": 4}},
+    {"id": "departed-empty", "says": "When the last one is back, the view says so in place of an empty page", "do": [["click", "drive"], ["wait"], ["click", "archive-departed"], ["wait"], ["key", "k", "command"], ["wait"], ["type", "Bridge"], ["key", "return"], ["wait"], ["source", "back"], ["wait"]], "expect": {"total": 0, "text:No matches here": true}},
+    {"id": "departed-names", "says": "Every part that can be clicked has a name for VoiceOver", "do": [["click", "drive"], ["wait"], ["click", "archive-departed"], ["wait"]], "expect": {"unnamed-buttons": 0}}
+  ]
+}

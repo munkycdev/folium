@@ -185,6 +185,17 @@ pub struct Occurrence {
     pub at: Option<i64>,
     /// Whether it counts as a place to keep a file. A card never does.
     pub lasting: bool,
+    /// What became of it there, if a source that is followed said so.
+    pub left: Option<Left>,
+}
+
+/// Why a source no longer has a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Left {
+    /// It was deleted there, with whatever took its place before that.
+    Deleted,
+    /// The source has another version of it.
+    Replaced,
 }
 
 /// How a picture was taken.
@@ -219,6 +230,8 @@ pub struct FileEvidence {
     pub shot: Shot,
     /// Whether only cards ever held it, by the rule of `unsaved`.
     pub never_saved: bool,
+    /// When Folium noticed that it is gone from everywhere, if it is (ADR 022).
+    pub departed: Option<i64>,
     /// Every known occurrence.
     pub copies: Vec<Occurrence>,
 }
@@ -935,7 +948,8 @@ impl SqliteCatalog {
                 "SELECT a.id, a.name, a.size, a.sha256, a.camera, a.lens, a.width, a.height,
                      a.exposure, a.aperture, a.iso, a.focal_length,
                      {NEVER_SAVED} AND EXISTS (SELECT 1 FROM source_copies s
-                         WHERE s.asset_id = a.id AND s.source_id NOT IN (SELECT source_id FROM feeds))
+                         WHERE s.asset_id = a.id AND s.source_id NOT IN (SELECT source_id FROM feeds)),
+                     a.departed
                  FROM assets a JOIN captures m ON m.id = a.capture_id
                  WHERE m.id = ?1 OR m.lead_id = ?1 ORDER BY a.id"
             ),
@@ -955,6 +969,7 @@ impl SqliteCatalog {
                         focal_length: r.get(11)?,
                     },
                     never_saved: r.get(12)?,
+                    departed: r.get(13)?,
                     copies: Vec::new(),
                 };
                 Ok((r.get::<_, i64>(0)?, file))
@@ -965,12 +980,20 @@ impl SqliteCatalog {
             .map(|(asset, mut file)| {
                 file.copies = self.all(
                     "SELECT o.label, s.path, CASE s.available WHEN 1 THEN 'seen' ELSE 'gone' END,
-                         s.last_seen, s.source_id IN (SELECT source_id FROM feeds)
+                         s.last_seen, s.source_id IN (SELECT source_id FROM feeds),
+                         -- One that only has another name now is still there.
+                         CASE WHEN s.available OR EXISTS (SELECT 1 FROM feed_files x
+                                 WHERE x.source_id = s.source_id AND x.asset_id = ?1 AND x.available)
+                             THEN NULL
+                         ELSE (SELECT max(x.available) FROM batch_items i
+                             JOIN batches b ON b.id = i.batch_id AND b.source_id = s.source_id
+                             JOIN feed_files x ON x.source_id = s.source_id AND x.remote = i.remote
+                             WHERE i.asset_id = ?1 AND i.path = s.path) END
                      FROM source_copies s JOIN sources o ON o.id = s.source_id
                      WHERE s.asset_id = ?1
                      UNION ALL
                      SELECT volume, path, CASE WHEN loss IN ('found', 'copied') THEN 'moved'
-                         ELSE state END, verified_at, 1 FROM archive_copies
+                         ELSE state END, verified_at, 1, NULL FROM archive_copies
                      WHERE asset_id = ?1 AND state NOT IN ('name-taken', 'never-created', 'gone')",
                     [asset],
                     |r| {
@@ -980,6 +1003,9 @@ impl SqliteCatalog {
                             state: r.get(2)?,
                             at: r.get(3)?,
                             lasting: r.get(4)?,
+                            left: r
+                                .get::<_, Option<bool>>(5)?
+                                .map(|other| if other { Left::Replaced } else { Left::Deleted }),
                         })
                     },
                 )?;

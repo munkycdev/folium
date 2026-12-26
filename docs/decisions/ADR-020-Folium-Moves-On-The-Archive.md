@@ -119,7 +119,7 @@ Google Photos has a date in its export, in UTC. It comes with the first real Goo
 - In names only the letters A to Z count as the same in capitals and small letters. `Ä.JPG` and `ä.xmp` are not seen as belonging together.
 - A file in `Duplicates` whose type Folium does not know, such as a `.pdf` or a `.bak`, is named as one that nobody has read. It is never read.
 - With very many duplicates the lists take a while: about 4 seconds for 90,000 pairs at one million files. The window can stand still for that long.
-- A photo whose only file was in `Duplicates`, and that Dave removed there, stays in the Catalog without a place. That belongs to the work on photos deleted at their source.
+- A photo whose only file was in `Duplicates`, and that Dave removed there, stays in the Catalog without a place, and says so. Folium cannot tell Dave's hand from a failing drive, so it does not take such a photo out of view (ADR 022).
 - The adapter for a real Mac drive does not exist yet. How it renames, flushes and tells the format is untested.
 
 ## Not decided here

@@ -97,6 +97,8 @@ enum Showcase: String {
     case untidyFormat = "untidy-exfat", untidyDamaged = "untidy-damaged"
     /// The same with a file of an unknown type in the folder for duplicates.
     case untidyUnread = "untidy-unread"
+    /// A drive as in the library, and a source where photos were deleted before they were archived.
+    case deleted
     /// The same drive, read in full. Then another program puts a photo on it.
     case added
     /// A drive that has lost most of what Folium knows.
@@ -223,6 +225,10 @@ enum Showcase: String {
             await library.makeThumbnails()
             try? await Task.sleep(for: .milliseconds(20))
         } while library.isMakingThumbnails
+        if self == .deleted {
+            try? library.folium.simulateDeletedAtSource()
+            return await library.reload()
+        }
         if self == .added {
             let photo = library.item(at: 0).flatMap { try? library.folium.thumbnail(capture: $0.capture) }
             library.folium.simulateFileOnArchive(path: "From another program/new.JPG", bytes: photo ?? Data())

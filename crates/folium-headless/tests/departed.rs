@@ -1,7 +1,7 @@
 //! Photos that were deleted at their source and that no other place has (ADR 022).
 //! They leave every view, and nothing else about them changes.
 
-use folium_catalog::{Departed, Filter, Mark, Outlook, Provider, Set, SqliteCatalog, Unit};
+use folium_catalog::{Departed, Filter, Left, Mark, Outlook, Provider, Set, SqliteCatalog, Unit};
 use folium_domain::{CardId, MountId, VolumeId};
 use folium_engine::feeds::{FeedId, FeedScope, FeedStore};
 use folium_engine::inventory::{ScanEnd, read_rest, scan};
@@ -317,6 +317,7 @@ fn one_file_of_a_photo_keeps_it_and_the_other_is_no_gap() {
     let mut rig = Rig::new();
     rig.read(&["B.RAF", "B.xmp", "alone.xmp"]);
     rig.withdraw("B.RAF");
+    rig.withdraw("alone.xmp");
     assert!(rig.shown().is_empty());
     assert_eq!(rig.departed().0, ["B.RAF"]);
     // An image that joins the RAW later brings the photo back.
@@ -394,6 +395,33 @@ fn a_new_version_that_nobody_reads_holds_nothing_for_ever() {
     rig.services.put(&onedrive(), edited("brighter"));
     rig.check();
     assert_eq!(rig.shown(), ["b.JPG"]);
+}
+
+/// The inspector says what became of a file, and not only that it is not there.
+#[test]
+fn a_source_says_whether_a_file_was_deleted_replaced_or_renamed() {
+    let mut rig = Rig::new();
+    rig.read(&["a.JPG", "b.JPG", "c.JPG"]);
+    let [a, b, c] = ["a.JPG", "b.JPG", "c.JPG"].map(|name| rig.capture(name));
+    let left = |rig: &mut Rig, photo: i64| {
+        let file = rig.catalog().evidence(photo).unwrap().remove(0);
+        let mut left: Vec<_> = file.copies.iter().map(|copy| copy.left).collect();
+        left.retain(Option::is_some);
+        (left, file.departed.is_some())
+    };
+    assert_eq!(left(&mut rig, a), (vec![], false));
+    rig.withdraw("a.JPG");
+    let version = RemoteFile { modified: 2, ..RemoteFile::new("b.JPG", b"brighter") };
+    rig.services.put(&onedrive(), version);
+    let renamed = RemoteFile { path: "new.JPG".into(), ..RemoteFile::new("c.JPG", b"c.JPG") };
+    rig.services.put(&onedrive(), renamed);
+    rig.check();
+    assert_eq!(left(&mut rig, a), (vec![Some(Left::Deleted)], true));
+    assert_eq!(left(&mut rig, b), (vec![Some(Left::Replaced)], true));
+    assert_eq!(left(&mut rig, c), (vec![], false));
+    // Then the new version is deleted too.
+    rig.withdraw("b.JPG");
+    assert_eq!(left(&mut rig, b), (vec![Some(Left::Deleted)], true));
 }
 
 /// Two files that are no photo together are judged apart.

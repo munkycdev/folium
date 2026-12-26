@@ -138,7 +138,12 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   mark that is shown for 0.87 seconds, and that Mac was slower: in a check it now stays for five, and the check waits
   until it is gone. `other-drive` clicked beside its row, because the sidebar grew while the real pointer was on its
   way. The pointer now looks again when it arrives, as a person does.
-- **Next.** The full window run with the moves, and then photos that were deleted at their source. A first real source for M3 still needs Dave's choice.
+- **Photos deleted at their source**, on `claude/deleted-at-source` (ADR 022), on the moves. A photo that the archive
+  never had, that no card and no source has, and of which a source said that it is gone, leaves every view and count.
+  Its entry stays, *Archive status* leads to a list of such photos, and any of its files brings it back. A challenge
+  found 14 weak points before the code. 12 engine tests and 2 Swift tests. Each safeguard was taken out once, and a test
+  noticed. The 13 window checks were written before the pages. **UI NOT VERIFIED**: they have not run yet.
+- **Next.** The full window run with the moves, then the two reviews of photos deleted at their source. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

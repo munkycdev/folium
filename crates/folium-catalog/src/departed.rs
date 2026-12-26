@@ -1,5 +1,6 @@
 //! Files that were deleted at their source and that no other place has (ADR 022).
 
+use crate::browse::PHOTO;
 use crate::{Result, SqliteCatalog, failed};
 use rusqlite::{Connection, OptionalExtension, Params, params};
 
@@ -109,7 +110,7 @@ impl SqliteCatalog {
     pub fn departed(&self) -> Result<Departed> {
         self.db
             .prepare_cached(&format!(
-                "SELECT (SELECT count(*) FROM captures WHERE departed IS NOT NULL),
+                "SELECT (SELECT count(*) FROM captures c WHERE c.departed IS NOT NULL AND {PHOTO}),
                      (SELECT count(*) FROM (SELECT DISTINCT h.source_id, i.remote
                          FROM batch_items i JOIN batches h ON h.id = i.batch_id
                          WHERE {DELETED_UNREAD}))"

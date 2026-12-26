@@ -24,8 +24,8 @@ mod thumbnails;
 mod unsaved;
 
 pub use browse::{
-    Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Order, Outlook, Set,
-    Unit, Within,
+    Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Left, Occurrence, Order, Outlook,
+    Set, Unit, Within,
 };
 pub use card_pictures::OnCard;
 pub use collections::{Choice, Collection, Discovery, Found, Theme};

@@ -280,6 +280,36 @@ pub fn fill_sample_gaps(services: &SyntheticServices, [apple, google, drive]: &[
     services.out_of_reach(drive, None);
 }
 
+/// A file of the time after the archive drive got its photos.
+fn late(path: &str, number: u32) -> RemoteFile {
+    let time = format!("2026-11-07T15:{:02}:00", number % 60);
+    let path = format!("Pictures/{path}");
+    RemoteFile {
+        captured: Some(time.clone()),
+        ..RemoteFile::new(&path, &photo(number, Some(&time)))
+    }
+}
+
+/// Files that a source loses before they are archived. The first is a photo of its own.
+pub fn deleted_files() -> Vec<RemoteFile> {
+    vec![
+        late("Bridge.jpg", 8401),
+        late("Market.jpg", 8402),
+        late("Lake.RAF", 8403),
+        RemoteFile { captured: late("Lake.RAF", 8403).captured, ..late("Lake.JPG", 8404) },
+    ]
+}
+
+/// A newer version of one of them.
+pub fn edited_file() -> RemoteFile {
+    RemoteFile { modified: 2, ..late("Market.jpg", 8405) }
+}
+
+/// One that nobody has read.
+pub fn unread_file() -> RemoteFile {
+    late("Ferry.jpg", 8406)
+}
+
 /// An open file at a service.
 pub struct RemoteStream {
     services: SyntheticServices,

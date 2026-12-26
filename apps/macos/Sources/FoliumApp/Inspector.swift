@@ -713,7 +713,7 @@ struct FileRow: View {
                 Text(warning).font(.ui(12, .bold)).foregroundStyle(Palette.copper)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
-            } else if file.places.count == 1 && !file.places[0].onArchive {
+            } else if file.places.count == 1 && !file.places[0].onArchive && file.places[0].state == .seen {
                 only.padding(.top, 12)
             }
         }

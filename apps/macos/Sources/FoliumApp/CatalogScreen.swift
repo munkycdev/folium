@@ -473,6 +473,14 @@ struct PhotoGrid<Head: View>: View {
             ResultsTitle(models: models)
         } else {
             if library.scope == .section(.lightbox) { LightboxBar(models: models, asking: $asking).padding(.bottom, 2.4) }
+            if library.scope == .section(.departed) {
+                Text("Deleted or replaced at their source before the archive had them. Folium has no copy of these photos. One comes back by itself as soon as a source, a card or the drive has it.")
+                    .font(.ui(12)).foregroundStyle(Palette.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 620, alignment: .leading)
+                    .padding(.bottom, 8)
+                    .part("departed-note")
+            }
             SortRow(models: models, asking: $asking)
         }
     }
@@ -561,6 +569,7 @@ struct PhotoGrid<Head: View>: View {
         case .section(.all): "No photos yet"
         case .section(.notArchived): library.archive?.nothingListed.title ?? ""
         case .section(.lightbox): "Your Lightbox is empty"
+        case .section(.departed): "None of them is gone any more"
         case .album(_, undecided: true): "Everything could be decided"
         default: "No photos here"
         }
@@ -571,6 +580,7 @@ struct PhotoGrid<Head: View>: View {
         return switch library.scope {
         case .section(.all): "Import a card, or scan an archive drive that already holds photos."
         case .section(.notArchived): library.archive?.nothingListed.detail ?? ""
+        case .section(.departed): "A photo that is deleted at its source before the archive has it appears here."
         case .section(.lightbox): "Press B on a photo or video to collect it here."
         case .section(.flagged): "Press P to flag the selected photos."
         case .section(.rejected): "Press X to reject the selected photos. They stay in every view, and nothing happens to their files."

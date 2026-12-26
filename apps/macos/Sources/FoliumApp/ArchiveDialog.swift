@@ -148,6 +148,10 @@ struct ArchiveDialog: View {
                 row(6, "Undated", "In the folder for photos without a date", counted(moves.undated.count, "photo"),
                     "archive-undated", isOff: false) { asking = .undated }
             }
+            if let gone = report?.gone {
+                row(7, "Deleted at source", gone.detail, gone.count, "archive-departed",
+                    isOff: report?.departed == 0) { show(LibraryView(.section(.departed))) }
+            }
         }
     }
 
