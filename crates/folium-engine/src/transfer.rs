@@ -221,8 +221,10 @@ where
                 // What cannot be read is no copy, even if it was one once.
                 Ok(Some(finding)) => {
                     self.catalog.record_read(look, &reading.file, &finding)?;
-                    self.lost_copies |=
-                        !matches!(&finding, Finding::Read(found, _) if found.digest == digest);
+                    if !matches!(&finding, Finding::Read(found, _) if found.digest == digest) {
+                        self.lost_copies = true;
+                        self.ask()?;
+                    }
                 }
                 Err(_) => {
                     self.lost = true;

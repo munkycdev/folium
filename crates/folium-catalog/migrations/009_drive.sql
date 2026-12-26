@@ -35,13 +35,14 @@ ON CONFLICT DO NOTHING;
 
 -- The look that found a copy to be gone, unreadable, or replaced by other content.
 ALTER TABLE archive_copies ADD COLUMN lost_in INTEGER REFERENCES scans;
--- What became of it: 'open', 'accepted' once the photographer knows and says go on,
--- 'found' elsewhere on the drive, or 'copied' again.
+-- What became of it: still 'open', 'found' elsewhere on the drive, or 'copied' again.
 ALTER TABLE archive_copies ADD COLUMN loss TEXT
-    CHECK (loss IN ('open', 'accepted', 'found', 'copied'));
-UPDATE archive_copies SET loss = 'accepted' WHERE state IN ('missing', 'replaced');
+    CHECK (loss IN ('open', 'found', 'copied'));
+UPDATE archive_copies SET loss = 'open' WHERE state IN ('missing', 'replaced');
 CREATE INDEX archive_copies_lost ON archive_copies (volume, loss, lost_in, asset_id)
     WHERE loss IS NOT NULL;
+-- How many losses the photographer knew of when they said: go on.
+ALTER TABLE scans ADD COLUMN let_go INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX archive_copies_changed ON archive_copies (volume, path) WHERE state = 'changed';
 -- Whether the listing met it, and not the reading of a file.
 ALTER TABLE scan_problems ADD COLUMN listed INTEGER NOT NULL DEFAULT 0;

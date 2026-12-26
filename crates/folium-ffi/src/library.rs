@@ -356,7 +356,7 @@ pub struct ScanAccount {
     pub missing: u64,
     /// Files that were lost within the last 30 days, and copied to the drive again.
     pub restored: u64,
-    /// A later look began and did not reach the end.
+    /// The latest look did not reach the end, and none is going on.
     pub interrupted: bool,
 }
 
@@ -531,7 +531,13 @@ impl DriveStore for SharedCatalog<'_> {
         file: &DriveFile,
         finding: &Finding,
     ) -> Result<(), CatalogError> {
-        self.with(|catalog| catalog.record_read(look, file, finding))
+        self.0.give_way();
+        let mut engine = self.0.engine.lock().unwrap_or_else(PoisonError::into_inner);
+        engine.catalog_mut().record_read(look, file, finding)?;
+        match engine.drive_was_read() {
+            Err(EngineError::Catalog(error)) => Err(error),
+            _ => Ok(()),
+        }
     }
 
     fn proven_copy(&self, look: i64, asset: &Asset) -> Result<Option<DriveFile>, CatalogError> {
@@ -695,6 +701,8 @@ impl Folium {
         let volume = VolumeId::new(ARCHIVE);
         let connected = self.mac.is_mounted(ARCHIVE);
         let mut engine = self.engine();
+        let looking = self.scanning.load(Ordering::SeqCst)
+            || engine.inspection() == Some(folium_engine::Inspection::Listing);
         let catalog = engine.catalog_mut();
         let coverage = catalog.coverage(&volume).map_err(refused)?;
         let outlook = catalog.outlook(&volume).map_err(refused)?;
@@ -710,7 +718,7 @@ impl Folium {
                 .collect(),
             missing: report.missing,
             restored: report.restored,
-            interrupted: report.interrupted,
+            interrupted: (report.interrupted || report.ended.is_none()) && !looking,
         });
         Ok(ArchiveReport {
             files: coverage.files,
@@ -731,10 +739,11 @@ impl Folium {
         let volume = VolumeId::new(ARCHIVE);
         let connections = || self.connections.load(Ordering::SeqCst);
         let before = connections();
+        self.scanning.store(true, Ordering::SeqCst);
         let end = scan(&mut self.mac.clone(), &mut SharedCatalog(self), &volume, || {
             connections() != before
         });
-        self.engine().drive_was_read();
+        self.scanning.store(false, Ordering::SeqCst);
         Ok(match end.map_err(refused)? {
             ScanEnd::Complete => ScanOutcome::Finished,
             ScanEnd::Stopped => ScanOutcome::NoArchive,

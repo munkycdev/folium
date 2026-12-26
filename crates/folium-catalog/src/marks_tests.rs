@@ -492,9 +492,9 @@ fn files_without_a_verified_copy_are_told_apart() {
                  (1, 'gone.JPG', 'image', 'attention:source-missing', NULL),
                  (1, 'again.JPG', 'image', 'attention:source-unreadable', NULL),
                  (2, 'again.JPG', 'image', 'verified', 1);
-             INSERT INTO archive_copies (volume, path, asset_id, state) VALUES
-                 ('field', 'safe', 1, 'verified'), ('field', 'lost', 2, 'missing'),
-                 ('field', 'stopped', 4, 'damaged');",
+             INSERT INTO archive_copies (volume, path, asset_id, state, loss) VALUES
+                 ('field', 'safe', 1, 'verified', NULL), ('field', 'lost', 2, 'missing', 'open'),
+                 ('field', 'stopped', 4, 'damaged', NULL);",
         )
         .unwrap();
     let outlook = catalog.outlook(&archive()).unwrap();

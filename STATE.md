@@ -70,15 +70,18 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Faults against our own rules**, found on 26 December 2026 by an inventory of choices nobody
   asked for, and confirmed in the code. Archive and stored data, so the full review of ADR 011:
   a challenge to the design first, then two reviewers. ADR 018 is the design.
-  1. *Repaired on `claude/trust-the-drive`, UI NOT VERIFIED.* Folium trusted its last scan of
+  1. *Repaired on `claude/trust-the-drive`.* Folium trusted its last scan of
      the drive. It now lists the drive in each connection before it copies, and reads a copy
      back before it says that a photo is already archived.
-  2. *Repaired on the same branch, UI NOT VERIFIED.* A verified copy that disappeared was never
+     The window is verified in part: 11 of 13 checks passed on GitHub's Mac at b8b1a9b. The app's
+     words now fit `whole-words` again. `lost-many-asks` expects the sidebar's words behind an
+     open dialog and still fails. Correcting that check needs Dave's word.
+  2. *Repaired on the same branch.* A verified copy that disappeared was never
      queued again. It is now, if a connected source has it. A card is never read for this.
      More than 20 files gone at once lead to a question before anything is written.
      Evidence: five new scenarios and two engine tests, seen to fail first. All 26 scenarios
-     passed, and two separate reviewers still found more than 20 faults. They are repaired, with
-     15 tests in `crates/folium-headless/tests/drive.rs`. The guard first learned two requests that can only read, `archive-list` and
+     passed, and two separate reviewers still found more than 20 faults. A last look at the repairs found
+     6 more. All are repaired, with 19 tests in `crates/folium-headless/tests/drive.rs`. The guard first learned two requests that can only read, `archive-list` and
      `archive-read`, on `claude/guard-reads-drive`, for Dave to review.
   3. A photo is not in the catalog until its bytes are read for the copy, so nothing can be seen
      or sorted while the drive is away. ADR 006 asks for a browsable catalog as soon as metadata

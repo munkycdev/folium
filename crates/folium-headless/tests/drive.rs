@@ -4,7 +4,9 @@
 use folium_catalog::{Provider, SqliteCatalog};
 use folium_domain::{ArchivePath, CardId, ContentDigest, MountId, VolumeId};
 use folium_engine::feeds::{FeedId, FeedScope, FeedStore};
-use folium_engine::inventory::{DriveEntry, DriveReader, DriveStore, Question};
+use folium_engine::inventory::{
+    Content, DriveEntry, DriveReader, DriveStore, Finding, Question, Wanted,
+};
 use folium_engine::ports::{ArchiveError, ArchiveVolume, Revision};
 use folium_engine::{Decision, Engine, Step, Summary, Waiting};
 use folium_testkit::providers::{RemoteFile, SyntheticServices};
@@ -204,10 +206,11 @@ impl Rig {
     }
 
     /// Lists the drive the way *Scan* does, while the drive stays connected.
-    fn scan(&mut self) {
+    fn scan(&mut self) -> i64 {
         let look = self.engine.catalog_mut().open_look(&volume()).unwrap();
         let page = self.drive.list(&volume(), None, 1000).unwrap();
         self.end_scan(look, &page);
+        look
     }
 
     fn end_scan(&mut self, look: i64, page: &[DriveEntry]) {
@@ -474,4 +477,84 @@ fn copies_in_a_closed_folder_are_neither_lost_nor_confirmed() {
     rig.drive.faults().closed.clear();
     assert_eq!(rig.reconnect(), Waiting::Nothing);
     assert_eq!(rig.verified(), 25);
+}
+
+#[test]
+fn a_copy_that_nobody_could_read_never_counts_again_by_itself() {
+    let mut rig = Rig::new(64);
+    rig.put_all(&numbered(1));
+    rig.run();
+    let first = rig.drive.find("00.JPG");
+    rig.drive.faults().unreadable.insert(first.clone());
+    rig.reconnect();
+    rig.import(numbered(1));
+    let second = rig.drive.paths().into_iter().find(|p| *p != first).unwrap();
+    rig.drive.0.hide_on_archive(ARCHIVE, &second);
+    assert_eq!(rig.reconnect(), Waiting::Nothing);
+    assert_eq!((rig.drive.paths().len(), rig.verified()), (2, 1), "the source had it");
+    rig.drive.0.hide_on_archive(ARCHIVE, &rig.drive.find(&second));
+    rig.engine.catalog_mut().disconnect_feed(&onedrive()).unwrap();
+    rig.reconnect();
+    rig.scan();
+    assert_eq!(rig.verified(), 0);
+}
+
+/// A card goes before the reading of what changed, but not before the question.
+#[test]
+fn a_card_does_not_pass_the_question() {
+    for (new_size, written) in [(true, 0), (false, 20)] {
+        let mut rig = Rig::new(64);
+        rig.import(numbered(30));
+        for path in rig.drive.paths() {
+            let edited = if new_size { b"edited".to_vec() } else { b"BYTES 00".to_vec() };
+            rig.drive.replace(&path, edited);
+        }
+        rig.engine.archive_changed();
+        let (waiting, summary) = rig.import(numbered(30));
+        assert!(matches!(waiting, Waiting::Answer(Question::ManyGone(21..=30))), "{waiting:?}");
+        assert_eq!(summary.created, written, "with the same size and date only reading tells");
+        let Waiting::Answer(question) = waiting else { unreachable!() };
+        rig.engine.answer(question).unwrap();
+        assert_eq!(rig.run(), Waiting::Nothing);
+        assert!(rig.summary().complete());
+        assert_eq!(rig.reconnect(), Waiting::Nothing, "it was answered");
+    }
+}
+
+#[test]
+fn what_a_scan_reads_can_raise_the_question() {
+    let mut rig = Rig::new(64);
+    rig.put_all(&numbered(30));
+    rig.run();
+    for path in rig.drive.paths() {
+        // Of the same size, so that only reading tells.
+        rig.drive.replace(&path, path.as_bytes()[path.len() - 8..].to_vec());
+    }
+    rig.drive.faults().later = 1;
+    let look = rig.scan();
+    while let Some(file) = rig.engine.catalog().next_unread(look, &Wanted::Unknown).unwrap() {
+        let digest = ContentDigest::of(&rig.drive.0.contents_of(ARCHIVE)[&file.path]);
+        let content = Content { digest, head: digest };
+        let finding = Finding::Read(content, Box::default());
+        rig.engine.catalog_mut().record_read(look, &file, &finding).unwrap();
+        rig.engine.drive_was_read().unwrap();
+    }
+    assert_eq!(rig.run(), Waiting::Answer(Question::ManyGone(30)));
+    assert_eq!(rig.drive.paths().len(), 30);
+}
+
+#[test]
+fn a_move_long_ago_is_not_a_loss_today() {
+    let mut rig = Rig::new(64);
+    rig.put_all(&numbered(3));
+    rig.run();
+    for (path, bytes) in rig.drive.0.contents_of(ARCHIVE) {
+        rig.drive.0.hide_on_archive(ARCHIVE, &path);
+        rig.drive.0.place_on_archive(ARCHIVE, &format!("Sorted/{path}"), bytes);
+    }
+    rig.reconnect();
+    rig.drive.faults().closed = vec!["Sorted".into()];
+    rig.reconnect();
+    let outlook = rig.engine.catalog().outlook(&volume()).unwrap();
+    assert_eq!((outlook.missing, outlook.unchecked), (0, 3));
 }

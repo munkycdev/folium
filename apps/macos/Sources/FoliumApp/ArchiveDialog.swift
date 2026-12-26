@@ -212,7 +212,7 @@ struct ArchiveDialog: View {
             .part("source-\(index)")
         }
         if let report, let scan = report.scan {
-            Line(title: report.name, detail: report.scanned() ?? "The latest look at the drive did not finish.") {
+            Line(title: report.name, detail: report.scanned() ?? "Folium has not seen all of this drive yet.") {
                 Text(counted(Int(scan.media), "file")).font(.ui(13)).monospacedDigit()
             } more: {
                 ForEach(report.remarks, id: \.self) { remark($0, Palette.quiet) }

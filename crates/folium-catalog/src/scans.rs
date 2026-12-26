@@ -54,7 +54,7 @@ impl SqliteCatalog {
             .all(
                 "SELECT id, started, ended, media, other, incomplete,
                      (SELECT count(DISTINCT c.asset_id) FROM archive_copies c
-                      WHERE c.volume = scans.volume AND c.loss IN ('open', 'accepted')
+                      WHERE c.volume = scans.volume AND c.loss = 'open'
                       AND NOT EXISTS (SELECT 1 FROM archive_copies v
                           WHERE v.asset_id = c.asset_id AND v.volume = c.volume
                           AND v.state IN ('verified', 'found-identical'))),
@@ -62,9 +62,10 @@ impl SqliteCatalog {
                       AND f.look >= scans.id AND f.asset_id IS NULL AND f.problem IS NULL
                       AND NOT f.incomplete),
                      (SELECT count(DISTINCT c.asset_id) FROM archive_copies c
-                      JOIN scans l ON l.id = c.lost_in
+                      JOIN archive_copies v ON v.asset_id = c.asset_id AND v.volume = c.volume
                       WHERE c.volume = scans.volume AND c.loss = 'copied'
-                      AND l.started > unixepoch() - 30 * 86400),
+                      AND v.state = 'verified' AND v.created
+                      AND v.verified_at > unixepoch() - 30 * 86400),
                      EXISTS (SELECT 1 FROM scans l
                       WHERE l.volume = scans.volume AND l.id > scans.id)
                  FROM scans WHERE volume = ?1 ORDER BY ended IS NULL, id DESC LIMIT 1",
@@ -212,7 +213,15 @@ impl DriveStore for SqliteCatalog {
                 &format!("state = 'replaced', {LOST}"),
                 format!("EXISTS (SELECT 1 FROM {MET} AND f.asset_id <> archive_copies.asset_id)"),
             ),
-            // It does not count until it was read again.
+            // It does not count until it was read again. With another size it cannot be the
+            // same content, so it is lost already.
+            (
+                &format!("state = 'changed', {LOST}"),
+                format!(
+                    "EXISTS (SELECT 1 FROM {MET} AND f.asset_id IS NULL AND f.size <>
+                         (SELECT size FROM assets a WHERE a.id = archive_copies.asset_id))"
+                ),
+            ),
             (
                 "state = 'changed'",
                 format!(
@@ -244,17 +253,21 @@ impl DriveStore for SqliteCatalog {
 
     fn lost_at_once(&self, look: i64) -> Result<u64> {
         self.number(
-            "SELECT coalesce(max(n), 0) FROM (SELECT count(*) AS n FROM archive_copies
-             WHERE volume = (SELECT volume FROM scans WHERE id = ?1) AND loss = 'open'
-             GROUP BY lost_in)",
+            // One that was made good again still says how the drive is doing.
+            "SELECT coalesce(max(n), 0) FROM (SELECT count(*) - s.let_go AS n
+             FROM archive_copies c JOIN scans s ON s.id = c.lost_in
+             WHERE c.volume = (SELECT volume FROM scans WHERE id = ?1)
+             AND c.loss IN ('open', 'copied') GROUP BY s.id)",
             look,
         )
     }
 
     fn let_go(&mut self, look: i64) -> Result<()> {
         self.run(
-            "UPDATE archive_copies SET loss = 'accepted'
-             WHERE volume = (SELECT volume FROM scans WHERE id = ?1) AND loss = 'open'",
+            "UPDATE scans SET let_go = (SELECT count(*) FROM archive_copies c
+                 WHERE c.volume = scans.volume AND c.lost_in = scans.id
+                 AND c.loss IN ('open', 'copied'))
+             WHERE volume = (SELECT volume FROM scans WHERE id = ?1)",
             [look],
         )
         .map(drop)
@@ -289,12 +302,12 @@ impl DriveStore for SqliteCatalog {
                          {FOUND} archive_copies c JOIN drive_files f
                              ON f.volume = c.volume AND f.path = c.path
                          WHERE c.volume = {VOLUME} AND c.state = 'changed'
-                         AND coalesce(c.loss, 'open') IN ('open', 'accepted')
+                         AND coalesce(c.loss, 'open') = 'open'
                          AND {UNREAD} LIMIT 1)
                      UNION ALL SELECT * FROM (
                          {FOUND} archive_copies c JOIN assets a ON a.id = c.asset_id
                              JOIN drive_files f ON f.volume = c.volume AND f.size = a.size
-                         WHERE c.volume = {VOLUME} AND c.loss IN ('open', 'accepted')
+                         WHERE c.volume = {VOLUME} AND c.loss = 'open'
                          AND {UNREAD} LIMIT 1)
                      LIMIT 1"
                 ),
@@ -344,7 +357,8 @@ impl DriveStore for SqliteCatalog {
                 }
             }
             Finding::Unreadable(why) => {
-                if note("problem = ?5", why)? == 1 {
+                // Being listed again does not make it readable, so its content is not known.
+                if note("asset_id = NULL, problem = ?5", why)? == 1 {
                     // What cannot be read cannot be a backup.
                     doubt(&tx, &volume, path, Some(look))?;
                     problem(&tx, look, path, why, false)?;
@@ -409,7 +423,7 @@ fn doubt(tx: &Transaction<'_>, volume: &str, path: &str, lost: Option<i64>) -> R
 fn settle_losses(tx: &Transaction<'_>, which: &str, values: &[&dyn rusqlite::ToSql]) -> Result<()> {
     tx.prepare_cached(&format!(
         "UPDATE archive_copies SET loss = 'found' WHERE {which}
-         AND loss IN ('open', 'accepted') AND EXISTS (SELECT 1 FROM archive_copies v
+         AND loss = 'open' AND EXISTS (SELECT 1 FROM archive_copies v
              WHERE v.asset_id = archive_copies.asset_id AND v.volume = archive_copies.volume
              AND v.state IN ('verified', 'found-identical'))"
     ))
@@ -489,7 +503,7 @@ pub(crate) fn proved(tx: &Transaction<'_>, copy: i64) -> Result<()> {
         "UPDATE archive_copies SET loss = CASE WHEN c.created THEN 'copied' ELSE 'found' END
          FROM archive_copies c WHERE c.id = ?1 AND archive_copies.id <> ?1
          AND archive_copies.asset_id = c.asset_id AND archive_copies.volume = c.volume
-         AND archive_copies.loss IN ('open', 'accepted')",
+         AND archive_copies.loss = 'open'",
         &[&copy],
     )
 }
