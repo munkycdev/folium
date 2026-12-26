@@ -96,7 +96,8 @@ struct Acceptance {
         try? await Task.sleep(for: .milliseconds(200))
         watchMenus()
         trace("start active \(NSApp.isActive) key \(window.isKeyWindow) frame \(window.frame)")
-        NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+        NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .leftMouseDragged]) { event in
+            if event.type == .leftMouseDragged { trace("seen dragged \(event.locationInWindow)"); return event }
             let hit = event.window?.contentView?.hitTest(event.locationInWindow)
             trace("event \(event.type.rawValue) at \(event.locationInWindow) window \(event.window?.title ?? "none") hit \(hit.map { "\(type(of: $0))" } ?? "nothing") active \(NSApp.isActive) key \(NSApp.keyWindow.map { "\(type(of: $0))" } ?? "none")")
             return event
@@ -127,6 +128,14 @@ struct Acceptance {
             case "double-click":
                 await click(words[0], nil)
                 await click(words[0], nil, count: 2)
+            case "slow-click": if let place = await point(words[0], 0.5, 0.5) {
+                await mouse(.leftMouseDown, place)
+                try? await Task.sleep(for: .milliseconds(150))
+                await mouse(.leftMouseUp, place)
+                try? await Task.sleep(for: .milliseconds(120))
+            }
+            case "pause": try? await Task.sleep(for: .seconds(1))
+            case "order": Self.trace("ORDER \(models.library.view.order)")
             case "key": await press(words[0], words.dropFirst().first)
             // As if the finger stayed on it.
             case "hold": await press(words[0], nil, times: 6)
@@ -266,6 +275,7 @@ struct Acceptance {
         if board.changeCount == before { problem("\(part) cannot be dragged") }
         for step in 1...20 {
             let share = Double(step) / 20
+            Self.trace("move \(step) buttons \(NSEvent.pressedMouseButtons) lit \(Parts.frames["drop-here"] != nil)")
             await mouse(.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * share,
                                                    y: start.y + (end.y - start.y) * share))
         }

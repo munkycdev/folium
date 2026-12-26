@@ -289,7 +289,7 @@ struct SortRow: View {
             .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line) }
             .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Watched())
         .help(navigator.hasTimeline ? "Hide capture timeline" : "Show capture timeline")
         .accessibilityAddTraits(navigator.hasTimeline ? .isSelected : [])
         .part("timeline-toggle")
@@ -1093,5 +1093,12 @@ struct SizeSlider: View {
             let step = direction == .increment ? 20.0 : -20.0
             value = min(max(value + step, range.lowerBound), range.upperBound)
         }
+    }
+}
+
+private struct Watched: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.onChange(of: configuration.isPressed) { _, is_ in Acceptance.trace("pressed \(is_)") }
+            .onAppear { Acceptance.trace("button appears") }.onDisappear { Acceptance.trace("button goes") }
     }
 }
