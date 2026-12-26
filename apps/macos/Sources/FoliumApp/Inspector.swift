@@ -118,6 +118,9 @@ private struct InspectorHead: View {
     private var isRejected: Bool { isSeveral ? library.sum?.rejected ?? false : details.rejected }
     private var files: Int { isSeveral ? Int(library.sum?.files ?? 0) : details.files.count }
 
+    /// Editing is not built yet, so its button stands back. It gets the green of the mockup once it is.
+    private var isReady: Bool { isSeveral || details.isVideo }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
@@ -173,11 +176,13 @@ private struct InspectorHead: View {
                 Signed(isSeveral ? "Tag selection" : details.isVideo ? "View video still" : "Edit photo",
                        isSeveral ? .tag : details.isVideo ? .video : .adjust)
                     .font(.ui(13, .semibold))
-                    .foregroundStyle(Color(0xD0E6D6))
+                    .foregroundStyle(isReady ? Color(0xD0E6D6) : Palette.quiet)
                     .frame(maxWidth: .infinity)
                     .frame(height: 34)
-                    .background(Palette.button, in: .rect(cornerRadius: 6))
-                    .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color(0x4D6654)) }
+                    .background(isReady ? Palette.button : .clear, in: .rect(cornerRadius: 6))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6).strokeBorder(isReady ? Color(0x4D6654) : Palette.line)
+                    }
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)

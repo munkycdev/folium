@@ -6,11 +6,17 @@ public enum ExplorePage: String, CaseIterable, Identifiable, Codable, Sendable {
 
     public var id: Self { self }
 
-    public static let sections: [(title: String, pages: [ExplorePage])] = [
-        ("Discover", [.home, .anniversary, .recent]),
-        ("Browse", [.places, .timeline, .people, .trips, .subjects]),
-        ("Photography", [.gear, .seasons, .hours, .colours]),
-    ]
+    /// The places of the mockup. A page that is not built stands at the end until it is.
+    public static let sections: [(title: String, pages: [ExplorePage])] = {
+        let planned: [(title: String, pages: [ExplorePage])] = [
+            ("Discover", [.home, .anniversary, .recent]),
+            ("Browse", [.places, .timeline, .people, .trips, .subjects]),
+            ("Photography", [.gear, .seasons, .hours, .colours]),
+        ]
+        let later = planned.flatMap(\.pages).filter { $0.missing != nil }
+        return (planned.map { ($0.title, $0.pages.filter { $0.missing == nil }) } + [("Coming later", later)])
+            .filter { !$0.pages.isEmpty }
+    }()
 
     /// What the way back to its cards is called.
     public var everything: String { self == .hours ? "All times of day" : "All " + title.lowercased() }

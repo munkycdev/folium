@@ -232,7 +232,7 @@
     {"id": "several-look", "says": "The inspector adds up several photos, and can compare or let go of them",
       "do": [["click", "cell-0"], ["click", "cell-1", "command"], ["click", "cell-2", "command"], ["wait"]],
       "expect": {"text:3 items selected": true, "text:Files verified": true, "at:tag-selection": [1149, 199.4, 233, 34], "at:selection-sum": [1149, 266.4, 233, null], "at:compare-first": [1149, 480.1, 233, 34], "part:keep-first": true, "part:exposure": false, "part:check-5": true},
-      "colours": {"tick": [299, 249, "#D18B54"]}},
+      "colours": {"tick": [299, 249, "#D18B54"], "tag button, which works": [1160, 216, "#36493D"]}},
     {"id": "keep-first", "says": "Keep first selected leaves one photo, and so does Escape",
       "do": [["click", "cell-3"], ["click", "cell-1", "command"], ["wait"], ["click", "keep-first"], ["wait"], ["expect", {"selected": 1, "lead-position": 1}], ["click", "cell-4"], ["click", "cell-2", "command"], ["key", "escape"], ["wait"]],
       "expect": {"selected": 1, "lead-position": 2}},
