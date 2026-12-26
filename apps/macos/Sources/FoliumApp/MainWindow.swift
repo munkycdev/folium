@@ -6,14 +6,30 @@ import UniformTypeIdentifiers
 /// What the window shows.
 enum Place: Hashable {
     case library(LibrarySection)
+    case explore
+    /// An album. `undecided` shows the photos its rule cannot judge.
+    case album(Int64, undecided: Bool = false)
+    /// What a suggestion finds, and its name.
+    case found(SmartRule, String)
     case importing
     case sources
+
+    /// What the grid shows, if this place has a grid.
+    var scope: LibraryScope? {
+        switch self {
+        case .library(let section): .section(section)
+        case .album(let id, let undecided): .album(id, undecided: undecided)
+        case .found(let rule, _): .rule(rule)
+        case .explore, .importing, .sources: nil
+        }
+    }
 }
 
 struct MainWindow: View {
     @Bindable var library: LibraryModel
     let importer: ImportModel
     let sources: SourcesModel
+    let albums: AlbumsModel
     @Binding var place: Place
     @State private var showsInspector = true
 
@@ -24,12 +40,14 @@ struct MainWindow: View {
                 .background(Palette.sidebar)
             VStack(spacing: 0) {
                 switch place {
-                case .library:
+                case .library, .album, .found:
                     header
                     HStack(spacing: 0) {
                         LibraryScreen(model: library)
-                        if showsInspector { Inspector(model: library) }
+                        if showsInspector { Inspector(model: library, albums: albums) }
                     }
+                case .explore:
+                    ExploreScreen(model: albums) { place = $0 }
                 case .importing:
                     ImportScreen(model: importer).frame(maxWidth: .infinity, maxHeight: .infinity)
                 case .sources:
@@ -41,7 +59,7 @@ struct MainWindow: View {
         .foregroundStyle(Palette.ivory)
         .tint(Palette.copper)
         .task(id: place) {
-            if case .library(let section) = place { await library.show(section) }
+            if let scope = place.scope { await library.show(scope) }
         }
         .task(id: library.searchText) {
             // Waits for a pause in typing.
@@ -55,6 +73,17 @@ struct MainWindow: View {
                 try? await Task.sleep(for: .seconds(1))
             }
         }
+        .task {
+            while !Task.isCancelled {
+                await albums.refresh()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+        .sheet(isPresented: Binding { albums.editing != nil } set: { if !$0 { albums.editing = nil } }) {
+            if let editing = albums.editing {
+                RuleEditor(model: albums, last: editing) { place = .album($0) }
+            }
+        }
         .onChange(of: importer.card?.standing) { _, standing in
             // A new card has a question for the photographer.
             if standing == .asking { place = .importing }
@@ -63,10 +92,9 @@ struct MainWindow: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            if case .library(let section) = place {
-                Text(section.title).font(.title3).fontWeight(.semibold).accessibilityAddTraits(.isHeader)
-            }
+            Text(title).font(.title3).fontWeight(.semibold).lineLimit(1).accessibilityAddTraits(.isHeader)
             Text(counted(library.total, "item")).foregroundStyle(.secondary).monospacedDigit()
+            aside
             Spacer()
             TextField("Search file names", text: $library.searchText)
                 .textFieldStyle(.roundedBorder)
@@ -80,13 +108,54 @@ struct MainWindow: View {
         .overlay(alignment: .bottom) { Divider() }
     }
 
+    private var title: String {
+        switch place {
+        case .library(let section): section.title
+        case .album(let id, _): albums.album(id)?.name ?? "Album"
+        case .found(_, let name): name
+        case .explore, .importing, .sources: ""
+        }
+    }
+
+    /// The way to related photos, or back.
+    @ViewBuilder private var aside: some View {
+        switch place {
+        case .album(let id, undecided: false):
+            if let undecided = albums.counts[id]?.undecided, undecided > 0 {
+                Button("\(undecided.formatted()) cannot be decided") { place = .album(id, undecided: true) }
+                    .buttonStyle(.link)
+                    .help("The files of these photos do not say enough for the rule.")
+            }
+        case .album(let id, undecided: true):
+            Text("cannot be decided").foregroundStyle(.secondary)
+            Button("Show Album") { place = .album(id) }.buttonStyle(.link)
+        case .found:
+            Button("Back to Explore") { place = .explore }.buttonStyle(.link)
+        default: EmptyView()
+        }
+    }
+
     private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ScrollView(showsIndicators: false) { places }
+            AlbumNotice(model: albums)
+            SyntheticMacPanel(library: library, importer: importer, sources: sources)
+            Divider()
+            ArchiveStatus(model: library).padding(10)
+        }
+        .padding(10)
+    }
+
+    private var places: some View {
         VStack(alignment: .leading, spacing: 4) {
             SectionTitle("Library").padding(.horizontal, 10).padding(.bottom, 4)
             ForEach(LibrarySection.allCases) { section in
                 SidebarRow(title: section.title, symbol: section.symbol, isSelected: place == .library(section)) {
                     place = .library(section)
                 }
+            }
+            SidebarRow(title: "Explore", symbol: "sparkles", isSelected: place == .explore) {
+                place = .explore
             }
             SidebarRow(title: "Import", symbol: "square.and.arrow.down", isSelected: place == .importing) {
                 place = .importing
@@ -95,12 +164,8 @@ struct MainWindow: View {
             SidebarRow(title: "Sources", symbol: "tray.2", isSelected: place == .sources) {
                 place = .sources
             }
-            Spacer()
-            SyntheticMacPanel(library: library, importer: importer, sources: sources)
-            Divider()
-            ArchiveStatus(model: library).padding(10)
+            AlbumList(model: albums, place: $place).padding(.top, 14)
         }
-        .padding(10)
     }
 }
 
@@ -118,6 +183,7 @@ extension LibrarySection {
 struct SidebarRow: View {
     let title: String
     let symbol: String
+    var count: UInt32?
     let isSelected: Bool
     let action: () -> Void
 
@@ -126,7 +192,11 @@ struct SidebarRow: View {
             // Symbols differ in width, and the titles should still line up.
             HStack(spacing: 8) {
                 Image(systemName: symbol).frame(width: 22).accessibilityHidden(true)
-                Text(title)
+                Text(title).lineLimit(1)
+                if let count {
+                    Spacer(minLength: 4)
+                    Text(count.formatted()).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10)

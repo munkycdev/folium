@@ -1,6 +1,6 @@
 # Folium · development state
 
-**After M3's synthetic half** · 25 December 2026
+**After the parts of M4 that need no map key, model or account** · 25 December 2026
 
 Keep the full preservation rule in AGENTS.md loaded throughout every session.
 
@@ -9,10 +9,16 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   M2: an offline library window with grid, date strip, search and inspector, on top
   of browsing, coverage, drive inventory and recovery points.
   M3, synthetic half: Apple Photos, Google Photos and OneDrive feed the same queue as
-  a card, and a Sources screen shows what each left out. Summaries in `docs/reviews/`.
+  a card, and a Sources screen shows what each left out.
+  M4, without map or models: albums, Smart Albums with nested rules, Explore, and the
+  reasons why a photo belongs. Summaries in `docs/reviews/`.
+- **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
+  with a regression test except the scroll position. None could remove a file. M0's
+  guard became stricter: `guard/trusted.py`, `guard/isolation.py`, `guard/verify.py`.
 - **Evidence.** `evidence/M0` and `evidence/M1`. The contract passes 8 of 8 cases,
   and 21 scenarios pass. `evidence/M2` has speed at one million photos,
-  and `evidence/M3` maps ADR 006's first tests to scenarios.
+  `evidence/M3` maps ADR 006's first tests to scenarios, and `evidence/M4` maps
+  ADR 005's checks and lists 34 planted faults.
 - **Skipped.** Real clicks, key presses, scrolling and VoiceOver, because the Mac was
   locked. GitHub's Mac draws the screens.
 - **Owner decisions.** Dave allowed pushing branches. Merging and deploying are not
@@ -20,10 +26,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Waiting for Dave.** Review of M0, including one macOS sandbox rule corrected
   after its first version. ADR 012 items 1 and 2: where interrupted files live, and
   the folder layout. ADR 013 item 1: automatic RAW and JPEG pairs.
-  ADR 014 lists defaults for connected sources, none of them blocking.
-- **Remaining risk.** The Import menu may not refresh when a card arrives. The guard
-  is enforced only by convention until a protected branch requires it. No adapter
-  for real media exists, and none is authorised.
+  ADR 014 and ADR 015 list defaults for sources and albums, none of them blocking.
+- **Remaining risk.** Large Smart Albums take about two seconds to open at one million
+  photos, against a target of 200 ms (ADR 015). The Import menu may not refresh when a
+  card arrives. The guard is enforced only by convention until a protected branch
+  requires it. No adapter for real media exists, and none is authorised.
 - **Next.** Dave chooses a first real source for M3 and permits it. OneDrive with a test
   account and made-up photos is the smallest step.
 

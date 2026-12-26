@@ -3,7 +3,7 @@ use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
 use core::{fmt, str::FromStr};
 
 /// What a file is, judged by its extension. A label, never evidence of content.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MediaKind {
     /// A camera original, such as RAF.
     Raw,
@@ -14,6 +14,7 @@ pub enum MediaKind {
     /// Data that belongs to another file, such as XMP.
     Sidecar,
     /// Not a type Folium imports. Reported to the photographer, never dropped.
+    #[default]
     Unrecognised,
 }
 

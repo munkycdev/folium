@@ -5,8 +5,8 @@
 //! The catalog holds a RAW and JPEG pair for most captures, spread over twenty
 //! years. No media files are involved. Results depend on the machine.
 
-use folium_catalog::{Cursor, Filter, SqliteCatalog, Unit};
-use folium_domain::{MediaKind, VolumeId};
+use folium_catalog::{Cursor, Filter, Set, SqliteCatalog, Unit, Within};
+use folium_domain::{Bounds, Criterion, MediaKind, Rule, VolumeId, YearDay};
 use std::error::Error;
 use std::time::{Duration, Instant};
 
@@ -46,6 +46,36 @@ fn main() -> Result<(), Box<dyn Error>> {
     })?;
     measure("archive coverage", || catalog.coverage(&field).map(|c| c.verified))?;
     measure("files with one location", || catalog.single_locations())?;
+    let is = Rule::Is;
+    let camera = || is(Criterion::Camera("FUJIFILM X-T5".into()));
+    let bright = Bounds { low: Some(3200.0), high: None };
+    let december = Criterion::TimeOfYear {
+        from: YearDay { month: 12, day: 17 },
+        to: YearDay { month: 12, day: 23 },
+    };
+    let raw = is(Criterion::Kind(MediaKind::Raw));
+    for (name, rule) in [
+        ("a week of every year", is(december.clone())),
+        ("one camera", camera()),
+        ("not one camera", Rule::None(vec![camera()])),
+        (
+            "RAW, high ISO, in one week",
+            Rule::All(vec![raw, is(Criterion::Iso(bright)), is(december)]),
+        ),
+    ] {
+        let set = Set::Rule(rule);
+        let within = Some(Within { set: set.clone(), undecided: false, archive: field.clone() });
+        let filter = Filter { within, ..all.clone() };
+        measure(&format!("rule: {name}, first page"), || {
+            catalog.page(&filter, None, 200).map(|p| p.len())
+        })?;
+        measure(&format!("rule: {name}, count"), || {
+            catalog.count(&set, &field).map(|found| found.captures)
+        })?;
+    }
+    measure("discoveries", || {
+        catalog.discoveries(YearDay { month: 12, day: 20 }, &field).map(|d| d.len())
+    })?;
     let started = Instant::now();
     let point = catalog.save_recovery_point(dir.path())?;
     report("save and check a recovery point", &[started.elapsed()]);

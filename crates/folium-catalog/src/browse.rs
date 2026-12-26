@@ -1,7 +1,7 @@
 //! Finding things without the drive. Every query here reads the catalog only.
 
-use crate::{Result, SqliteCatalog, failed};
-use folium_domain::{CaptureTime, MediaKind, VolumeId};
+use crate::{Result, SqliteCatalog, failed, rules};
+use folium_domain::{CaptureTime, MediaKind, Rule, VolumeId};
 use rusqlite::{Row, ToSql};
 
 /// Narrows what is shown. The default shows everything.
@@ -18,6 +18,28 @@ pub struct Filter {
     /// Captures with a file that has no verified copy on this volume. Together
     /// with `kind`, one file must match both.
     pub unarchived_on: Option<VolumeId>,
+    /// Captures in a collection or found by a rule.
+    pub within: Option<Within>,
+}
+
+/// A set of captures to stay within.
+#[derive(Clone, Debug)]
+pub struct Within {
+    /// Where to look.
+    pub set: Set,
+    /// Shows the captures that cannot be decided in place of those that belong.
+    pub undecided: bool,
+    /// The volume that counts as the archive.
+    pub archive: VolumeId,
+}
+
+/// What decides whether a capture belongs.
+#[derive(Clone, Debug)]
+pub enum Set {
+    /// An album or a Smart Album.
+    Collection(i64),
+    /// A rule by itself, for example while it is being edited.
+    Rule(Rule),
 }
 
 /// A position in the newest-first order, stable while the catalog grows.
@@ -159,6 +181,13 @@ const GAPS: &str = "SELECT id FROM assets WHERE archived_on IS NULL
          AND NOT EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = a.id
              AND v.volume = :volume AND v.state IN ('verified', 'found-identical'))";
 
+/// The photographer's latest word on a capture or on one of its companions: 1 for
+/// always, 0 for never, NULL for none.
+pub(crate) const CHOICE: &str = "(SELECT x.choice = 'include' FROM collection_choices x
+     JOIN captures m ON m.id = x.capture_id
+     WHERE x.collection_id = :collection AND (m.id = c.id OR m.lead_id = c.id)
+         AND x.choice <> 'none' ORDER BY x.changed_at DESC, x.choice DESC LIMIT 1)";
+
 /// Up to this many matching files are found first and then put in order. Beyond
 /// it, walking the captures in order finds a page sooner.
 const FEW: i64 = 10_000;
@@ -166,11 +195,11 @@ const FEW: i64 = 10_000;
 /// SQL conditions with their values, built from fixed text only.
 struct Conditions {
     sql: String,
-    values: Vec<(&'static str, Box<dyn ToSql>)>,
+    values: Vec<(String, Box<dyn ToSql>)>,
 }
 
 impl Conditions {
-    fn new(catalog: &SqliteCatalog, filter: &Filter) -> Result<Self> {
+    fn new(catalog: &SqliteCatalog, filter: &Filter, everything: bool) -> Result<Self> {
         let mut new = Self { sql: "c.lead_id IS NULL".into(), values: Vec::new() };
         if let Some(from) = &filter.from {
             new.and("c.captured >= :from", ":from", from.clone());
@@ -203,7 +232,42 @@ impl Conditions {
         if let Some(kind) = filter.kind {
             new.and("c.kinds & :kind", ":kind", kind_bit(kind));
         }
+        if let Some(within) = &filter.within {
+            new.within(catalog, within, everything)?;
+        }
         Ok(new)
+    }
+
+    fn within(&mut self, catalog: &SqliteCatalog, within: &Within, everything: bool) -> Result<()> {
+        let mut belongs =
+            |rule: &Rule| rules::condition(rule, &within.archive, everything, &mut self.values);
+        let sql = match &within.set {
+            Set::Rule(rule) => {
+                rule.check().map_err(failed)?;
+                belongs(rule)
+            }
+            Set::Collection(id) => match catalog.rule(*id)? {
+                Some(rule) => {
+                    format!("CASE {CHOICE} WHEN 1 THEN 1 WHEN 0 THEN 0 ELSE {} END", belongs(&rule))
+                }
+                None if within.undecided => "0".into(),
+                None => "c.id IN (SELECT coalesce(m.lead_id, m.id) FROM collection_choices x
+                     JOIN captures m ON m.id = x.capture_id
+                     WHERE x.collection_id = :collection AND x.choice = 'include')"
+                    .into(),
+            },
+        };
+        self.sql.push_str(&if within.undecided {
+            format!(" AND ({sql}) IS NULL")
+        } else {
+            format!(" AND ({sql})")
+        });
+        if let Set::Collection(id) = within.set
+            && self.sql.contains(":collection")
+        {
+            self.bind(":collection", id);
+        }
+        Ok(())
     }
 
     /// Requires a file of the capture to satisfy `file`, a condition on `a`.
@@ -222,14 +286,14 @@ impl Conditions {
         self.sql.push_str(&sql);
     }
 
-    fn and(&mut self, sql: &str, name: &'static str, value: impl ToSql + 'static) {
+    fn and(&mut self, sql: &str, name: &str, value: impl ToSql + 'static) {
         self.sql.push_str(" AND ");
         self.sql.push_str(sql);
         self.bind(name, value);
     }
 
-    fn bind(&mut self, name: &'static str, value: impl ToSql + 'static) {
-        self.values.push((name, Box::new(value)));
+    fn bind(&mut self, name: &str, value: impl ToSql + 'static) {
+        self.values.push((name.to_owned(), Box::new(value)));
     }
 
     fn fetch<T>(
@@ -239,7 +303,7 @@ impl Conditions {
         read: impl Fn(&Row<'_>) -> rusqlite::Result<T>,
     ) -> Result<Vec<T>> {
         let values: Vec<(&str, &dyn ToSql)> =
-            self.values.iter().map(|(n, v)| (*n, v.as_ref())).collect();
+            self.values.iter().map(|(n, v)| (n.as_str(), v.as_ref())).collect();
         catalog.all(sql, values.as_slice(), read)
     }
 }
@@ -284,7 +348,7 @@ impl SqliteCatalog {
         skip: u32,
         limit: u32,
     ) -> Result<Vec<GridEntry>> {
-        let mut conditions = Conditions::new(self, filter)?;
+        let mut conditions = Conditions::new(self, filter, false)?;
         if let Some(after) = after {
             conditions.and(
                 "(c.captured, c.id) < (:captured, :id)",
@@ -324,7 +388,7 @@ impl SqliteCatalog {
             Unit::Day => 10,
             Unit::Hour => 13,
         };
-        let conditions = Conditions::new(self, filter)?;
+        let conditions = Conditions::new(self, filter, true)?;
         let sql = format!(
             "SELECT substr(c.captured, 1, {length}) AS period, count(*), sum(c.kinds & 4 <> 0)
              FROM captures c WHERE {} GROUP BY period ORDER BY period DESC",

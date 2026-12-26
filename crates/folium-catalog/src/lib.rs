@@ -2,16 +2,23 @@
 #![forbid(unsafe_code)]
 
 mod browse;
+mod collections;
+#[cfg(test)]
+mod collections_tests;
 mod feeds;
 mod pairing;
 mod recovery;
+mod rules;
 mod scans;
 #[cfg(feature = "synthetic")]
 mod synthetic;
 mod text;
 mod thumbnails;
 
-pub use browse::{Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Unit};
+pub use browse::{
+    Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Set, Unit, Within,
+};
+pub use collections::{Choice, Collection, Discovery, Found, Theme};
 pub use feeds::{FeedReport, MissingParts, Provider};
 pub use pairing::Suggestion;
 pub use recovery::RecoveryPoint;
@@ -31,7 +38,27 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/001_import.sql"),
     include_str!("../migrations/002_browse.sql"),
     include_str!("../migrations/003_feeds.sql"),
+    include_str!("../migrations/004_collections.sql"),
 ];
+
+/// For migrations: the same classification the engine uses.
+fn add_functions(db: &Connection) -> rusqlite::Result<()> {
+    db.create_scalar_function(
+        "folium_kind",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |call| Ok(browse::kind_bit(MediaKind::of(&call.get::<String>(0)?))),
+    )?;
+    db.create_scalar_function(
+        "folium_stem",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |call| {
+            let path = call.get::<String>(0)?;
+            Ok(path.rsplit_once('.').map_or(path.clone(), |(stem, _)| stem.to_owned()))
+        },
+    )
+}
 
 type Notify = Box<dyn FnMut(&ItemId) + Send>;
 
@@ -86,24 +113,7 @@ impl SqliteCatalog {
              PRAGMA trusted_schema = OFF;",
         )
         .map_err(failed)?;
-        // For migrations: the same classification the engine uses.
-        db.create_scalar_function(
-            "folium_kind",
-            1,
-            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
-            |call| Ok(browse::kind_bit(MediaKind::of(&call.get::<String>(0)?))),
-        )
-        .map_err(failed)?;
-        db.create_scalar_function(
-            "folium_stem",
-            1,
-            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
-            |call| {
-                let path = call.get::<String>(0)?;
-                Ok(path.rsplit_once('.').map_or(path.clone(), |(stem, _)| stem.to_owned()))
-            },
-        )
-        .map_err(failed)?;
+        add_functions(&db).map_err(failed)?;
         let version: usize =
             db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(failed)?;
         if version > MIGRATIONS.len() {

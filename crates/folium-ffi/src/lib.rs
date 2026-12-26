@@ -3,6 +3,7 @@
 //! The app sends commands and reads state. It never sees the catalog, a file
 //! handle or a pass. The only constructor builds a synthetic Mac.
 
+mod collections;
 mod library;
 mod sources;
 
