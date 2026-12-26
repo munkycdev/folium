@@ -91,6 +91,10 @@ enum Showcase: String {
     case sourcesFilled = "sources-filled"
     case wrongDrive = "wrong-drive"
     case needsCard = "needs-card"
+    /// Two cards that both wait for an answer.
+    case twoCards = "two-cards"
+    /// A card that was imported completely, and is here again.
+    case again = "card-again"
 
     static var requested: Showcase? {
         let arguments = CommandLine.arguments
@@ -115,7 +119,7 @@ enum Showcase: String {
             await models.sources.simulateSources()
             if self == .sourcesFilled { await models.sources.simulateGapsFilled() }
             await models.library.reload()
-        case .asking, .importing, .picker, .finished, .resume, .problem, .wrongDrive, .needsCard:
+        case .asking, .importing, .picker, .finished, .resume, .problem, .wrongDrive, .needsCard, .twoCards, .again:
             models.navigator.open(.importing)
             await play(models.importer)
         default: await play(in: models)
@@ -222,6 +226,12 @@ enum Showcase: String {
             }
             model.simulateCardRemoved()
             if self == .resume { model.simulateCardInserted() }
+        case .twoCards: model.simulateOtherCardInserted()
+        case .again:
+            model.importNew()
+            await model.settle()
+            model.simulateCardRemoved()
+            model.simulateCardInserted()
         // The other screens are played above.
         default: break
         }

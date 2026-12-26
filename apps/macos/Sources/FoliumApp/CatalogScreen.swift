@@ -858,8 +858,7 @@ struct ListRow: View {
             column(1, item?.captured.map { DateMark(period: String($0.prefix(10)), index: 0, captures: 0, videos: 0).title() } ?? "No date")
             Color.clear.frame(width: listColumns[2].width, height: 1)
             column(3, item?.source ?? "")
-            column(4, item?.archived == true ? "Verified" : "Not yet",
-                   item?.archived == true ? Palette.sage : Palette.copper)
+            column(4, item?.copies ?? "", item?.isSafe == true ? Palette.sage : Palette.copper)
         }
         .font(.ui(12))
         .foregroundStyle(Palette.ivory)

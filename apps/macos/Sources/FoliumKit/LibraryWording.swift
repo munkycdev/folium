@@ -93,6 +93,14 @@ extension LibraryFile {
     }
 }
 
+extension GridPhoto {
+    /// Whether a verified copy is on the drive and another place has every file as well.
+    public var isSafe: Bool { archived && !single }
+
+    /// What the list says about its copies.
+    public var copies: String { !archived ? "Not yet" : single ? "Only copy" : "Verified" }
+}
+
 extension SourceGap {
     /// The archive counts such a file itself.
     public var isStoppedFile: Bool {

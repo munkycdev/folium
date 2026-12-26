@@ -53,6 +53,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 | The first suggestion is a trip | It is any suggestion. Its photos stay on "For you", because it has no page of its own |
 | No Import page | It opens in the place of the photos, from the sidebar, and looks like a dialog. It is a page because leaving it is not an answer and an import goes on without it. Choosing files is a dialog |
 | No rule editor | A dialog like the others, 640 points wide, because groups inside groups need the room |
+| "Only known copy" is green, and the list says "Verified" for it | Both are copper, and the list says "Only copy". One place is not a backup |
 | Archive status counts "known files" | It counts files in the catalog, and says how many more wait at their sources. Otherwise "13 of 13" would look complete |
 | Archive status lists Queued, Needs access and Unverified | Verified, Not archived yet, Needs attention, Unfinished import and Only on the drive. The engine has no filter for the others yet |
 | Archive status can pretend that the drive was unplugged | It can scan the drive |

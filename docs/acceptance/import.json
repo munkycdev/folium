@@ -16,6 +16,8 @@
   "checks": [
     {"id": "not-now", "says": "Not Now leaves the card alone", "do": [["expect", {"import": "asking", "imported": 0, "title": "Import"}], ["click", "not-now"], ["wait"]], "expect": {"import": "leftAlone", "imported": 0}},
     {"id": "escape", "says": "Escape means Not Now", "do": [["key", "escape"], ["wait"]], "expect": {"import": "leftAlone", "imported": 0}},
+    {"id": "two-cards", "says": "A second card gets its own question", "screen": "two-cards", "do": [["expect", {"import": "asking", "text:X-T5 card A": true}], ["click", "not-now"], ["wait"], ["expect", {"import": "asking", "text:X-T5 card B": true}], ["key", "escape"], ["wait"]], "expect": {"import": "leftAlone", "imported": 0}},
+    {"id": "card-again", "says": "Not Now never shows the success of an earlier import", "screen": "card-again", "do": [["expect", {"import": "asking"}], ["click", "not-now"], ["wait"]], "expect": {"import": "leftAlone", "part:import-review": false, "text:files verified": false}},
     {"id": "return", "says": "Return is not an answer", "do": [["key", "return"], ["wait"]], "expect": {"import": "asking", "imported": 0}},
     {"id": "elsewhere", "says": "Leaving the page is not an answer", "do": [["click", "sidebar-all"], ["wait"], ["expect", {"title": "All photos"}], ["click", "sidebar-import"], ["wait"]], "expect": {"import": "asking", "imported": 0}},
     {"id": "import-new", "says": "Import New brings in the card and verifies it", "do": [["click", "import-new"], ["wait"]], "expect": {"import": "finished", "imported": 271}},

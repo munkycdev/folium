@@ -415,7 +415,7 @@ private struct DetailsTab: View {
                     Icon(place.isArchive ? .drive : Sidebar.sign(for: place.name), 15).foregroundStyle(Palette.quiet)
                     Text(place.name).font(.ui(12)).foregroundStyle(Palette.ivory).lineLimit(1)
                     Spacer()
-                    Text(place.state).font(.ui(12)).foregroundStyle(place.isGood ? Palette.sage : Palette.copper)
+                    Text(place.state).font(.ui(12)).foregroundStyle(place.colour)
                 }
                 .frame(height: 27)
                 .accessibilityElement(children: .combine)
@@ -438,7 +438,7 @@ private struct DetailsTab: View {
         let name: String
         let isArchive: Bool
         let state: String
-        let isGood: Bool
+        let colour: Color
     }
 
     /// One line for each place. The least certain of its files speaks for it.
@@ -450,11 +450,17 @@ private struct DetailsTab: View {
             let known = here.flatMap { $0 }
             let isArchive = known.contains(where: \.onArchive)
             if let trouble = known.first(where: { $0.state != .seen && $0.state != .verified }) {
-                return Whereabouts(name: name, isArchive: isArchive, state: trouble.state.explanation, isGood: false)
+                return Whereabouts(name: name, isArchive: isArchive, state: trouble.state.explanation, colour: Palette.copper)
             }
-            guard isArchive else { return Whereabouts(name: name, isArchive: false, state: "Original", isGood: true) }
+            guard isArchive else {
+                let lasts = known.contains(where: \.lasting)
+                return Whereabouts(name: name, isArchive: false, state: lasts ? "Original" : "Read from here",
+                                   colour: lasts ? Palette.sage : Palette.quiet)
+            }
             let isWhole = here.allSatisfy { $0.contains { $0.state == .verified } }
-            return Whereabouts(name: name, isArchive: true, state: isWhole ? "Verified" : "In part", isGood: isWhole)
+            let isOnly = files.contains(where: \.onlyCopy)
+            return Whereabouts(name: name, isArchive: true, state: !isWhole ? "In part" : isOnly ? "Only known copy" : "Verified",
+                               colour: isWhole && !isOnly ? Palette.sage : Palette.copper)
         }
     }
 }
@@ -585,7 +591,7 @@ struct FileRow: View {
                     Icon(place.onArchive ? .drive : Sidebar.sign(for: place.storage), 15).foregroundStyle(Palette.quiet)
                     Text(place.storage).foregroundStyle(Palette.ivory).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(state(place)).fixedSize().foregroundStyle(isGood(place) ? Palette.sage : Palette.copper)
+                    Text(state(place)).fixedSize().foregroundStyle(colour(place))
                 }
                 .font(.ui(12))
                 .frame(height: 26.8)
@@ -594,7 +600,7 @@ struct FileRow: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: "\(place.storage) / \(place.path)").fixedSize(horizontal: false, vertical: true)
                     Text(proof(place))
-                    if file.places.count == 1 { only }
+                    if file.onlyCopy { only }
                 }
                 .font(.ui(12))
                 .foregroundStyle(Palette.quiet)
@@ -622,11 +628,19 @@ struct FileRow: View {
         }
     }
 
-    private func isGood(_ place: FilePlace) -> Bool { place.state == .seen && !place.onArchive || place.state == .verified }
+    /// A card is emptied and used again, so it is neither good news nor bad.
+    private func colour(_ place: FilePlace) -> Color {
+        switch place.state {
+        case .seen where !place.onArchive: place.lasting ? Palette.sage : Palette.quiet
+        case .verified: file.onlyCopy ? Palette.copper : Palette.sage
+        default: Palette.copper
+        }
+    }
 
     private func state(_ place: FilePlace) -> String {
-        if place.state == .verified && file.places.count == 1 { return "Only known copy" }
-        return place.state == .seen && !place.onArchive ? "Original" : place.state.explanation
+        if place.state == .verified && file.onlyCopy { return "Only known copy" }
+        guard place.state == .seen && !place.onArchive else { return place.state.explanation }
+        return place.lasting ? "Original" : "Read from here"
     }
 
     /// A copy counts once it was read back and matched. Anything else says what it is.
