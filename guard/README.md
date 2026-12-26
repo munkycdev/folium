@@ -30,6 +30,11 @@ A run passes only if all of these hold:
 - **An approved card listing has no contract event.** The contract only knows four
   events. Approved listings stay in the host's own log. An unapproved listing is
   put in the trace, so the contract rejects it.
+- **Looking into a file from the picker has no contract event either.** ADR 006 lets an
+  open picker read what the selection needs. `source-peek` stays in the host's own log and
+  works only while the scenario has a picker open for that card. It approves no import:
+  copying still needs `source-open`. Without an open picker the contract sees a read and
+  rejects it.
 - **Looking at the drive has no contract event either.** `archive-list` and
   `archive-read` stay in the host's own log. They only read, and only from the drive.
   A new copy still needs `archive-readback`, because the contract accepts nothing else

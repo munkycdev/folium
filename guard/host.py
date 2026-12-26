@@ -63,6 +63,7 @@ class Host:
         self.cards = {}             # mount session -> Card
         self.approved = {}          # mount session -> set of items, or None for all present
         self.listing = set()        # mount sessions whose listing is approved
+        self.picking = set()        # mount sessions whose picker is open
         self.events = []            # projection checked by checks/import_contract.py
         self.log = []               # every request with its answer
         self.violations = []        # effects outside the contract's vocabulary
@@ -88,9 +89,18 @@ class Host:
         if items is None:
             self.listing.add(mount)
 
+    def open_picker(self, mount):
+        """The photographer looks at a card to choose from it. That approves no import."""
+        self.listing.add(mount)
+        self.picking.add(mount)
+
+    def close_picker(self, mount):
+        self.picking.discard(mount)
+        self.listing.discard(mount)
+
     def revoke(self, mount):
         self.approved.pop(mount, None)
-        self.listing.discard(mount)
+        self.close_picker(mount)
 
     def candidate_gone(self):
         self.handles.clear()
@@ -151,6 +161,21 @@ class Host:
         found = self.cards[mount].items[item]
         return {"ok": dict(self.describe(item, found), handle=self.handle("source", mount, item))}
 
+    def op_source_peek(self, m):
+        """Opens a file to show it in the picker. Like a listing it is no contract event, but
+        without an open picker it is a read that nobody approved, and the contract sees it."""
+        mount, item = m["mount"], m["item"]
+        if mount not in self.picking:
+            self.events.append(["source-read", item])
+            self.violation("looked at a card without an open picker: " + str(item))
+            return {"err": "not-approved"}
+        if mount not in self.cards:
+            return {"err": "gone"}
+        if item not in self.cards[mount].items:
+            return {"err": "not-found"}
+        found = self.cards[mount].items[item]
+        return {"ok": dict(self.describe(item, found), handle=self.handle("peek", mount, item))}
+
     def handle(self, *what):
         self.next_handle += 1
         self.handles[self.next_handle] = what
@@ -158,10 +183,10 @@ class Host:
 
     def op_source_read(self, m):
         kind, mount, item = self.handles.get(m["handle"], ("?", None, None))
-        if kind != "source":
+        if kind not in ("source", "peek"):
             self.violation("read through a handle that is not open")
             return {"err": "malformed"}
-        if mount not in self.approved:
+        if mount not in (self.approved if kind == "source" else self.picking):
             self.violation("read after approval ended: " + item)
             return {"err": "not-approved"}
         if mount not in self.cards:
