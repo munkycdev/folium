@@ -110,7 +110,7 @@ struct MainWindow: View {
 
     @State private var width = 1400.0
     fileprivate static let goesOnKey = "next photo after a rating"
-    @AppStorage(goesOnKey) private var goesOn = false
+    @AppStorage(MainWindow.goesOnKey) private var goesOn = false
 
     private var hasDialog: Bool { asking != nil || models.albums.editing != nil || models.importer.picker != nil }
     private var isCovered: Bool { hasDialog || navigator.overlay != nil }
@@ -728,7 +728,8 @@ private struct Keys: ViewModifier {
         let isAlone = navigator.overlay == .quickLook
         switch key {
         case _ where !isAlone: return handleCompare(key)
-        case " ", "l" where navigator.isDark: navigator.close()
+        case " ": navigator.close()
+        case "l" where navigator.isDark: navigator.close()
         case "l": navigator.toggleDark()
         case "z": navigator.zoom.toggle()
         case "\u{F702}": models.step(-1)

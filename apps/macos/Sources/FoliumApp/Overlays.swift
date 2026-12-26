@@ -85,8 +85,7 @@ struct QuickLook: View {
             .padding(.leading, 19)
             .padding(.trailing, 20)
             .frame(height: 56)
-            LargePicture(library: library, capture: library.selection, isVideo: item?.isVideo == true, zoom: navigator.zoom,
-                         part: "actual")
+            LargePicture(library: library, capture: library.selection, isVideo: item?.isVideo == true, zoom: navigator.zoom)
                 .frame(height: height)
                 .background(Palette.behind)
                 .overlay(alignment: .leading) { step(-1, "Previous photo", .back).padding(.leading, 12) }
@@ -152,7 +151,7 @@ struct DarkPicture: View {
     let models: Models
 
     var body: some View {
-        LargePicture(library: models.library, capture: models.library.selection, zoom: models.navigator.zoom, part: "actual")
+        LargePicture(library: models.library, capture: models.library.selection, zoom: models.navigator.zoom)
             .background(Color(0x080808))
             .overlay(alignment: .topTrailing) {
                 IconButton(name: "Lights on · L", sign: .close, size: 17, action: models.navigator.close).padding(14)
@@ -301,9 +300,10 @@ struct LargePicture: View {
     let library: LibraryModel
     let capture: Int64?
     var isVideo = false
-    let zoom: Zoom
+    /// Nil where there is no way to ask for the actual size.
+    var zoom: Zoom?
     /// The name of the picture in its actual size, for the acceptance checks.
-    let part: String
+    var part = "actual"
 
     @State private var large: (capture: Int64, picture: LibraryModel.LargePicture)?
     @State private var actual: (capture: Int64, answer: ActualPicture.Answer)?
@@ -328,7 +328,7 @@ struct LargePicture: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay {
-            if zoom.isOn, let actual, actual.capture == capture, let picture = actual.answer.picture {
+            if let zoom, zoom.isOn, let actual, actual.capture == capture, let picture = actual.answer.picture {
                 ActualPicture(picture: picture, zoom: zoom, part: part)
             }
         }
@@ -348,8 +348,8 @@ struct LargePicture: View {
             guard let capture, let picture = await library.largePicture(capture), !Task.isCancelled else { return }
             large = (capture, picture)
         }
-        .task(id: zoom.isOn ? capture : nil) {
-            guard zoom.isOn, let capture else { return actual = nil }
+        .task(id: isZoomed ? capture : nil) {
+            guard isZoomed, let capture else { return actual = nil }
             // Of a video there is only a still.
             guard !isVideo else { return actual = (capture, .init(remark: "This is a still. A video has no actual size here.")) }
             let answer = await ActualPicture.read(capture, library)
@@ -357,9 +357,11 @@ struct LargePicture: View {
         }
     }
 
+    private var isZoomed: Bool { zoom?.isOn == true }
+
     /// What this picture is, where that is not plain. It never passes for more than it is.
     private var remark: (text: String, part: String)? {
-        if zoom.isOn {
+        if isZoomed {
             guard let actual, actual.capture == capture else { return ("Reading the original…", "actual-reading") }
             return (actual.answer.remark, actual.answer.picture == nil ? "actual-missing" : "actual-remark")
         }
@@ -434,11 +436,12 @@ struct ActualPicture: View {
               let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = facts[kCGImagePropertyPixelWidth] as? Int,
               let height = facts[kCGImagePropertyPixelHeight] as? Int else { return nil }
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+        let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: max(width, height),
-        ] as CFDictionary)
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 }
