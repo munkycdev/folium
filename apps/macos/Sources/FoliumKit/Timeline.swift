@@ -79,6 +79,16 @@ public struct Timeline: Equatable, Sendable {
         return min(marks[mark].index + Int(within * Double(marks[mark].captures)), max(total - 1, 0))
     }
 
+    /// The year of a mark, where it is another than that of the mark before. The first mark
+    /// follows the year that stands above the timeline.
+    public func newYear(at index: Int, below head: String) -> String? {
+        let period = marks[index].period
+        // A mark of a whole year says it itself.
+        guard period.count > 4 else { return nil }
+        let before = index > 0 ? marks[index - 1].period : head
+        return before.prefix(4) == period.prefix(4) ? nil : String(period.prefix(4))
+    }
+
     /// The middle of the room that a mark has.
     public func middle(of mark: DateMark) -> Double {
         (Double(marks.firstIndex(of: mark) ?? 0) + 0.5) * share

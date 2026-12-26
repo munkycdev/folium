@@ -186,7 +186,7 @@ struct Sidebar: View {
                 AlbumRow(album: album, models: models, asking: $asking)
             }
             if !albums.putAway.isEmpty && wanted.isEmpty { putAway }
-            AlbumNotice(model: albums)
+            AlbumNotice(models: models)
         } accessory: {
             Menu {
                 Button(library.selected.isEmpty ? "New Album…" : "Add to Album…") { asking = .album(library.selected.isEmpty ? .new : .existing) }
@@ -472,14 +472,20 @@ struct DrivePanel: View {
                 }
                 .frame(height: 4)
                 .padding(.top, 11)
-                Text(archive?.queue ?? "").font(.ui(12)).monospacedDigit()
+                // A number stays with its noun.
+                Text((archive?.queue ?? "").replacingOccurrences(of: " need", with: "\u{A0}need")).font(.ui(12)).monospacedDigit()
                     .foregroundStyle(archive?.trouble ?? 0 > 0 ? Palette.copper : Palette.quiet)
-                    .frame(height: 17)
+                    // Two lines where one is too short for whole words.
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .part("drive-state")
+                    .frame(minHeight: 17)
                     .padding(.top, 8)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 20)
-            .padding(.top, 15)
+            // What may need two lines starts higher.
+            .padding(.top, archive?.trouble ?? 0 > 0 ? 10 : 15)
             .frame(height: 90)
             .contentShape(.rect)
         }

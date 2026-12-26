@@ -162,9 +162,10 @@ private struct InspectorHead: View {
             .frame(height: 33)
             .padding(.top, 7)
             Button {
-                if isSeveral { asking = .keywords } else { models.navigator.open(.edit) }
+                if isSeveral { asking = .keywords } else { models.edit() }
             } label: {
-                Signed(isSeveral ? "Tag selection" : "Edit photo", isSeveral ? .tag : .adjust)
+                Signed(isSeveral ? "Tag selection" : details.isVideo ? "View video still" : "Edit photo",
+                       isSeveral ? .tag : details.isVideo ? .video : .adjust)
                     .font(.ui(13, .semibold))
                     .foregroundStyle(Color(0xD0E6D6))
                     .frame(maxWidth: .infinity)
@@ -174,7 +175,7 @@ private struct InspectorHead: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .part(isSeveral ? "tag-selection" : "edit")
+            .part(isSeveral ? "tag-selection" : details.isVideo ? "video-still" : "edit")
             .padding(.top, 13)
         }
     }
@@ -410,15 +411,9 @@ private struct DetailsTab: View {
         let places = Self.places(details.files)
         return VStack(alignment: .leading, spacing: 0) {
             SectionTitle("File locations").frame(height: 15).padding(.bottom, 10)
-            ForEach(places, id: \.name) { place in
-                HStack(spacing: 10) {
-                    Icon(place.isArchive ? .drive : Sidebar.sign(for: place.name), 15).foregroundStyle(Palette.quiet)
-                    Text(place.name).font(.ui(12)).foregroundStyle(Palette.ivory).lineLimit(1)
-                    Spacer()
-                    Text(place.state).font(.ui(12)).foregroundStyle(place.colour)
-                }
-                .frame(height: 27)
-                .accessibilityElement(children: .combine)
+            ForEach(Array(places.enumerated()), id: \.element.name) { index, place in
+                PlaceLine(name: place.name, isArchive: place.isArchive, state: place.state, colour: place.colour,
+                          part: "place-\(index)", height: 27)
             }
             Button { models.navigator.tab = .files } label: {
                 Signed(details.files.count == 1 ? "View file details"
@@ -476,7 +471,7 @@ private struct FilesTab: View {
     var body: some View {
         let files = files
         ForEach(Array(files.prefix(Self.limit).enumerated()), id: \.offset) { index, file in
-            Block { FileRow(file: file) }.part("file-\(index)")
+            Block { FileRow(file: file, part: "file-\(index)") }.part("file-\(index)")
         }
         if files.count > Self.limit {
             Text("and \(counted(files.count - Self.limit, "more file"))").font(.ui(12)).foregroundStyle(Palette.quiet)
@@ -531,12 +526,6 @@ enum PhotoTime {
         let day = DateMark(period: String(captured.prefix(10)), index: 0, captures: 0, videos: 0)
         return "\(day.title()) · \(captured.dropFirst(11).prefix(5))"
     }
-
-    /// "Oct 8 · 18:24", where the year is clear from elsewhere.
-    static func short(_ captured: String) -> String {
-        let day = DateMark(period: String(captured.prefix(10)), index: 0, captures: 0, videos: 0)
-        return "\(day.stamp()) · \(captured.dropFirst(11).prefix(5))"
-    }
 }
 
 struct PairChoice: View {
@@ -574,9 +563,55 @@ struct PairChoice: View {
     }
 }
 
+/// A place, and what is known of the copies there.
+private struct PlaceLine: View {
+    let name: String
+    let isArchive: Bool
+    let state: String
+    let colour: Color
+    let part: String
+    /// Of a single line.
+    let height: CGFloat
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                sign
+                title.fixedSize()
+                Spacer()
+                words.fixedSize()
+            }
+            .frame(height: height)
+            // What does not fit beside the name goes below it.
+            HStack(alignment: .top, spacing: 10) {
+                sign
+                VStack(alignment: .leading, spacing: 2) {
+                    title
+                    words
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, (height - 15) / 2)
+        }
+        .font(.ui(12))
+        .lineLimit(1)
+        .part(part)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var sign: some View {
+        Icon(isArchive ? .drive : Sidebar.sign(for: name), 15).foregroundStyle(Palette.quiet)
+    }
+    private var title: some View { Text(name).foregroundStyle(Palette.ivory).part(part + "-name") }
+    private var words: some View {
+        Text(state).foregroundStyle(colour).part(part + "-state")
+    }
+}
+
 /// One file, with every place that holds it, and what makes its copy trustworthy.
 struct FileRow: View {
     let file: LibraryFile
+    let part: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -586,15 +621,9 @@ struct FileRow: View {
                 .frame(height: 15)
                 .padding(.top, 3)
                 .padding(.bottom, 12)
-            ForEach(Array(file.places.enumerated()), id: \.offset) { _, place in
-                HStack(spacing: 10) {
-                    Icon(place.onArchive ? .drive : Sidebar.sign(for: place.storage), 15).foregroundStyle(Palette.quiet)
-                    Text(place.storage).foregroundStyle(Palette.ivory).lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(state(place)).fixedSize().foregroundStyle(colour(place))
-                }
-                .font(.ui(12))
-                .frame(height: 26.8)
+            ForEach(Array(file.places.enumerated()), id: \.offset) { index, place in
+                PlaceLine(name: place.storage, isArchive: place.onArchive, state: state(place), colour: colour(place),
+                          part: "\(part)-place-\(index)", height: 26.8)
             }
             ForEach(Array(file.places.filter(\.onArchive).enumerated()), id: \.offset) { _, place in
                 VStack(alignment: .leading, spacing: 3) {

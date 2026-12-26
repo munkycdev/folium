@@ -112,6 +112,9 @@ struct Acceptance {
                 await drag(words[0], (0.5, 0.5), (0.5 + numbers[0] / width, 0.5))
             case "let-go": if let place = point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
             case "hover": await hover(words[0], numbers[0])
+            // Nobody clicks for that. A card can come while anything is on the screen.
+            case "card":
+                if words[0] == "in" { models.importer.simulateCardInserted() } else { models.importer.simulateCardRemoved() }
             default: problem("unknown step \(name)")
             }
         }
@@ -269,6 +272,9 @@ struct Acceptance {
         state["lead-position"] = library.selectedIndex
         state["lead-rating"] = library.details.map { Int($0.rating) }
         state["lead-flagged"] = library.details?.flagged
+        for album in models.albums.albums {
+            state["in-\(album.name)"] = models.albums.counts[album.id].map { Int($0.photos) }
+        }
         if let tally {
             state["count-raw"] = Int(tally.raw)
             state["count-flagged"] = Int(tally.flagged)

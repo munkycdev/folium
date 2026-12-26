@@ -756,7 +756,7 @@ struct PhotoMenu: View {
         let isOneOfSeveral = library.selected.count > 1 && item.map { library.selected.contains($0.capture) } == true
         entry("Quick Look", "Space") { library.select(index); navigator.toggleQuickLook() }
         entry("Compare", "C") { Task { await navigator.toggleCompare() } }
-        entry("Edit photo", "E") { navigator.open(.edit) }
+        entry("Edit photo", "E") { models.edit() }.disabled(isOneOfSeveral || item?.isVideo == true)
         Divider()
         entry((isOneOfSeveral ? library.isInLightbox : item?.inLightbox == true) ? "Remove from Lightbox" : "Add to Lightbox", "B") {
             Task { await library.toggleLightbox() }
@@ -821,7 +821,7 @@ struct ListRow: View {
         let isSelected = item.map { library.selected.contains($0.capture) } ?? false
         Button { models.click(index) } label: { columns(item) }
             .buttonStyle(.plain)
-            .accessibilityLabel(item?.name ?? "Loading")
+            .accessibilityLabel(item.map { "\($0.name), \($0.isVideo ? "Video" : $0.badge), \($0.copies)" } ?? "Loading")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             // The stars can be clicked by themselves.
             .overlay(alignment: .trailing) {
@@ -853,7 +853,7 @@ struct ListRow: View {
             }
             .padding(.trailing, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            column(0, item.map { $0.hasVideo && !$0.hasRaw && !$0.hasImage ? "Video" : $0.badge } ?? "")
+            column(0, item.map { $0.isVideo ? "Video" : $0.badge } ?? "")
                 .part("format-\(index)")
             column(1, item?.captured.map { DateMark(period: String($0.prefix(10)), index: 0, captures: 0, videos: 0).title() } ?? "No date")
             Color.clear.frame(width: listColumns[2].width, height: 1)

@@ -11,7 +11,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 - **A mark belongs to the photo, not to one of its files.** When a RAW and a JPEG are joined, the photo shows the highest rating and any flag that either had. Separating them gives each its own marks back.
 - **Unrated means zero stars.** There is no separate "rejected" mark yet.
 - **Pressing the same star again takes the rating off** when one photo is selected. With several selected, every photo gets that rating.
-- **Every mark can be undone once.** Only the last change is kept for that.
+- **Every mark can be undone once.** Command-Z takes back the last change only, to photos or to an album. If that one has no way back, Folium says so and does not reach for an older one.
 - **A photo that leaves the view gives its place to the next one.** Rating in Unrated and taking photos out of an album can go on with the arrow keys. A mark never reaches a photo that is no longer shown.
 - **A pinned view that is taken away stays in the catalog**, like an album that is put away.
 
@@ -32,6 +32,8 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 - **A memory card never counts as a second place.** It is emptied and used again, and nobody tells Folium. A photo that only the drive holds says "only copy".
 - **The drive's account is about everything that is known**, also files that wait at a card or a source. What needs the photographer is named before what comes by itself.
 - **An open question comes before an old result.** A second card gets its question once a running import has ended. An earlier import from a card says nothing about the next insertion.
+- **The question about a card waits for an open dialog, Quick Look or Compare**, and closes nothing. It opens once for each insertion. While it is on the screen, Escape is Not now before it is anything else.
+- **Of a video there is only a still**, so it opens in Quick Look and not in Edit.
 
 ## Words
 

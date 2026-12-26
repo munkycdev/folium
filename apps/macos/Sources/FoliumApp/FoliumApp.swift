@@ -13,15 +13,15 @@ struct FoliumApp: App {
             // The engine has no other constructor. This build cannot open real media.
             let importer = ImportModel(folium: try Folium.synthetic(catalogPath: nil), paceMilliseconds: 4)
             importer.folium.simulateArchive(volume: "field")
+            if Showcase.requested == .connected { importer.simulateCardInserted() }
             let library = LibraryModel(folium: importer.folium, shrink: { shrink($0) }, poster: poster,
                                        enlarge: { shrink($0, to: 2560) })
+            // What today suggests must not change what a check finds.
+            let albums = AlbumsModel(folium: importer.folium, today: Showcase.requested == nil ? AlbumsModel.thisDay
+                                        : { DayOfYear(month: 7, day: 19) })
             _models = State(initialValue: Models(navigator: Navigator(library: library), importer: importer,
-                                                 sources: SourcesModel(folium: importer.folium),
-                                                 albums: AlbumsModel(
-                                                    folium: importer.folium,
-                                                    // What today suggests must not change what a check finds.
-                                                    today: Showcase.requested == nil ? AlbumsModel.thisDay
-                                                        : { DayOfYear(month: 7, day: 19) })))
+                                                 sources: SourcesModel(folium: importer.folium), albums: albums,
+                                                 lastChange: LastChange(library: library, albums: albums)))
         } catch {
             fatalError("The synthetic catalog could not be created: \(error.localizedDescription)")
         }
@@ -95,6 +95,8 @@ enum Showcase: String {
     case twoCards = "two-cards"
     /// A card that was imported completely, and is here again.
     case again = "card-again"
+    /// A card that was there before Folium was.
+    case connected
 
     static var requested: Showcase? {
         let arguments = CommandLine.arguments
