@@ -129,6 +129,10 @@ struct Acceptance {
             // Nobody clicks for that. A card can come while anything is on the screen.
             case "card":
                 if words[0] == "in" { models.importer.simulateCardInserted() } else { models.importer.simulateCardRemoved() }
+            // The archive drive comes or goes while something is on the screen.
+            case "drive":
+                models.library.folium.simulateArchive(volume: words[0] == "in" ? "field" : nil)
+                await models.library.reload()
             default: problem("unknown step \(name)")
             }
         }
@@ -393,6 +397,16 @@ struct Acceptance {
         state["lead-rating"] = library.details.map { Int($0.rating) }
         state["lead-flagged"] = library.details?.flagged
         state["lead-rejected"] = library.details?.rejected
+        state["zoomed"] = navigator.zoom.isOn
+        state["zoom-middle"] = [navigator.zoom.middle.x, navigator.zoom.middle.y].map { ($0 * 100).rounded() / 100 }
+        // The sample photos fit on a screen with fine pixels, and then there is nothing to move.
+        let fits = (Parts.frames["actual"]?.height ?? 0) <= (Parts.frames["quick-look-picture"]?.height ?? 0)
+        state["zoom-moved"] = fits || navigator.zoom.middle != CGPoint(x: 0.5, y: 0.5)
+        // One pixel of the photo belongs on one pixel of the screen.
+        for part in ["actual", "actual-0", "actual-1"] {
+            let scale = window.backingScaleFactor
+            state["\(part)-pixels"] = Parts.frames[part].map { [$0.width * scale, $0.height * scale] }
+        }
         if let pair = navigator.comparison {
             func position(_ photo: Int64) -> Int? { (0..<library.total).first { library.item(at: $0)?.capture == photo } }
             state["kept"] = position(pair.kept)

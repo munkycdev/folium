@@ -102,6 +102,8 @@ public final class Navigator {
     public private(set) var overlay: Overlay?
     /// Leaves only the picture of Quick Look on the screen.
     public private(set) var isDark = false
+    /// The actual size of what is shown large.
+    public let zoom = Zoom()
     /// What Compare shows.
     public private(set) var comparison: Comparison?
     public var compared: [Int64] { comparison.map { [$0.kept, $0.challenger] } ?? [] }
@@ -302,7 +304,10 @@ public final class Navigator {
         return down ? columns : -columns
     }
 
-    public func close() { (overlay, isDark, comparison) = (nil, false, nil) }
+    public func close() {
+        (overlay, isDark, comparison) = (nil, false, nil)
+        zoom.end()
+    }
 
     /// Shows the selected photo large, or puts it back. What is done there is done to this
     /// photo alone.

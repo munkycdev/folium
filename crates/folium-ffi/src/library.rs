@@ -178,6 +178,26 @@ pub struct GridPhoto {
     pub single: bool,
 }
 
+/// The picture of a photo in its actual size, or why there is none now.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum Original {
+    /// Here it is.
+    Read {
+        /// The file.
+        name: String,
+        /// Whether this is only the picture that the camera has put inside a RAW file.
+        is_inside: bool,
+        /// The picture, as it is in the file.
+        image: Vec<u8>,
+    },
+    /// The archive drive is away.
+    NoDrive,
+    /// The archive has no verified copy of a photo that can be shown.
+    NotArchived,
+    /// The file is too large to be shown, or could not be read just now.
+    Unreadable,
+}
+
 /// Where a photo is in the grid.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct PhotoPlace {
@@ -713,6 +733,22 @@ impl Folium {
         Ok(match self.read_image(&volume, &job) {
             Image::Read(image) => Some(ThumbnailRequest { asset: job.asset, image, movie: None }),
             _ => None,
+        })
+    }
+
+    /// The picture of a photo in its actual size, from the copy on the archive. The file is
+    /// only read, and nothing of it is kept.
+    pub fn read_original(&self, capture: i64) -> Result<Original, FoliumError> {
+        let volume = VolumeId::new(ARCHIVE);
+        let job = self.engine().catalog().original_job(&volume, capture).map_err(refused)?;
+        let Some((job, name, is_inside)) = job else { return Ok(Original::NotArchived) };
+        if !self.mac.is_mounted(ARCHIVE) {
+            return Ok(Original::NoDrive);
+        }
+        Ok(match self.read_image(&volume, &job) {
+            Image::Read(image) => Original::Read { name: file_name(&name), is_inside, image },
+            Image::NoDrive => Original::NoDrive,
+            Image::TooLarge | Image::Unreadable => Original::Unreadable,
         })
     }
 

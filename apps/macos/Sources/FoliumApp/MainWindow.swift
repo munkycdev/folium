@@ -730,6 +730,7 @@ private struct Keys: ViewModifier {
         case _ where !isAlone: return handleCompare(key)
         case " ", "l" where navigator.isDark: navigator.close()
         case "l": navigator.toggleDark()
+        case "z": navigator.zoom.toggle()
         case "\u{F702}": models.step(-1)
         case "\u{F703}": models.step(1)
         case "e": models.edit()
@@ -742,6 +743,7 @@ private struct Keys: ViewModifier {
         guard let pair = navigator.comparison else { return false }
         switch key {
         case "c": navigator.close()
+        case "z": navigator.zoom.toggle()
         case "\u{F702}": pair.step(-1)
         case "\u{F703}": pair.step(1)
         case "\r": pair.keepChallenger()
