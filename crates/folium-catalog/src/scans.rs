@@ -184,6 +184,15 @@ fn volume_of(tx: &Transaction<'_>, look: i64) -> Result<String> {
     tx.query_row("SELECT volume FROM scans WHERE id = ?1", [look], |r| r.get(0)).map_err(failed)
 }
 
+/// Whether a known copy was missing at this place, and may be back.
+fn was_missing(tx: &Transaction<'_>, volume: &str, path: &str) -> Result<bool> {
+    tx.prepare_cached(
+        "SELECT 1 FROM archive_copies WHERE volume = ?1 AND path = ?2 AND state = 'missing'",
+    )
+    .and_then(|mut s| s.exists([volume, path]))
+    .map_err(failed)
+}
+
 /// Records one listed file, unless it is nothing that Folium keeps track of.
 fn list(tx: &Transaction<'_>, look: i64, volume: &str, path: &str, now: Revision) -> Result<()> {
     // Whether the last that was heard of a copy here is that it was whole.
@@ -199,6 +208,7 @@ fn list(tx: &Transaction<'_>, look: i64, volume: &str, path: &str, now: Revision
     // A known copy is followed whatever its name says.
     if whole.is_none()
         && let Some(library) = around(path, &LIBRARIES)
+        && !was_missing(tx, volume, path)?
     {
         return left_out(tx, look, library);
     }

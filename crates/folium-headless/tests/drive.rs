@@ -22,6 +22,8 @@ const ARCHIVE: &str = "field-archive";
 struct Faults {
     closed: Vec<String>,
     unreadable: BTreeSet<String>,
+    /// Listed as before, and nothing comes when they are read.
+    hollow: BTreeSet<String>,
     failed_lists: usize,
     /// Every date is this much later.
     later: i64,
@@ -120,6 +122,9 @@ impl DriveReader for Drive {
     ) -> Result<usize, ArchiveError> {
         if self.faults().unreadable.contains(path) {
             return Err(ArchiveError::Failed("a bad sector".into()));
+        }
+        if self.faults().hollow.contains(path) {
+            return Ok(0);
         }
         DriveReader::read_at(&mut self.0, volume, path, offset, buffer)
     }
@@ -750,4 +755,16 @@ fn photos_that_are_moved_one_after_the_other_meanwhile_are_not_copied_again() {
     assert_eq!(rig.verified(), 1, "nothing in doubt counts as a backup");
     rig.reconnect();
     assert_eq!((rig.verified(), rig.drive.paths().len()), (5, 5));
+}
+
+#[test]
+fn copies_that_are_listed_and_give_nothing_are_lost() {
+    let mut rig = Rig::new(64);
+    rig.put_all(&numbered(30));
+    rig.run();
+    rig.drive.faults().hollow = rig.drive.paths().into_iter().take(25).collect();
+    rig.drive.faults().later = 1;
+    rig.reconnect();
+    assert!(matches!(rig.run(), Waiting::Answer(Question::ManyGone(21..))), "the drive is damaged");
+    assert!(rig.drive.paths().len() < 35, "nothing more is written to it");
 }

@@ -241,7 +241,16 @@ impl FileRead {
                     _ => None,
                 });
             }
-            Ok(_) => return Ok(Some(Finding::Gone)),
+            // It is not as long as it was. If the drive still says that it is, it is damaged.
+            Ok(_) => {
+                return match drive.revision(volume, path) {
+                    Ok(now) if now == *revision => {
+                        Ok(Some(Finding::Unreadable("the drive did not give all of it".into())))
+                    }
+                    Ok(_) => Ok(Some(Finding::Gone)),
+                    Err(error) => failed(error),
+                };
+            }
             Err(error) => return failed(error),
         }
         let facts = read_facts(revision.size, |at, part| drive.read_at(volume, path, at, part));

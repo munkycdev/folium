@@ -992,6 +992,11 @@ mod scanning {
             assert_eq!(catalog.coverage(&volume()).unwrap().verified, 1);
             let look: i64 = catalog.all("SELECT max(id) FROM scans", [], |r| r.get(0)).unwrap()[0];
             assert_eq!(catalog.closed_places(look).unwrap(), 0, "nobody is asked about it");
+            drive.blocked = None;
+            drive.files.insert(inside, ("an original", 1));
+            run(&mut drive, &mut catalog);
+            assert_eq!(report(&catalog).missing, 0);
+            assert_eq!(catalog.coverage(&volume()).unwrap().verified, 2, "it is back");
         }
     }
 

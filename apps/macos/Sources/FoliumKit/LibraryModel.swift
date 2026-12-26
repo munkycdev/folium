@@ -1092,8 +1092,8 @@ public final class LibraryModel {
         isScanning = true
         let folium = folium
         let result = await Task.detached { Result { try folium.scanArchive() } }.value
-        isScanning = false
         await reload()
+        isScanning = false
         switch result {
         case .success(let outcome): message = outcome.explanation
         case .failure(let error): message = error.sentence
