@@ -69,6 +69,8 @@ This part waits for Dave.
 
 ## How it is proven
 
+The guard has no request for listing a drive or reading from one, and it refuses what it does not know. So a change to the guard comes first, by itself and for Dave to review: two requests that can only read, `archive-list` and `archive-read`, recorded like all others. Without it the guard could not judge the new code, and the engine must not get a way around it.
+
 Scenarios with synthetic files, each seen to fail first:
 
 1. A drive that was never scanned holds the photo under another name, in the Trash, and as a `._` file.
