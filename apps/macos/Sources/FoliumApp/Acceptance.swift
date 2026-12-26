@@ -189,12 +189,14 @@ struct Acceptance {
         }
     }
 
-    /// Opens the menu of a part with a right click and does what one of its entries does. The
+    /// Opens the menu of a part, with Control and a click, and does what one of its entries does. The
     /// entry is not clicked, because a menu closes as soon as anything else happens on the Mac.
     private func choose(_ title: String, from part: String) async {
         guard let place = await point(part, 0.5, 0.5) else { return }
         Self.menu = nil
-        await mouse(.rightMouseDown, place)
+        // A click with Control, which means the same to macOS. SwiftUI opens no menu for the first right
+        // click that an app makes for itself, only for the second one at the same place.
+        await mouse(.leftMouseDown, place, .control)
         for _ in 0..<30 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
         guard let menu = Self.menu else { return problem("\(part) has opened no menu") }
         menu.update()

@@ -33,9 +33,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   shown as safe, every card gets its question, search finds cameras, lenses, dates and kinds,
   photos can be dragged into albums, and the headings of the list sort. A third Claude then
   found ten faults of haste and size, such as a rating that lands on a photo of the last
-  place. They are repaired, and 112 Swift tests pass. **UI NOT VERIFIED** for these ten until
-  GitHub's Mac has run them. Before them, 211 of 221 checks passed on Dave's Mac, none
-  failed, and 10 needed an unlocked screen.
+  place. They are repaired, and 112 Swift tests pass. GitHub's Mac ran all 226 checks
+  (commit 1851704): 223 passed, with every check of these ten among them. Three failed because
+  of how the check itself dragged a photo or opened its menu. That is repaired, and the run
+  on the pull request shows the result. **NOT VERIFIED**: that a real right click opens the
+  menu of a photo. The checks use Control and a click.
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
   with a regression test except the scroll position. None could remove a file. M0's
   guard became stricter: `guard/trusted.py`, `guard/isolation.py`, `guard/verify.py`.
