@@ -67,3 +67,23 @@ They are built in this order, one at a time, each with its checks first.
   the camera has put inside is shown, and the window says so.
 - Without the drive the window says that this is a preview, and what to connect. A preview never
   passes for the original (ADR 007).
+
+## What Folium does that Dave did not specify
+
+Dave asked on 25 December 2026 for a log of such choices, because functional decisions surprise more
+than faults do. The first ones here are the most likely to surprise, or the hardest to change later.
+
+| When | Folium | Because | To change it later |
+| --- | --- | --- | --- |
+| You reject a photo | Shows it dimmed everywhere, and hides it nowhere | Hiding looks like losing. A filter and a place in the sidebar find them | Easy, a rule about views |
+| You reject a photo | Keeps archiving it like any other | A mark must never decide about a copy | Hard to change safely, touches the preservation rule |
+| You reject a flagged photo, or flag a rejected one | Takes the other mark off | A photo that is both means nothing | Moderate. Both are stored, but photos marked until then have lost one |
+| A RAW is flagged and its JPEG is rejected, and they become one photo | Shows it as flagged | The kinder mark wins, as with stars | Easy. Each file keeps its own mark |
+| Albums and Smart Albums meet rejected photos | Keeps them in, unless the rule asks | An album is not a verdict | Easy at first, harder once albums rely on it |
+| A photo loses in Compare | Marks nothing | Losing to one photo is no verdict | Easy |
+| You compare one photo | Lets up to 500 photos on each side take part | A burst has no borders that Folium knows yet | Easy |
+| You take a mark off, with "Next photo after a rating" on | Stays on that photo | It is a correction | Easy |
+| You take a change back | Jumps to the photo it was about | You should see what changed | Easy |
+| You take back a new album | Puts it away instead of deleting it | Nothing in the catalog is deleted | Easy |
+| You quit Folium | Forgets the steps back | Old steps would surprise after a pause | Moderate, needs the catalog to keep them |
+| You look at a RAW in its actual size | Shows the camera's JPEG inside the file, and says so | Folium has no RAW rendering of its own yet | Changes with the Edit module |

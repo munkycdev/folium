@@ -9,12 +9,13 @@ import Observation
 public final class Zoom {
     public private(set) var isOn = false
     /// The part in the middle, as a share of the width and the height.
-    public private(set) var middle = CGPoint(x: 0.5, y: 0.5)
+    public private(set) var middle = Zoom.centre
+    public nonisolated static let centre = CGPoint(x: 0.5, y: 0.5)
 
     public init() {}
 
     /// Shows the actual size around a place, or the whole photo again.
-    public func toggle(at place: CGPoint = CGPoint(x: 0.5, y: 0.5)) {
+    public func toggle(at place: CGPoint = Zoom.centre) {
         isOn.toggle()
         if isOn { middle = Self.within(place, CGSize(width: 0, height: 0)) }
     }
