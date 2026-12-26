@@ -1,7 +1,7 @@
 # ADR 017 · Tools for sorting a shoot
 
 **26 December 2026** · Under ADR 007 and ADR 011
-**Status** · Dave chose the tools and their place before new screens on 25 December 2026. The details are working defaults that Dave has not reviewed.
+**Status** · Dave chose the tools and their place before new screens on 25 December 2026. On 26 December Dave confirmed one verdict per photo. The other details are working defaults that Dave has not reviewed.
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy.
 
@@ -9,6 +9,9 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 "Sorting tools first, then the rest": Compare that picks winners, zoom, a reject mark, an optional step
 to the next photo and several undo steps come before new screens. They go beyond the mockup.
+
+"One verdict per photo" (26 December 2026): a photo carries a flag or a rejection, never both. Setting one
+takes the other off.
 
 ## Defaults
 
