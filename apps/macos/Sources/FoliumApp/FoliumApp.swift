@@ -95,6 +95,8 @@ enum Showcase: String {
     case untidy, undated
     /// The same on a drive that cannot move files safely, and with a move that goes wrong.
     case untidyFormat = "untidy-exfat", untidyDamaged = "untidy-damaged"
+    /// The same with a file of an unknown type in the folder for duplicates.
+    case untidyUnread = "untidy-unread"
     /// The same drive, read in full. Then another program puts a photo on it.
     case added
     /// A drive that has lost most of what Folium knows.
@@ -129,7 +131,7 @@ enum Showcase: String {
         switch self {
         case .sources, .unread, .added, .lostMany: .archive(coverage: false)
         case .sourcesFilled: .archive(coverage: true)
-        case .untidy, .untidyFormat, .untidyDamaged: .identical
+        case .untidy, .untidyFormat, .untidyDamaged, .untidyUnread: .identical
         case .undated: .undated
         default: nil
         }
@@ -210,10 +212,11 @@ enum Showcase: String {
             await models.importer.settle()
             return await library.reload()
         }
-        if [.untidy, .undated, .untidyFormat, .untidyDamaged].contains(self) {
+        if [.untidy, .undated, .untidyFormat, .untidyDamaged, .untidyUnread].contains(self) {
             library.folium.simulateUntidyDrive()
             if self == .untidyFormat { library.folium.simulateDriveWithoutMoves() }
             if self == .untidyDamaged { library.folium.simulateDamagingMove() }
+            if self == .untidyUnread { library.folium.simulateFileOnArchive(path: "Duplicates/From before/Old notes.pdf", bytes: Data("notes".utf8)) }
         }
         await readDrive(models)
         repeat {
@@ -225,7 +228,7 @@ enum Showcase: String {
             library.folium.simulateFileOnArchive(path: "From another program/new.JPG", bytes: photo ?? Data())
             return
         }
-        if [.untidy, .undated, .untidyFormat, .untidyDamaged].contains(self) { return await models.moves.refresh() }
+        if [.untidy, .undated, .untidyFormat, .untidyDamaged, .untidyUnread].contains(self) { return await models.moves.refresh() }
         await prepareLargePictures(models)
         if self == .gap {
             library.folium.simulateFileVanished(path: "2026/2026-12-20/DSCF6069.RAF")
