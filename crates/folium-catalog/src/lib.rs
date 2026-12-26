@@ -1,15 +1,32 @@
 //! The local SQLite catalog.
 #![forbid(unsafe_code)]
 
+mod browse;
+mod pairing;
+mod recovery;
+mod scans;
+#[cfg(feature = "synthetic")]
+mod synthetic;
 mod text;
+mod thumbnails;
 
-use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, VolumeId};
+pub use browse::{Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Unit};
+pub use pairing::Suggestion;
+pub use recovery::RecoveryPoint;
+pub use scans::ScanReport;
+pub use thumbnails::ThumbnailJob;
+
+use folium_domain::{
+    ArchivePath, CardId, ContentDigest, ItemId, MediaFacts, MediaKind, Ratio, VolumeId,
+};
 use folium_engine::ports::*;
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 use std::path::Path;
 use text::{copy_state, item_state, parse_item_state};
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_import.sql")];
+const MIGRATIONS: &[&str] =
+    &[include_str!("../migrations/001_import.sql"), include_str!("../migrations/002_browse.sql")];
 
 type Notify = Box<dyn FnMut(&ItemId) + Send>;
 
@@ -17,6 +34,8 @@ type Notify = Box<dyn FnMut(&ItemId) + Send>;
 pub struct SqliteCatalog {
     db: Connection,
     verified: Option<Notify>,
+    join_exact_pairs: bool,
+    thumbnail_changes: u64,
 }
 
 /// A copy that was verified before this catalog existed or by another job.
@@ -37,17 +56,22 @@ fn failed(error: impl ToString) -> CatalogError {
 type Result<T> = std::result::Result<T, CatalogError>;
 
 impl SqliteCatalog {
-    /// Opens or creates a catalog file and brings its schema up to date.
+    /// Opens or creates a catalog file and brings its schema up to date. Before
+    /// changing an older schema it saves a recovery point in the same folder.
     pub fn open(path: &Path) -> Result<Self> {
-        Self::prepare(Connection::open(path).map_err(failed)?)
+        let new = Self::prepare(Connection::open(path).map_err(failed)?, path.parent())?;
+        thumbnails::attach(&new.db, Some(path))?;
+        Ok(new)
     }
 
     /// A catalog that disappears with the process.
     pub fn in_memory() -> Result<Self> {
-        Self::prepare(Connection::open_in_memory().map_err(failed)?)
+        let new = Self::prepare(Connection::open_in_memory().map_err(failed)?, None)?;
+        thumbnails::attach(&new.db, None)?;
+        Ok(new)
     }
 
-    fn prepare(mut db: Connection) -> Result<Self> {
+    fn prepare(mut db: Connection, folder: Option<&Path>) -> Result<Self> {
         db.execute_batch(
             "PRAGMA locking_mode = EXCLUSIVE;
              PRAGMA journal_mode = WAL;
@@ -57,6 +81,24 @@ impl SqliteCatalog {
              PRAGMA trusted_schema = OFF;",
         )
         .map_err(failed)?;
+        // For migrations: the same classification the engine uses.
+        db.create_scalar_function(
+            "folium_kind",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |call| Ok(browse::kind_bit(MediaKind::of(&call.get::<String>(0)?))),
+        )
+        .map_err(failed)?;
+        db.create_scalar_function(
+            "folium_stem",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |call| {
+                let path = call.get::<String>(0)?;
+                Ok(path.rsplit_once('.').map_or(path.clone(), |(stem, _)| stem.to_owned()))
+            },
+        )
+        .map_err(failed)?;
         let version: usize =
             db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(failed)?;
         if version > MIGRATIONS.len() {
@@ -64,20 +106,31 @@ impl SqliteCatalog {
                 "schema {version} is newer than this version of Folium understands"
             )));
         }
+        if let Some(folder) = folder
+            && (1..MIGRATIONS.len()).contains(&version)
+        {
+            recovery::save(&db, folder)?;
+        }
         for (index, migration) in MIGRATIONS.iter().enumerate().skip(version) {
             let tx = db.transaction().map_err(failed)?;
             tx.execute_batch(migration).map_err(failed)?;
             tx.pragma_update(None, "user_version", index + 1).map_err(failed)?;
             tx.commit().map_err(failed)?;
         }
-        Ok(Self { db, verified: None })
+        Ok(Self { db, verified: None, join_exact_pairs: false, thumbnail_changes: 0 })
+    }
+
+    /// Changes whenever anything in this catalog does, except thumbnails. For
+    /// noticing, and only within one session.
+    pub fn revision(&self) -> u64 {
+        self.db.total_changes() - self.thumbnail_changes
     }
 
     /// Records copies that are already verified on a volume.
     pub fn record_verified(&mut self, volume: &VolumeId, copies: &[KnownCopy]) -> Result<()> {
         let tx = self.db.transaction().map_err(failed)?;
         for copy in copies {
-            let asset = upsert_asset(&tx, copy.digest, copy.size)?;
+            let asset = upsert_asset(&tx, copy.digest, copy.size, copy.path.as_str(), None)?;
             tx.execute(
                 "INSERT INTO archive_copies (volume, path, asset_id, state, created, verified_at)
                  SELECT ?1, ?2, ?3, 'verified', 1, unixepoch()
@@ -142,12 +195,76 @@ impl SqliteCatalog {
     }
 }
 
-fn upsert_asset(db: &Connection, digest: ContentDigest, size: u64) -> Result<i64> {
+/// Finds or adds the asset with this content. A new asset gets a capture of its
+/// own, named after where it was first seen.
+fn upsert_asset(
+    db: &Connection,
+    digest: ContentDigest,
+    size: u64,
+    name: &str,
+    captured: Option<&str>,
+) -> Result<i64> {
+    let known = db
+        .prepare_cached("SELECT id FROM assets WHERE sha256 = ?1 AND size = ?2")
+        .and_then(|mut s| s.query_row(params![digest.to_string(), size], |r| r.get(0)).optional())
+        .map_err(failed)?;
+    if let Some(id) = known {
+        // A date may arrive with a later copy. A date already known stays.
+        if let Some(captured) = captured {
+            db.prepare_cached(
+                "UPDATE captures SET captured = ?2 WHERE captured = ''
+                 AND id = (SELECT capture_id FROM assets WHERE id = ?1)",
+            )
+            .and_then(|mut s| s.execute(params![id, captured]))
+            .map_err(failed)?;
+        }
+        return Ok(id);
+    }
+    let kind = browse::kind_bit(MediaKind::of(name));
+    let add = || -> rusqlite::Result<i64> {
+        db.prepare_cached("INSERT INTO captures (captured, kinds) VALUES (?1, ?2)")?
+            .execute(params![captured.unwrap_or(""), kind])?;
+        let capture = db.last_insert_rowid();
+        db.prepare_cached(
+            "INSERT INTO assets (sha256, size, capture_id, name, kind) VALUES (?1, ?2, ?3, ?4, ?5)",
+        )?
+        .execute(params![digest.to_string(), size, capture, name, kind])?;
+        let asset = db.last_insert_rowid();
+        db.prepare_cached("INSERT INTO asset_names (rowid, name) VALUES (?1, ?2)")?
+            .execute(params![asset, name])?;
+        Ok(asset)
+    };
+    add().map_err(failed)
+}
+
+/// Adds what a file says about itself. A fact already known stays.
+fn describe(db: &Connection, asset: i64, facts: &MediaFacts) -> Result<()> {
+    let ratio = |r: Option<Ratio>| r.map(|(a, b)| f64::from(a) / f64::from(b));
+    let embedded = facts.embedded_image.as_ref();
     db.prepare_cached(
-        "INSERT INTO assets (sha256, size) VALUES (?1, ?2)
-         ON CONFLICT DO UPDATE SET size = size RETURNING id",
+        "UPDATE assets SET camera = coalesce(camera, ?2), lens = coalesce(lens, ?3),
+             width = coalesce(width, ?4), height = coalesce(height, ?5),
+             exposure = coalesce(exposure, ?6), aperture = coalesce(aperture, ?7),
+             iso = coalesce(iso, ?8), focal_length = coalesce(focal_length, ?9),
+             embedded_at = coalesce(embedded_at, ?10), embedded_size = coalesce(embedded_size, ?11)
+         WHERE id = ?1",
     )
-    .and_then(|mut s| s.query_row(params![digest.to_string(), size], |r| r.get(0)))
+    .and_then(|mut s| {
+        s.execute(params![
+            asset,
+            facts.camera,
+            facts.lens,
+            facts.dimensions.map(|d| d.0),
+            facts.dimensions.map(|d| d.1),
+            ratio(facts.exposure),
+            ratio(facts.aperture),
+            facts.iso,
+            ratio(facts.focal_length),
+            embedded.map(|r| r.start),
+            embedded.map(|r| r.end - r.start),
+        ])
+    })
+    .map(drop)
     .map_err(failed)
 }
 
@@ -292,13 +409,20 @@ impl Catalog for SqliteCatalog {
         .map(drop)
     }
 
-    fn observe(&mut self, item: &BatchItem, digest: ContentDigest) -> Result<Asset> {
+    fn observe(
+        &mut self,
+        item: &BatchItem,
+        digest: ContentDigest,
+        facts: &MediaFacts,
+    ) -> Result<Asset> {
         let Some(revision) = item.revision else {
             return Err(CatalogError("an unopened item has no content".into()));
         };
         let tx = self.db.transaction().map_err(failed)?;
-        let id = upsert_asset(&tx, digest, revision.size)?;
         let captured = item.captured.map(|t| t.to_string());
+        let name = item.item.as_str();
+        let id = upsert_asset(&tx, digest, revision.size, name, captured.as_deref())?;
+        describe(&tx, id, facts)?;
         tx.execute(
             "INSERT INTO source_copies (source_id, path, size, modified, captured, asset_id)
              SELECT b.source_id, i.path, ?2, ?3, ?4, ?5
@@ -312,6 +436,7 @@ impl Catalog for SqliteCatalog {
             params![item.id, id, captured],
         )
         .map_err(failed)?;
+        pairing::relate_on_source(&tx, item.id, id, self.join_exact_pairs)?;
         tx.commit().map_err(failed)?;
         Ok(Asset { id, digest })
     }

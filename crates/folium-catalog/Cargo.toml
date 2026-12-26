@@ -10,7 +10,15 @@ license.workspace = true
 [dependencies]
 folium-domain.workspace = true
 folium-engine.workspace = true
-rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint", "functions"] }
+
+[features]
+# Fills a catalog with made-up records for measurements. Never enabled in the app.
+synthetic = []
+
+[[example]]
+name = "scale"
+required-features = ["synthetic"]
 
 [lints]
 workspace = true

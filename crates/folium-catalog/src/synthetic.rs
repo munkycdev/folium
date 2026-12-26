@@ -1,0 +1,43 @@
+//! Fills a catalog with made-up records, to measure it at scale.
+
+use crate::{Result, SqliteCatalog, failed};
+
+impl SqliteCatalog {
+    /// Adds `captures` synthetic captures to an empty catalog. Nine in ten are a
+    /// confirmed RAW and JPEG pair, the rest videos. One file in a thousand is
+    /// not archived. The rows go straight into the tables, because importing a
+    /// million files one transaction at a time would measure something else.
+    pub fn fill_synthetic(&mut self, captures: u32) -> Result<()> {
+        let tx = self.db.transaction().map_err(failed)?;
+        tx.execute_batch(&format!(
+            "INSERT INTO sources (id, identity, label) VALUES (1, 'synthetic', 'Synthetic');
+             CREATE TEMP TABLE n AS WITH RECURSIVE s(i) AS
+                 (SELECT 1 UNION ALL SELECT i + 1 FROM s WHERE i < {captures})
+                 SELECT i, strftime('%Y-%m-%dT%H:%M:%S', '2006-01-01',
+                     '+' || (abs(i * 7919) % 7300) || ' days',
+                     '+' || (28800 + abs(i * 104729) % 43200) || ' seconds') AS captured,
+                     i % 10 = 0 AS video
+                 FROM s;
+             INSERT INTO captures (id, captured, kinds)
+                 SELECT i, captured, CASE WHEN video THEN 4 ELSE 3 END FROM n;
+             INSERT INTO captures (id, captured, kinds, lead_id)
+                 SELECT i + {captures}, captured, 2, i FROM n WHERE NOT video;
+             INSERT INTO assets (id, sha256, size, capture_id, name, kind)
+                 SELECT i, printf('%064x', i), 50000000 + i, i,
+                     printf('DCIM/DSCF%06d.%s', i, CASE WHEN video THEN 'MOV' ELSE 'RAF' END),
+                     CASE WHEN video THEN 4 ELSE 1 END FROM n;
+             INSERT INTO assets (id, sha256, size, capture_id, name, kind)
+                 SELECT i + {captures}, printf('%064x', i + {captures}), 9000000 + i, i + {captures},
+                     printf('DCIM/DSCF%06d.JPG', i), 2 FROM n WHERE NOT video;
+             INSERT INTO asset_names (rowid, name) SELECT id, name FROM assets;
+             INSERT INTO source_copies (source_id, path, size, modified, captured, asset_id)
+                 SELECT 1, a.name, a.size, 0, c.captured, a.id
+                 FROM assets a JOIN captures c ON c.id = a.capture_id;
+             INSERT INTO archive_copies (volume, path, asset_id, state, created, verified_at)
+                 SELECT 'field', a.name, a.id, 'verified', 1, 0 FROM assets a WHERE a.id % 1000 <> 0;"
+        ))
+        .map_err(failed)?;
+        tx.commit().map_err(failed)?;
+        self.db.execute_batch("PRAGMA optimize = 0x10002").map_err(failed)
+    }
+}

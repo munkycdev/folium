@@ -1,0 +1,192 @@
+//! A synthetic drive that already holds a small photo library.
+//!
+//! The pictures are computed hills, and the camera data is made up. The files
+//! are small but real enough to decode, so the app can be tried end to end.
+
+/// A file on the drive: its path and its bytes.
+pub type DriveFile = (String, Vec<u8>);
+
+const SCENES: [&[u8]; 12] = [
+    include_bytes!("scenes/00.jpg"),
+    include_bytes!("scenes/01.jpg"),
+    include_bytes!("scenes/02.jpg"),
+    include_bytes!("scenes/03.jpg"),
+    include_bytes!("scenes/04.jpg"),
+    include_bytes!("scenes/05.jpg"),
+    include_bytes!("scenes/06.jpg"),
+    include_bytes!("scenes/07.jpg"),
+    include_bytes!("scenes/08.jpg"),
+    include_bytes!("scenes/09.jpg"),
+    include_bytes!("scenes/10.jpg"),
+    include_bytes!("scenes/11.jpg"),
+];
+const CLIP: &[u8] = include_bytes!("../../folium-domain/src/fixtures/phone.mov");
+const CLIP_TIME: &[u8] = b"2026-12-20T09:30:00";
+
+/// Days with the number of captures on each.
+const DAYS: [(&str, u32); 9] = [
+    ("2025-08-17", 4),
+    ("2025-09-14", 3),
+    ("2025-10-08", 7),
+    ("2025-10-09", 11),
+    ("2025-10-10", 12),
+    ("2025-10-11", 6),
+    ("2026-05-02", 9),
+    ("2026-07-19", 14),
+    ("2026-12-20", 5),
+];
+
+/// The library. One in five photos has a RAW only, one in five a JPEG only, and
+/// the rest have both. Two scans have no capture date.
+pub fn sample_library() -> Vec<DriveFile> {
+    let mut files = Vec::new();
+    let mut number = 6000;
+    for (day, count) in DAYS {
+        let folder = format!("{}/{day}", &day[..4]);
+        for index in 0..count {
+            number += 1;
+            let minute = index * 17;
+            let time = format!("{day}T{:02}:{:02}:{:02}", 7 + minute / 60, minute % 60, index);
+            if number % 13 == 0 {
+                files.push((format!("{folder}/IMG_{number}.MOV"), clip(&time)));
+                continue;
+            }
+            let jpeg = photo(number, Some(&time));
+            if number % 5 != 0 {
+                files.push((format!("{folder}/DSCF{number}.RAF"), raf(&jpeg)));
+            }
+            if number % 5 != 1 {
+                files.push((format!("{folder}/DSCF{number}.JPG"), jpeg));
+            }
+        }
+    }
+    files.push(("Scans/Harbour 1987.jpg".into(), photo(7001, None)));
+    files.push(("Scans/Harbour 1988.jpg".into(), photo(7002, None)));
+    files.push(("Scans/notes.txt".into(), b"Scanned from slides.".to_vec()));
+    files
+}
+
+fn clip(time: &str) -> Vec<u8> {
+    let mut bytes = CLIP.to_vec();
+    let at = bytes.windows(CLIP_TIME.len()).position(|w| w == CLIP_TIME).expect("fixture date");
+    bytes[at..at + CLIP_TIME.len()].copy_from_slice(time.as_bytes());
+    bytes
+}
+
+/// A JPEG with camera data. The number picks the scene and settings, and makes
+/// the content unique.
+fn photo(number: u32, time: Option<&str>) -> Vec<u8> {
+    let scene = SCENES[number as usize % SCENES.len()];
+    let mut out = scene[..2].to_vec();
+    if let Some(time) = time {
+        let exif = exif(number, time);
+        out.extend([0xFF, 0xE1]);
+        out.extend(length(exif.len() + 2));
+        out.extend(exif);
+    }
+    let comment = format!("synthetic {number}");
+    out.extend([0xFF, 0xFE]);
+    out.extend(length(comment.len() + 2));
+    out.extend(comment.bytes());
+    out.extend(&scene[2..]);
+    out
+}
+
+fn length(bytes: usize) -> [u8; 2] {
+    u16::try_from(bytes).expect("a short segment").to_be_bytes()
+}
+
+/// A header like a RAF file's, around the JPEG that such a file carries.
+fn raf(jpeg: &[u8]) -> Vec<u8> {
+    let mut out = b"FUJIFILMCCD-RAW synthetic, no sensor data".to_vec();
+    out.resize(84, 0);
+    out.extend(148_u32.to_be_bytes());
+    out.extend(u32::try_from(jpeg.len()).expect("a small picture").to_be_bytes());
+    out.resize(148, 0);
+    out.extend(jpeg);
+    out
+}
+
+fn exif(number: u32, time: &str) -> Vec<u8> {
+    let taken = format!("{}\0", time.replace('-', ":").replace('T', " "));
+    let short = |n: u32| [&(n as u16).to_be_bytes()[..], &[0, 0]].concat();
+    let ratio = |a: u32, b: u32| [a.to_be_bytes(), b.to_be_bytes()].concat();
+    let shutter = [60, 125, 250, 500, 1000][number as usize % 5];
+    let details = [
+        (0x829A, 5, ratio(1, shutter)),
+        (0x829D, 5, ratio([28, 40, 56, 80][number as usize % 4], 10)),
+        (0x8827, 3, short([125, 200, 400, 1600][number as usize % 4])),
+        (0x9003, 2, taken.into_bytes()),
+        (0x920A, 5, ratio([160, 230, 350, 550][number as usize % 4], 10)),
+        (0xA434, 2, b"XF16-55mmF2.8 R LM WR\0".to_vec()),
+    ];
+    let camera = [(0x010F, 2, b"FUJIFILM\0".to_vec()), (0x0110, 2, b"X-T5\0".to_vec())];
+    // The first directory is followed by its text, then the second directory.
+    let second = 8 + directory(&camera, 8, Some(0)).len() as u32;
+    let mut out = b"Exif\0\0MM\0*\0\0\0\x08".to_vec();
+    out.extend(directory(&camera, 8, Some(second)));
+    out.extend(directory(&details, second, None));
+    out
+}
+
+/// One TIFF directory at `at`, with its long values behind it.
+fn directory(entries: &[(u16, u16, Vec<u8>)], at: u32, exif: Option<u32>) -> Vec<u8> {
+    let count = entries.len() + usize::from(exif.is_some());
+    let mut head = length(count).to_vec();
+    let mut tail = Vec::<u8>::new();
+    let values = at + 2 + 12 * count as u32 + 4;
+    for (tag, kind, value) in entries {
+        let unit = [0, 1, 1, 2, 4, 8][usize::from(*kind)];
+        // A short is padded to the four bytes of its field.
+        let items = if *kind == 3 { 1 } else { value.len() as u32 / unit };
+        head.extend(tag.to_be_bytes());
+        head.extend(kind.to_be_bytes());
+        head.extend(items.to_be_bytes());
+        if value.len() <= 4 {
+            head.extend(value);
+        } else {
+            head.extend((values + tail.len() as u32).to_be_bytes());
+            tail.extend(value);
+        }
+    }
+    if let Some(offset) = exif {
+        head.extend([0x87, 0x69, 0, 4, 0, 0, 0, 1]);
+        head.extend(offset.to_be_bytes());
+    }
+    head.extend([0; 4]);
+    head.extend(tail);
+    head
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use folium_domain::{MediaFacts, read_facts};
+
+    fn facts(bytes: &[u8]) -> MediaFacts {
+        read_facts(bytes.len() as u64, |offset, buffer: &mut [u8]| {
+            let rest = &bytes[bytes.len().min(offset as usize)..];
+            let count = rest.len().min(buffer.len());
+            buffer[..count].copy_from_slice(&rest[..count]);
+            Ok::<_, ()>(count)
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn the_folder_date_and_the_date_inside_agree() {
+        let files = sample_library();
+        for (path, bytes) in &files {
+            let captured = facts(bytes).captured.map(|t| t.to_string());
+            match path.split('/').nth(1).filter(|day| day.len() == 10) {
+                Some(day) => assert!(captured.unwrap().starts_with(day), "{path}"),
+                None => assert_eq!(captured, None, "{path}"),
+            }
+        }
+        let raf = files.iter().find(|(path, _)| path.ends_with(".RAF")).unwrap();
+        let facts = facts(&raf.1);
+        assert_eq!(facts.camera.as_deref(), Some("FUJIFILM X-T5"));
+        assert_eq!(facts.lens.as_deref(), Some("XF16-55mmF2.8 R LM WR"));
+        assert!(facts.iso.is_some() && facts.exposure.is_some() && facts.embedded_image.is_some());
+    }
+}

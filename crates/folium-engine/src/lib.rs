@@ -7,6 +7,7 @@
 
 extern crate alloc;
 
+pub mod inventory;
 pub mod ports;
 mod transfer;
 

@@ -1,7 +1,9 @@
 //! One file on its way from a card to the archive.
 
 use crate::{Engine, EngineError, Step, ports::*};
-use folium_domain::{ArchivePath, ContentDigest, ContentHasher, MountId, archive_candidate};
+use folium_domain::{
+    ArchivePath, ContentDigest, ContentHasher, MountId, archive_candidate, read_facts,
+};
 
 /// Give up looking for a free name after this many tries.
 const NAMES: u32 = 10_000;
@@ -105,13 +107,18 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog> Engine<S, A, C> {
     }
 
     fn end_of_file(&mut self, t: Transfer<S::Stream, A::File>) -> Result<(), EngineError> {
-        let Transfer { mount, item, size, stream, offset, hasher, phase } = t;
+        let Transfer { mount, mut item, size, mut stream, offset, hasher, phase } = t;
         let seen = hasher.finish();
         let changed = ItemState::NeedsAttention(Attention::SourceChanged);
         match phase {
             Phase::Comparing if offset != size => Ok(self.catalog.set_item(&item, changed)?),
             Phase::Comparing => {
-                let asset = self.catalog.observe(&item, seen)?;
+                let facts = match read_facts(size, |at, buffer| stream.read_at(at, buffer)) {
+                    Ok(facts) => facts,
+                    Err(error) => return self.source_failed(&mount, &item, error),
+                };
+                item.captured = item.captured.or(facts.captured);
+                let asset = self.catalog.observe(&item, seen, &facts)?;
                 if self.catalog.has_verified_copy(&self.designated, &asset)? {
                     return Ok(self.catalog.set_item(&item, ItemState::AlreadyArchived)?);
                 }

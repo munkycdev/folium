@@ -6,8 +6,8 @@
 use alloc::{string::String, vec::Vec};
 use core::fmt;
 use folium_domain::{
-    ArchivePath, CaptureTime, CardId, ContentDigest, ItemId, ListingPass, MediaKind, ReadPass,
-    VolumeId,
+    ArchivePath, CaptureTime, CardId, ContentDigest, ItemId, ListingPass, MediaFacts, MediaKind,
+    ReadPass, VolumeId,
 };
 
 /// A file as its source describes it.
@@ -277,9 +277,14 @@ pub trait Catalog {
     fn next_pending(&self, batch: i64) -> Result<Option<BatchItem>, CatalogError>;
     /// Records which revision an item turned out to have.
     fn pin_revision(&mut self, item: i64, revision: Revision) -> Result<(), CatalogError>;
-    /// Records the content seen at a card path and returns its asset. Seeing the
-    /// same revision again adds nothing.
-    fn observe(&mut self, item: &BatchItem, digest: ContentDigest) -> Result<Asset, CatalogError>;
+    /// Records the content seen at a card path, with what the file says about
+    /// itself, and returns its asset. Seeing the same revision again adds nothing.
+    fn observe(
+        &mut self,
+        item: &BatchItem,
+        digest: ContentDigest,
+        facts: &MediaFacts,
+    ) -> Result<Asset, CatalogError>;
     /// Whether a verified copy of an asset is recorded on a volume.
     fn has_verified_copy(&self, volume: &VolumeId, asset: &Asset) -> Result<bool, CatalogError>;
     /// A copy of an asset that was written in full and never read back.

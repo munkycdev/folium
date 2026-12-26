@@ -5,9 +5,14 @@
 //! the independent evidence.
 
 use folium_domain::{ArchivePath, ContentDigest, ItemId, ListingPass, ReadPass, VolumeId};
+use folium_engine::inventory::{DriveEntry, DriveReader};
 use folium_engine::ports::*;
 use std::collections::BTreeMap;
+use std::ops::Bound;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+/// Every synthetic file has this modification time.
+const MODIFIED: i64 = 1_797_759_000;
 
 /// One synthetic file.
 #[derive(Clone, Debug)]
@@ -38,6 +43,7 @@ pub fn contract_shoot() -> Vec<SyntheticFile> {
 struct World {
     cards: BTreeMap<String, Vec<SyntheticFile>>,
     volumes: BTreeMap<String, BTreeMap<String, Vec<u8>>>,
+    hidden: Vec<(String, Vec<u8>)>,
     mounted: Option<String>,
     corrupt_read_back: bool,
     leave_at_read_back: bool,
@@ -78,6 +84,19 @@ impl SyntheticMac {
         world.volumes.entry(volume.to_owned()).or_default().entry(path.to_owned()).or_insert(bytes);
     }
 
+    /// Whether this drive is the one attached now.
+    pub fn is_mounted(&self, volume: &str) -> bool {
+        self.world().mounted.as_deref() == Some(volume)
+    }
+
+    /// Moves a file out of sight, as another program might. It is kept aside.
+    pub fn hide_on_archive(&self, volume: &str, path: &str) {
+        let mut world = self.world();
+        if let Some(bytes) = world.volumes.get_mut(volume).and_then(|files| files.remove(path)) {
+            world.hidden.push((path.to_owned(), bytes));
+        }
+    }
+
     /// Makes read-back return a digest that cannot be right.
     pub fn corrupt_read_back(&self, corrupt: bool) {
         self.world().corrupt_read_back = corrupt;
@@ -111,7 +130,7 @@ fn file_name(path: &str) -> &str {
 fn describe(file: &SyntheticFile) -> SourceEntry {
     SourceEntry {
         item: ItemId::new(&*file.name),
-        revision: Revision { size: file.bytes.len() as u64, modified: 1_797_759_000 },
+        revision: Revision { size: file.bytes.len() as u64, modified: MODIFIED },
         captured: file.captured.as_deref().and_then(|t| t.parse().ok()),
     }
 }
@@ -152,10 +171,7 @@ impl SourceStream for SyntheticStream {
         if !self.mac.world().cards.contains_key(&self.mount) {
             return Err(SourceError::Gone);
         }
-        let start = usize::try_from(offset).unwrap_or(usize::MAX).min(self.bytes.len());
-        let count = buffer.len().min(self.bytes.len() - start);
-        buffer[..count].copy_from_slice(&self.bytes[start..start + count]);
-        Ok(count)
+        Ok(copy_part(&self.bytes, offset, buffer))
     }
 }
 
@@ -244,4 +260,43 @@ impl NewFile for SyntheticNewFile {
         let mounted = self.mac.world().mounted.as_deref() == Some(&self.volume);
         mounted.then_some(()).ok_or(ArchiveError::Unavailable)
     }
+}
+
+impl DriveReader for SyntheticMac {
+    fn list(
+        &mut self,
+        volume: &VolumeId,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<DriveEntry>, ArchiveError> {
+        let world = self.world();
+        let files = world.volumes.get(world.designated(volume)?).ok_or(ArchiveError::NotFound)?;
+        let after = after.map_or(Bound::Unbounded, Bound::Excluded);
+        let entries = files.range::<str, _>((after, Bound::Unbounded)).take(limit);
+        Ok(entries
+            .map(|(path, bytes)| DriveEntry {
+                path: path.clone(),
+                found: Ok(Revision { size: bytes.len() as u64, modified: MODIFIED }),
+            })
+            .collect())
+    }
+
+    fn read_at(
+        &mut self,
+        volume: &VolumeId,
+        path: &str,
+        offset: u64,
+        buffer: &mut [u8],
+    ) -> Result<usize, ArchiveError> {
+        let world = self.world();
+        let files = world.volumes.get(world.designated(volume)?).ok_or(ArchiveError::NotFound)?;
+        Ok(copy_part(files.get(path).ok_or(ArchiveError::NotFound)?, offset, buffer))
+    }
+}
+
+fn copy_part(bytes: &[u8], offset: u64, buffer: &mut [u8]) -> usize {
+    let start = usize::try_from(offset).unwrap_or(usize::MAX).min(bytes.len());
+    let count = buffer.len().min(bytes.len() - start);
+    buffer[..count].copy_from_slice(&bytes[start..start + count]);
+    count
 }

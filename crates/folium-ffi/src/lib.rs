@@ -3,6 +3,8 @@
 //! The app sends commands and reads state. It never sees the catalog, a file
 //! handle or a pass. The only constructor builds a synthetic Mac.
 
+mod library;
+
 use folium_catalog::{KnownCopy, SqliteCatalog};
 use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MediaKind, MountId, VolumeId};
 use folium_engine::ports::Attention;
@@ -207,6 +209,13 @@ impl Folium {
         engine
     }
 
+    /// Lets waiting commands go first.
+    fn give_way(&self) {
+        while self.callers.load(Ordering::SeqCst) > 0 {
+            thread::yield_now();
+        }
+    }
+
     fn decide(&self, mount: &str, decision: Decision) -> Result<(), FoliumError> {
         self.engine().decide(&MountId::new(mount), decision).map_err(refused)
     }
@@ -313,9 +322,7 @@ impl Folium {
     /// `pace_ms` slows a synthetic import enough to watch.
     pub fn work(&self, pace_ms: u32) -> Result<Waiting, FoliumError> {
         loop {
-            while self.callers.load(Ordering::SeqCst) > 0 {
-                thread::yield_now();
-            }
+            self.give_way();
             let step = self.engine.lock().unwrap_or_else(PoisonError::into_inner).step();
             match step.map_err(refused)? {
                 Step::Worked if pace_ms > 0 => {

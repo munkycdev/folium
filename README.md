@@ -56,3 +56,4 @@ This needs Rust through `rustup`, and Python 3.9 or later. See [the guard](guard
 - [ADR 010 · Performance and scale](docs/decisions/ADR-010-Folium-Performance-and-Scale.md)
 - [ADR 011 · Agent autonomy within functional guardrails](docs/decisions/ADR-011-Folium-Agent-Engineering.md)
 - [ADR 012 · Import engine defaults](docs/decisions/ADR-012-Folium-Import-Engine-Defaults.md)
+- [ADR 013 · Catalog browsing defaults](docs/decisions/ADR-013-Folium-Catalog-Browsing-Defaults.md)
