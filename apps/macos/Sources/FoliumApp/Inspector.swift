@@ -494,7 +494,7 @@ private struct FilesTab: View {
         }
         if models.library.selected.count == 1 {
             if !details.companions.isEmpty {
-                Text("Beside it: \(details.companions.formatted(.list(type: .and)))")
+                Text("Beside it\(details.companionsOnArchive ? "" : " at its source"): \(details.companions.formatted(.list(type: .and)))")
                     .font(.ui(12)).foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 14)

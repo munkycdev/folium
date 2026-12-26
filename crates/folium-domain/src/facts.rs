@@ -169,12 +169,18 @@ fn examine(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
 fn png(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
     let mut at = 8;
     let mut size = None;
+    // The date mostly comes before the picture. A few parts of the picture are passed over to
+    // find a date behind it, and a large one is not read to its end for that.
+    let mut parts = 0;
     while let Some(length) = file.u32(at).map(u64::from) {
         let kind: [u8; 4] = file.array(at + 4)?;
         match &kind {
+            b"IDAT" if parts == 32 => break,
+            b"IDAT" => parts += 1,
             b"IHDR" => size = Some((file.u32(at + 8)?, file.u32(at + 12)?)),
             b"eXIf" => {
                 tiff(file, at + 8, facts);
+                break;
             }
             b"IEND" => break,
             _ => {}
@@ -663,6 +669,11 @@ mod tests {
         let [png, webp, psd, jxl] = others();
         assert_eq!(facts(&png), wanted(Some((9, 7))));
         assert_eq!(facts(&webp), wanted(Some((9, 7))));
+        // A date behind a few parts of the picture is found, and one behind many is not looked for.
+        let part = [&0u32.to_be_bytes()[..], b"IDAT", &[0; 4]].concat();
+        let late = |count| [&png[..33], &part.repeat(count), &png[33..]].concat();
+        assert_eq!(facts(&late(32)), wanted(Some((9, 7))));
+        assert_eq!((facts(&late(33)).captured, facts(&late(33)).dimensions), (None, Some((9, 7))));
         assert_eq!(facts(&psd), wanted(Some((9, 7))));
         assert_eq!(facts(&jxl), facts(JPEG));
         let mut avif = HEIC.to_vec();

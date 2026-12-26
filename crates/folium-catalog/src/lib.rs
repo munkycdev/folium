@@ -277,6 +277,7 @@ fn upsert_asset(
         .and_then(|mut s| s.query_row(params![digest.to_string(), size], |r| r.get(0)).optional())
         .map_err(failed)?;
     if let Some(id) = known {
+        become_a_photo(db, id, name)?;
         // A date may arrive with a later copy. A date already known stays.
         if let Some(captured) = captured {
             db.prepare_cached(
@@ -303,6 +304,39 @@ fn upsert_asset(
         Ok(asset)
     };
     add().map_err(failed)
+}
+
+/// A file that was first seen as a companion, or as an unknown type, and now under the name of a
+/// photo or video is one: `GOPR1.LRV` as `holiday.mp4`. Otherwise the grid would not show it.
+fn become_a_photo(db: &Connection, asset: i64, name: &str) -> Result<()> {
+    let kind = browse::kind_bit(MediaKind::of(name));
+    if kind >= 8 {
+        return Ok(());
+    }
+    let change = || -> rusqlite::Result<()> {
+        let before: Option<String> = db
+            .prepare_cached("SELECT name FROM assets WHERE id = ?1 AND kind >= 8")?
+            .query_row([asset], |r| r.get(0))
+            .optional()?;
+        let Some(before) = before else { return Ok(()) };
+        db.prepare_cached(
+            "UPDATE assets SET name = ?2, kind = ?3, thumbnail = NULL WHERE id = ?1",
+        )?
+        .execute(params![asset, name, kind])?;
+        db.prepare_cached(
+            "UPDATE captures SET kinds = (kinds & 7) | ?2
+             WHERE id = (SELECT capture_id FROM assets WHERE id = ?1)",
+        )?
+        .execute(params![asset, kind])?;
+        db.prepare_cached(
+            "INSERT INTO asset_names (asset_names, rowid, name) VALUES ('delete', ?1, ?2)",
+        )?
+        .execute(params![asset, before])?;
+        db.prepare_cached("INSERT INTO asset_names (rowid, name) VALUES (?1, ?2)")?
+            .execute(params![asset, name])?;
+        Ok(())
+    };
+    change().map_err(failed)
 }
 
 /// Adds what a file says about itself. A fact already known stays.
@@ -520,7 +554,7 @@ impl Catalog for SqliteCatalog {
              SELECT path, nullif(captured, ''),
                  (SELECT k.path FROM archive_copies k WHERE k.asset_id = beside.asset_id
                       AND k.volume = ?3 AND k.created AND k.state = 'verified'
-                      ORDER BY k.id DESC LIMIT 1) AS place
+                      ORDER BY k.id DESC LIMIT 1) AS place, asset_id
              FROM beside
              WHERE (path = ?2 OR folium_stem(path) = ?2) AND folium_kind(path) IN (1, 2, 4)
              ORDER BY path <> ?2, place IS NULL, nullif(captured, '') IS NULL, folium_kind(path)
@@ -529,6 +563,7 @@ impl Catalog for SqliteCatalog {
             |r| {
                 let place: Option<String> = r.get(2)?;
                 Ok(Beside {
+                    asset: r.get(3)?,
                     name: r.get(0)?,
                     captured: r.get::<_, Option<String>>(1)?.and_then(|text| text.parse().ok()),
                     place: place.and_then(|path| ArchivePath::new(path).ok()),
@@ -536,6 +571,31 @@ impl Catalog for SqliteCatalog {
             },
         )?;
         Ok(found.into_iter().next())
+    }
+
+    fn is_beside_another(
+        &self,
+        volume: &VolumeId,
+        path: &ArchivePath,
+        photo: Option<i64>,
+    ) -> Result<bool> {
+        let there = self.all(
+            "SELECT k.path, a.photo_id = (SELECT photo_id FROM assets WHERE id = ?3)
+             FROM archive_copies k JOIN assets a ON a.id = k.asset_id AND a.kind <> 8
+             WHERE k.volume = ?1 AND k.path >= ?2 AND k.path < ?2 || '~'
+                 AND k.state IN ('verified', 'found-identical')
+             -- A file that was listed and not read yet may be any photo.
+             UNION ALL SELECT f.path, NULL FROM drive_files f
+             WHERE f.volume = ?1 AND f.path >= ?2 AND f.path < ?2 || '~'
+                 AND f.asset_id IS NULL AND NOT f.incomplete AND folium_kind(f.path) IN (1, 2, 4)",
+            params![volume.as_str(), folium_domain::stem(path.as_str()), photo],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<bool>>(1)?)),
+        )?;
+        let mut named =
+            there.iter().filter(|(photo, _)| folium_domain::is_beside(path.as_str(), photo));
+        let first = named.next();
+        Ok(first.is_some_and(|first| first.1 != Some(true))
+            && named.all(|(_, own)| *own != Some(true)))
     }
 
     fn next_unseen(&self, batch: i64) -> Result<Option<BatchItem>> {

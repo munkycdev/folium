@@ -309,6 +309,8 @@ pub struct LibraryDetails {
     pub files: Vec<LibraryFile>,
     /// Settings of other programs, voice notes and the like that lie beside its files.
     pub companions: Vec<String>,
+    /// Whether they lie on the archive drive. Otherwise a source that is followed has them.
+    pub companions_on_archive: bool,
     /// RAW and image files that look like the same shutter release.
     pub pairs: Vec<PossiblePair>,
     /// Whether it is a Live Photo whose motion has not been found anywhere.
@@ -731,6 +733,7 @@ impl Folium {
         }
         let lacks_motion = catalog.lacks_motion(capture).map_err(refused)?;
         let facts = catalog.facts(capture, &crate::collections::archive()).map_err(refused)?;
+        let (companions, companions_on_archive) = catalog.companions(capture).map_err(refused)?;
         Ok(LibraryDetails {
             rating: facts.rating,
             flagged: facts.flagged,
@@ -738,7 +741,8 @@ impl Folium {
             keywords: facts.keywords,
             captured: Some(facts.captured).filter(|time| !time.is_empty()),
             files: files.into_iter().map(file).collect(),
-            companions: catalog.companions(capture).map_err(refused)?,
+            companions,
+            companions_on_archive,
             pairs,
             lacks_motion,
         })

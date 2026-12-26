@@ -373,8 +373,12 @@ struct Conditions {
 impl Conditions {
     fn new(catalog: &SqliteCatalog, filter: &Filter, everything: bool) -> Result<Self> {
         let mut new = Self { sql: "c.lead_id IS NULL".into(), values: Vec::new() };
-        // A companion is no photo. It can be asked for, and is never left out where copies lack.
-        if filter.kind != Some(MediaKind::Sidecar) && filter.unarchived_on.is_none() {
+        // A companion is no photo. It can be asked for, and is never left out where copies
+        // lack or where the drive has the only one.
+        if filter.kind != Some(MediaKind::Sidecar)
+            && filter.unarchived_on.is_none()
+            && filter.only_on.is_none()
+        {
             new.sql.push_str(" AND ");
             new.sql.push_str(PHOTO);
         }
@@ -964,27 +968,42 @@ impl SqliteCatalog {
             .collect()
     }
 
-    /// The companions that lie beside the files of a photo, by their names: on the drive, or in
-    /// a source or card that has both. Nothing of this is stored. It is what the names say.
-    pub fn companions(&self, capture: i64) -> Result<Vec<String>> {
-        let beside = |table: &str, place: &str, holds: &str| {
-            format!(
-                "SELECT folium_base(k.path) AS name FROM assets a
-                 CROSS JOIN {table} p ON p.asset_id = a.id AND {}
-                 CROSS JOIN {table} k ON k.{place} = p.{place}
-                     AND k.path > folium_stem(p.path) AND k.path < folium_stem(p.path) || '~'
-                     AND {}
-                 JOIN assets s ON s.id = k.asset_id AND s.kind = 8
-                 WHERE a.photo_id = ?1 AND (folium_stem(k.path) = folium_stem(p.path)
-                     OR folium_stem(k.path) = p.path)",
-                holds.replace("$", "p"),
-                holds.replace("$", "k"),
-            )
+    /// The companions that lie beside the files of a photo, by their names, and whether that is
+    /// on the drive. Without any there it asks the sources that are followed. What a card held
+    /// may be long gone. Nothing of this is stored.
+    pub fn companions(&self, capture: i64) -> Result<(Vec<String>, bool)> {
+        let there = |table: &str, place: &str, holds: &str| -> Result<Vec<String>> {
+            let pairs = self.all(
+                &format!(
+                    "SELECT k.path, p.path FROM assets a
+                     CROSS JOIN {table} p ON p.asset_id = a.id AND {}
+                     CROSS JOIN {table} k ON k.{place} = p.{place}
+                         AND k.path > folium_stem(p.path) AND k.path < folium_stem(p.path) || '~'
+                         AND {}
+                     JOIN assets s ON s.id = k.asset_id AND s.kind = 8
+                     WHERE a.photo_id = ?1 AND a.kind <> 8",
+                    holds.replace('$', "p"),
+                    holds.replace('$', "k"),
+                ),
+                [capture],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            )?;
+            let mut names: Vec<String> = pairs
+                .into_iter()
+                .filter(|(companion, photo)| folium_domain::is_beside(companion, photo))
+                .map(|(path, _)| path.rsplit('/').next().unwrap_or(&path).to_owned())
+                .collect();
+            names.sort();
+            names.dedup();
+            Ok(names)
         };
         let drive =
-            beside("archive_copies", "volume", "$.state IN ('verified', 'found-identical')");
-        let source = beside("source_copies", "source_id", "$.available");
-        self.all(&format!("{drive} UNION {source} ORDER BY name"), [capture], |r| r.get(0))
+            there("archive_copies", "volume", "$.state IN ('verified', 'found-identical')")?;
+        if !drive.is_empty() {
+            return Ok((drive, true));
+        }
+        let followed = "$.available AND $.source_id IN (SELECT source_id FROM feeds)";
+        Ok((there("source_copies", "source_id", followed)?, false))
     }
 
     /// How many companions are known. They are files of the catalog and no photos.

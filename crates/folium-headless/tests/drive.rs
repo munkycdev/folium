@@ -799,6 +799,52 @@ fn a_companion_lies_beside_its_photo() {
     assert_eq!(there, expected);
 }
 
+/// Two photos of one day have the same name. Edited settings must never stand under the name of
+/// the other one, because every program would apply them there.
+#[test]
+fn settings_never_land_beside_another_photo() {
+    const PHOTO: &[u8] = include_bytes!("../../folium-domain/src/fixtures/camera.jpg");
+    let mut rig = Rig::new(64);
+    rig.services.put(&onedrive(), RemoteFile::new("X/A.JPG", PHOTO));
+    rig.services.put(&onedrive(), RemoteFile::new("Y/A.JPG", &[PHOTO, b"more"].concat()));
+    let settings = |revision: i64| RemoteFile {
+        captured: None,
+        modified: revision,
+        ..RemoteFile::new("X/A.XMP", format!("settings {revision}").as_bytes())
+    };
+    rig.services.put(&onedrive(), settings(1));
+    rig.run();
+    rig.services.put(&onedrive(), settings(2));
+    rig.engine.catalog_mut().check_feeds().unwrap();
+    rig.run();
+    let mut names: Vec<_> =
+        rig.drive.paths().iter().map(|path| path.rsplit('/').next().unwrap().to_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["A-2.JPG", "A.2.XMP", "A.JPG", "A.XMP"]);
+
+    // The photo is on the drive already, where Folium did not put it, and another one has its
+    // name in the folder of its date. That one may not have been read yet.
+    for read in [true, false] {
+        let mut rig = Rig::new(64);
+        rig.drive.0.place_on_archive(ARCHIVE, "Old/A.RAF", b"this one".to_vec());
+        rig.drive.0.place_on_archive(ARCHIVE, "2026/2026-12-20/A.RAF", b"another camera".to_vec());
+        rig.scan();
+        rig.run();
+        if read {
+            assert!(rig.read_rest(|_, _| ()));
+        }
+        let file = |name: &str, bytes: &[u8]| SyntheticFile {
+            name: name.into(),
+            bytes: bytes.to_vec(),
+            captured: name.ends_with("RAF").then(|| "2026-12-20T09:30:00".into()),
+        };
+        rig.insert_files(vec![file("1/A.RAF", b"this one"), file("1/A.XMP", b"settings")]);
+        rig.run();
+        assert_eq!(rig.drive.paths().len(), 3);
+        assert_eq!(rig.drive.find(".XMP"), "2026/2026-12-20/A (other photo).XMP", "{read}");
+    }
+}
+
 #[test]
 fn a_companion_from_a_source_lies_beside_its_photo() {
     const PHOTO: &[u8] = include_bytes!("../../folium-domain/src/fixtures/camera.jpg");

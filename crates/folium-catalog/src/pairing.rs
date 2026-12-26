@@ -82,22 +82,33 @@ fn relate(db: &Connection, neighbours: &str, values: impl Params, join: bool) ->
         ))
         .and_then(|mut s| s.query_map(values, |r| r.get(0))?.collect())
         .map_err(failed)?;
-    match found[..] {
-        [pairing] if join && only_match(db, pairing)? => answer(db, pairing, true, "rule"),
-        _ => Ok(()),
+    for pairing in found {
+        if join && joins(db, pairing)? {
+            answer(db, pairing, true, "rule")?;
+        }
     }
+    Ok(())
 }
 
-/// Whether neither file of an exact match has another one. What was answered
-/// before counts too, because it shows that the name is not enough.
-fn only_match(db: &Connection, pairing: i64) -> Result<bool> {
-    db.prepare_cached(&format!(
-        "SELECT NOT EXISTS (SELECT 1 FROM pairings p JOIN pairings q ON q.id <> p.id
-             WHERE p.id = ?1 AND q.basis = '{EXACT}'
-             AND (q.lead_id = p.lead_id OR q.other_id = p.other_id))"
-    ))
-    .and_then(|mut s| s.query_row([pairing], |r| r.get(0)))
-    .map_err(failed)
+/// Whether an exact match joins without a question: its image is of a type that cameras write
+/// beside a RAW, and neither of the two has another match like that. Dave decided about those. An
+/// edit of the RAW, such as a PSD with its name and date, stays a question (ADR 013). What was
+/// answered before counts too, because it shows that the name is not enough.
+fn joins(db: &Connection, pairing: i64) -> Result<bool> {
+    let images: Vec<(i64, String)> = db
+        .prepare_cached(&format!(
+            "SELECT DISTINCT q.id, a.name FROM pairings p JOIN pairings q
+                 ON q.lead_id = p.lead_id OR q.other_id = p.other_id
+             JOIN assets a ON a.capture_id = q.other_id AND a.kind = 2
+             WHERE p.id = ?1 AND q.basis = '{EXACT}'"
+        ))
+        .and_then(|mut s| s.query_map([pairing], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .map_err(failed)?;
+    let mut cameras = images.into_iter().filter(|(_, name)| {
+        let ending = name.rsplit_once('.').map_or("", |(_, e)| e).to_ascii_lowercase();
+        ["jpg", "jpeg", "jpe", "heic", "heif", "hif"].contains(&ending.as_str())
+    });
+    Ok(cameras.next().is_some_and(|(id, _)| id == pairing) && cameras.next().is_none())
 }
 
 /// One capture, or two. This changes what the grid shows and nothing about any

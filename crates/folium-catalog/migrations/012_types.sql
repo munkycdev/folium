@@ -15,9 +15,15 @@ UPDATE batch_items SET state = 'pending' WHERE state = 'unrecognised' AND folium
         JOIN feed_files f ON f.source_id = b.source_id AND f.remote = batch_items.remote
         WHERE b.id = batch_items.batch_id AND f.available AND f.withheld IS NULL
         AND f.size = batch_items.size AND f.modified = batch_items.modified);
+-- What is away now comes when the source has it again.
+UPDATE batch_items SET state = 'superseded' WHERE state = 'unrecognised'
+    AND folium_kind(path) <> 16 AND remote IS NOT NULL;
 UPDATE batch_items SET kind = CASE folium_kind(path)
     WHEN 1 THEN 'raw' WHEN 2 THEN 'image' WHEN 4 THEN 'video' ELSE 'sidecar' END
     WHERE kind = 'unrecognised' AND folium_kind(path) <> 16;
+
+-- More types can be shown now, so what had no picture is tried once more.
+UPDATE assets SET thumbnail = NULL WHERE thumbnail = 0;
 
 -- Photos are copied first, and then their companions, so that those can lie beside them.
 CREATE INDEX batch_items_photos ON batch_items (batch_id, id)

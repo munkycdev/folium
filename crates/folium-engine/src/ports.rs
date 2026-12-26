@@ -261,6 +261,8 @@ pub struct OpenCopy {
 /// A photo with a companion.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Beside {
+    /// The photo itself, if its content is known.
+    pub asset: Option<i64>,
     /// How it is called where both came from.
     pub name: String,
     /// When it was taken, if known.
@@ -308,6 +310,13 @@ pub trait Catalog {
     /// from the same folder of the source it came from. `None` if there is none.
     fn photo_of(&self, item: &BatchItem, volume: &VolumeId)
     -> Result<Option<Beside>, CatalogError>;
+    /// Whether a name on the drive says that it belongs to a photo there other than this one.
+    fn is_beside_another(
+        &self,
+        volume: &VolumeId,
+        path: &ArchivePath,
+        photo: Option<i64>,
+    ) -> Result<bool, CatalogError>;
     /// A copy of an asset that was written in full and never read back.
     fn unread_copy(
         &self,

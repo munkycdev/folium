@@ -384,6 +384,14 @@ mod browse {
             assert_eq!(names(&catalog, &Filter::default()).len(), 3 - joined, "{files:?}");
             assert_eq!(catalog.waiting_suggestions().unwrap().0 as usize, 2 - joined);
         }
+        // The edit of a RAW is no picture of the camera, and does not come between those two.
+        let edit = ("A.PSD", "edit", DAY1, false);
+        for files in [[raw, camera, edit], [edit, raw, camera], [camera, edit, raw]] {
+            let mut catalog = SqliteCatalog::in_memory().unwrap();
+            import(&mut catalog, "a", &files);
+            assert_eq!(names(&catalog, &Filter::default()).len(), 2, "{files:?}");
+            assert_eq!(catalog.waiting_suggestions().unwrap().0, 1, "{files:?}");
+        }
         // A match that was refused is not made again with the next file.
         let mut catalog = SqliteCatalog::in_memory().unwrap();
         import(&mut catalog, "a", &[raw, camera]);
@@ -649,6 +657,46 @@ mod browse {
         assert_eq!(names(&catalog, &day).len(), 2);
     }
 
+    #[test]
+    fn what_lies_beside_a_photo_is_said_as_it_is_called() {
+        let mut catalog = SqliteCatalog::in_memory().unwrap();
+        let photo = ("1/A.RAF", "raw", DAY1, true);
+        import(&mut catalog, "a", &[photo]);
+        // The card was used again, and has another photo of that name with a voice note.
+        import(
+            &mut catalog,
+            "a",
+            &[("1/A.RAF", "raw 2", DAY2, false), ("1/A.WAV", "w", "", false)],
+        );
+        let first = catalog.page(&Filter::default(), None, 9).unwrap().pop().unwrap().capture;
+        assert_eq!(catalog.companions(first).unwrap(), (vec![], false), "a card says nothing");
+        import(
+            &mut catalog,
+            "a",
+            &[("1/A.xmp", "settings", "", true), ("1/AB.xmp", "b", "", true)],
+        );
+        assert_eq!(catalog.companions(first).unwrap(), (vec!["A.xmp".into()], true));
+        // The only copy of a companion is not out of sight.
+        let only = Filter { only_on: Some(volume()), ..Filter::default() };
+        catalog.run("UPDATE source_copies SET available = 0", []).unwrap();
+        assert!(names(&catalog, &only).contains(&"1/A.xmp".into()));
+    }
+
+    #[test]
+    fn what_turns_out_to_be_a_photo_is_shown() {
+        let mut catalog = SqliteCatalog::in_memory().unwrap();
+        import(&mut catalog, "a", &[("1/GOPR1.LRV", "film", DAY1, true)]);
+        assert!(names(&catalog, &Filter::default()).is_empty());
+        import(&mut catalog, "b", &[("holiday.mp4", "film", DAY1, false)]);
+        assert_eq!(names(&catalog, &Filter::default()), ["holiday.mp4"]);
+        import(&mut catalog, "a", &[("1/GOPR1.LRV", "film", DAY1, true)]);
+        assert_eq!(names(&catalog, &Filter::default()), ["holiday.mp4"], "and stays one");
+        let found = |text: &str| {
+            names(&catalog, &Filter { name: Some(text.into()), ..Filter::default() }).len()
+        };
+        assert_eq!((found("holiday"), found("GOPR1")), (1, 0));
+    }
+
     /// ADR 019: more types are known, and companions are no photos.
     #[test]
     fn what_was_an_unknown_type_is_looked_at_again() {
@@ -678,7 +726,8 @@ mod browse {
                  (1, '', 8), (2, '', 8), (3, '', 8), (4, '', 8);
              INSERT INTO assets (id, sha256, size, capture_id, name, kind) VALUES
                  (1, '{}', 1, 1, 'chosen.webp', 8), (2, '{}', 1, 2, 'set.XMP', 8),
-                 (3, '{}', 1, 3, 'chosen.MOD', 8), (4, '{}', 1, 4, 'chosen.mxf', 8);",
+                 (3, '{}', 1, 3, 'chosen.MOD', 8), (4, '{}', 1, 4, 'chosen.mxf', 8);
+             UPDATE assets SET thumbnail = 0;",
             ContentDigest::of(b"1"),
             ContentDigest::of(b"2"),
             ContentDigest::of(b"3"),
@@ -686,7 +735,7 @@ mod browse {
         ))
         .unwrap();
         drop(old);
-        let catalog = SqliteCatalog::open(&file).unwrap();
+        let mut catalog = SqliteCatalog::open(&file).unwrap();
         let pending: Vec<String> = catalog
             .all("SELECT path FROM batch_items WHERE state = 'pending'", [], |r| r.get(0))
             .unwrap();
@@ -703,6 +752,26 @@ mod browse {
         let missing = Filter { unarchived_on: Some(volume()), ..Filter::default() };
         assert_eq!(names(&catalog, &missing).len(), 4);
         assert_eq!(catalog.tally(&volume()).unwrap().photos, 3);
+        assert!(
+            catalog.exists("SELECT 1 FROM assets WHERE id = 1 AND thumbnail IS NULL", []).unwrap()
+        );
+        // What was away comes when the source has it again, as it was.
+        let entry = FeedEntry {
+            remote: "r2".into(),
+            path: ItemId::new("gone.psd"),
+            revision: Revision { size: 1, modified: 1 },
+            captured: None,
+            companion: None,
+            provenance: None,
+        };
+        let (changes, cursor) = (vec![FeedChange::Present(entry)], "next".into());
+        let page = FeedPage { changes, parts: vec![], cursor, more: false };
+        catalog.record_page(&FeedId("a".into()), &page).unwrap();
+        let waits = |path: &str| {
+            catalog
+                .exists("SELECT 1 FROM batch_items WHERE state = 'pending' AND path = ?1", [path])
+        };
+        assert!(waits("gone.psd").unwrap());
     }
 
     #[test]

@@ -20,7 +20,9 @@ pub enum MediaKind {
 
 // What enters the catalog stays, so an ending that mostly means something else is in none of
 // these: `ts` and `mod` (a camcorder's video, and program text), `dat`, `cap` and `ptx`. PDF and
-// the files of drawing programs are documents. ADR 019 has the reasons.
+// the files of drawing programs are documents. Settings that lie in a folder of their own (`nksc`,
+// `cos`, `cop`, `cot`) wait until Folium can keep that folder beside the photo. ADR 019 has the
+// reasons.
 
 /// What cameras write as RAW, by maker. macOS 26 shows most of these.
 const RAW: &[&str] = &[
@@ -47,8 +49,8 @@ const VIDEOS: &[&str] = &[
 ];
 /// Settings of other programs, small proxies of a camera, voice notes and subtitles of a flight.
 const COMPANIONS: &[&str] = &[
-    "xmp", "aae", "acr", "dop", "pp3", "arp", "cos", "cop", "cot", "on1", "nksc", "vrd", "dr4",
-    "mie", "thm", "lrv", "lrf", "wav", "srt",
+    "xmp", "aae", "acr", "dop", "pp3", "arp", "on1", "vrd", "dr4", "mie", "thm", "lrv", "lrf",
+    "wav", "srt",
 ];
 
 impl MediaKind {
@@ -170,6 +172,10 @@ pub fn archive_candidate(
     );
     let name = match (attempt, name.rsplit_once('.')) {
         (0, _) => String::from(name),
+        // With a dash it could get the name of another photo's companion.
+        (n, Some((stem, extension))) if MediaKind::of(name) == MediaKind::Sidecar => {
+            format!("{stem}.{}.{extension}", n + 1)
+        }
         (n, Some((stem, extension))) => format!("{stem}-{}.{extension}", n + 1),
         (n, None) => format!("{name}-{}", n + 1),
     };
@@ -180,6 +186,16 @@ pub fn archive_candidate(
 /// photo in full. `DSCF1.XMP` leaves its ending out.
 pub fn stem(path: &str) -> &str {
     path.rsplit_once('.').map_or(path, |(stem, _)| stem)
+}
+
+/// Whether a companion says by its name that it belongs to that photo. `DSCF1.2.XMP` is what
+/// Folium calls a second version.
+pub fn is_beside(companion: &str, photo: &str) -> bool {
+    let name = stem(companion);
+    let first = name.rsplit_once('.').and_then(|(first, number)| {
+        (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())).then_some(first)
+    });
+    [Some(name), first].into_iter().flatten().any(|name| name == photo || name == stem(photo))
 }
 
 /// Where a companion goes so that it lies beside its photo, under the name that the photo got
@@ -198,10 +214,16 @@ pub fn beside(
     };
     let place = match (attempt, place.rsplit_once('.')) {
         (0, _) => place,
-        (n, Some((stem, ending))) => format!("{stem}-{}.{ending}", n + 1),
+        (n, Some((stem, ending))) => format!("{stem}.{}.{ending}", n + 1),
         (_, None) => return None,
     };
     ArchivePath::new(place).ok()
+}
+
+/// The name for a companion whose own name would put it beside a photo that is not its own.
+pub fn beside_none(companion: &str) -> String {
+    let ending = companion.rsplit_once('.').map_or("", |(_, ending)| ending);
+    format!("{} (other photo).{ending}", stem(companion))
 }
 
 /// Counts for a sentence like "134 photos and 3 videos".
@@ -296,9 +318,21 @@ mod tests {
         let there = ArchivePath::new("2026/2026-12-20/A-2.RAF").unwrap();
         let place = |name, n| beside(name, "1/A.RAF", &there, n).map(|p| p.to_string());
         assert_eq!(place("1/A.XMP", 0).unwrap(), "2026/2026-12-20/A-2.XMP");
-        assert_eq!(place("1/A.XMP", 1).unwrap(), "2026/2026-12-20/A-2-2.XMP");
+        assert_eq!(place("1/A.XMP", 1).unwrap(), "2026/2026-12-20/A-2.2.XMP");
         assert_eq!(place("1/A.RAF.xmp", 0).unwrap(), "2026/2026-12-20/A-2.RAF.xmp");
+        assert_eq!(place("1/A.RAF.xmp", 1).unwrap(), "2026/2026-12-20/A-2.RAF.2.xmp");
         assert_eq!(place("2/A.XMP", 0), None);
+        for theirs in ["1/A-2.XMP", "1/A-2.RAF.xmp", "1/A-2.2.XMP", "1/A-2.RAF.12.xmp"] {
+            assert!(is_beside(theirs, "1/A-2.RAF"), "{theirs}");
+        }
+        for other in ["1/A.XMP", "1/A-2-2.XMP", "2/A-2.XMP", "1/A-2.JPG.xmp", "1/A-2..XMP"] {
+            assert!(!is_beside(other, "1/A-2.RAF"), "{other}");
+        }
+        assert!(is_beside("1/A.2.XMP", "1/A.2.RAF"), "a photo can have such a name too");
+        assert!(!is_beside(&beside_none("1/A.XMP"), "1/A.RAF"));
+        assert_eq!(beside_none("1/A.XMP"), "1/A (other photo).XMP");
+        let path = archive_candidate("1/A.XMP", None, 1).unwrap();
+        assert_eq!(path.as_str(), "Undated/A.2.XMP");
     }
 
     #[test]
