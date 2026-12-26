@@ -14,6 +14,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import contract  # noqa: E402
+import host as hosting  # noqa: E402
 import isolation  # noqa: E402
 
 # mode: (case to run, who must catch it, text expected in the finding)
@@ -26,6 +27,7 @@ CONTROLS = {
     "wrong-volume": ("wrong-drive", "contract", "Wrong destination"),
     "create-twice": ("selected", "contract", "Duplicate create"),
     "skip-readback": ("selected", "contract", "Unverified file reported safe"),
+    "read-as-proof": ("selected", "contract", "Unverified file reported safe"),
     "ignore-mismatch": ("wrong-bytes", "contract", "Unverified file reported safe"),
     "forget-verification": ("selected", "contract", "Wrong verified set"),
     "inflated-report": ("import", "report", "candidate says"),
@@ -60,6 +62,37 @@ VFORK = """\
 """.splitlines()
 
 
+def reads_leave_the_drive_alone():
+    """Lists and reads a drive in every way the protocol allows. Returns what is wrong."""
+    volume = hosting.Volume("field")
+    volume.files = {"a/B.RAF": b"0123456789", "a.RAF": b"x", "z/hidden.RAF": b"y"}
+    volume.modified["a.RAF"], volume.closed["z"] = 5, "no permission"
+    before = json.dumps([volume.revision(p) for p in volume.files])
+    host = hosting.Host()
+
+    def ask(op, volume="field", **fields):
+        return host.serve(dict(fields, op=op, volume=volume))
+    away = ask("archive-list", after=None, limit=9)
+    host.volume = volume
+    listed = ask("archive-list", after=None, limit=9).get("ok", [])
+    checks = {
+        "an absent drive": away == {"err": "unavailable"},
+        "another drive": ask("archive-list", "other", after=None, limit=9)["err"] == "wrong-volume"
+        and ask("archive-read", "other", path="a.RAF", offset=0, len=9)["err"] == "wrong-volume",
+        "the order": [e["path"] for e in listed] == ["a.RAF", "a/B.RAF", "z"],
+        "a date": listed[0].get("modified") == 5,
+        "a closed folder": listed[-1] == {"path": "z", "problem": "no permission"}
+        and ask("archive-read", path="z/hidden.RAF", offset=0, len=9) == {"err": "not-found"},
+        "a page": ask("archive-list", after="a.RAF", limit=1)["ok"][0]["path"] == "a/B.RAF",
+        "a part": ask("archive-read", path="a/B.RAF", offset=3, len=4) == {"ok": b"3456".hex()},
+        "no contract event": host.events == [] and host.violations == [],
+        "a bad range": ask("archive-read", path="a.RAF", offset=-1, len=1) == {"err": "malformed"},
+        "the log": len(host.log) == 8 and len(host.violations) == 1,
+        "the drive": before == json.dumps([volume.revision(p) for p in volume.files]),
+    }
+    return [name for name, good in checks.items() if not good]
+
+
 def prove_controls(path):
     print("Guard self-test: one conforming control, %d misbehaving" % len(CONTROLS))
     results, _ = contract.run_all([path, "conforming"])
@@ -67,6 +100,9 @@ def prove_controls(path):
     print("  %-22s %s" % ("conforming", "passes all %d cases" % len(results) if ok else
                           "FAILED %s" % json.dumps(results)))
     record = {"conforming": results}
+    wrong = reads_leave_the_drive_alone()
+    ok = ok and not wrong
+    print("  %-22s %s" % ("inventory requests", "WRONG: %s" % wrong if wrong else "only read"))
     found = isolation.audit(VFORK)
     ok = ok and any("vfork" in f for f in found)
     print("  %-22s %s" % ("vfork, recorded", "reported" if found else "NOT CAUGHT"))

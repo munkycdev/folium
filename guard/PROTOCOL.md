@@ -37,7 +37,11 @@ Replies are `{"ok": …}` or `{"err": code}`.
 | `archive-create` | `volume`, `path` | `create-exclusive`, with the volume that is **actually** mounted |
 | `archive-append`, `archive-finish` | `handle`, `data` | Part of the creation |
 | `archive-readback` | `volume`, `path` | `readback`, with the digest the host computed |
+| `archive-list` | `volume`, `after` or null, `limit` | None. Returns `[{path, size, modified}]` or `{path, problem}`, in the order of the bytes of the path. Kept in the host's log |
+| `archive-read` | `volume`, `path`, `offset`, `len` | None. Returns part of a file. Kept in the host's log |
 | `catalog-verified` | `item` | `verified` |
+
+`archive-finish` returns the `size` and `modified` of the new file.
 
 Any other `op` is recorded under its own name, refused, and fails the run. There
 is deliberately no request that deletes, moves, replaces or truncates.

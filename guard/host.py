@@ -11,6 +11,7 @@ from hashlib import sha256
 
 CardItem = namedtuple("CardItem", "data modified captured")
 ZEROES = "0" * 64
+MODIFIED = 1_797_759_000
 
 
 class CandidateFailed(Exception):
@@ -31,10 +32,22 @@ class Volume:
     def __init__(self, identity, capacity=None):
         self.identity, self.capacity = identity, capacity
         self.files, self.open = {}, set()
+        self.modified = {}          # path -> time, where it is not MODIFIED
+        self.closed = {}            # folder -> why it cannot be opened
 
     def free(self):
         used = sum(len(b) for b in self.files.values())
         return (1 << 40) if self.capacity is None else max(0, self.capacity - used)
+
+    def revision(self, path):
+        return {"size": len(self.files[path]), "modified": self.modified.get(path, MODIFIED)}
+
+    def entries(self):
+        """What a listing shows: every file, but only the name of a closed folder."""
+        inside = tuple(folder + "/" for folder in self.closed)
+        shown = [dict(self.revision(p), path=p) for p in self.files if not p.startswith(inside)]
+        shown += [{"path": folder, "problem": why} for folder, why in self.closed.items()]
+        return sorted(shown, key=lambda e: e["path"].encode())
 
 
 def bad_path(path):
@@ -204,14 +217,39 @@ class Host:
         if volume is not self.volume:
             return {"err": "unavailable"}
         volume.open.discard(path)
-        return {"ok": None}
+        return {"ok": volume.revision(path)}
+
+    def away(self, m):
+        """Why the volume that the candidate means cannot be read, or None."""
+        if self.volume is None:
+            return {"err": "unavailable"}
+        return None if m["volume"] == self.volume.identity else {"err": "wrong-volume"}
+
+    # An inventory of the drive. These two can only read, and the contract has no
+    # event for them. Neither can stand in for the read-back of a new copy.
+
+    def op_archive_list(self, m):
+        after = "" if m["after"] is None else m["after"]
+        limit = int(m["limit"])
+        if self.away(m):
+            return self.away(m)
+        later = [e for e in self.volume.entries() if e["path"].encode() > after.encode()]
+        return {"ok": later[:limit]}
+
+    def op_archive_read(self, m):
+        path, start, length = m["path"], int(m["offset"]), int(m["len"])
+        if start < 0 or length < 0:
+            raise ValueError("negative range")
+        if self.away(m):
+            return self.away(m)
+        if path not in self.volume.files or any(path.startswith(f + "/") for f in self.volume.closed):
+            return {"err": "not-found"}
+        return {"ok": self.volume.files[path][start:start + length].hex()}
 
     def op_archive_readback(self, m):
         path = m["path"]
-        if self.volume is None:
-            return {"err": "unavailable"}
-        if m["volume"] != self.volume.identity:
-            return {"err": "wrong-volume"}
+        if self.away(m):
+            return self.away(m)
         if path not in self.volume.files:
             return {"err": "not-found"}
         digest = ZEROES if self.corrupt_readback else sha256(self.volume.files[path]).hexdigest()
