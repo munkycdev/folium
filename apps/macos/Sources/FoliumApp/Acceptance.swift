@@ -109,7 +109,6 @@ struct Acceptance {
             case "wait": await settle()
             case "click": await click(words[0], words.dropFirst().first)
             case "double-click":
-                await click(words[0], nil)
                 await click(words[0], nil, count: 2)
             case "key": await press(words[0], words.dropFirst().first)
             // As if the finger stayed on it.
@@ -178,7 +177,7 @@ struct Acceptance {
     private func mouse(_ kind: NSEvent.EventType, _ place: NSPoint, _ flags: NSEvent.ModifierFlags = [],
                        count: Int = 1, byHand: Bool = false) async {
         if byHand && Hand.isLent {
-            await Hand.perform(kind, at: window.convertPoint(toScreen: place))
+            await Hand.perform(kind, at: window.convertPoint(toScreen: place), count: count)
             try? await Task.sleep(for: .milliseconds(30))
             return
         }
@@ -192,21 +191,24 @@ struct Acceptance {
     private func click(_ part: String, _ modifier: String?, count: Int = 1) async {
         guard let place = await point(part, 0.5, 0.5) else { return }
         // SwiftUI can miss a click for which no pointer has moved, above all after a menu. Where a real
-        // pointer is lent, it does every plain click, as a person would.
-        let byHand = (Hand.isLent || Self.menu != nil) && modifier == nil && count == 1
+        // pointer is lent, it does every plain click and every double click, as a person would.
+        let byHand = (Hand.isLent || Self.menu != nil) && modifier == nil
         if byHand {
             Self.menu = nil
             let rest = NSEvent.mouseLocation
             if Hand.isLent { await Hand.go(to: window.convertPoint(toScreen: place)) }
             await mouse(.mouseMoved, place, byHand: true)
-            await mouse(.leftMouseDown, place, byHand: true)
-            await mouse(.leftMouseUp, place, byHand: true)
+            for click in 1...count {
+                await mouse(.leftMouseDown, place, count: click, byHand: true)
+                await mouse(.leftMouseUp, place, count: click, byHand: true)
+            }
             if Hand.isLent && Self.menu == nil { await Hand.go(to: rest) }
         } else {
-            await mouse(.leftMouseDown, place, flags(modifier), count: count)
-            await mouse(.leftMouseUp, place, flags(modifier), count: count)
+            for click in 1...count {
+                await mouse(.leftMouseDown, place, flags(modifier), count: click)
+                await mouse(.leftMouseUp, place, flags(modifier), count: click)
+            }
         }
-        // The first of two clicks must not take longer than macOS allows.
         try? await Task.sleep(for: .milliseconds(count == 1 ? 120 : 300))
     }
 
