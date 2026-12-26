@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod browse;
+mod card_pictures;
 mod collections;
 #[cfg(test)]
 mod collections_tests;
@@ -24,6 +25,7 @@ pub use browse::{
     Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Order, Outlook, Set,
     Unit, Within,
 };
+pub use card_pictures::OnCard;
 pub use collections::{Choice, Collection, Discovery, Found, Theme};
 pub use feeds::{FeedReport, MissingParts, Provider};
 pub use marks::{Mark, Pin, Tally, Together, Verdict};
@@ -337,7 +339,8 @@ fn archive_path(row: &Row<'_>, column: usize) -> rusqlite::Result<ArchivePath> {
 }
 
 const ITEM: &str = "i.id, i.path, i.size, i.modified, i.captured, i.state,
-     (SELECT sha256 FROM assets WHERE id = i.asset_id)";
+     (SELECT sha256 FROM assets WHERE id = i.asset_id),
+     coalesce(i.asset_id, i.known_id) IS NOT NULL";
 
 fn item(row: &Row<'_>) -> rusqlite::Result<BatchItem> {
     let revision = match (row.get(2)?, row.get(3)?) {
@@ -351,6 +354,7 @@ fn item(row: &Row<'_>) -> rusqlite::Result<BatchItem> {
         captured: row.get::<_, Option<String>>(4)?.and_then(|t| t.parse().ok()),
         state: parse_item_state(&row.get::<_, String>(5)?),
         seen: row.get::<_, Option<String>>(6)?.and_then(|digest| digest.parse().ok()),
+        shown: row.get(7)?,
     })
 }
 
@@ -621,10 +625,10 @@ impl Catalog for SqliteCatalog {
             |row| {
                 Ok(OpenCopy {
                     item: item(row)?,
-                    id: row.get(7)?,
-                    path: archive_path(row, 8)?,
-                    digest: parsed(row, 9)?,
-                    written: row.get(10)?,
+                    id: row.get(8)?,
+                    path: archive_path(row, 9)?,
+                    digest: parsed(row, 10)?,
+                    written: row.get(11)?,
                 })
             },
         )

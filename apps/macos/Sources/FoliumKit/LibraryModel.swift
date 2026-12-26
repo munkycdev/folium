@@ -1130,7 +1130,7 @@ public final class LibraryModel {
         }
     }
 
-    /// Makes missing pictures while the archive is connected, starting with the
+    /// Makes missing pictures while the archive or an approved card is connected, starting with the
     /// ones on screen. Returns when there is nothing left to make.
     public func makeThumbnails() async {
         guard !isMakingThumbnails else { return }
@@ -1149,7 +1149,7 @@ public final class LibraryModel {
                     let picture = await poster(movie, content)
                     if picture == nil && content.hasFailed {
                         // The drive was at fault, not the video.
-                        try folium.passOverThumbnail(asset: request.asset)
+                        try folium.passOverThumbnail(asset: request.asset, movie: movie)
                     } else {
                         try folium.storeThumbnail(asset: request.asset, jpeg: picture)
                     }
@@ -1178,7 +1178,7 @@ extension LibraryModel {
         public let isSmall: Bool
     }
 
-    /// The best picture there is. While the archive is connected a missing preview is made now.
+    /// The best picture there is. While the archive or its card is connected a missing preview is made now.
     public func largePicture(_ capture: Int64) async -> LargePicture? {
         let (folium, enlarge) = (folium, enlarge)
         return await Task.detached {
@@ -1236,7 +1236,7 @@ extension LibraryView {
 /// Makes a small JPEG from a video.
 public typealias Poster = @Sendable (Movie, MovieContent) async -> Data?
 
-/// The content of a video on the archive. Nothing here can write.
+/// The content of a video on the archive or a card. Nothing here can write.
 public final class MovieContent: Sendable {
     private let folium: Folium
     private let movie: Movie

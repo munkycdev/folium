@@ -91,6 +91,33 @@ pub fn sample_library() -> Vec<DriveFile> {
     files
 }
 
+/// A camera card with two days of a trip: eleven photos, one of them without a JPEG, a video
+/// and a file that no camera made. The card has no list of capture dates.
+pub fn trip_card() -> Vec<DriveFile> {
+    let mut files = Vec::new();
+    for index in 0..12 {
+        let number = 8001 + index;
+        let (day, hour) = if index < 7 { ("2026-12-24", 8 + index) } else { ("2026-12-25", index) };
+        let time = format!("{day}T{hour:02}:12:00");
+        if index == 9 {
+            files.push((format!("DCIM/100_FUJI/DSCF{number}.MOV"), clip(&time)));
+            continue;
+        }
+        let jpeg = photo(number, Some(&time));
+        files.push((format!("DCIM/100_FUJI/DSCF{number}.RAF"), raf(&jpeg)));
+        if index != 4 {
+            files.push((format!("DCIM/100_FUJI/DSCF{number}.JPG"), jpeg));
+        }
+    }
+    files.push(("DCIM/100_FUJI/SPOT.GPX".into(), b"<gpx>synthetic</gpx>".to_vec()));
+    files
+}
+
+/// The first photo on that card once the camera has emptied it.
+pub fn photo_after_the_trip() -> DriveFile {
+    ("DCIM/100_FUJI/DSCF8101.JPG".into(), photo(8101, Some("2026-12-26T10:12:00")))
+}
+
 pub(crate) fn clip(time: &str) -> Vec<u8> {
     let mut bytes = CLIP.to_vec();
     let at = bytes.windows(CLIP_TIME.len()).position(|w| w == CLIP_TIME).expect("fixture date");

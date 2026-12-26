@@ -403,6 +403,7 @@ where
     }
 
     pub(crate) fn drop_transfer_without_permission(&mut self) -> Result<(), EngineError> {
+        self.glance = None;
         match self.transfer.take() {
             Some(t)
                 if matches!(&t.origin, Origin::Card(mount)

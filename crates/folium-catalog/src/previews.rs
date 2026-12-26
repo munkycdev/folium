@@ -68,7 +68,7 @@ fn next_question() -> String {
 fn job(r: &Row<'_>) -> rusqlite::Result<(ThumbnailJob, i64)> {
     let start: u64 = r.get(2)?;
     let part = start..start + r.get::<_, u64>(3)?;
-    let job = ThumbnailJob { asset: r.get(0)?, path: r.get(1)?, is_video: false, part };
+    let job = ThumbnailJob { asset: r.get(0)?, path: r.get(1)?, is_video: false, part, card: None };
     Ok((job, r.get(4)?))
 }
 

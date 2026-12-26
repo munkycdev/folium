@@ -13,6 +13,7 @@ use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MediaKind, Mount
 use folium_engine::inventory::Question;
 use folium_engine::ports::Attention;
 use folium_engine::{Decision, Engine, Step};
+use folium_testkit::library::{photo_after_the_trip, trip_card};
 use folium_testkit::providers::SyntheticServices;
 use folium_testkit::synthetic::{SyntheticFile, SyntheticMac, contract_shoot};
 use std::path::Path;
@@ -139,6 +140,8 @@ pub struct ProblemFile {
 pub struct ImportSummary {
     /// Identifies this import, to look at its photos.
     pub id: i64,
+    /// What the card is called.
+    pub card: String,
     /// Files approved.
     pub files: u32,
     /// New files that were copied and read back.
@@ -149,6 +152,8 @@ pub struct ImportSummary {
     pub verified: u32,
     /// Files not copied yet.
     pub pending: u32,
+    /// Those of them whose photos can be seen already.
+    pub shown: u32,
     /// Files written and not yet read back.
     pub unverified: u32,
     /// Files that stopped.
@@ -167,15 +172,17 @@ pub struct ImportSummary {
     pub complete: bool,
 }
 
-impl From<folium_engine::Summary> for ImportSummary {
-    fn from(s: folium_engine::Summary) -> Self {
+impl ImportSummary {
+    fn new(card: String, s: folium_engine::Summary) -> Self {
         Self {
             id: s.batch,
+            card,
             files: count(s.files),
             copied: count(s.copied),
             already_archived: count(s.already_archived),
             verified: count(s.verified()),
             pending: count(s.pending),
+            shown: count(s.shown),
             unverified: count(s.unverified),
             complete: s.complete(),
             undated: count(s.undated),
@@ -322,6 +329,7 @@ impl Folium {
             .into_iter()
             .map(|p| {
                 let summary = engine.summary(&p.card).map_err(refused)?;
+                let summary = summary.map(|s| ImportSummary::new(p.label.clone(), s));
                 Ok(CardState {
                     mount: p.mount.to_string(),
                     label: p.label,
@@ -332,7 +340,7 @@ impl Folium {
                     },
                     resumable: count(p.resumable),
                     imported: p.imported,
-                    summary: summary.map(ImportSummary::from),
+                    summary,
                 })
             })
             .collect()
@@ -342,9 +350,10 @@ impl Folium {
     pub fn last_import(&self) -> Result<Option<ImportSummary>, FoliumError> {
         let engine = self.engine();
         let card = engine.catalog().last_card().map_err(refused)?;
-        let summary =
-            card.map(|card| engine.summary(&card)).transpose().map_err(refused)?.flatten();
-        Ok(summary.map(ImportSummary::from))
+        let Some(card) = card else { return Ok(None) };
+        let name = engine.catalog().card_name(&card).map_err(refused)?;
+        let summary = engine.summary(&card).map_err(refused)?;
+        Ok(summary.map(|s| ImportSummary::new(name, s)))
     }
 
     /// Import new.
@@ -458,6 +467,19 @@ impl Folium {
             first.name = "DSCF9001.RAF".into();
         }
         self.insert("x-t5-b", "X-T5 card B", files)
+    }
+
+    /// Synthetic: inserts a card with real pictures from two days.
+    pub fn simulate_trip_card_inserted(&self) -> Result<String, FoliumError> {
+        let file = |(name, bytes)| SyntheticFile { name, bytes, captured: None };
+        let files = trip_card().into_iter().map(file).collect();
+        self.insert("x-t5-c", "X-T5 card C", files)
+    }
+
+    /// Synthetic: inserts the same card after a camera has emptied it and taken one photo.
+    pub fn simulate_emptied_card_inserted(&self) -> Result<String, FoliumError> {
+        let (name, bytes) = photo_after_the_trip();
+        self.insert("x-t5-c", "X-T5 card C", vec![SyntheticFile { name, bytes, captured: None }])
     }
 
     /// Synthetic: pulls the card.

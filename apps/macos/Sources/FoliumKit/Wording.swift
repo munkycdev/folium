@@ -37,11 +37,20 @@ extension ImportSummary {
     }
 }
 
+extension NeededCard {
+    /// Which card has to be kept, or that it is too late.
+    public var warning: String {
+        let what = photos == 1 ? "1 photo" : "\(photos) photos and videos"
+        return there ? "Not archived yet: \(what). Keep \(label)."
+            : "\(what) \(photos == 1 ? "is" : "are") not archived, and \(photos == 1 ? "was" : "were") not on \(label) when it was last read."
+    }
+}
+
 extension Problem {
     public var explanation: String {
         switch self {
         case .checksumMismatch: "The archive returned different data. The copy is kept and not counted."
-        case .sourceChanged: "The file on the card is not the one you approved."
+        case .sourceChanged: "The file on the card is not the one you approved. Import new takes it as it is now."
         case .sourceMissing: "The file is no longer on the card."
         case .sourceUnreadable: "The card could not be read."
         case .archiveFailed: "The archive reported an error."

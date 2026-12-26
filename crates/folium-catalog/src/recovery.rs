@@ -144,16 +144,17 @@ fn fingerprint(db: &Connection) -> Result<ContentDigest> {
         add(&db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?.to_le_bytes());
         let tables: Vec<String> = db
             .prepare(
-                "SELECT name FROM sqlite_schema WHERE type = 'table' AND name <> 'recovery_seal'
+                "SELECT name FROM sqlite_schema WHERE type = 'table' AND name <> 'recovery_seal' COLLATE NOCASE
                  AND name NOT GLOB 'sqlite_*' AND name NOT GLOB 'asset_names*' ORDER BY name",
             )?
             .query_map([], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         let schema = "SELECT type, name, tbl_name, coalesce(sql, '') FROM sqlite_schema
-             WHERE name <> 'recovery_seal' ORDER BY type, name";
+             WHERE name <> 'recovery_seal' COLLATE NOCASE ORDER BY type, name";
         let rows = tables.iter().map(|t| format!("SELECT * FROM \"{t}\" ORDER BY rowid"));
         for query in std::iter::once(schema.to_owned()).chain(rows) {
-            add(query.as_bytes());
+            // Part of every seal since the first one, so its words never change.
+            add(query.replace(" COLLATE NOCASE", "").as_bytes());
             let mut rows = db.prepare(&query)?;
             let columns = rows.column_count();
             let mut rows = rows.query([])?;

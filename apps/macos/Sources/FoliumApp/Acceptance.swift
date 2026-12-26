@@ -132,7 +132,11 @@ struct Acceptance {
             case "drag-to": await drag(words[0], to: words[1])
             // Nobody clicks for that. A card can come while anything is on the screen.
             case "card":
-                if words[0] == "in" { models.importer.simulateCardInserted() } else { models.importer.simulateCardRemoved() }
+                switch words[0] {
+                case "in": models.importer.simulateCardInserted()
+                case "emptied": models.importer.simulateEmptiedCardInserted()
+                default: models.importer.simulateCardRemoved()
+                }
             // The archive drive comes or goes while something is on the screen.
             case "drive":
                 models.importer.simulateArchive(words[0] == "in" ? "field" : nil)

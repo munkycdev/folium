@@ -394,6 +394,14 @@ impl SqliteCatalog {
         Ok(found.into_iter().next().map(CardId::new))
     }
 
+    /// The friendly name of a card.
+    pub fn card_name(&self, card: &CardId) -> Result<String> {
+        self.db
+            .prepare_cached("SELECT label FROM sources WHERE identity = ?1")
+            .and_then(|mut s| s.query_row([card.as_str()], |r| r.get(0)))
+            .map_err(failed)
+    }
+
     /// What is worth suggesting on this day of the year. Suggestions that were
     /// saved are left out, and so are dismissed ones, unless half as many photos
     /// again have turned up since.

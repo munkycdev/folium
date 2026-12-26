@@ -101,6 +101,8 @@ enum Showcase: String {
     case again = "card-again"
     /// A card that takes seconds to import, so that Stop comes in time on any Mac.
     case slowCard = "slow-card"
+    /// A card that was read while the archive drive was away.
+    case trip
     /// A card that was there before Folium was.
     case connected
 
@@ -127,6 +129,9 @@ enum Showcase: String {
             await models.sources.simulateSources()
             if self == .sourcesFilled { await models.sources.simulateGapsFilled() }
             await models.library.reload()
+        case .trip:
+            models.navigator.open(.importing)
+            await playTrip(models)
         case .asking, .importing, .picker, .finished, .resume, .problem, .wrongDrive, .needsCard, .twoCards, .again,
              .slowCard:
             models.navigator.open(.importing)
@@ -143,6 +148,23 @@ enum Showcase: String {
         for photo in Set(models.albums.firstCovers.values).union(models.library.visibleCaptures) {
             _ = await models.library.largePicture(photo)
         }
+    }
+
+    @MainActor
+    private func playTrip(_ models: Models) async {
+        let (importer, library) = (models.importer, models.library)
+        importer.simulateArchive(nil)
+        importer.simulateTripCardInserted()
+        await importer.settle()
+        importer.importNew()
+        await importer.settle()
+        await library.reload()
+        repeat {
+            await library.makeThumbnails()
+            try? await Task.sleep(for: .milliseconds(20))
+        } while library.isMakingThumbnails
+        await library.makePreviews()
+        importer.refresh()
     }
 
     /// A drive that already holds a library is scanned, and then disconnected.

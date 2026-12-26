@@ -7,12 +7,12 @@ use folium_catalog::{
     Bucket, FileEvidence, GridEntry, NextPreview, Order, Pairing, Set, SqliteCatalog, ThumbnailJob,
     Unit, Within,
 };
-use folium_domain::{MediaKind, VolumeId};
-use folium_engine::EngineError;
+use folium_domain::{ItemId, MediaKind, VolumeId};
 use folium_engine::inventory::{
     DriveEntry, DriveFile, DriveReader, DriveStore, Finding, ScanEnd, Wanted, scan,
 };
-use folium_engine::ports::{ArchiveError, Asset, CatalogError};
+use folium_engine::ports::{ArchiveError, Asset, CatalogError, Revision, SourceError};
+use folium_engine::{CardFile, EngineError};
 use folium_testkit::library::sample_library;
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
@@ -386,13 +386,35 @@ pub struct ThumbnailRequest {
     pub movie: Option<Movie>,
 }
 
-/// A video on the archive. `read_movie` gives its content.
+/// A video on the archive or on a card. `read_movie` gives its content.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct Movie {
-    /// Where it is on the archive.
+    /// Where it is on the archive or on the card.
     pub path: String,
     /// Its size in bytes.
     pub size: u64,
+    /// The card it is on, if it is not on the archive.
+    pub card: Option<MovieCard>,
+}
+
+/// What a card needs to know to give a part of a video.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct MovieCard {
+    /// The import that covers it.
+    pub import: i64,
+    /// The date of the file, by which a changed one is noticed.
+    pub modified: i64,
+}
+
+/// A card whose photos have no counted copy yet.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct NeededCard {
+    /// What the card is called.
+    pub label: String,
+    /// Photos and videos that only cards hold.
+    pub photos: u64,
+    /// Whether they were on the card when it was last read. If not, no other card has them.
+    pub there: bool,
 }
 
 pub(crate) fn file_name(path: &str) -> String {
@@ -760,33 +782,31 @@ impl Folium {
     }
 
     /// The next picture to make smaller, starting with the photos on screen.
-    /// `None` means that there is nothing to do until a drive or file arrives.
+    /// `None` means that there is nothing to do until a drive, a card or a file arrives.
     pub fn next_thumbnail(
         &self,
         visible: Vec<i64>,
     ) -> Result<Option<ThumbnailRequest>, FoliumError> {
-        let volume = VolumeId::new(ARCHIVE);
-        if !self.mac.is_mounted(ARCHIVE) {
-            return Ok(None);
-        }
         loop {
-            let job = self.engine().catalog_mut().next_thumbnail(&volume, &visible);
-            let Some(job) = job.map_err(refused)? else { return Ok(None) };
+            let Some(job) = self.thumbnail_job(&visible)? else { return Ok(None) };
             if job.is_video {
-                let movie = Movie { path: job.path, size: job.part.end };
+                let card = job
+                    .card
+                    .map(|card| MovieCard { import: card.batch, modified: card.revision.modified });
+                let movie = Movie { path: job.path, size: job.part.end, card };
                 return Ok(Some(ThumbnailRequest {
                     asset: job.asset,
                     image: vec![],
                     movie: Some(movie),
                 }));
             }
-            match self.read_image(&volume, &job) {
+            match self.read_image(&job) {
                 Image::Read(image) => {
                     return Ok(Some(ThumbnailRequest { asset: job.asset, image, movie: None }));
                 }
                 Image::TooLarge => self.store_thumbnail(job.asset, None)?,
-                Image::NoDrive => return Ok(None),
-                Image::Unreadable => self.pass_over_thumbnail(job.asset)?,
+                Image::Away => return Ok(None),
+                Image::Unreadable => self.set_aside(job.asset)?,
             }
         }
     }
@@ -800,30 +820,45 @@ impl Folium {
     /// The image to make the preview of one photo from. `None` if there is a preview already or
     /// the image cannot be read now.
     pub fn request_preview(&self, capture: i64) -> Result<Option<ThumbnailRequest>, FoliumError> {
-        let volume = VolumeId::new(ARCHIVE);
-        if !self.mac.is_mounted(ARCHIVE) {
-            return Ok(None);
-        }
-        let job = self.engine().catalog_mut().preview_job(&volume, capture).map_err(refused)?;
+        let job = {
+            let mut engine = self.engine();
+            let cards = engine.approved();
+            let catalog = engine.catalog_mut();
+            let archived = if self.mac.is_mounted(ARCHIVE) {
+                catalog.preview_job(&VolumeId::new(ARCHIVE), capture).map_err(refused)?
+            } else {
+                None
+            };
+            match archived {
+                Some(job) => Some(job),
+                None => catalog.card_preview(&cards, capture).map_err(refused)?,
+            }
+        };
         let Some(job) = job else { return Ok(None) };
-        Ok(match self.read_image(&volume, &job) {
+        Ok(match self.read_image(&job) {
             Image::Read(image) => Some(ThumbnailRequest { asset: job.asset, image, movie: None }),
             _ => None,
         })
     }
 
-    /// The picture of a photo in its actual size, from the copy on the archive. The file is
-    /// only read, and nothing of it is kept.
+    /// The picture of a photo in its actual size, from the copy on the archive, or from the
+    /// card during its import. The file is only read, and nothing of it is kept.
     pub fn read_original(&self, capture: i64) -> Result<Original, FoliumError> {
-        let volume = VolumeId::new(ARCHIVE);
-        let job = self.engine().catalog().original_job(&volume, capture).map_err(refused)?;
-        let Some((job, name, is_inside)) = job else { return Ok(Original::NotArchived) };
-        if !self.mac.is_mounted(ARCHIVE) {
-            return Ok(Original::NoDrive);
-        }
-        Ok(match self.read_image(&volume, &job) {
+        let (archived, on_card) = {
+            let engine = self.engine();
+            let archived = engine.catalog().original_job(&VolumeId::new(ARCHIVE), capture);
+            let on_card = engine.catalog().card_original(&engine.approved(), capture);
+            (archived.map_err(refused)?, on_card.map_err(refused)?)
+        };
+        let is_known = archived.is_some();
+        let archived = archived.filter(|_| self.mac.is_mounted(ARCHIVE));
+        let Some((job, name, is_inside)) = archived.or(on_card) else {
+            return Ok(if is_known { Original::NoDrive } else { Original::NotArchived });
+        };
+        Ok(match self.read_image(&job) {
             Image::Read(image) => Original::Read { name: file_name(&name), is_inside, image },
-            Image::NoDrive => Original::NoDrive,
+            Image::Away if job.card.is_some() => Original::NotArchived,
+            Image::Away => Original::NoDrive,
             Image::TooLarge | Image::Unreadable => Original::Unreadable,
         })
     }
@@ -833,25 +868,57 @@ impl Folium {
     /// catalog has left, in bytes.
     pub fn next_preview(&self, free: u64) -> Result<Option<ThumbnailRequest>, FoliumError> {
         let volume = VolumeId::new(ARCHIVE);
-        if !self.mac.is_mounted(ARCHIVE) {
-            return Ok(None);
-        }
         loop {
-            let job = self.engine().catalog_mut().next_preview(&volume, free).map_err(refused)?;
-            let job = match job {
+            let on_drive = if self.mac.is_mounted(ARCHIVE) {
+                self.engine().catalog_mut().next_preview(&volume, free).map_err(refused)?
+            } else {
+                NextPreview::Nothing
+            };
+            let job = match on_drive {
                 NextPreview::Make(job) => job,
                 NextPreview::Look => continue,
-                NextPreview::Nothing => return Ok(None),
+                NextPreview::Nothing => {
+                    let mut engine = self.engine();
+                    let cards = engine.approved();
+                    let catalog = engine.catalog_mut();
+                    if cards.is_empty() || !catalog.has_room(free).map_err(refused)? {
+                        return Ok(None);
+                    }
+                    let job = catalog.next_card_preview(&cards).map_err(refused)?;
+                    let Some(job) = job else { return Ok(None) };
+                    job
+                }
             };
-            match self.read_image(&volume, &job) {
+            match self.read_image(&job) {
                 Image::Read(image) => {
                     return Ok(Some(ThumbnailRequest { asset: job.asset, image, movie: None }));
                 }
                 Image::TooLarge => self.store_preview(job.asset, None, free)?,
-                Image::NoDrive => return Ok(None),
-                Image::Unreadable => self.pass_over_thumbnail(job.asset)?,
+                Image::Away => return Ok(None),
+                Image::Unreadable => self.set_aside(job.asset)?,
             }
         }
+    }
+
+    /// How many photos and videos wait for a picture that a card can give now. The card has to
+    /// stay until there are none. `free` is what the disk of the catalog has left, in bytes.
+    pub fn pictures_from_card(&self, free: u64) -> Result<u64, FoliumError> {
+        let engine = self.engine();
+        let cards = engine.approved();
+        if cards.is_empty() {
+            return Ok(0);
+        }
+        let large = engine.catalog().has_room(free).map_err(refused)?;
+        engine.catalog().card_pictures_left(&cards, large).map_err(refused)
+    }
+
+    /// The cards that hold photos without a counted copy, from all imports.
+    pub fn needed_cards(&self) -> Result<Vec<NeededCard>, FoliumError> {
+        let cards = self.engine().catalog().unsaved().map_err(refused)?;
+        Ok(cards
+            .into_iter()
+            .map(|card| NeededCard { label: card.card, photos: card.photos, there: card.there })
+            .collect())
     }
 
     /// Keeps a preview made by the app if there is room, or notes that none can be made.
@@ -869,23 +936,34 @@ impl Folium {
         catalog.store_preview(asset, jpeg.as_deref()).map_err(refused)
     }
 
-    /// Part of a video on the archive, at most 4 MB. A video can be larger than the memory.
+    /// Part of a video, at most 4 MB. A video can be larger than the memory.
     pub fn read_movie(&self, movie: Movie, at: u64, length: u32) -> Result<Vec<u8>, FoliumError> {
         let mut part = vec![0; usize::try_from(length).unwrap_or(MAX_PART).min(MAX_PART)];
-        // The drive is read without holding the catalog.
-        let mut drive = self.mac.clone();
-        let read = drive.read_at(&VolumeId::new(ARCHIVE), &movie.path, at, &mut part);
-        part.truncate(read.map_err(|error| refused(format!("{error:?}")))?);
+        let read = match movie.card {
+            Some(MovieCard { import, modified }) => {
+                let revision = Revision { size: movie.size, modified };
+                let file = CardFile { batch: import, item: ItemId::new(movie.path), revision };
+                self.engine().read_card(&file, at, &mut part).map_err(|e| format!("{e:?}"))
+            }
+            // The drive is read without holding the catalog.
+            None => {
+                let mut drive = self.mac.clone();
+                let read = drive.read_at(&VolumeId::new(ARCHIVE), &movie.path, at, &mut part);
+                read.map_err(|e| format!("{e:?}"))
+            }
+        };
+        part.truncate(read.map_err(refused)?);
         Ok(part)
     }
 
-    /// Passes over a file that could not be read. It is tried again when the catalog is
-    /// next opened, or when a drive that left has come back.
-    pub fn pass_over_thumbnail(&self, asset: i64) -> Result<(), FoliumError> {
-        if !self.mac.is_mounted(ARCHIVE) {
-            return Ok(());
-        }
-        self.engine().catalog_mut().set_thumbnail_aside(asset).map_err(refused)
+    /// Passes over a video that could not be read. It is tried again when the catalog is
+    /// next opened, or when a drive or card that left has come back.
+    pub fn pass_over_thumbnail(&self, asset: i64, movie: Movie) -> Result<(), FoliumError> {
+        let is_here = match movie.card {
+            Some(card) => self.engine().approved().contains(&card.import),
+            None => self.mac.is_mounted(ARCHIVE),
+        };
+        if is_here { self.set_aside(asset) } else { Ok(()) }
     }
 
     /// Keeps a picture made by the app, or notes that none can be made.
@@ -911,37 +989,71 @@ impl Folium {
 /// Larger images are left without a thumbnail for now.
 const MAX_IMAGE: usize = 256 << 20;
 
-/// What came of reading an image from the archive.
+/// What came of reading an image.
 enum Image {
     Read(Vec<u8>),
     TooLarge,
-    NoDrive,
+    /// The drive or the card left, or nobody allows reading the card any more.
+    Away,
     /// Moved, changed or unreadable now. That may not last.
     Unreadable,
 }
 
 impl Folium {
-    /// Reads without holding the catalog.
-    fn read_image(&self, volume: &VolumeId, job: &ThumbnailJob) -> Image {
+    fn thumbnail_job(&self, visible: &[i64]) -> Result<Option<ThumbnailJob>, FoliumError> {
+        let mut engine = self.engine();
+        let cards = engine.approved();
+        let catalog = engine.catalog_mut();
+        if self.mac.is_mounted(ARCHIVE) {
+            let job = catalog.next_thumbnail(&VolumeId::new(ARCHIVE), visible).map_err(refused)?;
+            if job.is_some() {
+                return Ok(job);
+            }
+        }
+        if cards.is_empty() {
+            return Ok(None);
+        }
+        catalog.next_card_thumbnail(&cards, visible).map_err(refused)
+    }
+
+    fn set_aside(&self, asset: i64) -> Result<(), FoliumError> {
+        self.engine().catalog_mut().set_thumbnail_aside(asset).map_err(refused)
+    }
+
+    /// Reads a drive without holding the catalog, and a card in parts.
+    fn read_image(&self, job: &ThumbnailJob) -> Image {
         let length = usize::try_from(job.part.end - job.part.start).unwrap_or(usize::MAX);
         if length > MAX_IMAGE {
             return Image::TooLarge;
         }
+        let card = job.card.map(|card| CardFile {
+            batch: card.batch,
+            item: ItemId::new(&*job.path),
+            revision: card.revision,
+        });
+        let volume = VolumeId::new(ARCHIVE);
         let mut image = vec![0; length];
         let mut filled = 0;
         let mut drive = self.mac.clone();
-        loop {
+        while filled < length {
             let at = job.part.start + filled as u64;
-            match drive.read_at(volume, &job.path, at, &mut image[filled..]) {
-                Ok(0) if filled == length => return Image::Read(image),
-                Ok(0) => return Image::Unreadable,
+            let read = if let Some(card) = &card {
+                let end = length.min(filled + CARD_PART);
+                let read = self.engine().read_card(card, at, &mut image[filled..end]);
+                read.map_err(|error| error == SourceError::Gone)
+            } else {
+                let read = drive.read_at(&volume, &job.path, at, &mut image[filled..]);
+                read.map_err(|e| matches!(e, ArchiveError::Unavailable | ArchiveError::WrongVolume))
+            };
+            match read {
+                Ok(0) | Err(false) => return Image::Unreadable,
                 Ok(more) => filled += more,
-                Err(ArchiveError::Unavailable | ArchiveError::WrongVolume) => {
-                    return Image::NoDrive;
-                }
-                Err(_) => return Image::Unreadable,
+                Err(true) => return Image::Away,
             }
         }
+        Image::Read(image)
     }
 }
+/// How much of a card is read before somebody else gets a turn.
+const CARD_PART: usize = 1 << 20;
 const MAX_PART: usize = 4 << 20;

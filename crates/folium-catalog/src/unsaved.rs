@@ -74,7 +74,7 @@ pub(crate) fn compare_card(tx: &Transaction<'_>, batch: i64) -> Result<()> {
              WHERE i.batch_id = ?1 AND i.path = source_copies.path AND i.size = source_copies.size)
          WHERE source_id = (SELECT source_id FROM batches WHERE id = ?1 AND scope = 'everything')
          AND EXISTS (SELECT 1 FROM batch_items WHERE batch_id = ?1)
-         AND asset_id IN (SELECT a.id FROM assets a WHERE {NEVER_SAVED})"
+         AND EXISTS (SELECT 1 FROM assets a WHERE a.id = source_copies.asset_id AND {NEVER_SAVED})"
     ))?;
     run("UPDATE batch_items SET state = 'attention:source-missing' WHERE state = 'pending'
          AND batch_id IN (SELECT old.id FROM batches old JOIN batches new
@@ -92,7 +92,8 @@ pub(crate) fn replaced(tx: &Transaction<'_>, item: i64, asset: i64) -> Result<()
              FROM batch_items i JOIN batches b ON b.id = i.batch_id
              WHERE i.id = ?1 AND i.remote IS NULL AND source_copies.source_id = b.source_id
              AND source_copies.path = i.path AND source_copies.asset_id <> ?2
-             AND source_copies.asset_id IN (SELECT a.id FROM assets a WHERE {NEVER_SAVED})"
+             AND EXISTS (SELECT 1 FROM assets a WHERE a.id = source_copies.asset_id
+                 AND {NEVER_SAVED})"
         ),
         params![item, asset],
     )

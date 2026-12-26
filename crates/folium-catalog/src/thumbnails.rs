@@ -4,23 +4,25 @@
 //! from the originals, so they stay out of recovery points and never count as a
 //! copy of anything.
 
-use crate::{Result, SqliteCatalog, failed};
+use crate::{OnCard, Result, SqliteCatalog, failed};
 use folium_domain::VolumeId;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::ops::Range;
 use std::path::Path;
 
-/// A file that has no thumbnail yet and can be read from the archive.
+/// A file that has no thumbnail yet and can be read from the archive or a card.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThumbnailJob {
     /// The file.
     pub asset: i64,
-    /// Where it is on the volume.
+    /// Where it is on the volume, or on the card.
     pub path: String,
     /// Whether it is a video.
     pub is_video: bool,
     /// The part of it to decode.
     pub part: Range<u64>,
+    /// The card, if it is not on the archive.
+    pub card: Option<OnCard>,
 }
 
 /// Opens the thumbnails beside the catalog. If that file cannot be used, this
@@ -75,6 +77,7 @@ impl SqliteCatalog {
                 path: r.get(1)?,
                 is_video: r.get(4)?,
                 part: start..start + r.get::<_, u64>(3)?,
+                card: None,
             })
         };
         let select =

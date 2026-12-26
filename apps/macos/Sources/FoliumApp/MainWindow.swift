@@ -198,6 +198,11 @@ private struct Upkeep: ViewModifier {
                     models.importer.refresh()
                     try? await Task.sleep(for: .milliseconds(100))
                 }
+                // After that the pictures of the card are still being made.
+                while models.importer.picturesLeft > 0 && !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    models.importer.refresh()
+                }
             }
     }
 }

@@ -95,6 +95,8 @@ struct ArchiveDialog: View {
         let unfinished = models.importer.lastImport.map { Int($0.pending + $0.unverified) + $0.problems.count } ?? 0
         // Files that have not left their card or source are in no count of the catalog.
         let queued = missing == 0 ? max(waiting, Int(report?.queued ?? 0)) : 0
+        // With some of a card's photos in the catalog, those that were not read yet lack a copy too.
+        let unarchived = max(missing, Int((report?.underway ?? 0) + (report?.trouble ?? 0)))
         return VStack(spacing: 0) {
             row(0, "Verified", "Read back and matched", counted(Int(report?.verified ?? 0), "file"),
                 "archive-verified", isOff: report?.verified ?? 0 == 0) {
@@ -104,7 +106,7 @@ struct ArchiveDialog: View {
             }
             row(1, "Not archived yet",
                 "No verified copy on the archive" + (waiting > 0 ? ". \(waiting) \(waiting == 1 ? "waits" : "wait") at a source" : ""),
-                queued > 0 ? "\(queued) waiting" : counted(missing, "file"),
+                queued > 0 ? "\(queued) waiting" : counted(unarchived, "file"),
                 "show-missing", isOff: false) {
                 // The place can always be opened. Files that only wait are not in it.
                 if queued == 0 {

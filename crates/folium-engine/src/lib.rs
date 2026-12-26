@@ -150,6 +150,8 @@ pub struct Summary {
     pub already_archived: usize,
     /// Not yet copied.
     pub pending: usize,
+    /// Those of them that were read, so that their photos can be seen.
+    pub shown: usize,
     /// Written or being written, not yet read back.
     pub unverified: usize,
     /// Items that stopped, with the reason.
@@ -174,6 +176,17 @@ impl Summary {
     }
 }
 
+/// A file on a card, for a look at its picture.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CardFile {
+    /// The batch that was approved for it.
+    pub batch: i64,
+    /// Path on the card.
+    pub item: ItemId,
+    /// The file has to be this one.
+    pub revision: Revision,
+}
+
 type Moving<S, A, F> = Transfer<
     Opened<<S as CardSource>::Stream, <F as FeedSource>::Stream>,
     <A as ArchiveVolume>::File,
@@ -193,6 +206,8 @@ pub struct Engine<S: CardSource, A: ArchiveVolume, C, F: FeedSource = NoFeeds> {
     question: Option<Question>,
     /// A file on the drive that is being read for its own sake.
     reading: Option<FileRead>,
+    /// A file on a card that is being looked at.
+    glance: Option<(CardFile, S::Stream)>,
     /// Set whenever copies may be lost that a source could bring back.
     lost_copies: bool,
     /// How many closed places the photographer accepted in this connection.
@@ -249,6 +264,7 @@ where
             look: Look::Needed,
             question: None,
             reading: None,
+            glance: None,
             lost_copies: false,
             accepted: 0,
             picked: None,
@@ -704,6 +720,46 @@ where
         Ok(())
     }
 
+    /// The batches that are approved now, one for each card.
+    pub fn approved(&self) -> Vec<i64> {
+        self.desk
+            .cards()
+            .filter_map(|(_, _, _, standing)| match standing {
+                Standing::Approved(batch) => Some(batch),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Reads a part of a file on a card, to show its picture. The import that covers it has to
+    /// be approved at this moment, so *Stop* takes effect between two parts.
+    pub fn read_card(
+        &mut self,
+        file: &CardFile,
+        offset: u64,
+        buffer: &mut [u8],
+    ) -> Result<usize, SourceError> {
+        let glance = self.glance.take();
+        let approved = |(mount, _, _, standing): (&MountId, &CardId, &str, Standing)| {
+            (standing == Standing::Approved(file.batch)).then(|| mount.clone())
+        };
+        let mount = self.desk.cards().find_map(approved).ok_or(SourceError::Gone)?;
+        let pass = self.desk.read(&mount, &file.item).map_err(|_| SourceError::Gone)?;
+        let mut stream = match glance {
+            Some((open, stream)) if open == *file => stream,
+            _ => {
+                let (entry, stream) = self.source.open(pass)?;
+                if entry.revision != file.revision {
+                    return Err(SourceError::NotFound);
+                }
+                stream
+            }
+        };
+        let count = stream.read_at(offset, buffer)?;
+        self.glance = Some((file.clone(), stream));
+        Ok(count)
+    }
+
     /// Whether the archive may take another file, looking again if it was full.
     fn has_room(&mut self) -> bool {
         if let Some(needed) = self.full
@@ -795,7 +851,10 @@ where
         };
         for item in &items {
             match item.state {
-                ItemState::Pending => summary.pending += 1,
+                ItemState::Pending => {
+                    summary.pending += 1;
+                    summary.shown += usize::from(item.shown);
+                }
                 ItemState::Copying | ItemState::AwaitingVerification => summary.unverified += 1,
                 ItemState::Verified => summary.copied += 1,
                 ItemState::AlreadyArchived => summary.already_archived += 1,

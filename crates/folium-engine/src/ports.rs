@@ -207,6 +207,8 @@ pub struct BatchItem {
     pub state: ItemState,
     /// What it held when this batch first read it.
     pub seen: Option<ContentDigest>,
+    /// Whether this batch or an earlier one has read it, so that there is a photo to show.
+    pub shown: bool,
 }
 
 /// A distinct file, by content (ADR 002).

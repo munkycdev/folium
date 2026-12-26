@@ -19,6 +19,11 @@ struct ImportScreen: View {
                     .padding(.top, 5)
                 Words(explanation).padding(.top, 11)
                 account
+                if !model.warnings.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) { ForEach(model.warnings, id: \.self) { remark($0) } }
+                        .part("import-warnings")
+                        .padding(.top, 11)
+                }
                 if let message = model.message { remark(message).padding(.top, 11) }
                 foot
             }
@@ -58,7 +63,11 @@ struct ImportScreen: View {
             "Its list of files was read for the picker. No file has been opened or copied."
         case .asking: "Nothing on it has been read since it was connected."
         case .leftAlone: "Folium is leaving it alone."
+        case .importing where models.library.archive?.connected == false:
+            "Folium reads the card, so that you can look at its photos now. They are copied when the archive drive is here."
         case .importing: model.inspection.explanation ?? "Finished files stay on the archive. You can stop and resume later."
+        case .waiting(let reason) where model.shown != nil && !reason.isQuestion:
+            "You can look at the photos and rate them now. " + reason.explanation
         case .waiting(let reason): reason.explanation
         case .finished: model.lastImport?.account ?? ""
         case .problems: "Everything already on the archive has been kept."
@@ -150,17 +159,20 @@ struct ImportScreen: View {
     // Return is not wired to any of these. A stray key press is not consent.
     @ViewBuilder private var foot: some View {
         let (phase, canResume) = (model.phase, model.card?.resumable ?? 0 > 0)
-        if phase != .noCard, model.card != nil {
+        let hasPhotos = model.shown != nil
+        if phase != .noCard, model.card != nil || hasPhotos {
             HStack(spacing: 6) {
                 switch phase {
+                case .needsCard: look.buttonStyle(.foliumPrimary)
                 case .importing, .waiting:
                     Button("Stop") { model.leaveAlone() }.part("import-stop")
+                    if hasPhotos { look.buttonStyle(.foliumPrimary) }
                     if case .waiting(let reason) = phase, reason.isQuestion { GoOn(model: model) }
                 case .finished, .problems:
                     choose
                     new.buttonStyle(.folium)
                     if phase == .finished {
-                        Button(action: review) { Signed("Review shoot", .photo) }.buttonStyle(.foliumPrimary).part("import-review")
+                        look.buttonStyle(.foliumPrimary)
                     } else if model.lastImport?.canTryAgain ?? false {
                         Button { model.tryAgain() } label: { Signed("Try again", .again) }
                             .buttonStyle(.foliumPrimary).part("import-again")
@@ -170,6 +182,8 @@ struct ImportScreen: View {
                         // The window takes Escape for it, before anything else can.
                         Button("Not now") { model.leaveAlone() }.part("not-now")
                     }
+                    // There is no room for it beside Not now, and that answer comes first.
+                    if phase == .leftAlone && hasPhotos { look.buttonStyle(.folium) }
                     choose
                     if canResume {
                         new.buttonStyle(.folium)
@@ -188,6 +202,10 @@ struct ImportScreen: View {
         }
     }
 
+    private var look: some View {
+        Button(action: review) { Signed("Review shoot", .photo) }.part("import-review")
+    }
+
     private var new: some View {
         Button { model.importNew() } label: { Text("Import new") }.part("import-new")
     }
@@ -198,8 +216,8 @@ struct ImportScreen: View {
 
     /// The photos of this import and no others.
     private func review() {
-        guard let card = model.card, let last = card.summary else { return }
-        let view = LibraryView(.shoot(last.id, card.label))
+        guard let last = model.card == nil ? model.lastImport : model.card?.summary else { return }
+        let view = LibraryView(.shoot(last.id, last.card))
         Task { await models.navigator.show(view) }
     }
 }

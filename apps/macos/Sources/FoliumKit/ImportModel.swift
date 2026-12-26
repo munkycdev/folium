@@ -31,6 +31,10 @@ public final class ImportModel {
     public private(set) var lastImport: ImportSummary?
     public private(set) var waiting = Waiting.nothing
     public private(set) var isWorking = false
+    /// The cards that hold photos without a counted copy, from all imports.
+    public private(set) var neededCards: [NeededCard] = []
+    /// How many photos still wait for a picture that only the card can give.
+    public private(set) var picturesLeft: UInt64 = 0
     /// What Folium reads on the drive, apart from copying to it.
     public private(set) var inspection = Inspection.nothing
     public private(set) var message: String?
@@ -68,6 +72,19 @@ public final class ImportModel {
     /// Whether a card is connected with no import in progress.
     public var canDecide: Bool {
         card.map { $0.standing != .approved } ?? false
+    }
+
+    /// The import whose photos can be looked at, although not all of them are copied.
+    public var shown: ImportSummary? {
+        (card == nil ? lastImport : card?.summary).flatMap { $0.shown > 0 ? $0 : nil }
+    }
+
+    /// What the page says about photos that nothing but a card holds. While files are being
+    /// copied it would change with each of them.
+    public var warnings: [String] {
+        guard phase != .importing || shown != nil else { return [] }
+        return neededCards.map(\.warning)
+            + (picturesLeft > 0 && card != nil ? ["Leave the card in. \(counted(Int(picturesLeft), "picture")) \(picturesLeft == 1 ? "is" : "are") still being made."] : [])
     }
 
     // MARK: Decisions
@@ -164,6 +181,9 @@ public final class ImportModel {
             }
             lastImport = try folium.lastImport()
             inspection = folium.inspection()
+            neededCards = try folium.neededCards()
+            // Counting takes a while, and the number is of use only once the files are read.
+            if !isWorking { picturesLeft = try folium.picturesFromCard(free: LibraryModel.freeSpace()) }
         } catch {
             message = error.sentence
         }
@@ -207,6 +227,18 @@ public final class ImportModel {
 
     public func simulateOtherCardInserted() {
         attempt { _ = try folium.simulateOtherCardInserted() }
+        startWork()
+    }
+
+    /// A card with real pictures from two days.
+    public func simulateTripCardInserted() {
+        attempt { _ = try folium.simulateTripCardInserted() }
+        startWork()
+    }
+
+    /// The same card after a camera has emptied it.
+    public func simulateEmptiedCardInserted() {
+        attempt { _ = try folium.simulateEmptiedCardInserted() }
         startWork()
     }
 
