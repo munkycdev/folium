@@ -727,13 +727,29 @@ private struct Keys: ViewModifier {
     private func handleLarge(_ key: String) -> Bool {
         let isAlone = navigator.overlay == .quickLook
         switch key {
-        case "c" where !isAlone: navigator.close()
-        case " " where isAlone, "l" where isAlone && navigator.isDark: navigator.close()
-        case "l" where isAlone: navigator.toggleDark()
-        case "\u{F702}" where isAlone: models.step(-1)
-        case "\u{F703}" where isAlone: models.step(1)
-        case "e" where isAlone: models.edit()
-        case _ where isAlone: return handleMark(key)
+        case _ where !isAlone: return handleCompare(key)
+        case " ", "l" where navigator.isDark: navigator.close()
+        case "l": navigator.toggleDark()
+        case "\u{F702}": models.step(-1)
+        case "\u{F703}": models.step(1)
+        case "e": models.edit()
+        default: return handleMark(key)
+        }
+        return true
+    }
+
+    private func handleCompare(_ key: String) -> Bool {
+        guard let pair = navigator.comparison else { return false }
+        switch key {
+        case "c": navigator.close()
+        case "\u{F702}": pair.step(-1)
+        case "\u{F703}": pair.step(1)
+        case "\r": pair.keepChallenger()
+        case "\t": pair.side = pair.side.other
+        case "0", "1", "2", "3", "4", "5": Task { await pair.rate(Int(key) ?? 0) }
+        case "p": Task { await pair.toggleFlag() }
+        case "x": Task { await pair.toggleRejection() }
+        case "b": Task { await pair.toggleLightbox() }
         default: return false
         }
         return true

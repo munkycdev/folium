@@ -315,7 +315,7 @@ struct Acceptance {
     }
 
     private static let named: [String: (String, UInt16)] = [
-        "return": ("\r", 36), "escape": ("\u{1B}", 53), "space": (" ", 49),
+        "return": ("\r", 36), "tab": ("\t", 48), "escape": ("\u{1B}", 53), "space": (" ", 49),
         "left": ("\u{F702}", 123), "right": ("\u{F703}", 124), "down": ("\u{F701}", 125), "up": ("\u{F700}", 126),
         "home": ("\u{F729}", 115), "end": ("\u{F72B}", 119),
     ]
@@ -393,6 +393,18 @@ struct Acceptance {
         state["lead-rating"] = library.details.map { Int($0.rating) }
         state["lead-flagged"] = library.details?.flagged
         state["lead-rejected"] = library.details?.rejected
+        if let pair = navigator.comparison {
+            func position(_ photo: Int64) -> Int? { (0..<library.total).first { library.item(at: $0)?.capture == photo } }
+            state["kept"] = position(pair.kept)
+            state["challenger"] = position(pair.challenger)
+            state["marks-side"] = "\(pair.side)"
+            for side in Comparison.Side.allCases {
+                let details = try? library.folium.libraryDetails(capture: pair[side])
+                state["\(side)-marks"] = details.map {
+                    "\($0.rating)" + ($0.flagged ? " flagged" : "") + ($0.rejected ? " rejected" : "")
+                }
+            }
+        }
         for album in models.albums.albums {
             state["in-\(album.name)"] = models.albums.counts[album.id].map { Int($0.photos) }
         }

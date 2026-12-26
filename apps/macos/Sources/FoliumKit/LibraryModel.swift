@@ -582,15 +582,25 @@ public final class LibraryModel {
     /// Leaves only the first of several selected photos.
     public func keepFirst() { if let first = firstSelected(1).first { select(capture: first) } }
 
-    /// Two photos to look at together: the first two that are selected, or one and the next.
-    func pair() async -> [Int64] {
-        guard selected.count < 2 else { return firstSelected(2) }
-        guard total > 1 else { return [] }
+    /// How far from a photo Compare can go, in each direction.
+    static let compareReach = 500
+
+    /// Two photos to look at together, and those that can take their places. With several
+    /// selected these are the selected ones, otherwise one photo and what follows it.
+    func pair() async -> (pair: [Int64], among: [Int64]) {
+        guard total > 1 else { return ([], []) }
+        guard selected.count < 2 else {
+            let photos = selected
+            let found = (await captures(in: 0..<total)?.photos ?? []).filter(photos.contains)
+            return (Array(found.prefix(2)), found)
+        }
         let index = selectedIndex ?? 0
-        let next = (index + 1) % total
-        guard let first = await captures(in: index..<index + 1)?.photos.first,
-              let other = await captures(in: next..<next + 1)?.photos.first else { return [] }
-        return [first, other]
+        let near = max(index - Self.compareReach, 0)..<min(index + Self.compareReach, total)
+        guard let photos = await captures(in: near)?.photos, photos.count == near.count else { return ([], []) }
+        if index + 1 < total { return ([photos[index - near.lowerBound], photos[index - near.lowerBound + 1]], photos) }
+        // After the last one comes the first.
+        guard let first = await captures(in: 0..<1)?.photos.first, let last = photos.last else { return ([], []) }
+        return ([last, first], photos.contains(first) ? photos : [first] + photos)
     }
 
     /// Adds a photo to the selection or takes it out, as a click with Command does.
@@ -761,40 +771,51 @@ public final class LibraryModel {
         }
     }
 
+    /// Gives stars to one photo, wherever it is, and leaves the selection alone.
+    func rate(_ stars: Int, photo: Int64) async {
+        await inTurn {
+            let rating = (try? self.folium.libraryDetails(capture: photo))?.rating ?? 0
+            await self.give(Int(rating) == stars ? 0 : stars, to: [photo])
+        }
+    }
+
     private func give(_ stars: Int, to photos: [Int64], goingOn: Bool = false) async {
         let text = stars == 0 ? "Rating cleared" : "\(named(photos, goingOn)) rated \(stars) / 5"
         await mark(photos, .rating(stars: UInt8(stars)), "Undo Rating", text, goingOn: goingOn && stars > 0)
     }
 
-    /// Flags the selected photos, or takes the flag off if all have one.
-    public func toggleFlag() async {
+    /// Flags the selected photos, or one that is not about the selection, or takes the flag
+    /// off if all have one.
+    public func toggleFlag(of photo: Int64? = nil) async {
         await inTurn {
-            let photos = self.marked
+            let photos = photo.map { [$0] } ?? self.marked
+            let goesOn = self.goesOn && photo == nil
             guard let sum = await self.added(Set(photos)), sum.photos > 0 else { return }
             await self.mark(photos, .judged(verdict: sum.flagged ? .undecided : .pick),
                             sum.flagged ? "Undo Unflag" : "Undo Flag",
-                            sum.flagged ? "Flag cleared" : "Flagged \(self.named(photos, self.goesOn))",
-                            goingOn: self.goesOn && !sum.flagged)
+                            sum.flagged ? "Flag cleared" : "Flagged \(self.named(photos, goesOn))",
+                            goingOn: goesOn && !sum.flagged)
         }
     }
 
     /// Rejects the selected photos, or takes that back if all of them are. They stay in every
     /// view, and nothing happens to their files.
-    public func toggleRejection() async {
+    public func toggleRejection(of photo: Int64? = nil) async {
         await inTurn {
-            let photos = self.marked
+            let photos = photo.map { [$0] } ?? self.marked
+            let goesOn = self.goesOn && photo == nil
             guard let sum = await self.added(Set(photos)), sum.photos > 0 else { return }
             await self.mark(photos, .judged(verdict: sum.rejected ? .undecided : .reject),
                             sum.rejected ? "Undo Take Rejection Back" : "Undo Reject",
-                            sum.rejected ? "Rejection taken back" : "Rejected \(self.named(photos, self.goesOn))",
-                            goingOn: self.goesOn && !sum.rejected)
+                            sum.rejected ? "Rejection taken back" : "Rejected \(self.named(photos, goesOn))",
+                            goingOn: goesOn && !sum.rejected)
         }
     }
 
     /// Collects the selected photos in the Lightbox, or puts them back if all are there.
-    public func toggleLightbox() async {
+    public func toggleLightbox(of photo: Int64? = nil) async {
         await inTurn {
-            let photos = self.marked
+            let photos = photo.map { [$0] } ?? self.marked
             guard let sum = await self.added(Set(photos)), sum.photos > 0 else { return }
             let on = !sum.inLightbox
             let text = on ? "Collected in Lightbox" : "Removed from Lightbox"

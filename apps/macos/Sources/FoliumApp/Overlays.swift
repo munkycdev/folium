@@ -48,8 +48,10 @@ struct Viewer: View {
                     QuickLook(models: models, height: space.size.height * 0.65).frame(width: width)
                 }
             case .compare:
-                Layer(beside: navigator.close) {
-                    CompareView(models: models, height: space.size.height * 0.51).frame(width: width)
+                if let pair = navigator.comparison {
+                    Layer(beside: navigator.close) {
+                        CompareView(models: models, pair: pair, height: space.size.height * 0.51).frame(width: width)
+                    }
                 }
             case nil: EmptyView()
             }
@@ -136,16 +138,7 @@ struct QuickLook: View {
     }
 
     private func step(_ offset: Int, _ name: String, _ sign: Glyph) -> some View {
-        Button { models.step(offset) } label: {
-            Icon(sign, 17)
-                .foregroundStyle(.white)
-                .frame(width: 38, height: 38)
-                .background(Color(0x111111).opacity(0.6), in: .circle)
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
-        .help(name)
-        .accessibilityLabel(name)
+        RoundButton(name: name, sign: sign) { models.step(offset) }
         .part(offset < 0 ? "quick-look-previous" : "quick-look-next")
         .offset(y: 2.2)
     }
@@ -168,9 +161,10 @@ struct DarkPicture: View {
     }
 }
 
-/// Two photos beside each other.
+/// Two photos beside each other. The left one is kept, the right one challenges it.
 struct CompareView: View {
     let models: Models
+    let pair: Comparison
     /// The height of the pictures.
     let height: CGFloat
 
@@ -179,9 +173,15 @@ struct CompareView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             DialogHead(eyebrow: "Side by side · Previews", title: "Compare frames", close: models.navigator.close)
+                .overlay(alignment: .trailing) {
+                    Text("← → next frame   /   Return keeps the right one   /   Tab changes sides")
+                        .font(.ui(12)).foregroundStyle(Palette.quiet).lineLimit(1)
+                        .padding(.trailing, 46)
+                        .part("compare-keys")
+                }
             HStack(alignment: .top, spacing: 6) {
-                ForEach(Array(models.navigator.compared.enumerated()), id: \.element) { index, capture in
-                    photo(capture).part("compare-\(index)")
+                ForEach(Comparison.Side.allCases, id: \.self) { side in
+                    photo(side).part("compare-\(side.rawValue)")
                 }
             }
         }
@@ -192,33 +192,87 @@ struct CompareView: View {
         .accessibilityLabel("Compare")
     }
 
-    private func photo(_ capture: Int64) -> some View {
-        let details = try? library.folium.libraryDetails(capture: capture)
+    private func photo(_ side: Comparison.Side) -> some View {
+        let capture = pair[side]
+        // Read again after every mark.
+        let details = library.revision.flatMap { _ in try? library.folium.libraryDetails(capture: capture) }
         let name = details?.files.first?.name ?? ""
+        let isMarked = pair.side == side
         return VStack(spacing: 4.6) {
             LargePicture(library: library, capture: capture)
+                .opacity(details?.rejected == true ? 0.35 : 1)
                 .frame(height: height)
                 .background(Palette.behind)
+                .overlay { if isMarked { Rectangle().strokeBorder(Palette.copper, lineWidth: 2).part("compare-side-\(side.rawValue)") } }
+                .overlay(alignment: .leading) { if side == .challenger { step(-1, "Previous frame", .back).padding(.leading, 12) } }
+                .overlay(alignment: .trailing) { if side == .challenger { step(1, "Next frame", .forward).padding(.trailing, 12) } }
+                .contentShape(.rect)
+                .onTapGesture { pair.side = side }
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(name).font(.ui(14)).lineLimit(1).truncationMode(.middle)
-                    Text(details?.captured.map(PhotoTime.text) ?? "No date")
-                        .font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit()
+                    Text([details?.captured.map(PhotoTime.text) ?? "No date", pair.place(side)]
+                        .compactMap { $0 }.joined(separator: " · "))
+                        .font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit().lineLimit(1)
                 }
                 Spacer()
-                Button {
-                    models.navigator.close()
-                    library.select(capture: capture)
-                    if let index = library.selectedIndex { library.reveal(index) }
-                } label: { Signed("Select", .check) }
-                    .buttonStyle(.folium)
-                    .accessibilityLabel("Select \(name)")
+                Stars(rating: Int(details?.rating ?? 0), size: 16, width: 19, height: 26, part: "compare-\(side.rawValue)-star") { stars in
+                    Task { await pair.rate(stars, side) }
+                }
+                IconButton(name: "Flag · P", sign: .flag, isOn: details?.flagged == true, width: 26, height: 26, size: 15) {
+                    Task { await pair.toggleFlag(side) }
+                }
+                .part("compare-\(side.rawValue)-flag")
+                IconButton(name: "Reject · X", sign: .close, isOn: details?.rejected == true, width: 26, height: 26, size: 14) {
+                    Task { await pair.toggleRejection(side) }
+                }
+                .part("compare-\(side.rawValue)-reject")
+                if side == .challenger {
+                    Button { pair.keepChallenger() } label: { Signed("Keep this one", .check) }
+                        .buttonStyle(.folium)
+                        .part("compare-keep")
+                } else {
+                    Button {
+                        models.navigator.close()
+                        library.select(capture: capture)
+                        if let index = library.selectedIndex { library.reveal(index) }
+                    } label: { Signed("Select", .check) }
+                        .buttonStyle(.folium)
+                        .accessibilityLabel("Select \(name)")
+                        .part("compare-select")
+                }
             }
             .frame(height: 39.4)
             .padding(12)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(name)
+    }
+
+    private func step(_ offset: Int, _ name: String, _ sign: Glyph) -> some View {
+        RoundButton(name: name, sign: sign) { pair.step(offset) }
+            .part(offset < 0 ? "compare-previous" : "compare-next")
+            .opacity(pair.canStep(offset) ? 1 : 0.35)
+    }
+}
+
+/// A round button on a picture.
+struct RoundButton: View {
+    let name: String
+    let sign: Glyph
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Icon(sign, 17)
+                .foregroundStyle(.white)
+                .frame(width: 38, height: 38)
+                .background(Color(0x111111).opacity(0.6), in: .circle)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .help(name)
         .accessibilityLabel(name)
     }
 }

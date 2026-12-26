@@ -102,8 +102,9 @@ public final class Navigator {
     public private(set) var overlay: Overlay?
     /// Leaves only the picture of Quick Look on the screen.
     public private(set) var isDark = false
-    /// The photos that Compare shows.
-    public private(set) var compared: [Int64] = []
+    /// What Compare shows.
+    public private(set) var comparison: Comparison?
+    public var compared: [Int64] { comparison.map { [$0.kept, $0.challenger] } ?? [] }
     /// How many photos the grid shows side by side, for the arrow keys.
     public var columns = 1
     /// The rows of the adaptive grid, while it is on the screen.
@@ -301,7 +302,7 @@ public final class Navigator {
         return down ? columns : -columns
     }
 
-    public func close() { (overlay, isDark) = (nil, false) }
+    public func close() { (overlay, isDark, comparison) = (nil, false, nil) }
 
     /// Shows the selected photo large, or puts it back. What is done there is done to this
     /// photo alone.
@@ -321,9 +322,10 @@ public final class Navigator {
     /// Shows two photos beside each other: the first two that are selected, or one and the next.
     public func toggleCompare() async {
         guard overlay != .compare else { return close() }
-        let pair = await library.pair()
+        let (pair, photos) = await library.pair()
         guard pair.count == 2 else { return library.say("Widen your filters to compare two photos.") }
-        (compared, overlay, isDark) = (pair, .compare, false)
+        comparison = Comparison(library: library, pair: pair, among: photos)
+        (overlay, isDark) = (.compare, false)
     }
 
     /// The width a panel may have beside the photos of a window this wide.
