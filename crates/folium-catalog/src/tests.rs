@@ -384,13 +384,22 @@ mod browse {
             assert_eq!(names(&catalog, &Filter::default()).len(), 3 - joined, "{files:?}");
             assert_eq!(catalog.waiting_suggestions().unwrap().0 as usize, 2 - joined);
         }
-        // The edit of a RAW is no picture of the camera, and does not come between those two.
+        // The edit of a RAW is no picture of the camera, so it never joins by itself. It is
+        // another match, too, unless the two have joined before it came.
         let edit = ("A.PSD", "edit", DAY1, false);
-        for files in [[raw, camera, edit], [edit, raw, camera], [camera, edit, raw]] {
+        for (files, joined) in [
+            (&[raw, edit][..], 0),
+            (&[raw, camera, edit], 1),
+            (&[edit, raw, camera], 0),
+            (&[camera, edit, raw], 0),
+        ] {
             let mut catalog = SqliteCatalog::in_memory().unwrap();
-            import(&mut catalog, "a", &files);
-            assert_eq!(names(&catalog, &Filter::default()).len(), 2, "{files:?}");
-            assert_eq!(catalog.waiting_suggestions().unwrap().0, 1, "{files:?}");
+            import(&mut catalog, "a", files);
+            assert_eq!(
+                names(&catalog, &Filter::default()).len(),
+                files.len() - joined,
+                "{files:?}"
+            );
         }
         // A match that was refused is not made again with the next file.
         let mut catalog = SqliteCatalog::in_memory().unwrap();

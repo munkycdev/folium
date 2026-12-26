@@ -317,6 +317,13 @@ pub trait Catalog {
         path: &ArchivePath,
         photo: Option<i64>,
     ) -> Result<bool, CatalogError>;
+    /// Whether settings lie on the drive that would look as if they belonged to a photo of this
+    /// name, while there is no such photo.
+    fn has_other_companions(
+        &self,
+        volume: &VolumeId,
+        path: &ArchivePath,
+    ) -> Result<bool, CatalogError>;
     /// A copy of an asset that was written in full and never read back.
     fn unread_copy(
         &self,

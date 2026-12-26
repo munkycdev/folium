@@ -422,6 +422,32 @@ fn item(row: &Row<'_>) -> rusqlite::Result<BatchItem> {
     })
 }
 
+impl SqliteCatalog {
+    /// What a folder of a drive holds under names that begin like this one: the path, the kind
+    /// and the photo it belongs to. A file that was listed and not read yet has no photo.
+    fn names_like(
+        &self,
+        volume: &VolumeId,
+        path: &ArchivePath,
+    ) -> Result<Vec<(String, i64, Option<i64>)>> {
+        let path = path.as_str();
+        let folder = path.rfind('/').map_or(0, |at| at + 1);
+        let root = path[folder..].find('.').map_or(path, |at| &path[..folder + at]);
+        self.all(
+            "SELECT k.path, a.kind, a.photo_id
+             FROM archive_copies k JOIN assets a ON a.id = k.asset_id
+             WHERE k.volume = ?1 AND k.path >= ?2 AND k.path < ?2 || '~'
+                 AND k.state IN ('verified', 'found-identical')
+             UNION ALL SELECT f.path, folium_kind(f.path), NULL FROM drive_files f
+             WHERE f.volume = ?1 AND f.path >= ?2 AND f.path < ?2 || '~'
+                 AND f.asset_id IS NULL AND NOT f.incomplete AND folium_kind(f.path) < 16
+                 AND f.look >= (SELECT max(id) FROM scans WHERE volume = ?1 AND ended IS NOT NULL)",
+            params![volume.as_str(), root],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+    }
+}
+
 impl Catalog for SqliteCatalog {
     fn create_batch(&mut self, card: &CardId, label: &str, scope: BatchScope) -> Result<i64> {
         let tx = self.db.transaction().map_err(failed)?;
@@ -579,23 +605,26 @@ impl Catalog for SqliteCatalog {
         path: &ArchivePath,
         photo: Option<i64>,
     ) -> Result<bool> {
-        let there = self.all(
-            "SELECT k.path, a.photo_id = (SELECT photo_id FROM assets WHERE id = ?3)
-             FROM archive_copies k JOIN assets a ON a.id = k.asset_id AND a.kind <> 8
-             WHERE k.volume = ?1 AND k.path >= ?2 AND k.path < ?2 || '~'
-                 AND k.state IN ('verified', 'found-identical')
-             -- A file that was listed and not read yet may be any photo.
-             UNION ALL SELECT f.path, NULL FROM drive_files f
-             WHERE f.volume = ?1 AND f.path >= ?2 AND f.path < ?2 || '~'
-                 AND f.asset_id IS NULL AND NOT f.incomplete AND folium_kind(f.path) IN (1, 2, 4)",
-            params![volume.as_str(), folium_domain::stem(path.as_str()), photo],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<bool>>(1)?)),
-        )?;
-        let mut named =
-            there.iter().filter(|(photo, _)| folium_domain::is_beside(path.as_str(), photo));
-        let first = named.next();
-        Ok(first.is_some_and(|first| first.1 != Some(true))
-            && named.all(|(_, own)| *own != Some(true)))
+        let photo: Option<i64> = photo
+            .map(|photo| {
+                self.all("SELECT photo_id FROM assets WHERE id = ?1", [photo], |r| r.get(0))
+            })
+            .transpose()?
+            .and_then(|found| found.into_iter().next());
+        let mut there = self.names_like(volume, path)?;
+        there.retain(|(name, kind, _)| *kind != 8 && folium_domain::is_beside(path.as_str(), name));
+        Ok(!there.is_empty() && !there.iter().any(|(.., own)| own.is_some() && *own == photo))
+    }
+
+    fn has_other_companions(&self, volume: &VolumeId, path: &ArchivePath) -> Result<bool> {
+        let there = self.names_like(volume, path)?;
+        let stem = folium_domain::stem(path.as_str());
+        let companions = there
+            .iter()
+            .any(|(name, kind, _)| *kind == 8 && folium_domain::is_beside(name, path.as_str()));
+        // With a photo of that name they are its own.
+        Ok(companions
+            && !there.iter().any(|(name, kind, _)| *kind != 8 && folium_domain::stem(name) == stem))
     }
 
     fn next_unseen(&self, batch: i64) -> Result<Option<BatchItem>> {

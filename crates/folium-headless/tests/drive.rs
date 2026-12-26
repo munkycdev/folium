@@ -845,6 +845,43 @@ fn settings_never_land_beside_another_photo() {
     }
 }
 
+/// The other way round: the settings are there first.
+#[test]
+fn a_photo_does_not_take_the_name_of_settings_that_are_not_its_own() {
+    let file = |name: &str, bytes: &[u8]| SyntheticFile {
+        name: name.into(),
+        bytes: bytes.to_vec(),
+        captured: (!name.starts_with('4') && !name.ends_with("XMP"))
+            .then(|| "2026-12-20T09:30:00".into()),
+    };
+    let mut rig = Rig::new(64);
+    rig.drive.0.place_on_archive(ARCHIVE, "Old/A.RAF", b"this one".to_vec());
+    rig.scan();
+    assert!(rig.read_rest(|_, _| ()));
+    rig.insert_files(vec![file("1/A.RAF", b"this one"), file("1/A.XMP", b"settings")]);
+    rig.run();
+    assert_eq!(rig.drive.find(".XMP"), "2026/2026-12-20/A.XMP");
+    let others = [file("2/A.RAF", b"another"), file("2/A.JPG", b"its jpeg"), file("3/B.XMP", b"b")];
+    rig.insert_files(others.into());
+    rig.run();
+    rig.insert_files(vec![file("4/B.PNG", b"undated")]);
+    rig.run();
+    let mut names = rig.drive.paths();
+    names.sort();
+    let day = "2026/2026-12-20";
+    assert_eq!(
+        names,
+        [
+            &format!("{day}/A-2.JPG"),
+            &format!("{day}/A-2.RAF"),
+            &format!("{day}/A.XMP"),
+            "Old/A.RAF",
+            "Undated/B-2.PNG",
+            "Undated/B.XMP",
+        ]
+    );
+}
+
 #[test]
 fn a_companion_from_a_source_lies_beside_its_photo() {
     const PHOTO: &[u8] = include_bytes!("../../folium-domain/src/fixtures/camera.jpg");

@@ -1002,7 +1002,8 @@ impl SqliteCatalog {
         if !drive.is_empty() {
             return Ok((drive, true));
         }
-        let followed = "$.available AND $.source_id IN (SELECT source_id FROM feeds)";
+        let followed =
+            "$.available AND $.source_id IN (SELECT source_id FROM feeds WHERE connected)";
         Ok((there("source_copies", "source_id", followed)?, false))
     }
 

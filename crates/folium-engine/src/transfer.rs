@@ -347,7 +347,10 @@ where
             else {
                 break;
             };
-            if self.catalog.path_known(&self.designated, &path)? {
+            if self.catalog.path_known(&self.designated, &path)?
+                || MediaKind::of(&name) != MediaKind::Sidecar
+                    && self.catalog.has_other_companions(&self.designated, &path)?
+            {
                 continue;
             }
             let copy = self.catalog.plan_copy(item, asset, &self.designated, &path)?;
