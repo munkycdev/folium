@@ -143,7 +143,7 @@ class Host:
         self.sources = {}           # fingerprints taken when a card is inserted
         self.movable = {}           # (drive, path) -> (kind, day, digest), as approved
         self.moved = {}             # (drive, path) -> (where it was, digest)
-        self.fresh = {}             # path -> digest, read in full since the last approval
+        self.fresh = {}             # (drive, path) -> digest, read in full since the last approval
 
     # Host-side controls used by scenarios.
 
@@ -378,7 +378,7 @@ class Host:
             wrong = "a move that is neither of the two"
         elif old in self.volume.open:
             wrong = "moved a file that is still being written"
-        elif old in files and self.fresh.get(old) != now:
+        elif old in files and self.fresh.get(here) != now:
             wrong = "moved a file that was not read since the approval"
         elif kind == "aside":
             wrong = self.cannot_stay(old, stays)
@@ -398,9 +398,9 @@ class Host:
         self.volume.same = {name: new if file == old else file
                             for name, file in self.volume.same.items()}
         del self.movable[here]
-        self.fresh.pop(old)
+        self.fresh.pop(here)
         # The next file needs another look at the one that stays.
-        self.fresh.pop(stays, None)
+        self.fresh.pop((self.volume.identity, stays), None)
         self.moved.pop(here, None)
         if kind != "back":
             self.moved[self.volume.identity, new] = (old, digest)
@@ -413,7 +413,7 @@ class Host:
             return "nothing identical stays outside"
         if self.volume.file_of(stays) == self.volume.file_of(old):
             return "both names are one file"
-        if self.fresh.get(stays) != sha256(files[stays]).hexdigest():
+        if self.fresh.get((self.volume.identity, stays)) != sha256(files[stays]).hexdigest():
             return "the file that stays was not read since the approval or the last move"
         if files.get(old, files[stays]) != files[stays]:
             return "the two are not identical"
@@ -429,7 +429,7 @@ class Host:
             return {"err": "not-found"}
         digest = ZEROES if self.corrupt_readback else sha256(self.volume.files[path]).hexdigest()
         self.events.append(["readback", self.item_of(path), digest])
-        self.fresh[path] = digest
+        self.fresh[self.volume.identity, path] = digest
         return {"ok": digest}
 
     def op_catalog_verified(self, m):

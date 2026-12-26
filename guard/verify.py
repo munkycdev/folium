@@ -184,6 +184,18 @@ def only_what_was_approved(drive, move):
     return answers == ["forbidden", "forbidden"]
 
 
+def read_on_that_drive(drive, move):
+    """What was read on one drive says nothing about the same file on another."""
+    host, day = drive(), "2019-07-04"
+    host.approve_move("dated", "Undated/C.JPG", day)
+    field, host.volume = host.volume, drive().volume
+    host.volume.identity = "other"
+    host.approve_move("dated", "Undated/C.JPG", day)
+    host.serve({"op": "archive-readback", "volume": "other", "path": "Undated/C.JPG"})
+    host.volume = field
+    return move(host, "dated", "Undated/C.JPG", "2019/2019-07-04/C.JPG", read=[]) == "forbidden"
+
+
 def the_one_that_stays_is_read_each_time(drive, move):
     """With three of a kind, one reading of the one that stays is good for one move."""
     host = drive(**{"Third.JPG": b"one"})
@@ -235,6 +247,7 @@ def moves_need_an_approval():
     checks["where it is now"] = aside in host.volume.files and dated not in host.volume.files
     checks["two names after a move"] = one_file_after_a_move(drive, move)
     checks["only what was approved"] = only_what_was_approved(drive, move)
+    checks["read on that drive"] = read_on_that_drive(drive, move)
     checks["each one read again"] = the_one_that_stays_is_read_each_time(drive, move)
     host = case("a second one", "moved", "aside", dated, aside, old)
     host.approve_move("back", aside)
