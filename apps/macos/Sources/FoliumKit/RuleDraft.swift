@@ -12,7 +12,7 @@ public enum RuleGroup: String, CaseIterable, Identifiable, Sendable {
 public enum CriterionKind: String, CaseIterable, Identifiable, Sendable {
     case camera, lens, iso, aperture, focalLength, exposure
     case taken, timeOfYear, timeOfDay
-    case rating, flagged, keyword
+    case rating, flagged, rejected, keyword
     case kind, name, source, archived
 
     public var id: Self { self }
@@ -89,6 +89,7 @@ extension RuleCriterion {
         case .timeOfDay: .timeOfDay
         case .rating: .rating
         case .flagged: .flagged
+        case .rejected: .rejected
         case .keyword: .keyword
         }
     }
@@ -111,6 +112,7 @@ extension RuleCriterion {
         case .timeOfDay: .timeOfDay(from: 21, to: 5)
         case .rating: .rating(range: ValueRange(low: 4, high: nil))
         case .flagged: .flagged(wanted: true)
+        case .rejected: .rejected(wanted: false)
         case .keyword: .keyword(name: choices.keywords.first ?? "")
         }
     }

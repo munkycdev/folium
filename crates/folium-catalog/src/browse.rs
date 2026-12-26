@@ -107,6 +107,8 @@ pub struct GridEntry {
     pub rating: u8,
     /// Whether it is a pick.
     pub flagged: bool,
+    /// Whether it was rejected.
+    pub rejected: bool,
     /// Whether it is in the Lightbox.
     pub gathered: bool,
     /// The first source that has it now.
@@ -633,6 +635,20 @@ impl SqliteCatalog {
         conditions.fetch(self, &sql, |r| r.get(0))
     }
 
+    /// Some photos in the order of the grid. Those that are not in this view are left out.
+    pub fn arranged(&self, filter: &Filter, order: Order, photos: &[i64]) -> Result<Vec<i64>> {
+        let mut conditions = Conditions::new(self, filter, true)?;
+        let list = photos.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+        conditions.bind(":photos", format!("[{list}]"));
+        let sql = format!(
+            "SELECT c.id FROM captures c
+             WHERE c.id IN (SELECT value FROM json_each(:photos)) AND {} ORDER BY {}",
+            conditions.sql,
+            sorting(order)
+        );
+        conditions.fetch(self, &sql, |r| r.get(0))
+    }
+
     /// The rule that finds what a search finds, as far as the names in the catalog go today.
     /// `None` for a search without words.
     pub fn search_rule(&self, text: &str) -> Result<Option<Rule>> {
@@ -735,7 +751,7 @@ impl SqliteCatalog {
                  (SELECT name FROM assets WHERE capture_id = c.id ORDER BY id LIMIT 1),
                  (SELECT name FROM assets WHERE photo_id = c.id AND kind = 2 ORDER BY id LIMIT 1),
                  (SELECT max(duration) FROM assets WHERE photo_id = c.id AND kind = 4),
-                 c.rating, c.flagged, c.gathered,
+                 c.rating, c.flagged, c.rejected, c.gathered,
                  (SELECT o.label FROM assets a JOIN source_copies s ON s.asset_id = a.id
                   JOIN sources o ON o.id = s.source_id
                   WHERE a.photo_id = c.id AND s.available ORDER BY o.id LIMIT 1),
@@ -759,10 +775,11 @@ impl SqliteCatalog {
                 duration: row.get(5)?,
                 rating: row.get(6)?,
                 flagged: row.get(7)?,
-                gathered: row.get(8)?,
-                source: row.get(9)?,
-                archived_on: row.get(10)?,
-                single: row.get(11)?,
+                rejected: row.get(8)?,
+                gathered: row.get(9)?,
+                source: row.get(10)?,
+                archived_on: row.get(11)?,
+                single: row.get(12)?,
                 cursor: Cursor { captured, id: capture },
             })
         })

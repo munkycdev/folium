@@ -61,9 +61,9 @@ struct HasteTests {
         await library.show(.section(.unrated))
         let all = await shown(library)
         library.select(5)
-        async let first: Void = library.rate(3)
-        async let second: Void = library.rate(4)
-        _ = await (first, second)
+        // Two keys, in their order.
+        let keys = [Task { await library.rate(3) }, Task { await library.rate(4) }]
+        for key in keys { await key.value }
         #expect(try library.folium.libraryDetails(capture: all[5]).rating == 3)
         #expect(try library.folium.libraryDetails(capture: all[6]).rating == 4)
     }
@@ -79,9 +79,9 @@ struct HasteTests {
 
     @Test func aRatingAfterSelectAllWaitsForIt() async throws {
         let library = try await library()
-        async let everything: Void = library.selectAll()
-        async let rating: Void = library.rate(2)
-        _ = await (everything, rating)
+        // Two keys, in their order. `async let` promises none, and on a busy Mac the rating came first.
+        let keys = [Task { await library.selectAll() }, Task { await library.rate(2) }]
+        for key in keys { await key.value }
         #expect(library.selected.count == library.total && library.tally?.unrated == 0)
     }
 

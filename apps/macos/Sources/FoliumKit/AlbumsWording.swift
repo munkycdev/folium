@@ -107,6 +107,7 @@ extension RuleCriterion {
         case .rating(let range):
             range.high == 0 ? "Unrated" : "Rated \(range.phrase { "\(number($0))★" })"
         case .flagged(let wanted): wanted ? "Flagged" : "Not flagged"
+        case .rejected(let wanted): wanted ? "Rejected" : "Not rejected"
         case .keyword(let name): "Keyword is “\(name)”"
         }
     }
@@ -158,6 +159,7 @@ extension CriterionKind {
         case .archived: "Archive"
         case .rating: "Rating"
         case .flagged: "Flag"
+        case .rejected: "Rejection"
         case .keyword: "Keyword"
         }
     }

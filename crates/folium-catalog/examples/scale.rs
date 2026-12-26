@@ -55,6 +55,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         })?;
     }
     let every = catalog.captures(&all, Order::Newest, 0, u32::MAX)?;
+    for order in [Order::Newest, Order::Name] {
+        measure(&format!("arrange five photos, {order:?}"), || {
+            catalog.arranged(&all, order, &every[4242..4247]).map(|p| p.len())
+        })?;
+    }
     measure("which of all are still shown", || catalog.shown(&all, &every).map(|p| p.len()))?;
     measure("what waits for the archive", || catalog.outlook(&field).map(|o| o.attention))?;
     measure("files missing from the archive", || catalog.page(&gap, None, 200).map(|p| p.len()))?;

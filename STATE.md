@@ -27,17 +27,27 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   under the pointer on the timeline. Places, People & pets, Events & trips, Colours and Recently
   rediscovered are not built and say why, like Edit and Shared. The engine gained ratings, flags, keywords, the Lightbox and pinned views
   (ADR 016).
-- **Repairs of the window**, on `claude/review-fixes` (draft PR 9). A second Claude used the
+- **Repairs of the window**, on `claude/review-fixes` (PR 9). A second Claude used the
   finished window and found faults that 177 passing checks had missed. `docs/reviews/Window.md`
   lists each with the check that holds it now. Rating keeps its place, an only copy is never
   shown as safe, every card gets its question, search finds cameras, lenses, dates and kinds,
   photos can be dragged into albums, and the headings of the list sort. A third Claude then
   found ten faults of haste and size, such as a rating that lands on a photo of the last
-  place. They are repaired, and 112 Swift tests pass. GitHub's Mac ran all 226 checks
-  (commit 1851704): 223 passed, with every check of these ten among them. Three failed because
-  of how the check itself dragged a photo or opened its menu. That is repaired, and the run
-  on the pull request shows the result. **NOT VERIFIED**: that a real right click opens the
-  menu of a photo. The checks use Control and a click.
+  place. They are repaired, and 112 Swift tests pass. GitHub's Mac ran all 226
+  checks (commit d18ff89) and all pass. A real right click opens the menu of the photo under it
+  (`right-click`, on `claude/sorting-tools`). Real scrolling and VoiceOver are **NOT VERIFIED**.
+- **Tools for sorting**, on `claude/sorting-tools`, stacked on `claude/review-fixes`. Dave put
+  them before new screens. A reject mark that hides nothing and touches no file, going on after
+  a rating, a hundred steps back with an Undo button, Compare that picks winners, and zoom to
+  the pixels of the original (ADR 017). GitHub's Mac has passed its window checks
+  in parts. Two separate Claudes then reviewed the code and the choices. Their findings that could mark
+  the wrong photo, lose a mark or claim too much are repaired, and 138 Swift tests pass on Linux.
+  One look at the repairs found 11 smaller faults, which are repaired and, as agreed, not reviewed again.
+  Two full runs passed 244 and 245 of 247 window checks. Three fails were repaired. The other two were
+  input that the checks lost: events that an app posts to itself hold no button and move no pointer. On
+  GitHub's Mac `tools/hand.py` now moves the real pointer for drags, right clicks and clicks after a
+  menu, and 56 of 56 drags and 100 of 100 clicks arrived. The last full run is on PR 10.
+  ADR 017 lists the rest.
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
   with a regression test except the scroll position. None could remove a file. M0's
   guard became stricter: `guard/trusted.py`, `guard/isolation.py`, `guard/verify.py`.
@@ -61,9 +71,24 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   Large previews stop at 20 GB, about 25,000 photos. Photos beyond that show the small
   picture and say so. In the rule editor a time of year inside five groups is
   about 18 points too wide.
-- **Next.** Dave decided on 25 December 2026: tools for sorting a shoot come first, then the
-  other refinements, before new screens. In this order: Compare that picks winners, zoom, a
-  reject mark, going on after a rating, several undo steps. A first real source for M3 still needs Dave's choice.
+- **Faults against our own rules**, found on 26 December 2026 by an inventory of choices nobody
+  asked for, and confirmed in the code. They come after the sorting tools and before any real
+  drive or account. Archive and stored data, so the full review of ADR 011: a challenge to the
+  design first, then two reviewers.
+  1. Folium trusts its last scan of the drive. `has_verified_copy` asks the catalog alone, so a
+     file that was moved or removed since still counts as archived, and a drive that was never
+     scanned gets second copies. AGENTS.md asks to reconcile with the current contents, ADR 002
+     for an inventory before a backfill.
+  2. A verified copy that disappears is marked missing and never queued again, although a source
+     still has it. AGENTS.md asks to queue missing files automatically.
+  3. A photo is not in the catalog until its bytes are read for the copy, so nothing can be seen
+     or sorted while the drive is away. ADR 006 asks for a browsable catalog as soon as metadata
+     arrives.
+- **Waits for Dave's answer, do not build.** What counts as a second place, which date chooses
+  the folder on the drive, and what happens to files of unknown types.
+- **Next.** The run of the sorting tools on GitHub's Mac. Then the design against the three
+  faults above, and the other refinements that Dave chose: card items as pictures by day, and quieter Share and Edit
+  buttons. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

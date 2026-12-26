@@ -591,13 +591,13 @@ private struct Guide: View {
         ("Collect in the Lightbox", "Press B to collect the selected photos. Open the Lightbox with ⇧⌘B, and compare them there or save them as an album. Taking a photo out only changes the Lightbox."),
         ("Make it yours", "Pin a view to keep it in the sidebar, and fold the sections you do not need. F, I and T show and hide the filters, the inspector and the timeline."),
         ("Browse by capture date", "Point at the timeline for a preview, or drag it to jump. Press D for an exact date, or ⇧T to go along it with the arrow keys. Brighter and wider groups are busier days."),
-        ("Catalog a shoot", "Click a photo to inspect it. Use ⌘ or ⇧ to select several, and flag, rate or tag them together. Files shows a RAW and its JPEG separately."),
+        ("Catalog a shoot", "Click a photo to inspect it. Use ⌘ or ⇧ to select several, and flag, rate, reject or tag them together. The More menu can go to the next photo after each rating."),
         ("Save a Smart Album", "Filter the photos, and choose Smart album above them. New matches join by themselves. You can still keep any photo in or out by hand."),
-        ("Look closely", "Space opens Quick Look, L turns the lights out, and C puts two photos side by side. They are previews, so they work without the drive."),
+        ("Look closely", "Space opens Quick Look, L turns off the lights, and Z shows the actual size, which ⇧ and arrows move. C compares two photos, and Return keeps one."),
         ("Check the archive", "Choose Archive status in the sidebar. A file counts as archived only when its copy was read back and matched."),
         ("Originals stay", "Folium never deletes a photo or a video. Ratings, keywords and albums live in the catalog, and the files are only read."),
     ]
-    private static let keys = "⌘ [ / ] history   /   B Lightbox   /   ⇧⌘B open Lightbox   /   F filters   /   ⇧F focus   /   G grid style   /   ⌘K search   /   ⌘A all results   /   0–5 rate   /   P flag   /   I inspector   /   T timeline   /   C compare   /   E edit   /   Space preview   /   L lights out   /   ⌘Z take back   /   ← → ↑ ↓ move   /   Esc return"
+    private static let keys = "⌘ [ / ] history   /   B Lightbox   /   ⇧⌘B open it   /   F filters   /   ⇧F focus   /   G grid   /   ⌘K search   /   ⌘A all   /   0–5 rate   /   P flag   /   X reject   /   I inspector   /   T timeline   /   C compare   /   E edit   /   Space preview   /   Z zoom   /   L lights   /   ⌘Z undo   /   ← → ↑ ↓ move   /   Esc back"
 
     var body: some View {
         DialogHead(eyebrow: "Folium · Your library", title: "A quick tour", close: close)

@@ -6,6 +6,7 @@ extension LibrarySection {
         switch self {
         case .all: "All photos"
         case .flagged: "Flagged"
+        case .rejected: "Rejected"
         case .unrated: "Unrated"
         case .videos: "Videos"
         case .raw: "RAW files"
@@ -240,6 +241,7 @@ extension GridFilters {
         if let format { chips.append((format.rawValue, { $0.format = nil })) }
         if let camera { chips.append((camera, { $0.camera = nil })) }
         if let stars { chips.append((stars == 5 ? "5★" : "\(stars)★ & up", { $0.stars = nil })) }
+        if leavesRejectedOut { chips.append(("Rejected left out", { $0.leavesRejectedOut = false })) }
         if let archive { chips.append((archive.rawValue, { $0.archive = nil })) }
         if let period {
             let title = DateMark(period: period, index: 0, captures: 0, videos: 0).title()

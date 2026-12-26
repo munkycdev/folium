@@ -465,6 +465,19 @@ mod browse {
         assert_eq!(catalog.preview_job(&volume(), of("DSCF3")).unwrap(), None);
         assert_eq!(catalog.preview_job(&volume(), of("DSCF4")).unwrap(), None);
 
+        // The original can still be asked for. The camera's JPEG shows a pair.
+        let original = |catalog: &SqliteCatalog, name, on: &VolumeId| {
+            catalog.original_job(on, of(name)).unwrap().map(|(job, name, inside)| {
+                assert!(job.part.start == 0 && !inside, "the whole file");
+                (job.path, name)
+            })
+        };
+        let shown = original(&catalog, "DSCF1", &volume());
+        assert_eq!(shown, Some(("2026/DSCF1.JPG".into(), "DSCF1.JPG".into())));
+        assert_eq!(original(&catalog, "DSCF1", &VolumeId::new("other")), None);
+        assert_eq!(original(&catalog, "DSCF3", &volume()), None, "a video has none");
+        assert_eq!(original(&catalog, "DSCF4", &volume()), None, "not on the archive");
+
         // Something new is found although the end was reached.
         import(&mut catalog, "a", &[("DSCF5.JPG", "five", DAY2, true)]);
         let Make(job) = catalog.next_preview(&volume(), FREE).unwrap() else { panic!() };

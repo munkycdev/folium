@@ -115,6 +115,7 @@ private struct InspectorHead: View {
     private var isSeveral: Bool { library.selected.count > 1 }
     private var rating: Int { isSeveral ? Int(library.sum?.rating ?? 0) : Int(details.rating) }
     private var isFlagged: Bool { isSeveral ? library.sum?.flagged ?? false : details.flagged }
+    private var isRejected: Bool { isSeveral ? library.sum?.rejected ?? false : details.rejected }
     private var files: Int { isSeveral ? Int(library.sum?.files ?? 0) : details.files.count }
 
     var body: some View {
@@ -144,6 +145,11 @@ private struct InspectorHead: View {
                 }
                 .part("stars")
                 Spacer()
+                IconButton(name: isRejected ? "Take rejection back · X" : "Reject · X", sign: .close, isOn: isRejected,
+                           width: 30, height: 33, size: 13) {
+                    Task { await library.toggleRejection() }
+                }
+                .part("reject")
                 Button { Task { await library.toggleFlag() } } label: {
                     HStack(spacing: 7) {
                         Icon(.flag, 14, isFilled: isFlagged)

@@ -25,7 +25,7 @@ pub use browse::{
 };
 pub use collections::{Choice, Collection, Discovery, Found, Theme};
 pub use feeds::{FeedReport, MissingParts, Provider};
-pub use marks::{Mark, Pin, Tally, Together};
+pub use marks::{Mark, Pin, Tally, Together, Verdict};
 pub use pairing::{Pairing, Suggestion};
 pub use previews::NextPreview;
 pub use recovery::RecoveryPoint;
@@ -49,6 +49,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/005_marks.sql"),
     include_str!("../migrations/006_posters.sql"),
     include_str!("../migrations/007_search.sql"),
+    include_str!("../migrations/008_sorting.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.

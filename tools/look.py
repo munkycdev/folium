@@ -28,6 +28,8 @@ import sys
 import tempfile
 import zlib
 
+import hand
+
 TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(TREE, "apps", "macos", ".build", "debug", "FoliumApp")
 SPECS = os.path.join(TREE, "docs", "acceptance", "*.json")
@@ -38,6 +40,7 @@ CALM = ["-AppleShowScrollBars", "WhenScrolling"]
 if os.environ.get("CI"):
     # AppKit reads options in pairs. One without a value would make a file name of the next.
     CALM += ["--pointer", "moves"]
+SECONDS = 90
 
 
 NEEDS_FRONT = {"drag", "drag-across", "drag-by", "drag-hold", "hover"}
@@ -58,12 +61,20 @@ def in_front(options):
                            "CFBundlePackageType": "APPL", "NSHighResolutionCapable": True}, f)
         said = os.path.join(work, "said")
         try:
-            subprocess.run(["open", "-n", "-W", "--stdout", said, os.path.dirname(contents), "--args"] + options,
-                           check=True, timeout=90)
+            command = ["open", "-n", "-W", "--stdout", said, os.path.dirname(contents), "--args"] + options
+            if os.environ.get("CI") and hand.is_allowed():
+                done = os.path.join(work, "done")
+                open(done, "x").close()
+                app = subprocess.Popen(command + ["--hand", done])
+                hand.lend(app, said, done, SECONDS)
+                if app.returncode:
+                    raise subprocess.CalledProcessError(app.returncode, command)
+            else:
+                subprocess.run(command, check=True, timeout=SECONDS)
         except subprocess.TimeoutExpired:
             # `open` ends, but the app that it started does not.
             subprocess.run(["pkill", "-f", os.path.join(contents, "MacOS", "FoliumApp")])
-            return "FOLIUM-PROBLEM the app did not finish within 90 seconds"
+            return "FOLIUM-PROBLEM the app did not finish within %d seconds" % SECONDS
         with open(said) as f:
             return f.read()
 

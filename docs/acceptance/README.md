@@ -10,10 +10,11 @@ that could not be done, because the screen was locked or another app was in fron
 
 The step `card` puts the sample card in or takes it out, and `album-error` lets a change to an
 album fail, because nobody clicks for that. `choose` opens the menu of a
-part with Control and a click, and does what one of its entries does. `drag-to`
+part with Control and a click, and does what one of its entries does, and `pick` does so with a
+button that has a menu. `hold` presses a key and stays on it. `drag-to`
 drags one part onto another. macOS gives a drop to whatever window lies there, so the window
 first moves to a free place. Without one, or while somebody uses the Mac, the result is
-`NOT VERIFIED`. The fact `in-NAME` is how many photos an album holds, and `first-photo` is the
+`NOT VERIFIED`. `drive` connects or removes the archive drive. The fact `in-NAME` is how many photos an album holds, and `first-photo` is the
 name of the first one.
 
 A click on a row of a system list needs an unlocked screen. Such a check moves the pointer first,
@@ -26,7 +27,7 @@ screen on GitHub's Mac showed that it is.
 
 | Screen | Checks |
 | --- | --- |
-| Catalog | `catalog.json`: 65 positions, 18 colours, 98 checks of what clicks and keys do |
+| Catalog | `catalog.json`: 65 positions, 18 colours, 119 checks of what clicks and keys do |
 | Explore | `explore.json`: 60 positions, 11 colours, 30 checks of what clicks and keys do |
 | Import | `import.json`: 5 positions, 2 colours, 12 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 23 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
 | Archive status | `archive.json`: 11 positions, 6 colours, 19 checks of what clicks and keys do |
@@ -61,8 +62,12 @@ that it does not exist.
 | Keywords | Checked: `tag`, `keywords-dialog`, `keywords-edit` |
 | Lightbox across screens | Checked: `lightbox`, `lightbox-look`, `lightbox-empty`, `albums/drop-lightbox`, `explore/drop-lightbox` |
 | Albums, made, filled and emptied by hand | Checked: `album-new`, `album-dialog`, `menu-take-out`, `albums/drop-album`, `albums/drop-row`. Nobody has seen the picture under the pointer during a drag |
-| Compare | Checked: `compare`, `compare-look`, `compare-many`. It shows the large previews |
-| Quick Look | Checked: `quick-look`, `quick-look-place`, `quick-look-keys`, `sharp`. It shows the large preview, not the original |
+| Compare | Checked: `compare`, `compare-look`, `compare-many`, `compare-winner`, `compare-arrows`, `compare-marks`. It shows the large previews |
+| Zoom to the actual size of the original | Checked: `zoom`, `zoom-without-drive`, `zoom-compare`, and Swift tests |
+| Rejecting photos without losing them | Checked: `reject-key`, `reject-place`, `reject-filter`, `reject-click`, `reject-quick-look`, `reject-list`, engine tests |
+| Going on to the next photo after a rating | Checked: `next-after`, `next-quick-look`, `next-unrated` |
+| Taking back several changes | Checked: `take-back`, `undo-steps`, `undo-button`, `albums/undo-album`, `albums/undo-last` |
+| Quick Look | Checked: `quick-look`, `quick-look-place`, `quick-look-keys`, `sharp`. It shows the large preview until Z asks for the original |
 | Pinned views | Checked: `pin` |
 | Search for names, keywords, cameras, lenses, dates and kinds | Checked: `search`, `search-words`, `tag`, engine tests |
 | Search for places | Missing. Folium reads no positions |

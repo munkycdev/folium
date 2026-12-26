@@ -112,6 +112,8 @@ struct Acceptance {
                 await click(words[0], nil)
                 await click(words[0], nil, count: 2)
             case "key": await press(words[0], words.dropFirst().first)
+            // As if the finger stayed on it.
+            case "hold": await press(words[0], nil, times: 6)
             case "type": for character in words[0] { await press(String(character), nil) }
             case "drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]))
             case "drag-across": await drag(words[0], (numbers[0], 0.5), (numbers[1], 0.5))
@@ -121,7 +123,9 @@ struct Acceptance {
                 await drag(words[0], (0.5, 0.5), (0.5 + numbers[0] / width, 0.5))
             case "let-go": if let place = await point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
             case "hover": await hover(words[0], numbers[0])
-            case "choose": await choose(words[1], from: words[0])
+            case "choose": await choose(words[1], from: words[0], .control)
+            case "right-choose": await choose(words[1], from: words[0], byRightClick: true)
+            case "pick": await choose(words[1], from: words[0])
             // No click asks for an album that is not there.
             case "album-error":
                 await models.albums.putAway(AlbumInfo(id: -1, name: "Nowhere", smart: false, putAway: false))
@@ -129,6 +133,10 @@ struct Acceptance {
             // Nobody clicks for that. A card can come while anything is on the screen.
             case "card":
                 if words[0] == "in" { models.importer.simulateCardInserted() } else { models.importer.simulateCardRemoved() }
+            // The archive drive comes or goes while something is on the screen.
+            case "drive":
+                models.library.folium.simulateArchive(volume: words[0] == "in" ? "field" : nil)
+                await models.library.reload()
             default: problem("unknown step \(name)")
             }
         }
@@ -145,7 +153,8 @@ struct Acceptance {
             looks += 1
             try? await Task.sleep(for: .milliseconds(300))
             // A slow Mac can have the answer and still be placing the parts. What never comes to rest is not waited for.
-        } while models.library.isLoading || models.importer.isWorking || (Parts.frames != before && looks < 20)
+        } while models.library.isLoading || models.importer.isWorking
+            || (looks < 20 && (Parts.frames != before || Parts.frames["actual-reading"] != nil))
     }
 
     // MARK: Events
@@ -161,7 +170,12 @@ struct Acceptance {
     }
 
     private func mouse(_ kind: NSEvent.EventType, _ place: NSPoint, _ flags: NSEvent.ModifierFlags = [],
-                       count: Int = 1) async {
+                       count: Int = 1, byHand: Bool = false) async {
+        if byHand && Hand.isLent {
+            await Hand.perform(kind, at: window.convertPoint(toScreen: place))
+            try? await Task.sleep(for: .milliseconds(30))
+            return
+        }
         let event = NSEvent.mouseEvent(
             with: kind, location: place, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1)
@@ -171,8 +185,20 @@ struct Acceptance {
 
     private func click(_ part: String, _ modifier: String?, count: Int = 1) async {
         guard let place = await point(part, 0.5, 0.5) else { return }
-        await mouse(.leftMouseDown, place, flags(modifier), count: count)
-        await mouse(.leftMouseUp, place, flags(modifier), count: count)
+        // After a menu SwiftUI can miss a click for which no pointer has moved.
+        let byHand = Self.menu != nil && modifier == nil && count == 1
+        if byHand {
+            Self.menu = nil
+            let rest = NSEvent.mouseLocation
+            if Hand.isLent { await Hand.go(to: window.convertPoint(toScreen: place)) }
+            await mouse(.mouseMoved, place, byHand: true)
+            await mouse(.leftMouseDown, place, byHand: true)
+            await mouse(.leftMouseUp, place, byHand: true)
+            if Hand.isLent && Self.menu == nil { await Hand.go(to: rest) }
+        } else {
+            await mouse(.leftMouseDown, place, flags(modifier), count: count)
+            await mouse(.leftMouseUp, place, flags(modifier), count: count)
+        }
         // The first of two clicks must not take longer than macOS allows.
         try? await Task.sleep(for: .milliseconds(count == 1 ? 120 : 300))
     }
@@ -189,14 +215,22 @@ struct Acceptance {
         }
     }
 
-    /// Opens the menu of a part, with Control and a click, and does what one of its entries does. The
+    /// Opens the menu of a part, with Control and a click or as a button, and does what one of its entries does. The
     /// entry is not clicked, because a menu closes as soon as anything else happens on the Mac.
-    private func choose(_ title: String, from part: String) async {
+    private func choose(_ title: String, from part: String, _ flags: NSEvent.ModifierFlags = [],
+                        byRightClick: Bool = false) async {
         guard let place = await point(part, 0.5, 0.5) else { return }
+        guard !byRightClick || Hand.isLent else { return problem("NOT VERIFIED: a right click needs a real pointer") }
         Self.menu = nil
-        // A click with Control, which means the same to macOS. SwiftUI opens no menu for the first right
+        // A click with Control is a right click to macOS. SwiftUI opens no menu for the first right
         // click that an app makes for itself, only for the second one at the same place.
-        await mouse(.leftMouseDown, place, .control)
+        if byRightClick {
+            await Hand.go(to: window.convertPoint(toScreen: place))
+            await mouse(.rightMouseDown, place, byHand: true)
+            await mouse(.rightMouseUp, place, byHand: true)
+        } else {
+            await mouse(.leftMouseDown, place, flags)
+        }
         for _ in 0..<30 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
         guard let menu = Self.menu else { return problem("\(part) has opened no menu") }
         menu.update()
@@ -230,26 +264,28 @@ struct Acceptance {
         }
         if let others = uncover([start, end]) { return problem("NOT VERIFIED: over the place of the drop lies \(others)") }
         let board = NSPasteboard(name: .drag)
-        let before = board.changeCount
-        await mouse(.leftMouseDown, start)
+        let (before, rest) = (board.changeCount, NSEvent.mouseLocation)
+        if Hand.isLent { await Hand.go(to: window.convertPoint(toScreen: start)) }
+        await mouse(.leftMouseDown, start, byHand: true)
         // macOS takes over once it has the photos. A button that is let go before that drops nothing.
         // The pointer has to keep moving, because a busy app can miss the first steps.
         for step in 1...200 where board.changeCount == before {
-            await mouse(.leftMouseDragged, NSPoint(x: start.x + Double(4 + step % 12), y: start.y))
+            await mouse(.leftMouseDragged, NSPoint(x: start.x + Double(4 + step % 12), y: start.y), byHand: true)
             try? await Task.sleep(for: .milliseconds(20))
         }
         if board.changeCount == before { problem("\(part) cannot be dragged") }
         for step in 1...20 {
             let share = Double(step) / 20
             await mouse(.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * share,
-                                                   y: start.y + (end.y - start.y) * share))
+                                                   y: start.y + (end.y - start.y) * share), byHand: true)
         }
         // Nobody lets go before the place has lit up. One that takes nothing never does.
         for step in 0..<40 where Parts.frames["drop-here"] == nil {
-            await mouse(.leftMouseDragged, NSPoint(x: end.x + Double(step % 3), y: end.y))
+            await mouse(.leftMouseDragged, NSPoint(x: end.x + Double(step % 3), y: end.y), byHand: true)
             try? await Task.sleep(for: .milliseconds(50))
         }
-        await mouse(.leftMouseUp, end)
+        await mouse(.leftMouseUp, end, byHand: true)
+        if Hand.isLent { await Hand.go(to: rest) }
         // Until the photos have arrived, nothing says that something is on its way.
         try? await Task.sleep(for: .milliseconds(500))
     }
@@ -324,7 +360,7 @@ struct Acceptance {
     }
 
     private static let named: [String: (String, UInt16)] = [
-        "return": ("\r", 36), "escape": ("\u{1B}", 53), "space": (" ", 49),
+        "return": ("\r", 36), "tab": ("\t", 48), "escape": ("\u{1B}", 53), "space": (" ", 49),
         "left": ("\u{F702}", 123), "right": ("\u{F703}", 124), "down": ("\u{F701}", 125), "up": ("\u{F700}", 126),
         "home": ("\u{F729}", 115), "end": ("\u{F72B}", 119),
     ]
@@ -335,14 +371,14 @@ struct Acceptance {
         "u": 32, "[": 33, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46, "0": 29, ",": 43, "/": 44,
     ]
 
-    private func press(_ key: String, _ modifier: String?) async {
+    private func press(_ key: String, _ modifier: String?, times: Int = 1) async {
         let (text, code) = Self.named[key] ?? (key, Self.codes[key.first ?? " "] ?? 0)
         let typed = modifier?.contains("shift") == true ? text.uppercased() : text
-        for kind in [NSEvent.EventType.keyDown, .keyUp] {
+        for step in 0...times {
             let event = NSEvent.keyEvent(
-                with: kind, location: .zero, modifierFlags: flags(modifier),
+                with: step < times ? .keyDown : .keyUp, location: .zero, modifierFlags: flags(modifier),
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                characters: typed, charactersIgnoringModifiers: typed, isARepeat: false, keyCode: code)
+                characters: typed, charactersIgnoringModifiers: typed, isARepeat: step > 0 && step < times, keyCode: code)
             if let event { NSApp.postEvent(event, atStart: false) }
             try? await Task.sleep(for: .milliseconds(20))
         }
@@ -401,12 +437,36 @@ struct Acceptance {
         state["lead-position"] = library.selectedIndex
         state["lead-rating"] = library.details.map { Int($0.rating) }
         state["lead-flagged"] = library.details?.flagged
+        state["lead-rejected"] = library.details?.rejected
+        state["zoomed"] = navigator.zoom.isOn
+        state["zoom-middle"] = [navigator.zoom.middle.x, navigator.zoom.middle.y].map { ($0 * 100).rounded() / 100 }
+        // The sample photos fit on a screen with fine pixels, and then there is nothing to move.
+        let fits = (Parts.frames["actual"]?.height ?? 0) <= (Parts.frames["quick-look-picture"]?.height ?? 0)
+        state["zoom-moved"] = fits || navigator.zoom.middle != CGPoint(x: 0.5, y: 0.5)
+        // One pixel of the photo belongs on one pixel of the screen.
+        for part in ["actual", "actual-0", "actual-1"] {
+            let scale = window.backingScaleFactor
+            state["\(part)-pixels"] = Parts.frames[part].map { [$0.width * scale, $0.height * scale] }
+        }
+        if let pair = navigator.comparison {
+            func position(_ photo: Int64) -> Int? { (0..<library.total).first { library.item(at: $0)?.capture == photo } }
+            state["kept"] = position(pair.kept)
+            state["challenger"] = position(pair.challenger)
+            state["marks-side"] = "\(pair.side)"
+            for side in Comparison.Side.allCases {
+                let details = try? library.folium.libraryDetails(capture: pair[side])
+                state["\(side)-marks"] = details.map {
+                    "\($0.rating)" + ($0.flagged ? " flagged" : "") + ($0.rejected ? " rejected" : "")
+                }
+            }
+        }
         for album in models.albums.albums {
             state["in-\(album.name)"] = models.albums.counts[album.id].map { Int($0.photos) }
         }
         if let tally {
             state["count-raw"] = Int(tally.raw)
             state["count-flagged"] = Int(tally.flagged)
+            state["count-rejected"] = Int(tally.rejected)
             state["count-unrated"] = Int(tally.unrated)
             state["count-lightbox"] = Int(tally.lightbox)
         }
