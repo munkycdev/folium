@@ -34,8 +34,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   photos can be dragged into albums, and the headings of the list sort. A third Claude then
   found ten faults of haste and size, such as a rating that lands on a photo of the last
   place. They are repaired, and 112 Swift tests pass. GitHub's Mac ran all 226
-  checks (commit d18ff89) and all pass. **NOT VERIFIED**: that a real right click opens the
-  menu of a photo. The checks use Control and a click.
+  checks (commit d18ff89) and all pass. A real right click opens the menu of the photo under it
+  (`right-click`, on `claude/sorting-tools`). Real scrolling and VoiceOver are **NOT VERIFIED**.
 - **Tools for sorting**, on `claude/sorting-tools`, stacked on `claude/review-fixes`. Dave put
   them before new screens. A reject mark that hides nothing and touches no file, going on after
   a rating, a hundred steps back with an Undo button, Compare that picks winners, and zoom to
@@ -43,7 +43,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   in parts. Two separate Claudes then reviewed the code and the choices. Their findings that could mark
   the wrong photo, lose a mark or claim too much are repaired, and 138 Swift tests pass on Linux.
   One look at the repairs found 11 smaller faults, which are repaired and, as agreed, not reviewed again.
-  **UI NOT VERIFIED** for these repairs until the full run on the pull request. ADR 017 lists the rest.
+  Two full runs passed 244 and 245 of 247 window checks. Three fails were repaired. The other two were
+  input that the checks lost: events that an app posts to itself hold no button and move no pointer. On
+  GitHub's Mac `tools/hand.py` now moves the real pointer for drags, right clicks and clicks after a
+  menu, and 56 of 56 drags and 100 of 100 clicks arrived. The last full run is on PR 10.
+  ADR 017 lists the rest.
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
   with a regression test except the scroll position. None could remove a file. M0's
   guard became stricter: `guard/trusted.py`, `guard/isolation.py`, `guard/verify.py`.
