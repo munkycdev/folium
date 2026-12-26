@@ -26,7 +26,7 @@ jobs:
       - name: Build, test, draw and use the Mac app
         run: |
           python3 -B tools/app.py
-          python3 -B tools/look.py --keep shots --only scan lost-many lost-many-import lost missing offline verified only-here other-drive unfinished over-a-card waiting attention check-now coverage
+          python3 -B tools/look.py --keep shots --only scan lost-many-asks lost-many lost-many-import lost missing offline verified other-drive whole-words check-now coverage attention
       - name: Keep what macOS wrote about an app that stopped
         if: ${{ failure() }}
         run: sleep 5; mkdir -p shots/stopped && cp ~/Library/Logs/DiagnosticReports/FoliumApp* shots/stopped/ || true
