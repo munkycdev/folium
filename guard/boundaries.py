@@ -21,11 +21,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SKIP = {"target", ".build", ".git", ".swiftpm", "design", "DerivedData"}
 
 RUST = re.compile(
-    r"\b(remove_file|remove_dir(_all)?|hard_link|set_len|set_permissions|unlink(at)?|renameat2?|"
+    r"\b(remove_file|remove_dir(_all)?|hard_link|set_len|set_permissions|unlink(at)?|renameat2?|renamex_np|renameatx_np|RENAME_[A-Z]+|"
     r"ftruncate|O_TRUNC)\b|\bfs::(rename|write|copy)\b|\bFile::(create|options)\b|"
     r"\.truncate\(true\)|\bunsafe\b(?!_code)")
 SWIFT = re.compile(
-    r"\b(removeItem|trashItem|moveItem|replaceItem\w*|copyItem|unlink|rename|truncate\w*|recycle|"
+    r"\b(removeItem|trashItem|moveItem|replaceItem\w*|copyItem|unlink|rename|renamex_np|renameatx_np|truncate\w*|recycle|"
     r"createFile|forWritingTo|forUpdating|PHPhotoLibrary|deleteAssets|URLSession|NWConnection)\b|"
     r"\.write\(to")
 SQL = re.compile(
@@ -132,6 +132,10 @@ MUTATIONS = [
      edit("crates/folium-testkit/src/m.sql", lambda _: "DELETE FROM copies;\n")),
     ("the app deletes a file", "forbidden call: removeItem",
      edit("apps/macos/X.swift", lambda _: "try FileManager.default.removeItem(at: u)\n")),
+    ("the app renames in the system's way", "forbidden call: renamex_np",
+     edit("apps/macos/X.swift", lambda _: "renamex_np(a, b, 4)\n")),
+    ("a crate renames in the system's way", "forbidden call: renamex_np",
+     edit("crates/folium-testkit/src/lib.rs", lambda s: s + "\nfn x() { sys::renamex_np(); }\n")),
     ("clippy stops banning rename", "no longer disallows std::fs::rename",
      edit("clippy.toml", lambda s: s.replace("fs::rename", "fs::exists"))),
 ]

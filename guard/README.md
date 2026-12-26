@@ -44,6 +44,10 @@ A run passes only if all of these hold:
   `archive-read` stay in the host's own log. They only read, and only from the drive.
   A new copy still needs `archive-readback`, because the contract accepts nothing else
   as its proof.
+- **Two moves are allowed, because Dave confirmed them on 26 December 2026** (AGENTS.md, ADR 020).
+  `archive-move` is in the trace, so an import that causes one fails the contract. What a move
+  needs is judged by the host. `verify.py` tries 29 moves and expects that only
+  the approved ones do.
 - **macOS names no culprit.** There the sandbox kills a candidate that goes around
   the protocol. The run fails, but the message does not say which call it made.
   A direct attempt on a path that does not exist, or replacing the process with

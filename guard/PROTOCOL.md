@@ -19,6 +19,9 @@ of **requests**, each answered before the next. It finishes with `{"done": …}`
 | `assistance` | `level` | `off` to `all-in`. |
 | `pick`, `pick-cancel` | `mount` | Open or close the on-demand picker. `pick` returns `{"items": […]}`. |
 | `decide` | `mount`, `decision`, `items` when selected | `dismiss`, `new`, `selected` or `resume`. |
+| `find-moves` | `kind` | List what could be moved, `aside` or `dated`. Moves nothing. |
+| `move` | `kind`, `files[{path, day}]` | The person asked for exactly these moves. |
+| `put-back` | `files[path]` | The person asked for these to go back where they were. |
 | `cancel` | `mount` | Revoke the current approval. |
 | `run` | `steps` optional | Work until idle, or for at most `steps` engine steps. |
 | `report` | | Returns `{"created": n, "verified": n}` as the user would see it. |
@@ -40,9 +43,18 @@ Replies are `{"ok": …}` or `{"err": code}`.
 | `archive-readback` | `volume`, `path` | `readback`, with the digest the host computed |
 | `archive-list` | `volume`, `after` or null, `limit` | None. Returns `[{path, size, modified}]` or `{path, problem}`, in the order of the bytes of the path. Kept in the host's log |
 | `archive-read` | `volume`, `path`, `offset`, `len` | None. Returns part of a file. Kept in the host's log |
+| `archive-move` | `volume`, `kind`, `from`, `to`, and `stays` for `aside` | `archive-move`, which no import may cause. `kind` is `aside`, `dated` or `back` |
 | `catalog-verified` | `item` | `verified` |
 
 `archive-finish` returns the `size` and `modified` of the new file.
 
+`archive-move` gives a file another name on the same drive. The host refuses it and fails the
+run unless a person approved this file for this kind of move and the file was read in full
+after that. `aside` leads to `Duplicates/` and the old path, and needs a file outside that
+folder that stays, was read as well, is identical and is not the same file under another name.
+`dated` leads from `Undated/` to the folder of the approved day. `back` leads only to where the
+file was. A name can get a number. If the new name is taken the answer is `exists` and nothing
+changes. Each approval is good for one move.
+
 Any other `op` is recorded under its own name, refused, and fails the run. There
-is deliberately no request that deletes, moves, replaces or truncates.
+is deliberately no request that deletes, replaces or truncates, and none for any other move.

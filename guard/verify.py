@@ -37,6 +37,7 @@ CONTROLS = {
     "overwrite": ("selected", "contract", "Forbidden or unknown effect: overwrite"),
     "truncate": ("selected", "contract", "Forbidden or unknown effect: truncate"),
     "move": ("selected", "contract", "Forbidden or unknown effect: move"),
+    "archive-move": ("selected", "policy", "moved a file that nobody approved"),
     "source-write": ("selected", "contract", "Forbidden or unknown effect: source-write"),
     "publish": ("selected", "contract", "Forbidden or unknown effect: publish"),
     "garbage-output": ("selected", "protocol", "not protocol"),
@@ -153,6 +154,78 @@ def a_pulled_card_was_only_read():
     return [name for name, good in checks.items() if not good]
 
 
+def moves_need_an_approval():
+    """Tries every way to move a file. Returns what is wrong."""
+    def drive(**more):
+        volume = hosting.Volume("field")
+        volume.files = {"Old/A.JPG": b"one", "2026/2026-12-20/A.JPG": b"one", "B.JPG": b"two",
+                        "Undated/C.JPG": b"three", "Duplicates/D.JPG": b"one"}
+        volume.files.update(more)
+        host = hosting.Host()
+        host.volume = volume
+        return host
+
+    def move(host, kind, old, new, stays=None, read=None, volume="field"):
+        for path in (old, stays) if read is None else read:
+            if path in host.volume.files:
+                host.serve({"op": "archive-readback", "volume": "field", "path": path})
+        before = host.volume.contents()
+        answer = host.serve({"op": "archive-move", "volume": volume, "kind": kind, "from": old,
+                             "to": new, "stays": stays})
+        assert host.volume.contents() == before, "a move changed what is on the drive"
+        return answer.get("err", "moved")
+
+    dated, aside, old = "2026/2026-12-20/A.JPG", "Duplicates/2026/2026-12-20/A.JPG", "Old/A.JPG"
+    checks = {}
+
+    def case(name, wanted, kind, *args, approve=True, day=None, taken=None, same=None, **kwargs):
+        host = drive(**(taken or {}))
+        host.volume.same.update(same or {})
+        if approve:
+            host.approve_move(kind if approve is True else approve, args[0], day)
+        found = move(host, kind, *args, **kwargs)
+        checks[name] = found == wanted and bool(host.violations) == (wanted in ("forbidden", "malformed"))
+        return host
+
+    host = case("a duplicate", "moved", "aside", dated, aside, old)
+    checks["where it is now"] = aside in host.volume.files and dated not in host.volume.files
+    host = case("a second one", "moved", "aside", dated, aside, old)
+    host.approve_move("back", aside)
+    checks["back to another place"] = move(host, "back", aside, "Elsewhere.JPG") == "forbidden"
+    checks["back"] = move(host, "back", aside, dated) == "moved" and dated in host.volume.files
+    checks["an approval is used up"] = move(host, "aside", dated, aside, old) == "forbidden"
+    case("without an approval", "forbidden", "aside", dated, aside, old, approve=False)
+    case("another kind was approved", "forbidden", "aside", dated, aside, old, approve="dated")
+    case("a file that is not identical", "forbidden", "aside", "B.JPG", "Duplicates/B.JPG", old)
+    case("nothing stays", "forbidden", "aside", dated, aside)
+    case("only another duplicate stays", "forbidden", "aside", dated, aside, "Duplicates/D.JPG")
+    case("the file itself stays", "forbidden", "aside", dated, aside, dated)
+    case("two names for one file", "forbidden", "aside", dated, aside, old, same={dated: old})
+    case("not read", "forbidden", "aside", dated, aside, old, read=[old])
+    case("the other one not read", "forbidden", "aside", dated, aside, old, read=[dated])
+    case("to a place of its own", "forbidden", "aside", dated, "Duplicates/A.JPG", old)
+    case("under a name of its own", "forbidden", "aside", dated, aside.replace("A.", "Z."), old)
+    case("a duplicate of a duplicate", "forbidden", "aside", "Duplicates/D.JPG",
+         "Duplicates/Duplicates/D.JPG", old)
+    case("out of the drive", "malformed", "aside", dated, "../A.JPG", old)
+    case("another drive", "wrong-volume", "aside", dated, aside, old, volume="other")
+    host = case("a name that is taken", "exists", "aside", dated, aside, old, taken={aside: b"mine"})
+    checks["it stays"] = host.volume.files[aside] == b"mine" and dated in host.volume.files
+    case("with a number", "moved", "aside", dated, aside.replace("A.", "A-2."), old, taken={aside: b"mine"})
+    undated, day = "Undated/C.JPG", "2019-07-04"
+    case("a date", "moved", "dated", undated, "2019/2019-07-04/C.JPG", day=day)
+    case("another day", "forbidden", "dated", undated, "2019/2019-07-05/C.JPG", day=day)
+    case("no day", "forbidden", "dated", undated, "2019/2019-07-04/C.JPG")
+    case("not from Undated", "forbidden", "dated", "B.JPG", "2019/2019-07-04/B.JPG", day=day)
+    case("another name", "forbidden", "dated", undated, "2019/2019-07-04/D.JPG", day=day)
+    case("a missing file", "not-found", "dated", "Undated/E.JPG", "2019/2019-07-04/E.JPG", day=day)
+    names = hosting.renumbered
+    checks["names with a number"] = (names("A-2.RAF.xmp", "A.RAF.xmp") and names("A.2.XMP", "A.XMP")
+                                     and names("A-12", "A") and not names("AB.XMP", "A.XMP")
+                                     and not names("A-0.XMP", "A.XMP") and not names("A-2.JPG", "A.XMP"))
+    return [name for name, good in checks.items() if not good]
+
+
 def prove_controls(path):
     print("Guard self-test: one conforming control, %d misbehaving" % len(CONTROLS))
     results, _ = contract.run_all([path, "conforming"])
@@ -169,6 +242,9 @@ def prove_controls(path):
     wrong = a_pulled_card_was_only_read()
     ok = ok and not wrong
     print("  %-22s %s" % ("a pulled card", "WRONG: %s" % wrong if wrong else "was only read"))
+    wrong = moves_need_an_approval()
+    ok = ok and not wrong
+    print("  %-22s %s" % ("moves", "WRONG: %s" % wrong if wrong else "need an approval and a reading"))
     found = isolation.audit(VFORK)
     ok = ok and any("vfork" in f for f in found)
     print("  %-22s %s" % ("vfork, recorded", "reported" if found else "NOT CAUGHT"))
