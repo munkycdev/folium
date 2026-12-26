@@ -64,6 +64,21 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   Large previews stop at 20 GB, about 25,000 photos. Photos beyond that show the small
   picture and say so. In the rule editor a time of year inside five groups is
   about 18 points too wide.
+- **Faults against our own rules**, found on 26 December 2026 by an inventory of choices nobody
+  asked for, and confirmed in the code. They come after the sorting tools and before any real
+  drive or account. Archive and stored data, so the full review of ADR 011: a challenge to the
+  design first, then two reviewers.
+  1. Folium trusts its last scan of the drive. `has_verified_copy` asks the catalog alone, so a
+     file that was moved or removed since still counts as archived, and a drive that was never
+     scanned gets second copies. AGENTS.md asks to reconcile with the current contents, ADR 002
+     for an inventory before a backfill.
+  2. A verified copy that disappears is marked missing and never queued again, although a source
+     still has it. AGENTS.md asks to queue missing files automatically.
+  3. A photo is not in the catalog until its bytes are read for the copy, so nothing can be seen
+     or sorted while the drive is away. ADR 006 asks for a browsable catalog as soon as metadata
+     arrives.
+- **Waits for Dave's answer, do not build.** What counts as a second place, which date chooses
+  the folder on the drive, and what happens to files of unknown types.
 - **Next.** Run the sorting tools in the window, and let a separate Claude try them. Then the
   other refinements that Dave chose: card items as pictures by day, and quieter Share and Edit
   buttons. A first real source for M3 still needs Dave's choice.
