@@ -78,6 +78,19 @@ Dave's list of 25 December: card items as pictures by day instead of file names.
 
 **Cloud sources.** Reading a whole library to show it would download everything. There a photo needs a place in the catalog before its content is known. When the content arrives and turns out to be a photo that Folium already has, the two have to become one. This needs its own design before a real OneDrive account.
 
+## 4. Read the rest of the drive by itself
+
+Dave, 26 December 2026: "Let's change 1 to scan the archive drive when it's plugged in - but this happens in a separate thread, behind the scenes." Part 1 already lists the drive each time it comes. Until now *Scan* had to be pressed before Folium read the files on it that it did not know.
+
+- **After the list, a thread of its own reads every photo and video on the drive whose content is not known**, one after the other, and enters it. It uses the list of part 1 and makes none of its own. It starts when the drive is connected and when Folium starts.
+- **It is always last.** While Folium lists, copies, checks or reads a card, it waits, in the middle of a file if need be, and then goes on at that place. It never holds the catalog while it reads the drive, so browsing does not wait for the drive.
+- **It only reads.** It uses the two requests of the guard that exist, and can lead to a copy only as *Scan* could: by showing that a photo is lost, or is not.
+- **It ends with the connection**, and with the list it works on. What was read stays known, so the next connection goes on with the rest. A file that could not be read is tried again only in the next connection.
+- **It waits while Folium asks about many lost files.** The drive may be damaged, and hours of reading could cost what can still be rescued. A folder that cannot be opened does not stop it.
+- **What it found appears in the Catalog from time to time**, not with each file, and the photos on the screen stay where they are.
+- *Archive status* says how many files are still to be read, and that Folium is reading them. No message appears when it ends. The button stays, and means *look at the drive again now*: for files that another program has just put there.
+- **An adapter for a real drive has to let go of the drive** when macOS asks to eject it. Otherwise an open file would keep the drive from being ejected for hours.
+
 ## What this means for Dave
 
 | When | Folium | Consequence | To change it later |
