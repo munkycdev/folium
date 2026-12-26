@@ -1,6 +1,6 @@
 # Folium · development state
 
-**Engine through M4, interface being rebuilt after the mockup** · 25 December 2026
+**Engine through M4, interface rebuilt after the mockup** · 25 December 2026
 
 Keep the full preservation rule in AGENTS.md loaded throughout every session.
 
@@ -13,7 +13,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   M4, without map or models: albums, Smart Albums with nested rules, Explore, and the
   reasons why a photo belongs. Summaries in `docs/reviews/`.
   An exact RAW and JPEG match counts as one photo (ADR 013, item 1).
-- **In progress: the interface**, on `claude/match-mockup` (draft PR 7). `docs/acceptance/`
+- **The interface**, on `claude/match-mockup` (draft PR 7). `docs/acceptance/`
   holds its finish line: positions, colours and behaviours, judged by `tools/look.py` in
   the running app. `docs/acceptance/README.md` lists every line of PRODUCT.md as checked,
   built or missing. **The Catalog matches**: all 95 checks passed in one run on Dave's Mac
@@ -22,9 +22,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   one run. On this day works. **Archive status and album details** are dialogs like the
   mockup's. **The rule editor and Import** follow its dialogs, because it shows neither.
   With the large previews, 83 tests and 167 of 176 checks pass on the Mac and none fails.
-  The other 9 need an unlocked screen and pass on GitHub's Mac. There 174 of 176 passed,
-  one could not be done, and one found that Folium stopped when a search took away the
-  photos under the pointer on the timeline. Repaired, with a test. Places, People & pets, Events & trips, Colours and Recently
+  The other 9 need an unlocked screen. **GitHub's Mac passes all 177 checks in one run**
+  (commit 0e48744), after it found that Folium stopped when a search took away the photos
+  under the pointer on the timeline. Places, People & pets, Events & trips, Colours and Recently
   rediscovered are not built and say why, like Edit and Shared. The engine gained ratings, flags, keywords, the Lightbox and pinned views
   (ADR 016).
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
@@ -36,7 +36,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   ADR 005's checks and lists 34 planted faults.
 - **Skipped.** Input by a person: clicks, keys, right clicks, scrolling and VoiceOver on a real Mac. The
   checks create their events inside the app, which cannot show that macOS delivers them.
-- **Owner decisions.** Dave allowed pushing branches. Merging and deploying are not
+- **Owner decisions.** Dave adopted the rules for finished work in ADR 011 on 25 December 2026. Dave allowed pushing branches. Merging and deploying are not
   allowed. Exact RAW and JPEG pairs join without asking. The app must match the
   mockups. `design/` stays out of Git while the repository is public.
 - **Waiting for Dave.** Review of M0, including one macOS sandbox rule corrected
@@ -51,7 +51,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   picture and say so. "Review shoot" opens all photos by date added, because the engine
   cannot filter for one import. In the rule editor a time of year inside five groups is
   about 18 points too wide.
-- **Next.** One complete run on GitHub's Mac. Then propose the working method to Dave as a change to ADR 011. No new
+- **Next.** Repair what the independent review of the finished screens finds. No new
   features before that. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
