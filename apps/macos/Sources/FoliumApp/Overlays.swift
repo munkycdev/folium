@@ -151,7 +151,8 @@ struct DarkPicture: View {
     let models: Models
 
     var body: some View {
-        LargePicture(library: models.library, capture: models.library.selection, zoom: models.navigator.zoom)
+        LargePicture(library: models.library, capture: models.library.selection,
+                     isVideo: models.library.selectedIndex.flatMap { models.library.item(at: $0) }?.isVideo == true, zoom: models.navigator.zoom)
             .background(Color(0x080808))
             .overlay(alignment: .topTrailing) {
                 IconButton(name: "Lights on · L", sign: .close, size: 17, action: models.navigator.close).padding(14)
@@ -204,7 +205,8 @@ struct CompareView: View {
         let name = details?.files.first?.name ?? ""
         let isMarked = pair.side == side
         return VStack(spacing: 4.6) {
-            LargePicture(library: library, capture: capture, zoom: models.navigator.zoom, part: "actual-\(side.rawValue)")
+            LargePicture(library: library, capture: capture, isVideo: details?.isVideo == true,
+                         zoom: models.navigator.zoom, part: "actual-\(side.rawValue)")
                 .opacity(details?.rejected == true ? 0.35 : 1)
                 .frame(height: height)
                 .background(Palette.behind)
