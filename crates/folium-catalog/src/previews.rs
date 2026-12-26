@@ -54,7 +54,7 @@ const READABLE: &str = "CROSS JOIN assets a ON a.id =
 /// The same without those that have a preview already.
 const WITHOUT: &str = "WHERE NOT EXISTS (SELECT 1 FROM thumbnails.previews p
                        WHERE p.asset_id = a.id AND p.sha256 = a.sha256)
-          AND a.id NOT IN (SELECT asset_id FROM temp.set_aside)";
+          AND a.id NOT IN (SELECT asset_id FROM temp.aside)";
 const JOB: &str = "SELECT a.id, k.path, coalesce(a.embedded_at, 0),
      coalesce(a.embedded_size, a.size), c.id FROM captures c";
 

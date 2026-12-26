@@ -31,6 +31,7 @@ screen on GitHub's Mac showed that it is.
 | Explore | `explore.json`: 60 positions, 11 colours, 30 checks of what clicks and keys do |
 | Import | `import.json`: 5 positions, 2 colours, 12 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 23 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
 | A card without the drive | `trip.json`: 11 checks that its photos can be seen and rated, and that Folium says which card to keep. They use the page Import and the Catalog, so their places are checked there |
+| Choosing items from a card | `choosing.json`: 1 position, 14 checks that its photos stand under their days and what clicks and keys choose. The mockup has no such dialog |
 | Archive status | `archive.json`: 11 positions, 6 colours, 19 checks of what clicks and keys do |
 | Album details | `albums.json`: 18 checks, two of them with positions, one with colours |
 | Rule editor | `rules.json`: 8 positions, 3 colours, 12 checks of what clicks and keys do. The mockup has no such dialog, so the numbers come from its others |

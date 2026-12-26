@@ -87,17 +87,24 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
      passed, and two separate reviewers still found more than 20 faults. A last look at the repairs found
      6 more. All are repaired, with 19 tests in `crates/folium-headless/tests/drive.rs`. The guard first learned two requests that can only read, `archive-list` and
      `archive-read`, on `claude/guard-reads-drive`, for Dave to review.
-  3. A photo is not in the catalog until its bytes are read for the copy, so nothing can be seen
-     or sorted while the drive is away. ADR 006 asks for a browsable catalog as soon as metadata
-     arrives.
+  3. *Repaired on `claude/picture-picker`, as Dave decided on 26 December.* An approved card is read at
+     once when the drive is away, so that its photos can be seen and rated. Folium says that none is
+     archived and which card to keep, over all imports. Nothing is written to a drive before it is here.
+     **The guard's case `reinsertion` fails with it**: its setup approves two files while the drive is
+     away and counts those reads against the time after the card came back. What the case expects stays
+     right. Dave has been asked whether its setup may count from the pull on. Until then the guard is red.
+- **Choosing items shows pictures by day**, on the same branch, the last refinement that Dave chose. The
+  guard learned one request for it on `claude/guard-picker`, `source-peek`, which works only while a picker
+  is open. Two reviewers and one look at the repairs found 24 faults with a consequence in both parts. All
+  are repaired. ADR 018 lists what Claude chose, and what it leaves.
 - **Waits for Dave's answer, do not build.** What counts as a second place, which date chooses
-  the folder on the drive, and what happens to files of unknown types.
+  the folder on the drive, what happens to files of unknown types, and whether you can tell Folium
+  that photos deleted in the camera are gone on purpose.
 - **What is not built stands back**, on `claude/quiet-unfinished`. Share and Edit have a line instead of
   the green, and five pages of Explore stand under "Coming later" (ADR 016). Four checks were seen to fail
   and pass in the window. One separate review found no fault that a user would meet.
-- **Next.** Read the full window runs of PR 10, 11 and 12. Then, once Dave has answered,
-  part 3 of ADR 018, which reads pictures and dates from a card. The last refinement that Dave chose, the items
-  of a card as pictures by day, needs the same reading and is built with it or after it, not twice.
+- **Next.** Dave's answer about the guard's case `reinsertion`. Then the full window run of
+  `claude/picture-picker`.
   A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source

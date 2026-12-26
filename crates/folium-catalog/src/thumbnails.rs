@@ -59,8 +59,16 @@ pub(crate) fn attach(db: &Connection, catalog: Option<&Path>) -> Result<()> {
     )
     .map_err(failed)?;
     db.execute_batch(
-        "CREATE TEMP TABLE set_aside (asset_id INTEGER PRIMARY KEY) STRICT;
-         CREATE TEMP TABLE set_aside_on_card (asset_id INTEGER PRIMARY KEY) STRICT;",
+        // Nothing is removed from these. What was set aside before the last visit of a drive or
+        // a card does not count any more.
+        "CREATE TEMP TABLE visits (id INTEGER PRIMARY KEY) STRICT;
+         INSERT INTO temp.visits DEFAULT VALUES;
+         CREATE TEMP TABLE set_aside (asset_id INTEGER PRIMARY KEY, visit INTEGER) STRICT;
+         CREATE TEMP VIEW aside AS SELECT asset_id FROM set_aside
+             WHERE visit = (SELECT max(id) FROM visits);
+         CREATE TEMP TABLE set_aside_on_card (asset_id INTEGER PRIMARY KEY, visit INTEGER) STRICT;
+         CREATE TEMP VIEW aside_on_card AS SELECT asset_id FROM set_aside_on_card
+             WHERE visit = (SELECT max(id) FROM visits);",
     )
     .map_err(failed)
 }
@@ -89,7 +97,7 @@ impl SqliteCatalog {
              FROM assets a JOIN archive_copies k ON k.asset_id = a.id AND k.volume = ?1
                   AND k.state IN ('verified', 'found-identical')
              WHERE a.thumbnail IS NULL
-                  AND a.id NOT IN (SELECT asset_id FROM temp.set_aside)";
+                  AND a.id NOT IN (SELECT asset_id FROM temp.aside)";
         let mut first = self
             .db
             .prepare_cached(&format!(
@@ -127,16 +135,20 @@ impl SqliteCatalog {
     pub fn set_thumbnail_aside(&mut self, asset: i64, on_card: bool) -> Result<()> {
         let before = self.db.total_changes();
         let table = if on_card { "set_aside_on_card" } else { "set_aside" };
-        self.run(&format!("INSERT OR IGNORE INTO temp.{table} (asset_id) VALUES (?1)"), [asset])?;
+        self.run(
+            &format!(
+                "INSERT INTO temp.{table} (asset_id, visit) SELECT ?1, max(id) FROM temp.visits
+                 WHERE true ON CONFLICT DO UPDATE SET visit = excluded.visit"
+            ),
+            [asset],
+        )?;
         self.thumbnail_changes += self.db.total_changes() - before;
         Ok(())
     }
 
     /// A drive or a card has come. What could not be read before may be readable now.
     pub fn try_set_aside_again(&mut self) -> Result<()> {
-        self.db
-            .execute_batch("DELETE FROM temp.set_aside; DELETE FROM temp.set_aside_on_card;")
-            .map_err(failed)
+        self.run("INSERT INTO temp.visits DEFAULT VALUES", []).map(drop)
     }
 
     /// Stores a thumbnail, or records that the file cannot be shown.

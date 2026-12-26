@@ -566,6 +566,12 @@ mod browse {
             let job = catalog.next_thumbnail(&volume(), &[]).unwrap().unwrap();
             catalog.set_thumbnail_aside(job.asset, false).unwrap();
             assert_eq!(catalog.next_thumbnail(&volume(), &[]).unwrap(), None);
+            catalog.set_thumbnail_aside(job.asset, true).unwrap();
+            catalog.try_set_aside_again().unwrap();
+            let again = catalog.next_thumbnail(&volume(), &[]).unwrap();
+            assert_eq!(again.unwrap().asset, job.asset, "a drive or a card has come");
+            catalog.set_thumbnail_aside(job.asset, false).unwrap();
+            assert_eq!(catalog.next_thumbnail(&volume(), &[]).unwrap(), None);
         }
         // The same catalog beside the older pictures, as after restoring a backup.
         let place = tempfile::tempdir().unwrap();
