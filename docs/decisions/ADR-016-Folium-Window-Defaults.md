@@ -61,4 +61,10 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 | Archive status can pretend that the drive was unplugged | It can scan the drive |
 | A Smart Album shows its rule | It also says when photos were kept in or out by hand |
 
+These parts of the mockup are not built. Nothing in the window says that they are missing:
+
+- Customising the toolbar.
+- Putting the sections, albums and pinned views of the sidebar in another order.
+- Starting a catalog, and restoring one from a recovery point. The engine can do both.
+
 The [checks](../acceptance/README.md) hold the window to everything else.
