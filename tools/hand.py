@@ -11,6 +11,7 @@ import time
 
 ASKED = "FOLIUM-HAND "
 RIGHT = {3, 4}
+CLICK_COUNT = 1  # kCGMouseEventClickState
 
 
 class Point(ctypes.Structure):
@@ -21,6 +22,7 @@ def system():
     graphics = ctypes.CDLL(ctypes.util.find_library("ApplicationServices"))
     graphics.CGEventCreateMouseEvent.restype = ctypes.c_void_p
     graphics.CGEventCreateMouseEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, Point, ctypes.c_uint32]
+    graphics.CGEventSetIntegerValueField.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int64]
     graphics.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
     graphics.CFRelease.argtypes = [ctypes.c_void_p]
     graphics.CGPreflightPostEventAccess.restype = ctypes.c_bool
@@ -45,10 +47,13 @@ def lend(app, said, done, seconds):
             *lines, rest = rest.split("\n")
             for line in lines:
                 if line.startswith(ASKED):
-                    kind, x, y = line[len(ASKED):].split()
+                    kind, x, y, count = line[len(ASKED):].split()
                     # Quartz and AppKit number these events alike.
                     event = graphics.CGEventCreateMouseEvent(None, int(kind), Point(float(x), float(y)),
                                                              int(int(kind) in RIGHT))
+                    # macOS does not count the clicks of made events by itself.
+                    if int(count) > 1:
+                        graphics.CGEventSetIntegerValueField(event, CLICK_COUNT, int(count))
                     graphics.CGEventPost(0, event)
                     graphics.CFRelease(event)
                     with open(done, "a") as f:
