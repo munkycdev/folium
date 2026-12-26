@@ -6,6 +6,7 @@ mod card_pictures;
 mod collections;
 #[cfg(test)]
 mod collections_tests;
+mod departed;
 mod feeds;
 mod marks;
 #[cfg(test)]
@@ -28,6 +29,7 @@ pub use browse::{
 };
 pub use card_pictures::OnCard;
 pub use collections::{Choice, Collection, Discovery, Found, Theme};
+pub use departed::Departed;
 pub use feeds::{FeedReport, MissingParts, Provider};
 pub use marks::{Mark, Pin, Tally, Together, Verdict};
 pub use moves::{
@@ -64,6 +66,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/011_background.sql"),
     include_str!("../migrations/012_types.sql"),
     include_str!("../migrations/013_moves.sql"),
+    include_str!("../migrations/014_departed.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.
@@ -532,6 +535,7 @@ impl Catalog for SqliteCatalog {
         .map_err(failed)?;
         unsaved::recognise(&tx, batch)?;
         unsaved::compare_card(&tx, batch)?;
+        departed::after_card(&tx, batch)?;
         let fixed = tx
             .execute(
                 "UPDATE batches SET inventoried = 1 WHERE id = ?1 AND inventoried = 0",
@@ -699,6 +703,7 @@ impl Catalog for SqliteCatalog {
         unsaved::replaced(&tx, item.id, id)?;
         feeds::observed(&tx, item.id, id)?;
         pairing::relate_on_source(&tx, item.id, id, self.join_exact_pairs)?;
+        departed::after_reading(&tx, item.id, id)?;
         tx.commit().map_err(failed)?;
         Ok(Asset { id, digest })
     }
@@ -780,6 +785,7 @@ impl Catalog for SqliteCatalog {
             params![item.id, item_state(next)],
         )
         .map_err(failed)?;
+        departed::after_copy(&tx, copy)?;
         tx.commit().map_err(failed)?;
         if state == CopyState::Verified
             && let Some(notify) = &mut self.verified

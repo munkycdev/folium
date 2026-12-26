@@ -300,6 +300,7 @@ impl SqliteCatalog {
         self.all(
             "SELECT k.name FROM keywords k JOIN capture_keywords h
              ON h.keyword_id = k.id AND h.present
+             AND h.capture_id NOT IN (SELECT id FROM captures WHERE departed IS NOT NULL)
              GROUP BY k.id ORDER BY count(*) DESC, k.name",
             [],
             |r| r.get(0),
@@ -318,7 +319,7 @@ impl SqliteCatalog {
                       JOIN assets a ON a.id = v.asset_id
                       WHERE v.volume = ?1 AND v.state IN ('verified', 'found-identical')
                       AND a.kind <> 8)
-                 FROM captures c WHERE lead_id IS NULL AND c.kinds <> 8",
+                 FROM captures c WHERE lead_id IS NULL AND c.departed IS NULL AND c.kinds <> 8",
             )
             .and_then(|mut s| {
                 s.query_row([archive.as_str()], |r| {

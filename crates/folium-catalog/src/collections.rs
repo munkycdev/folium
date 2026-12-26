@@ -358,13 +358,15 @@ impl SqliteCatalog {
         self.gear("lens")
     }
 
-    /// The cameras or the lenses, in no useful order, without looking at every file.
+    /// The cameras or the lenses, in no useful order, without looking at every file. What only
+    /// files name that are gone from everywhere is left out, as in every view (ADR 022).
     pub(crate) fn names_of(&self, column: &str) -> Result<Vec<String>> {
         let sql = format!(
             "WITH RECURSIVE known(name) AS (SELECT min({column}) FROM assets
                  UNION ALL SELECT (SELECT min({column}) FROM assets WHERE {column} > known.name)
                      FROM known WHERE known.name IS NOT NULL)
-             SELECT name FROM known WHERE name IS NOT NULL"
+             SELECT name FROM known WHERE name IS NOT NULL AND EXISTS
+                 (SELECT 1 FROM assets a WHERE a.{column} = known.name AND a.departed IS NULL)"
         );
         self.all(&sql, [], |r| r.get(0))
     }
@@ -372,7 +374,9 @@ impl SqliteCatalog {
     fn gear(&self, column: &str) -> Result<Vec<String>> {
         let sql = format!(
             "SELECT {column} FROM assets WHERE {column} IS NOT NULL
-             GROUP BY {column} ORDER BY count(*) DESC, {column}"
+             GROUP BY {column} HAVING EXISTS (SELECT 1 FROM assets o
+                 WHERE o.{column} = assets.{column} AND o.departed IS NULL)
+             ORDER BY count(*) DESC, {column}"
         );
         self.all(&sql, [], |r| r.get(0))
     }
@@ -460,9 +464,10 @@ impl SqliteCatalog {
         let lenses: Vec<(String, u32)> = self.all(
             "SELECT a.lens, count(DISTINCT substr(m.captured, 1, 4)) AS years
              FROM assets a JOIN captures m ON m.id = a.capture_id
-             WHERE a.lens IS NOT NULL AND m.captured <> '' GROUP BY a.lens
+             WHERE a.lens IS NOT NULL AND m.captured <> '' AND a.departed IS NULL
+             GROUP BY a.lens
              HAVING years > 1 AND count(*) * 10 < 7 * (SELECT count(*) FROM assets
-                 WHERE lens IS NOT NULL)
+                 WHERE lens IS NOT NULL AND departed IS NULL)
              ORDER BY years DESC, count(*) DESC, a.lens LIMIT 2",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),

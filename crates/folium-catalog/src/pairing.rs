@@ -11,6 +11,11 @@ use rusqlite::{Connection, OptionalExtension, Params, params};
 /// The evidence for a RAW and an image, in the words the inspector shows.
 const EXACT: &str = "same place, name and capture time";
 
+/// A pairing that waits for an answer. Nothing is asked about a photo that is out of view (ADR 022).
+const WAITING: &str = "decision = 'suggested'
+     AND lead_id NOT IN (SELECT id FROM captures WHERE departed IS NOT NULL)
+     AND other_id NOT IN (SELECT id FROM captures WHERE departed IS NOT NULL)";
+
 /// Two captures that look like one shutter release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Suggestion {
@@ -219,8 +224,10 @@ impl SqliteCatalog {
     /// Pairings waiting for the photographer.
     pub fn suggestions(&self, limit: u32) -> Result<Vec<Suggestion>> {
         self.all(
-            "SELECT id, lead_id, other_id FROM pairings
-             WHERE decision = 'suggested' ORDER BY id LIMIT ?1",
+            &format!(
+                "SELECT id, lead_id, other_id FROM pairings
+                 WHERE {WAITING} ORDER BY id LIMIT ?1"
+            ),
             [limit],
             |r| Ok(Suggestion { id: r.get(0)?, lead: r.get(1)?, other: r.get(2)? }),
         )
@@ -261,7 +268,7 @@ impl SqliteCatalog {
     /// that arrives while the photographer decides is not swept along.
     pub fn confirm_suggestions(&mut self, last: i64) -> Result<u32> {
         let waiting: Vec<i64> = self.all(
-            "SELECT id FROM pairings WHERE decision = 'suggested' AND id <= ?1",
+            &format!("SELECT id FROM pairings WHERE {WAITING} AND id <= ?1"),
             [last],
             |r| r.get(0),
         )?;
@@ -276,9 +283,9 @@ impl SqliteCatalog {
     /// How many suggestions wait, and the last of them.
     pub fn waiting_suggestions(&self) -> Result<(u32, i64)> {
         self.db
-            .prepare_cached(
-                "SELECT count(*), coalesce(max(id), 0) FROM pairings WHERE decision = 'suggested'",
-            )
+            .prepare_cached(&format!(
+                "SELECT count(*), coalesce(max(id), 0) FROM pairings WHERE {WAITING}"
+            ))
             .and_then(|mut s| s.query_row([], |r| Ok((r.get(0)?, r.get(1)?))))
             .map_err(failed)
     }

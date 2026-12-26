@@ -36,7 +36,7 @@ impl SqliteCatalog {
             &format!(
                 "WITH held AS (SELECT DISTINCT a.id, a.photo_id, a.kind, s.source_id, s.available
                      FROM assets a JOIN source_copies s ON s.asset_id = a.id
-                     WHERE {NEVER_SAVED} AND s.source_id NOT IN (SELECT source_id FROM feeds)
+                     WHERE {NEVER_SAVED} AND a.departed IS NULL AND s.source_id NOT IN (SELECT source_id FROM feeds)
                      AND (s.available OR NOT EXISTS (SELECT 1 FROM source_copies t
                          WHERE t.asset_id = a.id AND t.available
                          AND t.source_id NOT IN (SELECT source_id FROM feeds)))

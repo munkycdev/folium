@@ -1,5 +1,6 @@
 //! Finding things without the drive. Every query here reads the catalog only.
 
+use crate::departed::DELETED_UNREAD;
 use crate::unsaved::NEVER_SAVED;
 use crate::{Result, SqliteCatalog, failed, rules};
 use folium_domain::{Criterion, MediaKind, Rule, VolumeId, YearDay};
@@ -28,6 +29,8 @@ pub struct Filter {
     pub only_on: Option<VolumeId>,
     /// Captures with a file that this batch read.
     pub batch: Option<i64>,
+    /// Captures that were deleted at their source and are nowhere else, in place of all others.
+    pub departed: bool,
 }
 
 /// What comes first. Undated captures come last when ordered by time.
@@ -233,14 +236,14 @@ pub(crate) fn kind_bit(kind: MediaKind) -> i64 {
 /// The capture `c` is more than a companion file.
 pub(crate) const PHOTO: &str = "c.kinds <> 8";
 
-/// The file `a` has no verified copy on `:volume`.
-const GAP: &str = "(a.archived_on IS NULL OR (a.archived_on <> :volume
+/// The file `a` has no verified copy on `:volume`. One that is gone cannot get any.
+const GAP: &str = "(a.departed IS NULL AND (a.archived_on IS NULL OR (a.archived_on <> :volume
      AND NOT EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = a.id
-         AND v.volume = :volume AND v.state IN ('verified', 'found-identical'))))";
+         AND v.volume = :volume AND v.state IN ('verified', 'found-identical')))))";
 
 /// Every file for which that holds, by three index searches that skip the files
 /// already safe there.
-const GAPS: &str = "SELECT id FROM assets WHERE archived_on IS NULL
+const GAPS: &str = "SELECT id FROM assets WHERE archived_on IS NULL AND departed IS NULL
      UNION ALL SELECT id FROM assets a WHERE archived_on < :volume
          AND NOT EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = a.id
              AND v.volume = :volume AND v.state IN ('verified', 'found-identical'))
@@ -274,7 +277,8 @@ fn sorting(order: Order) -> String {
 fn safety(capture: &str) -> String {
     format!(
         "(SELECT CASE WHEN count(*) > count(a.archived_on) THEN 0
-              ELSE 1 + min({ELSEWHERE}) END FROM assets a WHERE a.photo_id = {capture})"
+              ELSE 1 + min({ELSEWHERE}) END FROM assets a
+              WHERE a.photo_id = {capture} AND a.departed IS NULL)"
     )
 }
 
@@ -372,7 +376,9 @@ struct Conditions {
 
 impl Conditions {
     fn new(catalog: &SqliteCatalog, filter: &Filter, everything: bool) -> Result<Self> {
-        let mut new = Self { sql: "c.lead_id IS NULL".into(), values: Vec::new() };
+        // This is the one place that leaves out what is gone from everywhere.
+        let gone = if filter.departed { "c.departed IS NOT NULL" } else { "c.departed IS NULL" };
+        let mut new = Self { sql: format!("c.lead_id IS NULL AND {gone}"), values: Vec::new() };
         // A companion is no photo. It can be asked for, and is never left out where copies
         // lack or where the drive has the only one.
         if filter.kind != Some(MediaKind::Sidecar)
@@ -783,8 +789,9 @@ impl SqliteCatalog {
                   JOIN sources o ON o.id = s.source_id
                   WHERE a.photo_id = c.id AND s.available ORDER BY o.id LIMIT 1),
                  (SELECT CASE count(*) WHEN count(archived_on) THEN min(archived_on) END
-                  FROM assets WHERE photo_id = c.id),
-                 EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id AND NOT {ELSEWHERE})
+                  FROM assets WHERE photo_id = c.id AND departed IS NULL),
+                 EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id AND a.departed IS NULL
+                     AND NOT {ELSEWHERE})
              FROM captures c WHERE {} ORDER BY {order} LIMIT :limit OFFSET :skip",
             conditions.sql
         );
@@ -840,7 +847,11 @@ impl SqliteCatalog {
     /// How much of what is known has a verified copy on `volume`. This speaks for
     /// the files in the catalog, never for a source that was not fully scanned.
     pub fn coverage(&self, volume: &VolumeId) -> Result<Coverage> {
-        let sql = format!("SELECT (SELECT count(*) FROM assets), (SELECT count(*) FROM ({GAPS}))");
+        let sql = format!(
+            "SELECT (SELECT count(*) FROM assets)
+                 - (SELECT count(*) FROM assets WHERE departed IS NOT NULL),
+                 (SELECT count(*) FROM ({GAPS}))"
+        );
         let counted = self.db.prepare_cached(&sql).and_then(|mut s| {
             s.query_row(&[(":volume", volume.as_str())], |r| {
                 let (files, gaps): (u64, u64) = (r.get(0)?, r.get(1)?);
@@ -875,7 +886,7 @@ impl SqliteCatalog {
                      AND id NOT IN doubtful)
                      + (SELECT count(*) FROM batches b JOIN batch_items i ON i.batch_id = b.id
                         WHERE i.state >= 'attention:' AND i.state < 'attention;'
-                        AND i.asset_id IS NULL
+                        AND i.asset_id IS NULL AND NOT {DELETED_UNREAD}
                         AND NOT EXISTS (SELECT 1 FROM batches l JOIN batch_items n
                             ON n.batch_id = l.id AND n.path = i.path
                             WHERE l.source_id = b.source_id AND l.id > b.id))"
@@ -898,7 +909,7 @@ impl SqliteCatalog {
     pub fn single_locations(&self) -> Result<u64> {
         self.db
             .prepare_cached(
-                "SELECT count(*) FROM assets a WHERE 1 >=
+                "SELECT count(*) FROM assets a WHERE a.departed IS NULL AND 1 >=
                      (SELECT count(DISTINCT s.source_id || '/' || s.path) FROM source_copies s
                       JOIN feeds f ON f.source_id = s.source_id
                       WHERE s.asset_id = a.id AND s.available = 1)

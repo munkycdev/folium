@@ -1,7 +1,7 @@
 //! What connected sources said, and what they left out.
 
 use crate::text::item_state;
-use crate::{ITEM, Result, SqliteCatalog, failed, item, pairing};
+use crate::{ITEM, Result, SqliteCatalog, departed, failed, item, pairing};
 use folium_domain::{MediaKind, VolumeId};
 use folium_engine::feeds::{
     FeedChange, FeedEntry, FeedId, FeedItem, FeedPage, FeedScope, FeedState, FeedStore,
@@ -146,6 +146,9 @@ struct PageWriter<'a> {
     round: i64,
     batch: Option<i64>,
     paths: BTreeSet<String>,
+    /// The files that this page was about, and sizes of files that came or went.
+    met: BTreeSet<String>,
+    sizes: BTreeSet<u64>,
 }
 
 impl PageWriter<'_> {
@@ -177,6 +180,9 @@ impl PageWriter<'_> {
 
     fn present(&mut self, entry: &FeedEntry, withheld: Option<&str>) -> Result<()> {
         let before = self.before(&entry.remote)?;
+        self.met.insert(entry.remote.clone());
+        self.sizes.extend(before.as_ref().map(|b| b.revision.size));
+        self.sizes.insert(entry.revision.size);
         let path = entry.path.as_str();
         self.db
             .prepare_cached(
@@ -345,8 +351,10 @@ impl PageWriter<'_> {
             .map_err(failed)
     }
 
-    fn gone(&self, remote: &str) -> Result<()> {
+    fn gone(&mut self, remote: &str) -> Result<()> {
         let Some(before) = self.before(remote)? else { return Ok(()) };
+        self.met.insert(remote.to_owned());
+        self.sizes.insert(before.revision.size);
         self.settle_queue(remote, ItemState::NeedsAttention(Attention::SourceMissing))?;
         self.left(&before)?;
         self.db
@@ -360,7 +368,7 @@ impl PageWriter<'_> {
 
     /// A whole listing that reached its end also speaks through its silence.
     /// Returns a warning if it was too silent to believe.
-    fn end_of_round(&self) -> Result<Option<&'static str>> {
+    fn end_of_round(&mut self) -> Result<Option<&'static str>> {
         let unmentioned: Vec<String> = self
             .db
             .prepare_cached(
@@ -404,7 +412,15 @@ impl FeedStore for SqliteCatalog {
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .map_err(failed)?;
-        let mut writer = PageWriter { db: &tx, source, round, batch: None, paths: BTreeSet::new() };
+        let mut writer = PageWriter {
+            db: &tx,
+            source,
+            round,
+            batch: None,
+            paths: BTreeSet::new(),
+            met: BTreeSet::new(),
+            sizes: BTreeSet::new(),
+        };
         for change in &page.changes {
             match change {
                 FeedChange::Present(entry) => writer.present(entry, None)?,
@@ -413,6 +429,12 @@ impl FeedStore for SqliteCatalog {
             }
         }
         let warning = if !page.more && open && whole { writer.end_of_round()? } else { None };
+        for remote in &writer.met {
+            departed::after_page(&tx, source, remote)?;
+        }
+        for size in &writer.sizes {
+            departed::after_size(&tx, *size)?;
+        }
         for part in &page.parts {
             tx.execute(
                 "INSERT INTO delivery_parts (source_id, delivery, part, parts)
