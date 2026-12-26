@@ -150,7 +150,8 @@ struct Acceptance {
             looks += 1
             try? await Task.sleep(for: .milliseconds(300))
             // A slow Mac can have the answer and still be placing the parts. What never comes to rest is not waited for.
-        } while models.library.isLoading || models.importer.isWorking || (Parts.frames != before && looks < 20)
+        } while models.library.isLoading || models.importer.isWorking
+            || (looks < 20 && (Parts.frames != before || Parts.frames["actual-reading"] != nil))
     }
 
     // MARK: Events
