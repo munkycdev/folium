@@ -81,3 +81,8 @@ Both found four of the same: what happens at the end of Compare, twice, a camera
 the actual size, and a step back that did not return each file's own mark. All 18 window checks had
 passed before. Every finding of the first kind was proved with a test or by reading the lines, and none
 turned out to be wrong.
+
+The window checks then found what two reviewers, 152 Swift tests and the engine's tests had not: in the
+picker each row of the second day showed one photo instead of five and two. A row that was made while the
+dates were still being read did not grow. The checks had been written before the screen. It shows again
+that a screen is not finished before it has been used.
