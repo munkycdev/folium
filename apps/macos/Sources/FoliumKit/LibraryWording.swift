@@ -89,7 +89,14 @@ extension LibraryFile {
     /// Whether the archive holds this very file. Another file of the same photo
     /// never counts.
     public var archiveStatus: String {
-        archived ? "Verified on the archive" : "Not on the archive"
+        !archived ? "Not on the archive" : onlyCopy ? "Verified · only copy" : "Verified on the archive"
+    }
+}
+
+extension SourceGap {
+    /// The archive counts such a file itself.
+    public var isStoppedFile: Bool {
+        if case .stopped = self { true } else { false }
     }
 }
 
@@ -135,10 +142,29 @@ extension ArchiveReport {
         return "Last scan · \(day). This includes files that are only on the drive."
     }
 
-    /// "30 verified · 13 queued". Queued files wait for the drive or for their source.
+    /// Files that do not get to the archive by themselves.
+    public var trouble: UInt64 { missing + attention }
+
+    /// "30 verified · 13 queued". Queued files wait for the drive, for their card or for their
+    /// source. What needs the photographer goes before what comes by itself.
     public var queue: String {
-        let waiting = files - verified
-        return waiting == 0 ? "\(verified) verified" : "\(verified) verified · \(waiting) queued"
+        if trouble > 0 { return "\(verified) verified · \(trouble) \(trouble == 1 ? "needs" : "need") attention" }
+        return queued == 0 ? "\(verified) verified" : "\(verified) verified · \(queued) queued"
+    }
+
+    /// All of it, for a tooltip and for VoiceOver.
+    public var account: String {
+        var parts = ["\(counted(Int(verified), "file")) verified"]
+        if queued > 0 { parts.append("\(queued) queued") }
+        if missing > 0 { parts.append("\(missing) not found in the last scan") }
+        if attention > 0 { parts.append("\(attention) stopped") }
+        return parts.joined(separator: ", ")
+    }
+
+    /// How much of everything that is known has reached the archive.
+    public var share: Double {
+        let all = verified + queued + trouble
+        return all == 0 ? 0 : Double(verified) / Double(all)
     }
 
     /// What the scans have not established.

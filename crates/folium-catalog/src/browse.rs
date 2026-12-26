@@ -7,7 +7,8 @@ use rusqlite::{Row, ToSql};
 /// Narrows what is shown. The default shows everything.
 #[derive(Clone, Debug, Default)]
 pub struct Filter {
-    /// Part of a file name, in any case.
+    /// Words that must all be found, in any case and any order: in a file or folder name,
+    /// a keyword, the camera or the lens, or as a month, a date or a kind of file.
     pub name: Option<String>,
     /// Captures with a file of this kind.
     pub kind: Option<MediaKind>,
@@ -108,6 +109,8 @@ pub struct GridEntry {
     pub source: Option<String>,
     /// A volume with verified copies, if every one of its files has one.
     pub archived_on: Option<String>,
+    /// Whether one of its files has no lasting place besides the archive.
+    pub single: bool,
 }
 
 /// How finely the date strip divides time.
@@ -146,6 +149,17 @@ pub struct Coverage {
     pub verified: u64,
 }
 
+/// What stands between the known files and a verified copy on the archive.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Outlook {
+    /// Files that are copied or checked as soon as their card, source or drive is here.
+    pub queued: u64,
+    /// Files whose copy the last scan did not find.
+    pub missing: u64,
+    /// Files that stopped on their way.
+    pub attention: u64,
+}
+
 /// One occurrence of a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Occurrence {
@@ -157,6 +171,8 @@ pub struct Occurrence {
     pub state: String,
     /// When it was last seen or verified, in seconds since 1970.
     pub at: Option<i64>,
+    /// Whether it counts as a place to keep a file. A card never does.
+    pub lasting: bool,
 }
 
 /// How a picture was taken.
@@ -217,6 +233,26 @@ const GAPS: &str = "SELECT id FROM assets WHERE archived_on IS NULL
          AND NOT EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = a.id
              AND v.volume = :volume AND v.state IN ('verified', 'found-identical'))";
 
+/// The file `a` is at a source that Folium follows. A card is no such place: it is emptied
+/// and used again, and nobody tells Folium.
+const ELSEWHERE: &str = "EXISTS (SELECT 1 FROM source_copies s
+     JOIN feeds f ON f.source_id = s.source_id WHERE s.asset_id = a.id AND s.available)";
+
+const MONTHS: [&str; 12] = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+];
+
 /// The photographer's latest word on a capture or on one of its companions: 1 for
 /// always, 0 for never, NULL for none.
 pub(crate) const CHOICE: &str = "(SELECT x.choice = 'include' FROM collection_choices x
@@ -243,31 +279,8 @@ impl Conditions {
         if let Some(before) = &filter.before {
             new.and("c.captured < :before AND c.captured <> ''", ":before", before.clone());
         }
-        if let Some(name) = &filter.name {
-            // Quoted, so the photographer's text is never read as search syntax.
-            // The index needs three characters.
-            let quoted = format!("\"{}\"", name.replace('"', "\"\""));
-            let indexed = "a.id IN (SELECT rowid FROM asset_names WHERE asset_names MATCH :name)";
-            let few = name.chars().count() >= 3
-                && catalog.few("SELECT 1 FROM asset_names WHERE asset_names MATCH ?1", &quoted)?;
-            let before = new.sql.len();
-            if few {
-                new.files(indexed, true);
-                new.bind(":name", quoted);
-            } else {
-                new.files("instr(upper(a.name), upper(:name)) > 0", false);
-                new.bind(":name", name.clone());
-            }
-            // A keyword is as good as a name.
-            let named = new.sql.split_off(before);
-            let named = named.trim_start().trim_start_matches("AND ");
-            new.sql.push_str(&format!(
-                " AND ({named} OR c.id IN (SELECT coalesce(m.lead_id, m.id) FROM keywords k
-                     JOIN capture_keywords h ON h.keyword_id = k.id AND h.present
-                     JOIN captures m ON m.id = h.capture_id
-                     WHERE instr(upper(k.name), upper(:keyword)) > 0))"
-            ));
-            new.bind(":keyword", name.clone());
+        for (n, word) in filter.name.iter().flat_map(|t| t.split_whitespace()).enumerate() {
+            new.word(catalog, n, word)?;
         }
         if let Some(volume) = &filter.unarchived_on {
             let kind = filter.kind.map_or(15, kind_bit);
@@ -284,10 +297,11 @@ impl Conditions {
         }
         if let Some(volume) = &filter.only_on {
             new.files(
-                "EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = a.id
-                     AND v.volume = :only AND v.state IN ('verified', 'found-identical'))
-                 AND NOT EXISTS (SELECT 1 FROM source_copies s
-                     WHERE s.asset_id = a.id AND s.available)",
+                &format!(
+                    "EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = a.id
+                         AND v.volume = :only AND v.state IN ('verified', 'found-identical'))
+                     AND NOT {ELSEWHERE}"
+                ),
                 false,
             );
             new.bind(":only", volume.as_str().to_owned());
@@ -299,6 +313,72 @@ impl Conditions {
             new.within(catalog, within, everything)?;
         }
         Ok(new)
+    }
+
+    /// Requires a word to be found somewhere.
+    fn word(&mut self, catalog: &SqliteCatalog, n: usize, word: &str) -> Result<()> {
+        let mut found = Vec::new();
+        let start = self.sql.len();
+        // Quoted, so the photographer's text is never read as search syntax.
+        // The index needs three characters.
+        let quoted = format!("\"{}\"", word.replace('"', "\"\""));
+        let few = word.chars().count() >= 3
+            && catalog.few("SELECT 1 FROM asset_names WHERE asset_names MATCH ?1", &quoted)?;
+        if few {
+            let named =
+                format!("a.id IN (SELECT rowid FROM asset_names WHERE asset_names MATCH :name{n})");
+            self.files(&named, true);
+            self.bind(&format!(":name{n}"), quoted);
+        } else {
+            self.files(&format!("instr(upper(a.name), upper(:word{n})) > 0"), false);
+        }
+        found.push(self.sql.split_off(start).trim_start().trim_start_matches("AND ").to_owned());
+        found.push(format!(
+            "c.id IN (SELECT coalesce(m.lead_id, m.id) FROM keywords k
+                 JOIN capture_keywords h ON h.keyword_id = k.id AND h.present
+                 JOIN captures m ON m.id = h.capture_id
+                 WHERE instr(upper(k.name), upper(:word{n})) > 0)"
+        ));
+        self.bind(&format!(":word{n}"), word.to_owned());
+        let word = word.to_lowercase();
+        for column in ["camera", "lens"] {
+            let mut names = Vec::new();
+            for (i, name) in catalog.names_of(column)?.iter().enumerate() {
+                if name.to_lowercase().contains(&word) {
+                    let value = format!(":{column}{n}_{i}");
+                    self.bind(&value, name.clone());
+                    names.push(value);
+                }
+            }
+            if !names.is_empty() {
+                found.push(format!(
+                    "EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id AND a.{column} IN ({}))",
+                    names.join(", ")
+                ));
+            }
+        }
+        // A date as it is written in the catalog: a year, a month or a day.
+        if matches!(word.len(), 4 | 7 | 10)
+            && word.bytes().enumerate().all(|(i, b)| match i {
+                4 | 7 => b == b'-',
+                _ => b.is_ascii_digit(),
+            })
+        {
+            found.push(format!("(c.captured >= :word{n} AND c.captured < :word{n} || '~')"));
+        }
+        let begins = |name: &str| word.len() >= 3 && name.starts_with(&word);
+        for (month, name) in MONTHS.iter().enumerate() {
+            if begins(name) {
+                found.push(format!("substr(c.captured, 6, 2) = '{:02}'", month + 1));
+            }
+        }
+        for (name, kinds) in [("raw", 1), ("videos", 4), ("photos", 3), ("images", 3)] {
+            if begins(name) {
+                found.push(format!("c.kinds & {kinds} <> 0"));
+            }
+        }
+        self.sql.push_str(&format!(" AND ({})", found.join(" OR ")));
+        Ok(())
     }
 
     fn within(&mut self, catalog: &SqliteCatalog, within: &Within, everything: bool) -> Result<()> {
@@ -455,6 +535,60 @@ impl SqliteCatalog {
         self.entries(Conditions::new(self, filter, true)?, order, skip, limit)
     }
 
+    /// How many photos that match come before this one. It need not match itself, so this
+    /// also tells who takes the place of a photo that has just left. `None` if there is no
+    /// such photo.
+    pub fn place(&self, filter: &Filter, order: Order, capture: i64) -> Result<Option<u64>> {
+        let found = self.all(
+            "SELECT c.id, c.captured, c.rating,
+                 (SELECT name FROM assets WHERE capture_id = c.id ORDER BY id LIMIT 1)
+             FROM captures m JOIN captures c ON c.id = coalesce(m.lead_id, m.id) WHERE m.id = ?1",
+            [capture],
+            |r| {
+                let (id, captured): (i64, String) = (r.get(0)?, r.get(1)?);
+                Ok((id, captured, r.get::<_, u8>(2)?, r.get::<_, Option<String>>(3)?))
+            },
+        )?;
+        let Some((id, captured, rating, name)) = found.into_iter().next() else { return Ok(None) };
+        let mut conditions = Conditions::new(self, filter, true)?;
+        conditions.sql.push_str(match order {
+            Order::Newest => " AND (c.captured, c.id) > (:at, :id)",
+            Order::Oldest => " AND (c.captured = '', c.captured, c.id) < (:at = '', :at, :id)",
+            Order::Added => " AND c.id > :id",
+            Order::Rating => " AND (c.rating, c.captured, c.id) > (:stars, :at, :id)",
+            Order::Name => {
+                " AND (folium_base((SELECT name FROM assets WHERE capture_id = c.id
+                     ORDER BY id LIMIT 1)), c.id) < (folium_base(:called), :id)"
+            }
+        });
+        conditions.bind(":id", id);
+        match order {
+            Order::Newest | Order::Oldest => conditions.bind(":at", captured),
+            Order::Rating => {
+                conditions.bind(":at", captured);
+                conditions.bind(":stars", rating);
+            }
+            Order::Name => conditions.bind(":called", name),
+            Order::Added => {}
+        }
+        let sql = format!("SELECT count(*) FROM captures c WHERE {}", conditions.sql);
+        Ok(conditions.fetch(self, &sql, |r| r.get(0))?.into_iter().next())
+    }
+
+    /// Which of these photos match. A file that has joined another photo stands for it.
+    pub fn shown(&self, filter: &Filter, captures: &[i64]) -> Result<Vec<i64>> {
+        let list = captures.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+        let mut conditions = Conditions::new(self, filter, false)?;
+        conditions.and(
+            "c.id IN (SELECT coalesce(lead_id, id) FROM captures
+                 WHERE id IN (SELECT value FROM json_each(:these)))",
+            ":these",
+            format!("[{list}]"),
+        );
+        let sql = format!("SELECT c.id FROM captures c WHERE {} ORDER BY c.id", conditions.sql);
+        conditions.fetch(self, &sql, |r| r.get(0))
+    }
+
     fn entries(
         &self,
         mut conditions: Conditions,
@@ -474,7 +608,8 @@ impl SqliteCatalog {
                   JOIN sources o ON o.id = s.source_id
                   WHERE a.photo_id = c.id AND s.available ORDER BY o.id LIMIT 1),
                  (SELECT CASE count(*) WHEN count(archived_on) THEN min(archived_on) END
-                  FROM assets WHERE photo_id = c.id)
+                  FROM assets WHERE photo_id = c.id),
+                 EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id AND NOT {ELSEWHERE})
              FROM captures c WHERE {} ORDER BY {order} LIMIT :limit OFFSET :skip",
             conditions.sql
         );
@@ -495,6 +630,7 @@ impl SqliteCatalog {
                 gathered: row.get(8)?,
                 source: row.get(9)?,
                 archived_on: row.get(10)?,
+                single: row.get(11)?,
                 cursor: Cursor { captured, id: capture },
             })
         })
@@ -538,13 +674,46 @@ impl SqliteCatalog {
         counted.map_err(failed)
     }
 
-    /// How many files have only one known location. It examines every file, so
+    /// What stands between the known files and a verified copy on `volume`. Files that wait
+    /// at a card or a source count even before their content has been read.
+    pub fn outlook(&self, volume: &VolumeId) -> Result<Outlook> {
+        let sql = format!(
+            "WITH gaps AS MATERIALIZED ({GAPS}),
+             open AS MATERIALIZED (SELECT asset_id FROM batch_items
+                 WHERE batch_id IN (SELECT id FROM batches)
+                 AND state IN ('pending', 'copying', 'awaiting-verification')),
+             moving AS MATERIALIZED (SELECT id FROM gaps WHERE id IN
+                 (SELECT asset_id FROM open WHERE asset_id IS NOT NULL)),
+             lost AS MATERIALIZED (SELECT id FROM gaps WHERE id NOT IN moving
+                 AND EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = gaps.id
+                     AND v.volume = :volume AND v.state IN ('missing', 'replaced')))
+             SELECT (SELECT count(*) FROM open WHERE asset_id IS NULL)
+                     + (SELECT count(*) FROM moving),
+                 (SELECT count(*) FROM lost),
+                 (SELECT count(*) FROM gaps WHERE id NOT IN moving AND id NOT IN lost)
+                     + (SELECT count(*) FROM batches b JOIN batch_items i ON i.batch_id = b.id
+                        WHERE i.state >= 'attention:' AND i.state < 'attention;'
+                        AND i.asset_id IS NULL
+                        AND NOT EXISTS (SELECT 1 FROM batches l JOIN batch_items n
+                            ON n.batch_id = l.id AND n.path = i.path
+                            WHERE l.source_id = b.source_id AND l.id > b.id))"
+        );
+        let counted = self.db.prepare_cached(&sql).and_then(|mut s| {
+            s.query_row(&[(":volume", volume.as_str())], |r| {
+                Ok(Outlook { queued: r.get(0)?, missing: r.get(1)?, attention: r.get(2)? })
+            })
+        });
+        counted.map_err(failed)
+    }
+
+    /// How many files have no more than one lasting place. It examines every file, so
     /// run it in the background.
     pub fn single_locations(&self) -> Result<u64> {
         self.db
             .prepare_cached(
-                "SELECT count(*) FROM assets a WHERE 1 =
-                     (SELECT count(DISTINCT source_id || '/' || path) FROM source_copies s
+                "SELECT count(*) FROM assets a WHERE 1 >=
+                     (SELECT count(DISTINCT s.source_id || '/' || s.path) FROM source_copies s
+                      JOIN feeds f ON f.source_id = s.source_id
                       WHERE s.asset_id = a.id AND s.available = 1)
                      + (SELECT count(*) FROM archive_copies k WHERE k.asset_id = a.id
                         AND k.state IN ('verified', 'found-identical'))",
@@ -593,11 +762,11 @@ impl SqliteCatalog {
             .map(|(asset, mut file)| {
                 file.copies = self.all(
                     "SELECT o.label, s.path, CASE s.available WHEN 1 THEN 'seen' ELSE 'gone' END,
-                         s.last_seen
+                         s.last_seen, s.source_id IN (SELECT source_id FROM feeds)
                      FROM source_copies s JOIN sources o ON o.id = s.source_id
                      WHERE s.asset_id = ?1
                      UNION ALL
-                     SELECT volume, path, state, verified_at FROM archive_copies
+                     SELECT volume, path, state, verified_at, 1 FROM archive_copies
                      WHERE asset_id = ?1 AND state NOT IN ('name-taken', 'never-created')",
                     [asset],
                     |r| {
@@ -606,6 +775,7 @@ impl SqliteCatalog {
                             path: r.get(1)?,
                             state: r.get(2)?,
                             at: r.get(3)?,
+                            lasting: r.get(4)?,
                         })
                     },
                 )?;

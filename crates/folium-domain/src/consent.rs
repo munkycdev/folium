@@ -128,6 +128,8 @@ struct Insertion {
     grant: Option<(i64, Scope)>,
     declined: bool,
     picking: bool,
+    /// Whether everything that was approved during this insertion has been read.
+    imported: bool,
 }
 
 /// Tracks inserted cards and what the photographer allowed for each.
@@ -145,7 +147,14 @@ impl CardDesk {
         }
         // One card has one mount. A second mount of it means the first is stale.
         self.0.retain(|_, i| i.card != card);
-        let fresh = Insertion { card, label, grant: None, declined: false, picking: false };
+        let fresh = Insertion {
+            card,
+            label,
+            grant: None,
+            declined: false,
+            picking: false,
+            imported: false,
+        };
         self.0.insert(mount, fresh);
         true
     }
@@ -165,6 +174,11 @@ impl CardDesk {
             };
             (mount, &i.card, i.label.as_str(), standing)
         })
+    }
+
+    /// Whether an import that was approved during this insertion has read all its files.
+    pub fn imported(&self, mount: &MountId) -> bool {
+        self.0.get(mount).is_some_and(|i| i.imported)
     }
 
     fn get(&mut self, mount: &MountId) -> Result<&mut Insertion, Denied> {
@@ -207,6 +221,7 @@ impl CardDesk {
         }
         insertion.grant = Some((batch, scope));
         insertion.picking = false;
+        insertion.imported = false;
         Ok(())
     }
 
@@ -215,6 +230,7 @@ impl CardDesk {
         if let Some(insertion) = self.0.get_mut(mount) {
             insertion.grant = None;
             insertion.declined = true;
+            insertion.imported = true;
         }
     }
 

@@ -16,7 +16,8 @@ use std::sync::PoisonError;
 /// What to show. The default shows everything.
 #[derive(Clone, Debug, Default, uniffi::Record)]
 pub struct LibraryFilter {
-    /// Part of a file name. Empty shows every name.
+    /// Words that must all be found: in names, keywords, camera and lens, or as a month, a
+    /// date or a kind of file. Empty shows everything.
     #[uniffi(default = "")]
     pub name: String,
     /// Photos with a file of this kind.
@@ -164,6 +165,17 @@ pub struct GridPhoto {
     pub source: String,
     /// Whether the archive holds a verified copy of every file.
     pub archived: bool,
+    /// Whether one of its files has no lasting place besides the archive.
+    pub single: bool,
+}
+
+/// Where a photo is in the grid.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PhotoPlace {
+    /// How many photos come before it.
+    pub index: u32,
+    /// Whether it is there. If not, `index` is where it would be.
+    pub shown: bool,
 }
 
 /// Somewhere a file is known to be, or to have been.
@@ -173,6 +185,8 @@ pub struct FilePlace {
     pub storage: String,
     /// Whether that is the archive.
     pub on_archive: bool,
+    /// Whether it counts as a place to keep a file. A memory card never does.
+    pub lasting: bool,
     /// Path there.
     pub path: String,
     /// What is known about the copy there.
@@ -209,6 +223,8 @@ pub struct LibraryFile {
     pub size: u64,
     /// Whether the archive holds a copy whose content was read back.
     pub archived: bool,
+    /// Whether the archive holds the only lasting copy that is known.
+    pub only_copy: bool,
     /// Every known place.
     pub places: Vec<FilePlace>,
     /// Maker and model.
@@ -270,6 +286,12 @@ pub struct ArchiveReport {
     pub files: u64,
     /// Files with a verified copy on the archive.
     pub verified: u64,
+    /// Files that are copied or checked as soon as their card, source or drive is here.
+    pub queued: u64,
+    /// Files whose copy the last scan did not find.
+    pub missing: u64,
+    /// Files that stopped on their way.
+    pub attention: u64,
     /// What the drive is called.
     pub name: String,
     /// Whether the archive drive is connected now.
@@ -354,6 +376,7 @@ fn item(entry: GridEntry) -> GridPhoto {
         flagged: entry.flagged,
         in_lightbox: entry.gathered,
         archived: entry.archived_on.as_deref() == Some(ARCHIVE),
+        single: entry.single,
         source: entry.source.or(entry.archived_on.map(storage)).unwrap_or_default(),
     }
 }
@@ -366,6 +389,7 @@ fn file(evidence: FileEvidence) -> LibraryFile {
             on_archive: copy.storage == ARCHIVE,
             storage: storage(copy.storage),
             path: copy.path,
+            lasting: copy.lasting,
             state: match copy.state.as_str() {
                 "seen" => PlaceState::Seen,
                 "verified" | "found-identical" => PlaceState::Verified,
@@ -378,11 +402,14 @@ fn file(evidence: FileEvidence) -> LibraryFile {
         })
         .collect();
     let archived = places.iter().any(|p| p.on_archive && p.state == PlaceState::Verified);
+    let elsewhere = |p: &FilePlace| p.lasting && !p.on_archive && p.state == PlaceState::Seen;
+    let only_copy = archived && !places.iter().any(elsewhere);
     LibraryFile {
         kind: MediaKind::of(&evidence.name).into(),
         name: file_name(&evidence.name),
         size: evidence.size,
         archived,
+        only_copy,
         places,
         camera: evidence.shot.camera,
         lens: evidence.shot.lens,
@@ -479,6 +506,29 @@ impl Folium {
         Ok(page.map_err(refused)?.into_iter().map(item).collect())
     }
 
+    /// Where a photo is in the grid, or where it would be. `None` if there is no such photo.
+    pub fn library_place(
+        &self,
+        filter: LibraryFilter,
+        order: LibraryOrder,
+        capture: i64,
+    ) -> Result<Option<PhotoPlace>, FoliumError> {
+        let (engine, filter) = (self.engine(), filter.into());
+        let catalog = engine.catalog();
+        let index = catalog.place(&filter, order.into(), capture).map_err(refused)?;
+        let shown = !catalog.shown(&filter, &[capture]).map_err(refused)?.is_empty();
+        Ok(index.map(|index| PhotoPlace { index: count(index as usize), shown }))
+    }
+
+    /// Which of these photos match. A file that has joined another photo stands for it.
+    pub fn library_shown(
+        &self,
+        filter: LibraryFilter,
+        captures: Vec<i64>,
+    ) -> Result<Vec<i64>, FoliumError> {
+        self.engine().catalog().shown(&filter.into(), &captures).map_err(refused)
+    }
+
     /// The hours with photos, latest first, as `YYYY-MM-DDTHH`. For one busy day.
     pub fn library_hours(&self, filter: LibraryFilter) -> Result<Vec<LibraryDay>, FoliumError> {
         let hours = self.engine().catalog_mut().timeline(&filter.into(), Unit::Hour);
@@ -539,6 +589,7 @@ impl Folium {
         let mut engine = self.engine();
         let catalog = engine.catalog_mut();
         let coverage = catalog.coverage(&volume).map_err(refused)?;
+        let outlook = catalog.outlook(&volume).map_err(refused)?;
         let scan = catalog.last_scan(&volume).map_err(refused)?.map(|report| ScanAccount {
             finished: report.ended,
             media: report.media,
@@ -553,6 +604,9 @@ impl Folium {
         Ok(ArchiveReport {
             files: coverage.files,
             verified: coverage.verified,
+            queued: outlook.queued,
+            missing: outlook.missing,
+            attention: outlook.attention,
             name: ARCHIVE_NAME.into(),
             connected,
             scan,

@@ -467,11 +467,12 @@ struct DrivePanel: View {
                 .frame(height: 18)
                 GeometryReader { space in
                     Capsule(style: .circular).fill(Color(0x405047))
-                    Capsule(style: .circular).fill(Palette.sage).frame(width: space.size.width * share(archive))
+                    Capsule(style: .circular).fill(Palette.sage).frame(width: space.size.width * (archive?.share ?? 0))
                 }
                 .frame(height: 4)
                 .padding(.top, 11)
-                Text(archive?.queue ?? "").font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit()
+                Text(archive?.queue ?? "").font(.ui(12)).monospacedDigit()
+                    .foregroundStyle(archive?.trouble ?? 0 > 0 ? Palette.copper : Palette.quiet)
                     .frame(height: 17)
                     .padding(.top, 8)
                 Spacer(minLength: 0)
@@ -486,14 +487,9 @@ struct DrivePanel: View {
         .overlay(alignment: .top) { Palette.line.frame(height: 1).offset(y: -1) }
         .padding(.top, 1)
         .part("drive")
-        .help("Archive status")
+        .help("Archive status · \(archive?.account ?? "")")
         .accessibilityLabel("Archive drive \(archive?.name ?? "")")
-        .accessibilityValue("\(archive?.connected == true ? "Connected" : "Offline"), \(archive?.queue ?? "")")
-    }
-
-    private func share(_ archive: ArchiveReport?) -> Double {
-        guard let archive, archive.files > 0 else { return 0 }
-        return Double(archive.verified) / Double(archive.files)
+        .accessibilityValue("\(archive?.connected == true ? "Connected" : "Offline"), \(archive?.account ?? "")")
     }
 }
 
@@ -514,6 +510,7 @@ struct SyntheticMacPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("No real card, drive or photo is used.").foregroundStyle(Palette.quiet)
             Button("Insert Card") { importer.simulateCardInserted() }.disabled(importer.card != nil)
+            Button("Insert Another Card") { importer.simulateOtherCardInserted() }
             Button("Remove Card") { importer.simulateCardRemoved() }.disabled(importer.card == nil)
             Button("Connect Archive") { connect("field") }
             Button("Connect Another Drive") { connect("other") }

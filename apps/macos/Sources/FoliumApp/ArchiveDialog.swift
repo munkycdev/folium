@@ -88,7 +88,8 @@ struct ArchiveDialog: View {
 
     private func rows(_ way: ScrollViewProxy) -> some View {
         let missing = Int((report?.files ?? 0) - (report?.verified ?? 0))
-        let gaps = sources.sources.flatMap(\.gaps).count
+        // Files that stopped are in both accounts.
+        let gaps = Int(report?.trouble ?? 0) + sources.sources.flatMap(\.gaps).filter { !$0.isStoppedFile }.count
         let unfinished = models.importer.lastImport.map { Int($0.pending + $0.unverified) + $0.problems.count } ?? 0
         return VStack(spacing: 0) {
             row(0, "Verified", "Read back and matched", counted(Int(report?.verified ?? 0), "file"),

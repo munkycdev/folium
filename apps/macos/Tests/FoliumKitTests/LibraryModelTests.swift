@@ -316,6 +316,48 @@ struct LibraryModelTests {
         #expect(model.total == 137 && model.waitingPairs == 0, "134 of the 271 files are the other half of a pair")
     }
 
+    @Test func theDriveIsNeverSaidToBeFullerThanItIs() async throws {
+        let folium = try Folium.synthetic(catalogPath: nil)
+        folium.simulateArchive(volume: "field")
+        let card = ImportModel(folium: folium)
+        card.simulateCardInserted()
+        await card.settle()
+        card.chooseItems()
+        card.selection = ["DSCF0007.RAF", "DSCF0007.JPG"]
+        card.importSelected()
+        await card.settle()
+        #expect(try folium.archiveReport().queue == "2 verified" && folium.archiveReport().share == 1)
+        // The drive is away, so all of the card waits, although no file of it was read yet.
+        card.simulateArchive(nil)
+        await card.settle()
+        card.importNew()
+        await card.settle()
+        let report = try folium.archiveReport()
+        #expect(report.files == 2 && report.verified == 2 && report.queued == 271)
+        #expect(report.queue == "2 verified · 271 queued" && report.share < 0.01)
+        #expect(report.account == "2 files verified, 271 queued")
+        // The card was the only other place, and it does not count as one.
+        let model = LibraryModel(folium: folium, shrink: { $0 })
+        await model.reload()
+        #expect(model.item(at: 0)?.archived == true && model.item(at: 0)?.single == true)
+        model.select(0)
+        #expect(model.details?.files.allSatisfy { $0.onlyCopy && $0.archiveStatus == "Verified · only copy" } == true)
+        #expect(await model.photosOnlyOnArchive() == 1)
+    }
+
+    @Test func aLostCopyIsNotCalledQueued() async throws {
+        let folium = try Folium.synthetic(catalogPath: nil)
+        let model = try await library(connected: true, of: folium)
+        await model.look(at: 0..<model.total)
+        model.select(0)
+        let path = try #require(model.details?.files.first?.places.first { $0.onArchive }?.path)
+        folium.simulateFileVanished(path: path)
+        await model.scanArchive()
+        let report = try #require(model.archive)
+        #expect(report.missing == 1 && report.queued == 0 && report.trouble == 1)
+        #expect(report.queue == "\(report.verified) verified · 1 needs attention" && report.share < 1)
+    }
+
     @Test func wordsForSettingsAndDates() {
         let english = Locale(identifier: "en_US")
         func mark(_ period: String) -> DateMark {
@@ -327,7 +369,7 @@ struct LibraryModelTests {
         #expect(mark("").title(locale: english) == "No date")
         #expect(mark("").contents == "6 photos · 1 video")
         var file = LibraryFile(
-            name: "a", kind: .raw, size: 1, archived: false, places: [], camera: nil, lens: nil,
+            name: "a", kind: .raw, size: 1, archived: false, onlyCopy: false, places: [], camera: nil, lens: nil,
             width: nil, height: nil, exposure: 1 / 250, aperture: 2.8, iso: 400, focalLength: 23)
         #expect(file.settings == "23 mm · ƒ/2.8 · 1/250 s · ISO 400")
         (file.exposure, file.aperture, file.iso, file.focalLength) = (1.2, nil, nil, nil)

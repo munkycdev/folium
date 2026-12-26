@@ -554,7 +554,7 @@ mod browse {
             let filter = Filter { unarchived_on: Some(other), ..Filter::default() };
             assert_eq!(names(&catalog, &filter), names(&catalog, &Filter::default()));
         }
-        assert_eq!(catalog.single_locations().unwrap(), 1);
+        assert_eq!(catalog.single_locations().unwrap(), 5, "the card is no lasting place");
         assert_eq!(catalog.coverage(&VolumeId::new("other")).unwrap().verified, 0);
         // Only a later check can take back a verification, and then the gap returns.
         catalog.db.execute("UPDATE archive_copies SET state = 'mismatch'", []).unwrap();

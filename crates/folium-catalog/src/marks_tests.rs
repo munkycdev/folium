@@ -1,7 +1,7 @@
 //! Stars, flags, keywords, the Lightbox, pinned views and orders.
 
 use crate::browse::kind_bit;
-use crate::{Filter, Mark, Order, SqliteCatalog, Together};
+use crate::{Filter, Mark, Order, Outlook, SqliteCatalog, Together};
 use folium_domain::{MediaKind, VolumeId};
 use rusqlite::params;
 
@@ -156,7 +156,10 @@ fn the_sidebar_counts_photos_and_not_files() {
     catalog.mark(&[clip], Mark::Gathered(true)).unwrap();
     catalog
         .db
-        .execute_batch("INSERT INTO sources (identity, label) VALUES ('s', 'Cloud');")
+        .execute_batch(
+            "INSERT INTO sources (identity, label) VALUES ('s', 'Cloud');
+             INSERT INTO feeds (source_id, provider, scope) VALUES (1, 'onedrive', 'whole');",
+        )
         .unwrap();
     for asset in [raw, jpeg] {
         catalog
@@ -217,4 +220,132 @@ fn a_pinned_view_can_be_put_away_and_brought_back() {
     catalog.put_pin_away(id, false).unwrap();
     assert_eq!(catalog.pins().unwrap()[0].view, "{}");
     assert!(catalog.put_pin_away(99, true).is_err());
+}
+
+/// AGENTS.md asks which files have only one known location. A card is emptied and used
+/// again, so what was read from it is no second copy.
+#[test]
+fn a_memory_card_is_not_a_second_place() {
+    let catalog = SqliteCatalog::in_memory().unwrap();
+    let on_card = add(&catalog, "a.JPG", "2026-01-01T10:00:00");
+    let in_cloud = add(&catalog, "b.JPG", "2026-01-02T10:00:00");
+    catalog
+        .db
+        .execute_batch(
+            "INSERT INTO sources (id, identity, label) VALUES (1, 'c', 'Card'), (2, 's', 'Cloud');
+             INSERT INTO feeds (source_id, provider, scope) VALUES (2, 'onedrive', 'whole');
+             INSERT INTO source_copies (source_id, path, size, modified, asset_id)
+                 SELECT id, name, 1, 1, id FROM assets;
+             INSERT INTO archive_copies (volume, path, asset_id, state)
+                 SELECT 'field', name, id, 'verified' FROM assets;",
+        )
+        .unwrap();
+    let only = Filter { only_on: Some(archive()), ..Filter::default() };
+    assert_eq!(found(&catalog, &only), [on_card]);
+    assert_eq!(catalog.single_locations().unwrap(), 1);
+    let page = catalog.page(&Filter::default(), None, 9).unwrap();
+    let alone: Vec<_> = page.iter().map(|e| (e.capture, e.single)).collect();
+    assert_eq!(alone, [(in_cloud, false), (on_card, true)]);
+    let lasting = |capture: i64| -> Vec<bool> {
+        let files = catalog.evidence(capture).unwrap();
+        files[0].copies.iter().map(|copy| copy.lasting).collect()
+    };
+    assert_eq!((lasting(on_card), lasting(in_cloud)), (vec![false, true], vec![true, true]));
+}
+
+#[test]
+fn a_search_finds_cameras_lenses_dates_and_kinds() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let lake = add(&catalog, "Lake/DSCF1.RAF", "2026-07-14T10:00:00");
+    let boat = add(&catalog, "Lake/boat.MOV", "2026-07-15T10:00:00");
+    let march = add(&catalog, "x/IMG_2.JPG", "2025-03-01T10:00:00");
+    let undated = add(&catalog, "x/July.JPG", "");
+    catalog
+        .db
+        .execute_batch(
+            "UPDATE assets SET camera = 'FUJIFILM X-T5', lens = 'XF16-55mmF2.8 R LM WR'
+             WHERE id = 1;",
+        )
+        .unwrap();
+    catalog.set_keyword(&[march], "Morning light", true).unwrap();
+    let find =
+        |text: &str| found(&catalog, &Filter { name: Some(text.into()), ..Filter::default() });
+    assert_eq!(find("x-t5"), [lake]);
+    assert_eq!(find("fujifilm 16-55"), [lake]);
+    assert_eq!(find("july"), [boat, lake, undated], "a name counts as well");
+    assert_eq!(find("lake july 2026 raw"), [lake]);
+    assert_eq!(find("video"), [boat]);
+    assert_eq!(find("photos"), [lake, march, undated]);
+    assert_eq!(find("2025"), [march]);
+    assert_eq!(find("2026-07"), [boat, lake]);
+    assert_eq!(find("2026-07-15"), [boat]);
+    assert_eq!(find("light morning"), [march], "the words can come in any order");
+    assert!(find("lake 2025").is_empty(), "every word has to be there");
+    assert_eq!(find("  "), [boat, lake, march, undated]);
+    assert!(find("\"").is_empty());
+}
+
+/// The grid keeps its place when a photo leaves it, so it asks where that photo would be.
+#[test]
+fn a_photo_has_a_place_even_where_it_is_not_shown() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let ids: Vec<_> = [("e", 3), ("d", 1), ("c", 2), ("b", 2), ("a", 0)]
+        .iter()
+        .map(|(name, day)| {
+            let day = if *day == 0 { String::new() } else { format!("2026-01-0{day}T10:00:00") };
+            add(&catalog, &format!("{name}.JPG"), &day)
+        })
+        .collect();
+    catalog.mark(&[ids[2]], Mark::Rating(4)).unwrap();
+    catalog.mark(&[ids[1], ids[3]], Mark::Gathered(true)).unwrap();
+    let orders = [Order::Newest, Order::Oldest, Order::Added, Order::Rating, Order::Name];
+    for order in orders {
+        let page = catalog.page_in_order(&Filter::default(), order, 0, 9).unwrap();
+        for (index, entry) in page.iter().enumerate() {
+            let place = catalog.place(&Filter::default(), order, entry.capture).unwrap();
+            assert_eq!(place, Some(index as u64), "{order:?}");
+        }
+        // With one photo gone, its place belongs to the one that came after it.
+        let gathered = Filter { gathered: true, ..Filter::default() };
+        for (index, entry) in page.iter().enumerate() {
+            let before = page[..index].iter().filter(|e| e.gathered).count() as u64;
+            let place = catalog.place(&gathered, order, entry.capture).unwrap();
+            assert_eq!(place, Some(before), "{order:?}");
+        }
+        assert_eq!(catalog.shown(&gathered, &ids).unwrap(), [ids[1], ids[3]]);
+    }
+    assert_eq!(catalog.place(&Filter::default(), Order::Newest, 999).unwrap(), None);
+    let pairing = pair(&catalog, ids[0], ids[1]);
+    catalog.answer_pairing(pairing, true).unwrap();
+    assert_eq!(catalog.shown(&Filter::default(), &[ids[1]]).unwrap(), [ids[0]]);
+}
+
+/// The panel in the sidebar must not call everything queued.
+#[test]
+fn files_without_a_verified_copy_are_told_apart() {
+    let catalog = SqliteCatalog::in_memory().unwrap();
+    for name in ["safe", "lost", "moving", "stopped", "never"] {
+        add(&catalog, &format!("{name}.JPG"), "2026-01-01T10:00:00");
+    }
+    catalog
+        .db
+        .execute_batch(
+            "INSERT INTO sources (id, identity, label) VALUES (1, 'c', 'Card');
+             INSERT INTO batches (id, source_id, scope) VALUES (1, 1, 'everything'),
+                 (2, 1, 'everything');
+             INSERT INTO batch_items (batch_id, path, kind, state, asset_id) VALUES
+                 (1, 'moving.JPG', 'image', 'awaiting-verification', 3),
+                 (1, 'stopped.JPG', 'image', 'attention:checksum-mismatch', 4),
+                 (1, 'unread1.JPG', 'image', 'pending', NULL),
+                 (1, 'unread2.JPG', 'image', 'pending', NULL),
+                 (1, 'gone.JPG', 'image', 'attention:source-missing', NULL),
+                 (1, 'again.JPG', 'image', 'attention:source-unreadable', NULL),
+                 (2, 'again.JPG', 'image', 'verified', 1);
+             INSERT INTO archive_copies (volume, path, asset_id, state) VALUES
+                 ('field', 'safe', 1, 'verified'), ('field', 'lost', 2, 'missing'),
+                 ('field', 'stopped', 4, 'damaged');",
+        )
+        .unwrap();
+    let outlook = catalog.outlook(&archive()).unwrap();
+    assert_eq!(outlook, Outlook { queued: 3, missing: 1, attention: 3 });
 }

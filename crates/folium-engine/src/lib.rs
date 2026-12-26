@@ -108,6 +108,9 @@ pub struct CardPrompt {
     pub standing: Standing,
     /// Items an interrupted batch still needs from this card.
     pub resumable: usize,
+    /// Whether an import approved during this insertion has read all its files. What an
+    /// earlier insertion imported says nothing about what is on the card now.
+    pub imported: bool,
 }
 
 /// The honest account of a batch.
@@ -548,6 +551,7 @@ where
                     label: label.to_owned(),
                     standing,
                     resumable,
+                    imported: self.desk.imported(mount),
                 })
             })
             .collect()
