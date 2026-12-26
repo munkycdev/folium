@@ -98,6 +98,7 @@ struct Acceptance {
     }
 
     private func play(_ steps: [[Any]]) async {
+        models.library.markLasts = .seconds(5)
         await settle()
         for step in steps {
             guard let name = step.first as? String else { continue }
@@ -107,6 +108,8 @@ struct Acceptance {
             case "report": await settle(); report()
             case "picture": Snapshot.draw(window)
             case "wait": await settle()
+            case "wait-for-mark":
+                for _ in 0..<100 where models.library.landed != nil { try? await Task.sleep(for: .milliseconds(100)) }
             // What comes by itself can take longer than anything that somebody clicks for.
             case "wait-for":
                 for _ in 0..<200 where Parts.frames[words[0]] == nil { try? await Task.sleep(for: .milliseconds(100)) }

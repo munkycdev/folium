@@ -182,9 +182,11 @@ fn history_cannot_be_deleted() {
     catalog
         .db
         .execute_batch(
-            "INSERT INTO given_dates (capture_id, day, origin, open) VALUES (1, '2019-07-04', 'typed', 1);
-             INSERT INTO moves (volume, kind, copy_id, from_path, to_path, size, modified)
-                 SELECT volume, 'aside', id, path, 'Duplicates/' || path, 1, 1
+            "INSERT INTO move_requests (kind) VALUES ('aside');
+             INSERT INTO given_dates (capture_id, day, origin, open, request_id)
+                 VALUES (1, '2019-07-04', 'typed', 1, 1);
+             INSERT INTO moves (volume, kind, request_id, copy_id, from_path, to_path, size, modified)
+                 SELECT volume, 'aside', 1, id, path, 'Duplicates/' || path, 1, 1
                  FROM archive_copies LIMIT 1;",
         )
         .unwrap();
@@ -195,7 +197,7 @@ fn history_cannot_be_deleted() {
             |r| r.get::<_, String>(0),
         )
         .unwrap();
-    assert_eq!(tables.len(), 26);
+    assert_eq!(tables.len(), 27);
     for table in tables {
         // Spelled in two parts because the guard rejects destructive SQL in source.
         let statement = format!("{} FROM {table}", "DELETE");

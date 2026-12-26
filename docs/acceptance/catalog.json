@@ -172,7 +172,7 @@
       "do": [["click", "timeline"], ["wait"], ["expect", {"first-position": {"at-least": 20}, "selected": 1, "lead-position": {"more-by": 0}}], ["key", "end"], ["wait"], ["expect", {"first-position": {"at-least": 40}}], ["key", "home"], ["wait"]],
       "expect": {"first-position": 0}},
     {"id": "timeline-steps", "says": "After a click on the timeline, the arrows go from date to date and mark where they land",
-      "do": [["click", "cell-0"], ["key", "t", "shift"], ["key", "end"], ["wait"], ["expect", {"first-position": {"at-least": 20}, "landed": true}], ["wait"], ["wait"], ["wait"], ["expect", {"landed": false}], ["key", "home"], ["wait"], ["expect", {"first-position": 0}], ["key", "down"], ["wait"], ["expect", {"first-position": {"at-least": 1}, "selected": 1, "lead-position": 0}], ["key", "up"], ["wait"], ["expect", {"first-position": 0}], ["key", "escape"], ["key", "right"], ["wait"]],
+      "do": [["click", "cell-0"], ["key", "t", "shift"], ["key", "end"], ["wait"], ["expect", {"first-position": {"at-least": 20}, "landed": true}], ["wait-for-mark"], ["expect", {"landed": false}], ["key", "home"], ["wait"], ["expect", {"first-position": 0}], ["key", "down"], ["wait"], ["expect", {"first-position": {"at-least": 1}, "selected": 1, "lead-position": 0}], ["key", "up"], ["wait"], ["expect", {"first-position": 0}], ["key", "escape"], ["key", "right"], ["wait"]],
       "expect": {"lead-position": 1}},
     {"id": "timeline-escape", "says": "Escape takes a drag along the timeline back",
       "do": [["drag-hold", "timeline", 0.15, 0.9], ["wait"], ["expect", {"first-position": {"at-least": 20}}], ["key", "escape"], ["wait"], ["expect", {"first-position": 0}], ["let-go", "timeline", 0.9], ["wait"]],

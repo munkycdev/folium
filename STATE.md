@@ -119,10 +119,21 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   their date is known. Nothing is deleted or overwritten, and every move can be put back. Also: a photo
   that was deleted at its source stays if the archive has it, and otherwise leaves the grid, with its entry.
 - **The guard for the two moves** is on `claude/guard-moves` (ADR 020). It allows exactly the two that Dave
-  confirmed. A separate Claude found five gaps in it, such as a video or the oldest copy that could be moved.
-  All are closed, each with a check. Dave gets one plain question about it before it merges.
-- **Next.** The full window runs of the open pull requests, and the engine for the two moves.
-  A first real source for M3 still needs Dave's choice.
+  confirmed. A separate Claude found five gaps in it, such as a video or the oldest copy that could be moved,
+  and a second one found that a reading on one drive counted for another. All are closed, each with a check.
+  Dave gets one plain question about it before it merges.
+- **The two moves**, on `claude/moves` (ADR 020): engine, catalog, and the pages *Identical pictures*, *Undated*
+  and *Add date*. A move was interrupted at each of its requests in four ways, 37 and 27 of them, and always
+  ended whole, with a catalog that says the same. That found two faults before any review. Two separate reviews found no way
+  for Folium itself to lose or overwrite a file, and 15 and 20 faults in what moves together and in what the pages say. The
+  gravest: *for all files in Duplicates* although some had never been read, which could have led Dave to
+  remove an only copy. They are repaired, with 17 tests, or listed in ADR 020. The checks of the pages,
+  `moves.json`, have not run on a Mac yet: **UI NOT VERIFIED**. One look at the repairs is to come. No adapter for a
+  real drive exists.
+- `timeline-steps` failed once on GitHub's Mac because it looks for a mark that is shown for 0.87 seconds, and that
+  Mac was slower. In a check the mark now stays for five seconds, and the check waits until it is gone.
+- **Next.** The window checks of the moves, the full window runs of the open pull requests, and then photos
+  that were deleted at their source. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

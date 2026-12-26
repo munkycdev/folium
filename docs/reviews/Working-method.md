@@ -85,6 +85,8 @@ next three features.
 | More file types | One look at the repairs | 2, both about the promise that settings never look like those of another photo: it held only if the photo was there first | 6, four repaired | 3 minutes, 181,000 tokens |
 | Moves on the archive drive | Challenge to the design, before code | 13 weak points, among them a file in *Duplicates* that could have made Folium say a card may be erased, and two names for one file | 1 with six smaller points | 3 minutes, 178,000 tokens |
 | Moves on the archive drive | Check of the guard | 5 gaps: videos and Live Photos, the oldest copy, another drive, other content, one file under two names | 5, four repaired | 4 minutes, 86,000 tokens |
+| Moves on the archive drive | Quality of the code | 15, among them "for all files" although some in *Duplicates* had never been read, and an older photo from the same card that got a false date | 6 | 8 minutes, 278,000 tokens |
+| Moves on the archive drive | Unlogged choices | 20, among them *Put all back*, which meant every move ever made, and a date that could not be taken back | 5 | 4 minutes, 208,000 tokens |
 
 Both found four of the same: what happens at the end of Compare, twice, a camera's JPEG that passed for
 the actual size, and a step back that did not return each file's own mark. All 18 window checks had
