@@ -110,7 +110,7 @@ struct Acceptance {
             case "drag-by":
                 let width = Parts.frames[words[0]]?.width ?? 1
                 await drag(words[0], (0.5, 0.5), (0.5 + numbers[0] / width, 0.5))
-            case "let-go": if let place = point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
+            case "let-go": if let place = await point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
             case "hover": await hover(words[0], numbers[0])
             // Nobody clicks for that. A card can come while anything is on the screen.
             case "card":
@@ -124,12 +124,21 @@ struct Acceptance {
 
     /// Waits until the library has answered and the window has been drawn.
     private func settle() async {
-        repeat { try? await Task.sleep(for: .milliseconds(300)) } while models.library.isLoading || models.importer.isWorking
+        var before: [String: CGRect]
+        var looks = 0
+        repeat {
+            before = Parts.frames
+            looks += 1
+            try? await Task.sleep(for: .milliseconds(300))
+            // A slow Mac can have the answer and still be placing the parts. What never comes to rest is not waited for.
+        } while models.library.isLoading || models.importer.isWorking || (Parts.frames != before && looks < 20)
     }
 
     // MARK: Events
 
-    private func point(_ part: String, _ x: Double, _ y: Double) -> NSPoint? {
+    private func point(_ part: String, _ x: Double, _ y: Double) async -> NSPoint? {
+        // Nobody clicks what is not there yet.
+        for _ in 0..<20 where Parts.frames[part] == nil { try? await Task.sleep(for: .milliseconds(100)) }
         guard let frame = Parts.frames[part], let view = window.contentView else {
             problem("\(part) is not on the screen")
             return nil
@@ -147,7 +156,7 @@ struct Acceptance {
     }
 
     private func click(_ part: String, _ modifier: String?, count: Int = 1) async {
-        guard let place = point(part, 0.5, 0.5) else { return }
+        guard let place = await point(part, 0.5, 0.5) else { return }
         await mouse(.leftMouseDown, place, flags(modifier), count: count)
         await mouse(.leftMouseUp, place, flags(modifier), count: count)
         // The first of two clicks must not take longer than macOS allows.
@@ -155,7 +164,7 @@ struct Acceptance {
     }
 
     private func drag(_ part: String, _ from: (Double, Double), _ to: (Double, Double), letsGo: Bool = true) async {
-        guard let start = point(part, from.0, from.1), let end = point(part, to.0, to.1) else { return }
+        guard let start = await point(part, from.0, from.1), let end = await point(part, to.0, to.1) else { return }
         await mouse(.leftMouseDown, start)
         for step in 1...8 {
             let share = Double(step) / 8
@@ -184,9 +193,9 @@ struct Acceptance {
 
     private func hover(_ part: String, _ height: Double) async {
         bringUnderPointer()
-        if let place = point(part, 0.5, height) { movePointer(to: place) }
+        if let place = await point(part, 0.5, height) { movePointer(to: place) }
         for nudge in [0.0, 0.01, 0.0] {
-            if let place = point(part, 0.5, height + nudge) { await mouse(.mouseMoved, place) }
+            if let place = await point(part, 0.5, height + nudge) { await mouse(.mouseMoved, place) }
         }
     }
 
