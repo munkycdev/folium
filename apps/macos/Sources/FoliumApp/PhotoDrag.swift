@@ -51,7 +51,7 @@ struct PhotoTarget: ViewModifier {
     func body(content: Content) -> some View {
         if let place {
             content
-                .overlay(light.opacity(isOver ? 1 : 0).allowsHitTesting(false))
+                .overlay { if isOver { light.part("drop-here").allowsHitTesting(false) } }
                 .contentShape(.rect)
                 .onDrop(of: [draggedPhotos], isTargeted: $isOver) { items in
                     guard let item = items.first else { return false }

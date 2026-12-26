@@ -184,7 +184,8 @@ struct Acceptance {
         NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
             // AppKit says so on the main thread, and nobody else is about to use the menu.
             nonisolated(unsafe) let opened = note.object as? NSMenu
-            MainActor.assumeIsolated { menu = opened }
+            // The menu bar says so too, for keys and by itself.
+            MainActor.assumeIsolated { if opened !== NSApp.mainMenu { menu = opened } }
         }
     }
 
@@ -229,8 +230,9 @@ struct Acceptance {
         let before = board.changeCount
         await mouse(.leftMouseDown, start)
         // macOS takes over once it has the photos. A button that is let go before that drops nothing.
-        for step in 1...60 where board.changeCount == before {
-            await mouse(.leftMouseDragged, NSPoint(x: start.x + Double(min(step, 12)), y: start.y))
+        // The pointer has to keep moving, because a busy app can miss the first steps.
+        for step in 1...200 where board.changeCount == before {
+            await mouse(.leftMouseDragged, NSPoint(x: start.x + Double(4 + step % 12), y: start.y))
             try? await Task.sleep(for: .milliseconds(20))
         }
         if board.changeCount == before { problem("\(part) cannot be dragged") }
@@ -239,7 +241,11 @@ struct Acceptance {
             await mouse(.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * share,
                                                    y: start.y + (end.y - start.y) * share))
         }
-        try? await Task.sleep(for: .milliseconds(300))
+        // Nobody lets go before the place has lit up. One that takes nothing never does.
+        for step in 0..<40 where Parts.frames["drop-here"] == nil {
+            await mouse(.leftMouseDragged, NSPoint(x: end.x + Double(step % 3), y: end.y))
+            try? await Task.sleep(for: .milliseconds(50))
+        }
         await mouse(.leftMouseUp, end)
         // Until the photos have arrived, nothing says that something is on its way.
         try? await Task.sleep(for: .milliseconds(500))
