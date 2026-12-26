@@ -260,7 +260,7 @@ struct LibraryModelTests {
         importer.simulateCardInserted()
         importer.importNew()
         await importer.settle()
-        try await Task.sleep(for: .milliseconds(200))
+        for _ in 0..<500 where model.total == before { try await Task.sleep(for: .milliseconds(10)) }
         #expect(model.isMakingThumbnails, "there is still much to do")
         #expect(model.total > before)
         following.cancel()
