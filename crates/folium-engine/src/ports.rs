@@ -173,7 +173,7 @@ pub enum ItemState {
     NeedsAttention(Attention),
     /// Listed, but not a type Folium imports.
     Unrecognised,
-    /// The same path has a newer entry, which now stands for it.
+    /// A newer entry stands for this file: the same path, or a newer revision.
     Superseded,
 }
 

@@ -347,6 +347,7 @@ dependencies = [
  "folium-engine",
  "folium-testkit",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

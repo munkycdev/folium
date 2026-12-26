@@ -83,35 +83,90 @@ fn answer(db: &Connection, pairing: i64, together: bool, by: &str) -> Result<()>
              WHERE id = ?1 RETURNING lead_id, other_id",
         )
         .and_then(|mut s| {
-            s.query_row(params![pairing, decision, by], |r| {
-                Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
-            })
-            .optional()
+            s.query_row(params![pairing, decision, by], |r| Ok([r.get(0)?, r.get(1)?])).optional()
         })
         .map_err(failed)?;
-    let Some((lead, other)) = captures else {
+    let Some([lead, other]) = captures else {
         return Err(CatalogError("no such pairing".into()));
     };
-    let before: Option<i64> = db
-        .prepare_cached("SELECT lead_id FROM captures WHERE id = ?1")
-        .and_then(|mut s| s.query_row([other], |r| r.get(0)))
+    // Both groups are settled before either is counted, because a member can
+    // leave one for the other.
+    let leads = [regroup(db, lead)?, regroup(db, other)?];
+    leads.into_iter().try_for_each(|lead| count_kinds(db, lead))
+}
+
+/// Rebuilds the group around a capture from the pairings in effect. A RAW leads
+/// before an image, and an image before a video. A group is always one level
+/// deep, so every file can be reached from the capture in the grid. Returns the
+/// lead.
+fn regroup(db: &Connection, capture: i64) -> Result<i64> {
+    let group: Vec<i64> = db
+        .prepare_cached(
+            "WITH RECURSIVE joined(id) AS (
+                 SELECT ?1
+                 UNION SELECT p.other_id FROM joined j JOIN pairings p ON p.lead_id = j.id
+                     WHERE p.decision = 'together'
+                 UNION SELECT p.lead_id FROM joined j JOIN pairings p ON p.other_id = j.id
+                     WHERE p.decision = 'together')
+             SELECT j.id FROM joined j
+             ORDER BY (SELECT min(a.kind) FROM assets a WHERE a.capture_id = j.id), j.id",
+        )
+        .and_then(|mut s| s.query_map([capture], |r| r.get(0))?.collect())
         .map_err(failed)?;
-    // Refusing one pairing leaves another that is in effect alone.
-    let after = if together { Some(lead) } else { before.filter(|&b| b != lead) };
-    db.prepare_cached("UPDATE captures SET lead_id = ?2 WHERE id = ?1")
-        .and_then(|mut s| s.execute(params![other, after]))
-        .map_err(failed)?;
-    // Each capture shows the kinds of the files it now holds.
+    let lead = group[0];
+    for &member in &group {
+        db.prepare_cached("UPDATE captures SET lead_id = ?2 WHERE id = ?1")
+            .and_then(|mut s| s.execute(params![member, (member != lead).then_some(lead)]))
+            .map_err(failed)?;
+    }
+    Ok(lead)
+}
+
+/// The grid shows the kinds of all the files a capture holds.
+fn count_kinds(db: &Connection, lead: i64) -> Result<()> {
     db.prepare_cached(
         "UPDATE captures AS c SET kinds =
              coalesce((SELECT max(a.kind & 1) + max(a.kind & 2) + max(a.kind & 4)
                   + max(a.kind & 8) FROM captures m JOIN assets a ON a.capture_id = m.id
                   WHERE m.id = c.id OR m.lead_id = c.id), 0)
-         WHERE c.id IN (?1, ?2, ?3)",
+         WHERE c.id = ?1",
     )
-    .and_then(|mut s| s.execute(params![lead, other, before]))
+    .and_then(|mut s| s.execute([lead]))
     .map(drop)
     .map_err(failed)
+}
+
+/// Joins a still and a motion on evidence that needs no question. A refusal by the
+/// photographer stays in effect.
+fn join(db: &Connection, one: i64, two: i64, basis: &str) -> Result<()> {
+    let found: Option<i64> = db
+        .prepare_cached(
+            "INSERT INTO pairings (lead_id, other_id, basis, decision)
+             SELECT a.capture_id, b.capture_id, ?3, 'suggested'
+             FROM assets a JOIN assets b
+             WHERE a.id IN (?1, ?2) AND b.id IN (?1, ?2) AND a.kind IN (1, 2) AND b.kind = 4
+             ON CONFLICT DO NOTHING RETURNING id",
+        )
+        .and_then(|mut s| s.query_row(params![one, two, basis], |r| r.get(0)).optional())
+        .map_err(failed)?;
+    found.map_or(Ok(()), |pairing| answer(db, pairing, true, "rule"))
+}
+
+/// Joins two files because their source says that they belong together.
+pub(crate) fn join_companions(db: &Connection, one: i64, two: i64) -> Result<()> {
+    join(db, one, two, "linked by the source")
+}
+
+/// Joins a file to the others that carry the same Live Photo identifier.
+pub(crate) fn join_live_photo(db: &Connection, asset: i64) -> Result<()> {
+    let others: Vec<i64> = db
+        .prepare_cached(
+            "SELECT b.id FROM assets a JOIN assets b ON b.live_photo = a.live_photo
+             WHERE a.id = ?1 AND b.id <> a.id",
+        )
+        .and_then(|mut s| s.query_map([asset], |r| r.get(0))?.collect())
+        .map_err(failed)?;
+    others.into_iter().try_for_each(|other| join(db, asset, other, "same Live Photo identifier"))
 }
 
 impl SqliteCatalog {

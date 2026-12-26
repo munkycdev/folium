@@ -79,6 +79,7 @@ extension PlaceState {
         case .inProgress: "Being copied"
         case .unusable: "Unfinished or damaged copy, kept"
         case .missing: "Not found in the last scan"
+        case .gone: "No longer there"
         }
     }
 }

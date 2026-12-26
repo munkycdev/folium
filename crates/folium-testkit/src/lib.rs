@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod library;
+pub mod providers;
 pub mod remote;
 pub mod synthetic;
 pub mod wire;

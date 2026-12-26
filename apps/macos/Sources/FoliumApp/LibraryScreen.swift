@@ -234,6 +234,11 @@ struct Inspector: View {
             if let details = model.details, let first = details.files.first {
                 VStack(alignment: .leading, spacing: 20) {
                     shot(details, first)
+                    if details.lacksMotion {
+                        Label("The motion of this Live Photo has not been found.",
+                              systemImage: "exclamationmark.circle")
+                            .foregroundStyle(Palette.copper)
+                    }
                     ForEach(details.pairs, id: \.pairing) { pair in PairChoice(model: model, pair: pair) }
                     VStack(alignment: .leading, spacing: 14) {
                         SectionTitle("Files")
