@@ -55,6 +55,7 @@ struct World {
     events: Vec<Vec<String>>,
     looked_at: Vec<String>,
     look_takes: Duration,
+    drive_read_takes: Duration,
 }
 
 /// A shared handle to the synthetic Mac. It is every port at once.
@@ -118,6 +119,11 @@ impl SyntheticMac {
     /// Makes each read-back take this long, so that somebody can interrupt an import.
     pub fn slow_down(&self, read_back: Duration) {
         self.world().read_back_takes = read_back;
+    }
+
+    /// Makes each reading of a part of a file on the drive take this long.
+    pub fn slow_drive_reads(&self, part: Duration) {
+        self.world().drive_read_takes = part;
     }
 
     /// Limits the free space that drives report, or lifts the limit.
@@ -365,6 +371,8 @@ impl DriveReader for SyntheticMac {
         offset: u64,
         buffer: &mut [u8],
     ) -> Result<usize, ArchiveError> {
+        let takes = self.world().drive_read_takes;
+        std::thread::sleep(takes);
         let world = self.world();
         let files = world.volumes.get(world.designated(volume)?).ok_or(ArchiveError::NotFound)?;
         Ok(copy_part(files.get(path).ok_or(ArchiveError::NotFound)?, offset, buffer))

@@ -1,7 +1,7 @@
 use super::*;
 use folium_domain::{Criterion, MediaKind, Rule};
 use folium_engine::feeds::*;
-use folium_engine::inventory::{DriveEntry, DriveStore};
+use folium_engine::inventory::{Content, DriveEntry, DriveStore, Finding};
 
 fn volume() -> VolumeId {
     VolumeId::new("field")
@@ -941,6 +941,66 @@ mod scanning {
             let (a, b) = (report(&catalog), report(&expected));
             assert_eq!((a.media, a.other, a.unreadable), (b.media, b.other, b.unreadable));
         }
+    }
+
+    #[test]
+    fn the_library_of_another_program_is_left_out_and_named_once() {
+        let mut drive = Drive {
+            files: [
+                ("Mac/Old.photoslibrary/originals/1.HEIC", ("an original", 1)),
+                ("Mac/Old.photoslibrary/resources/derivatives/1.jpeg", ("a small one", 1)),
+                ("Mac/Previews.LRDATA/1.jpg", ("a preview", 1)),
+                ("Mac/seen.JPG", ("a photo", 1)),
+                ("Mac/single.photoslibrary.jpg", ("another photo", 1)),
+            ]
+            .into(),
+            ..Drive::default()
+        };
+        let mut catalog = SqliteCatalog::in_memory().unwrap();
+        assert_eq!(run(&mut drive, &mut catalog), ScanEnd::Complete);
+        let found = report(&catalog);
+        assert_eq!(found.libraries, ["Mac/Old.photoslibrary", "Mac/Previews.LRDATA"]);
+        assert_eq!((found.media, found.other, found.unreadable.len()), (2, 0, 0));
+        assert_eq!(catalog.coverage(&volume()).unwrap().files, 2, "nothing in them has entered");
+        assert_eq!(catalog.files_found_on(&volume()).unwrap(), 2, "read, and never compared");
+        let look: i64 = catalog.all("SELECT max(id) FROM scans", [], |r| r.get(0)).unwrap()[0];
+        assert_eq!(catalog.closed_places(look).unwrap(), 0, "nobody is asked about them");
+    }
+
+    #[test]
+    fn small_files_are_read_before_long_videos() {
+        let long = "x".repeat(100);
+        let long: &'static str = Box::leak(long.into_boxed_str());
+        let files = [("a.MOV", (long, 1)), ("b.RAF", ("0123456789", 1)), ("c.JPG", ("01234", 1))];
+        let mut drive = Drive { files: files.into(), ..Drive::default() };
+        drive.files.insert("d.JPG", ("56789", 1));
+        run(&mut drive, &mut SqliteCatalog::in_memory().unwrap());
+        assert_eq!(drive.reads, ["c.JPG", "d.JPG", "b.RAF", "a.MOV"]);
+    }
+
+    #[test]
+    fn what_was_listed_anew_meanwhile_leaves_no_photo_without_a_place() {
+        let (mut drive, mut catalog) = (drive(), SqliteCatalog::in_memory().unwrap());
+        let look = catalog.open_look(&volume()).unwrap();
+        let page = drive.list(&volume(), None, 2).unwrap();
+        catalog.record_listing(look, &page).unwrap();
+        assert!(catalog.complete_look(look).unwrap());
+        let mut file = catalog.next_unknown(look, None).unwrap().unwrap();
+        file.revision.modified += 1;
+        let digest = ContentDigest::of(b"what was there before");
+        let read = Finding::Read(Content { digest, head: digest }, Box::default());
+        catalog.record_read(look, &file, &read, false).unwrap();
+        assert_eq!(catalog.coverage(&volume()).unwrap().files, 0);
+    }
+
+    #[test]
+    fn what_is_read_for_hours_is_told_at_intervals() {
+        let mut catalog = SqliteCatalog::in_memory().unwrap();
+        let before = catalog.revision();
+        let end = catalog.hold(|catalog| run(&mut drive(), catalog));
+        assert_eq!((end, catalog.revision()), (ScanEnd::Complete, before));
+        catalog.release();
+        assert!(catalog.revision() > before);
     }
 
     #[test]

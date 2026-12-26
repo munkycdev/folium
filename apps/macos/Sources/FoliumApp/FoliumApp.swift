@@ -184,6 +184,8 @@ enum Showcase: String {
         guard self != .empty else { return }
         library.folium.simulateSampleLibrary()
         if self == .unread {
+            // So slow that the reading can be seen.
+            library.folium.simulateSlowDriveReads(milliseconds: 60)
             models.importer.startWork()
             await models.importer.settle()
             return await library.reload()

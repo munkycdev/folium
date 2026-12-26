@@ -357,6 +357,8 @@ pub struct ScanAccount {
     pub other: u64,
     /// What it could not examine.
     pub unreadable: Vec<String>,
+    /// Libraries of other programs, which are left out as a whole.
+    pub libraries: Vec<String>,
     /// Known copies that were not where they should be.
     pub missing: u64,
     /// Files that were lost within the last 30 days, and copied to the drive again.
@@ -774,6 +776,7 @@ impl Folium {
             media: report.media,
             unread: report.unread,
             other: report.other,
+            libraries: report.libraries,
             unreadable: report
                 .unreadable
                 .into_iter()
@@ -794,6 +797,12 @@ impl Folium {
             connected,
             scan,
         })
+    }
+
+    /// How many verified files Folium did not write to the archive itself. They were read in
+    /// full, and there was nothing to compare them with.
+    pub fn files_found_on_archive(&self) -> Result<u64, FoliumError> {
+        self.engine().catalog().files_found_on(&VolumeId::new(ARCHIVE)).map_err(refused)
     }
 
     /// Reads what the archive drive holds, without changing it. Call it away

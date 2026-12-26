@@ -189,7 +189,19 @@ public final class LibraryModel {
 
     /// Reads the library again if anything in it has changed.
     public func refresh() async {
-        if revision != folium.libraryRevision() { await reload() }
+        guard revision != folium.libraryRevision() else { return }
+        let (view, before, top) = (view, total, visible.lowerBound)
+        // A mark can move a photo in these orders, and nobody wants to go after it.
+        let first = top > 0 && ![.rating, .safety].contains(view.order) ? item(at: top)?.capture : nil
+        await reload()
+        // Photos that came in above must not push away what somebody looks at.
+        guard let first, view == self.view, total != before, visible.lowerBound == top else { return }
+        let folium = folium
+        let place = await Task.detached {
+            try? folium.libraryPlace(filter: view.filter, order: view.order, capture: first)
+        }.value
+        guard let place, place.shown, place.index != top, view == self.view, visible.lowerBound == top else { return }
+        destination = Destination(index: Int(place.index), onTop: true)
     }
 
     // MARK: One after another
@@ -1086,6 +1098,12 @@ public final class LibraryModel {
         case .failure(let error): message = error.sentence
         }
         await makeThumbnails()
+    }
+
+    /// How many verified files were on the drive before Folium, and nothing else has them.
+    public func filesFoundOnArchive() async -> UInt64 {
+        let folium = folium
+        return await Task.detached { (try? folium.filesFoundOnArchive()) ?? 0 }.value
     }
 
     /// How many photos have a file that is known nowhere but on the drive.

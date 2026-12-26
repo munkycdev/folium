@@ -356,14 +356,20 @@ struct LibraryModelTests {
             files: 30, verified: 20, queued: 0, missing: 0, unchecked: 10, attention: 0,
             name: "Field Archive", connected: true,
             scan: ScanAccount(finished: 1_798_000_000, media: 30, unread: 1, other: 2,
-                              unreadable: ["locked (no permission)"], missing: 0, restored: 1, interrupted: false))
+                              unreadable: ["locked (no permission)"], libraries: ["Old.photoslibrary"], missing: 0, restored: 1, interrupted: false))
         let english = Locale(identifier: "en_US")
         #expect(report.queue == "20 verified · 10 to check" && report.trouble == 0)
         #expect(report.account == "20 files verified, 10 to be read again")
         #expect(report.scanned(locale: english)?.hasSuffix("1 file on it has not been read yet.") == true)
+        #expect(report.scanned(isReading: true, locale: english)?
+            .hasSuffix("Folium is reading what is on it. 1 file to go.") == true)
+        #expect(ArchiveReport.verified(found: 0) == "Read back and matched")
+        #expect(ArchiveReport.verified(found: 1)
+            == "Read back and matched. 1 file was there before, with nothing to match")
         #expect(report.gaps == ["Could not be read: locked (no permission)."])
         #expect(report.remarks == [
             "1 file that had gone from the drive was copied to it again within the last 30 days.",
+            "1 photo library of another program is left out: Old.photoslibrary. Photos that are only in there are not in Folium.",
             "2 other files on it are hidden or of an unknown type, and left out.",
         ])
         report.scan?.unreadable = ["a (x)", "b (x)", "c (x)", "d (x)", "e (x)"]

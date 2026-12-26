@@ -161,12 +161,22 @@ extension ArchiveReport {
     }
 
     /// When the drive was last listed to its end, and whether all of it is known.
-    public func scanned(locale: Locale = .current) -> String? {
+    public func scanned(isReading: Bool = false, locale: Locale = .current) -> String? {
         guard let scan, let ended = scan.finished else { return nil }
         let day = Date(timeIntervalSince1970: TimeInterval(ended))
             .formatted(.dateTime.month(.abbreviated).day().year().locale(locale))
-        return "Last look · \(day). " + (scan.unread == 0 ? "This includes files that are only on the drive."
-            : "\(counted(Int(scan.unread), "file")) on it \(scan.unread == 1 ? "has" : "have") not been read yet.")
+        let files = "\(counted(Int(scan.unread), "file")) on it"
+        return "Last look · \(day). " + (
+            scan.unread == 0 ? "This includes files that are only on the drive."
+                : isReading ? "Folium is reading what is on it. \(counted(Int(scan.unread), "file")) to go."
+                : connected ? "\(files) \(scan.unread == 1 ? "has" : "have") not been read yet."
+                : "\(files) \(scan.unread == 1 ? "has" : "have") not been read yet. Folium goes on when the drive is back.")
+    }
+
+    /// What "Verified" means for the files that were on the drive before Folium.
+    public static func verified(found: UInt64) -> String {
+        found == 0 ? "Read back and matched"
+            : "Read back and matched. \(counted(Int(found), "file was", "files were")) there before, with nothing to match"
     }
 
     /// Files that do not get to the archive by themselves.
@@ -231,6 +241,10 @@ extension ArchiveReport {
         var remarks: [String] = []
         if scan.restored > 0 {
             remarks.append("\(counted(Int(scan.restored), "file")) that had gone from the drive \(scan.restored == 1 ? "was" : "were") copied to it again within the last 30 days.")
+        }
+        if !scan.libraries.isEmpty {
+            let all = scan.libraries.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
+            remarks.append("\(counted(scan.libraries.count, "photo library of another program is", "photo libraries of other programs are")) left out: \(all). Photos that are only in there are not in Folium.")
         }
         if scan.other > 0 {
             remarks.append("\(counted(Int(scan.other), "other file")) on it \(scan.other == 1 ? "is" : "are") hidden or of an unknown type, and left out.")

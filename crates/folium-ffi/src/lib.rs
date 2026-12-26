@@ -628,6 +628,17 @@ impl Folium {
         self.mac.slow_down(std::time::Duration::from_millis(milliseconds.into()));
     }
 
+    /// Synthetic: makes each reading of a part of a file on the drive take this long.
+    pub fn simulate_slow_drive_reads(&self, milliseconds: u32) {
+        self.mac.slow_drive_reads(Duration::from_millis(milliseconds.into()));
+    }
+
+    /// Synthetic: puts a file on the archive that Folium did not write.
+    pub fn simulate_file_on_archive(&self, path: String, bytes: Vec<u8>) {
+        self.mac.place_on_archive(ARCHIVE, &path, bytes);
+        self.drive_replaced();
+    }
+
     /// Synthetic: pulls the archive when the next finished copy is checked.
     pub fn simulate_archive_leaves_before_check(&self) {
         self.mac.leave_at_read_back();

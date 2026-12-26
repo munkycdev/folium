@@ -31,6 +31,8 @@ public final class ImportModel {
     public private(set) var lastImport: ImportSummary?
     public private(set) var waiting = Waiting.nothing
     public private(set) var isWorking = false
+    /// Whether the rest of the drive is being read, behind everything else.
+    public private(set) var isReadingDrive = false
     /// The cards that hold photos without a counted copy, from all imports.
     public private(set) var neededCards: [NeededCard] = []
     /// How many photos still wait for a picture that only the card can give.
@@ -47,6 +49,7 @@ public final class ImportModel {
     private let shrink: @Sendable (Data) -> Data?
     private let poster: Poster
     private var workAgain = false
+    private var readAgain = false
     private var askedForCards: ContinuousClock.Instant?
 
     /// `shrink` and `poster` make the pictures of the picker.
@@ -207,22 +210,55 @@ public final class ImportModel {
     }
 
     private func work() async {
+        var failed = false
         repeat {
             workAgain = false
             let (folium, pace) = (folium, pace)
             let result = await Task.detached { Result { try folium.work(paceMs: pace) } }.value
             switch result {
             case .success(let idle): waiting = idle
-            case .failure(let error): message = error.sentence
+            case .failure(let error):
+                message = error.sentence
+                // What failed may be over, such as a card that left. Then the drive is looked at anew.
+                if !failed { (failed, workAgain) = (true, true) }
             }
         } while workAgain
         isWorking = false
         refresh()
+        readDrive()
+    }
+
+    /// Reads the files on the drive that nobody has read, once nothing else is to be done. All
+    /// that can give it more to do ends with `work`.
+    private func readDrive() {
+        guard !isReadingDrive else {
+            readAgain = true
+            return
+        }
+        isReadingDrive = true
+        let folium = folium
+        Task {
+            let result = await Task.detached(priority: .utility) { Result { try folium.readDrive() } }.value
+            isReadingDrive = false
+            let again = readAgain
+            readAgain = false
+            switch result {
+            // What it has found can raise a question, or need a new look at the drive.
+            case .success(true): startWork()
+            case .success(false): if again { readDrive() }
+            case .failure(let error): message = error.sentence
+            }
+        }
     }
 
     /// Waits for the current work to end.
     public func settle() async {
         while isWorking { try? await Task.sleep(for: .milliseconds(2)) }
+    }
+
+    /// Waits until the rest of the drive was read, too.
+    public func settleDrive() async {
+        while isWorking || isReadingDrive { try? await Task.sleep(for: .milliseconds(2)) }
     }
 
     // MARK: Synthetic hardware

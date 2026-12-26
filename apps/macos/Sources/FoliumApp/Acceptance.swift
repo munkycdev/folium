@@ -107,6 +107,10 @@ struct Acceptance {
             case "report": await settle(); report()
             case "picture": Snapshot.draw(window)
             case "wait": await settle()
+            case "wait-for-drive":
+                await models.importer.settleDrive()
+                await models.library.refresh()
+                await settle()
             case "click": await click(words[0], words.dropFirst().first)
             case "double-click":
                 await click(words[0], nil)

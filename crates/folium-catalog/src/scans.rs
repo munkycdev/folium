@@ -59,6 +59,8 @@ pub struct ScanReport {
     pub incomplete: u64,
     /// Files and folders that could not be examined, with the reason.
     pub unreadable: Vec<(String, String)>,
+    /// Libraries of other programs, which are left out as a whole.
+    pub libraries: Vec<String>,
     /// Files whose copy is lost, and whose content is nowhere else on the drive.
     pub missing: u64,
     /// Files that were lost within the last 30 days, and copied to the drive again.
@@ -98,6 +100,7 @@ impl SqliteCatalog {
                         other: r.get(4)?,
                         incomplete: r.get(5)?,
                         unreadable: Vec::new(),
+                        libraries: Vec::new(),
                         missing: r.get(6)?,
                         unread: r.get(7)?,
                         restored: r.get(8)?,
@@ -108,12 +111,33 @@ impl SqliteCatalog {
             )?
             .pop();
         let Some((id, mut report)) = found else { return Ok(None) };
-        report.unreadable = self.all(
+        for (path, why) in self.all(
             "SELECT path, reason FROM scan_problems WHERE scan_id = ?1 ORDER BY id",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )? {
+            if why == LEFT_OUT {
+                report.libraries.push(path);
+            } else {
+                report.unreadable.push((path, why));
+            }
+        }
         Ok(Some(report))
+    }
+
+    /// How many files have a verified copy on a volume, and none that Folium wrote or compared
+    /// with another. They were on the drive before, and were read in full.
+    pub fn files_found_on(&self, volume: &VolumeId) -> Result<u64> {
+        self.db
+            .prepare_cached(
+                "SELECT count(DISTINCT c.asset_id) FROM archive_copies c
+                 WHERE c.volume = ?1 AND c.state = 'verified' AND NOT c.created
+                 AND NOT EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = c.asset_id
+                     AND v.volume = c.volume AND (v.state = 'found-identical'
+                         OR v.state = 'verified' AND v.created))",
+            )
+            .and_then(|mut s| s.query_row([volume.as_str()], |r| r.get(0)))
+            .map_err(failed)
     }
 }
 
