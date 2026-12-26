@@ -251,10 +251,10 @@ public final class LibraryModel {
 
     /// Shows changes and makes pictures until the task is cancelled. Making
     /// pictures can take hours, and new photos should not have to wait for it.
-    public func follow(every pause: Duration = .seconds(1)) async {
+    public func follow(every pause: Duration = .seconds(1), makesPreviews: Bool = true) async {
         async let pictures: Void = repeating(pause) {
             await $0.makeThumbnails()
-            await $0.makePreviews()
+            if makesPreviews { await $0.makePreviews() }
         }
         await repeating(pause) { await $0.refresh() }
         await pictures
