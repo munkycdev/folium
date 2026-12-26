@@ -571,3 +571,24 @@ fn names_of_what_is_gone_are_not_offered() {
     assert_eq!(catalog.page(&gap, None, 9).unwrap().len(), 1);
     assert_eq!(catalog.confirm_suggestions(9).unwrap(), 0);
 }
+
+/// With thousands of gaps the question is asked in another way, and has the same answer.
+#[test]
+fn what_is_gone_is_no_gap_among_thousands_either() {
+    let catalog = SqliteCatalog::in_memory().unwrap();
+    let day = "2026-12-20T09:30:00";
+    add(&catalog, day, &[File { archived: true, ..named("C.JPG") }, named("C.RAF")]);
+    catalog
+        .db
+        .execute_batch(
+            "UPDATE assets SET departed = 1 WHERE name = 'C.RAF';
+             CREATE TEMP TABLE n AS WITH RECURSIVE s(i) AS
+                 (SELECT 11 UNION ALL SELECT i + 1 FROM s WHERE i < 10020) SELECT i FROM s;
+             INSERT INTO captures (id, captured, kinds) SELECT i, '2020-01-01T10:00:00', 2 FROM n;
+             INSERT INTO assets (id, sha256, size, capture_id, name, kind)
+                 SELECT i, i, 1, i, i || '.JPG', 2 FROM n;",
+        )
+        .unwrap();
+    let gap = Filter { unarchived_on: Some(archive()), ..Filter::default() };
+    assert_eq!(catalog.page(&gap, None, 20_000).unwrap().len(), 10_010);
+}
