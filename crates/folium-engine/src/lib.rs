@@ -615,19 +615,22 @@ where
                 _ => None,
             })
             .collect();
-        let mut waiting = Waiting::Nothing;
-        for (mount, batch) in approved {
-            if let Ok(pass) = self.desk.listing(&mount) {
-                self.take_inventory(&mount, batch, pass)?;
+        // What was approved is fixed first, before any of the cards can leave.
+        for (mount, batch) in &approved {
+            if let Ok(pass) = self.desk.listing(mount) {
+                self.take_inventory(mount, *batch, pass)?;
                 return Ok(Step::Worked);
             }
-            let Some(item) = self.catalog.next_pending(batch)? else {
+        }
+        let mut waiting = Waiting::Nothing;
+        for (mount, batch) in &approved {
+            let Some(item) = self.catalog.next_pending(*batch)? else {
                 // Items may still be waiting for the drive, but not for the card.
-                self.desk.close(&mount);
+                self.desk.close(mount);
                 return Ok(Step::Worked);
             };
             if ready && self.has_room() {
-                self.begin(&mount, item)?;
+                self.begin(mount, item, false)?;
                 return Ok(Step::Worked);
             }
             waiting = blocked;
@@ -638,6 +641,15 @@ where
         if let Some(feed) = self.catalog.feeds_to_list()?.into_iter().next() {
             self.list_feed(&feed)?;
             return Ok(Step::Worked);
+        }
+        if waiting != Waiting::Nothing {
+            // Nothing can be copied, and the photos can be shown all the same.
+            for (mount, batch) in &approved {
+                if let Some(item) = self.catalog.next_unseen(*batch)? {
+                    self.begin(mount, item, true)?;
+                    return Ok(Step::Worked);
+                }
+            }
         }
         if let (Look::Done(look), true) = (&self.look, self.lost_copies) {
             let look = *look;

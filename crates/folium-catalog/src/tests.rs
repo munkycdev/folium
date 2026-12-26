@@ -61,7 +61,9 @@ fn a_newer_listing_takes_over_files_that_never_started() {
     let new = batch(&mut catalog, "a", &["1.RAF"]);
     let states =
         |batch| -> Vec<_> { catalog.items(batch).unwrap().into_iter().map(|i| i.state).collect() };
-    assert_eq!(states(old), [ItemState::Superseded, ItemState::Pending]);
+    // The card does not have the second file any more, so nobody can resume it.
+    let gone = ItemState::NeedsAttention(Attention::SourceMissing);
+    assert_eq!(states(old), [ItemState::Superseded, gone]);
     assert_eq!((states(other), states(new)), (vec![ItemState::Pending], vec![ItemState::Pending]));
     let next = catalog.unfinished_batch(&CardId::new("a")).unwrap().unwrap();
     assert_eq!(next.id, new);

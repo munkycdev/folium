@@ -390,7 +390,7 @@ impl Conditions {
         }
         if let Some(batch) = filter.batch {
             new.and(
-                "c.id IN (SELECT a.photo_id FROM batch_items i JOIN assets a ON a.id = i.asset_id
+                "c.id IN (SELECT a.photo_id FROM batch_items i JOIN assets a ON a.id = coalesce(i.asset_id, i.known_id)
                      WHERE i.batch_id = :batch)",
                 ":batch",
                 batch,
@@ -830,7 +830,7 @@ impl SqliteCatalog {
     pub fn outlook(&self, volume: &VolumeId) -> Result<Outlook> {
         let sql = format!(
             "WITH gaps AS MATERIALIZED ({GAPS}),
-             open AS MATERIALIZED (SELECT asset_id FROM batch_items
+             open AS MATERIALIZED (SELECT coalesce(asset_id, known_id) AS asset_id FROM batch_items
                  WHERE batch_id IN (SELECT id FROM batches)
                  AND state IN ('pending', 'copying', 'awaiting-verification')),
              moving AS MATERIALIZED (SELECT id FROM gaps WHERE id IN

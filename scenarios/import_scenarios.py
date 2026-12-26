@@ -319,9 +319,12 @@ def archive_absent_then_returns():
         mount = w.insert(source)
         w.decide(mount, "new")
         need(w.run() == {"waiting": "Archive"}, "expected to wait for the archive")
-        need(w.count("source-read") == 0, "read files with nowhere to put them")
+        # Dave, 26 December 2026: read the card right away, so that its photos can be seen.
+        need(w.count("source-read") == 3, "expected to read each approved file once")
         w.mount_archive(Volume("other"))
         need(w.run() == {"waiting": "WrongVolume"}, "expected to refuse the wrong drive")
+        need(w.count("source-read") == 3, "read a file ahead twice")
+        need(w.count("create-exclusive") == 0 and not w.field.files, "nothing can be created yet")
         w.mount_archive(w.field)
         w.run()
         need(w.batch()["complete"], "the drive alone resumes an approved batch")

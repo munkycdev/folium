@@ -18,6 +18,7 @@ mod scans;
 mod synthetic;
 mod text;
 mod thumbnails;
+mod unsaved;
 
 pub use browse::{
     Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Order, Outlook, Set,
@@ -31,6 +32,7 @@ pub use previews::NextPreview;
 pub use recovery::RecoveryPoint;
 pub use scans::ScanReport;
 pub use thumbnails::ThumbnailJob;
+pub use unsaved::Unsaved;
 
 use folium_domain::{
     ArchivePath, CardId, ContentDigest, ItemId, MediaFacts, MediaKind, Ratio, VolumeId,
@@ -51,6 +53,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/007_search.sql"),
     include_str!("../migrations/008_sorting.sql"),
     include_str!("../migrations/009_drive.sql"),
+    include_str!("../migrations/010_ahead.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.
@@ -333,7 +336,8 @@ fn archive_path(row: &Row<'_>, column: usize) -> rusqlite::Result<ArchivePath> {
     })
 }
 
-const ITEM: &str = "i.id, i.path, i.size, i.modified, i.captured, i.state";
+const ITEM: &str = "i.id, i.path, i.size, i.modified, i.captured, i.state,
+     (SELECT sha256 FROM assets WHERE id = i.asset_id)";
 
 fn item(row: &Row<'_>) -> rusqlite::Result<BatchItem> {
     let revision = match (row.get(2)?, row.get(3)?) {
@@ -346,6 +350,7 @@ fn item(row: &Row<'_>) -> rusqlite::Result<BatchItem> {
         revision,
         captured: row.get::<_, Option<String>>(4)?.and_then(|t| t.parse().ok()),
         state: parse_item_state(&row.get::<_, String>(5)?),
+        seen: row.get::<_, Option<String>>(6)?.and_then(|digest| digest.parse().ok()),
     })
 }
 
@@ -406,6 +411,8 @@ impl Catalog for SqliteCatalog {
             [batch],
         )
         .map_err(failed)?;
+        unsaved::recognise(&tx, batch)?;
+        unsaved::compare_card(&tx, batch)?;
         let fixed = tx
             .execute(
                 "UPDATE batches SET inventoried = 1 WHERE id = ?1 AND inventoried = 0",
@@ -450,9 +457,22 @@ impl Catalog for SqliteCatalog {
         Ok(found.into_iter().next())
     }
 
+    fn next_unseen(&self, batch: i64) -> Result<Option<BatchItem>> {
+        let found = self.all(
+            &format!(
+                "SELECT {ITEM} FROM batch_items i WHERE i.batch_id = ?1 AND i.state = 'pending'
+                 AND i.asset_id IS NULL AND i.known_id IS NULL ORDER BY i.id LIMIT 1"
+            ),
+            [batch],
+            item,
+        )?;
+        Ok(found.into_iter().next())
+    }
+
     fn pin_revision(&mut self, item: i64, revision: Revision) -> Result<()> {
         self.run(
-            "UPDATE batch_items SET size = ?2, modified = ?3 WHERE id = ?1 AND size IS NULL",
+            "UPDATE batch_items SET size = ?2, modified = ?3 WHERE id = ?1
+             AND (size IS NULL OR (size = ?2 AND asset_id IS NOT NULL))",
             params![item, revision.size, revision.modified],
         )
         .map(drop)
@@ -485,6 +505,7 @@ impl Catalog for SqliteCatalog {
             params![item.id, id, captured],
         )
         .map_err(failed)?;
+        unsaved::replaced(&tx, item.id, id)?;
         feeds::observed(&tx, item.id, id)?;
         pairing::relate_on_source(&tx, item.id, id, self.join_exact_pairs)?;
         tx.commit().map_err(failed)?;
@@ -600,10 +621,10 @@ impl Catalog for SqliteCatalog {
             |row| {
                 Ok(OpenCopy {
                     item: item(row)?,
-                    id: row.get(6)?,
-                    path: archive_path(row, 7)?,
-                    digest: parsed(row, 8)?,
-                    written: row.get(9)?,
+                    id: row.get(7)?,
+                    path: archive_path(row, 8)?,
+                    digest: parsed(row, 9)?,
+                    written: row.get(10)?,
                 })
             },
         )
