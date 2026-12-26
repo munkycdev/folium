@@ -53,7 +53,7 @@ that it does not exist.
 | Compare | Checked: `compare`, `compare-look`, `compare-many`. It shows the large previews |
 | Quick Look | Checked: `quick-look`, `quick-look-place`, `quick-look-keys`, `sharp`. It shows the large preview, not the original |
 | Pinned views | Checked: `pin` |
-| Search for names and keywords | Checked: `search`, `tag` |
+| Search for names, keywords, cameras, lenses, dates and kinds | Checked: `search`, `search-words`, `tag`, engine tests |
 | Search for places | Missing. Folium reads no positions |
 | Filters for format, camera, rating and archive | Built |
 | Filters by colour label | Missing. The mockup's swatches are left out |

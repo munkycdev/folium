@@ -48,8 +48,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   card arrives. The guard is enforced only by convention until a protected branch
   requires it. No adapter for real media exists, and none is authorised.
   Large previews stop at 20 GB, about 25,000 photos. Photos beyond that show the small
-  picture and say so. "Review shoot" opens all photos by date added, because the engine
-  cannot filter for one import. In the rule editor a time of year inside five groups is
+  picture and say so. In the rule editor a time of year inside five groups is
   about 18 points too wide.
 - **Next.** Repair what the independent review of the finished screens finds. No new
   features before that. A first real source for M3 still needs Dave's choice.
