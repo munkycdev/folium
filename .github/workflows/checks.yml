@@ -2,7 +2,7 @@ name: checks
 on:
   pull_request:
   push:
-    branches: [main, claude/mac-diagnosis-5]
+    branches: [main, claude/mac-diagnosis-6]
 
 # Synthetic data only. No secrets, no write access, no deployment.
 permissions:
@@ -25,16 +25,8 @@ jobs:
           persist-credentials: false
       - name: Build, test, draw and use the Mac app
         run: |
-          new=$(git rev-parse HEAD)
-          git checkout -q 1851704
-          git checkout "$new" -- docs/acceptance
           python3 -B tools/app.py
-          echo "BEFORE IT WAS BUILT"
-          python3 -B tools/look.py --only reject-key reject-place reject-filter reject-click reject-quick-look reject-list next-after next-quick-look next-unrated undo-steps undo-button undo-album undo-last || true
-          git checkout -qf "$new"
-          python3 -B tools/app.py
-          echo "AFTER"
-          python3 -B tools/look.py --keep shots --only reject-key reject-place reject-filter reject-click reject-quick-look reject-list next-after next-quick-look next-unrated undo-steps undo-button undo-album undo-last take-back toast more-menu menu-take-out take-out trouble flag-key flag-click filters quick-look-place several-look names guide
+          python3 -B tools/look.py --keep shots --only reject-key reject-place reject-filter reject-click reject-quick-look reject-list next-after next-quick-look next-unrated undo-steps undo-button undo-album undo-last compare-winner compare-arrows compare-marks zoom zoom-without-drive zoom-compare take-back toast more-menu menu-take-out take-out trouble flag-key flag-click filters quick-look-place compare-look compare-many compare sharp several-look names guide
       - name: Keep what macOS wrote about an app that stopped
         if: ${{ failure() }}
         run: sleep 5; mkdir -p shots/stopped && cp ~/Library/Logs/DiagnosticReports/FoliumApp* shots/stopped/ || true
