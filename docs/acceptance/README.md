@@ -15,7 +15,8 @@ button that has a menu. `hold` presses a key and stays on it. `drag-to`
 drags one part onto another. macOS gives a drop to whatever window lies there, so the window
 first moves to a free place. Without one, or while somebody uses the Mac, the result is
 `NOT VERIFIED`. `drive` connects or removes the archive drive. The fact `in-NAME` is how many photos an album holds, and `first-photo` is the
-name of the first one.
+name of the first one. `moved`, `in-duplicates` and `in-undated` count what has moved on the drive and what lies
+in its two folders.
 
 A click on a row of a system list needs an unlocked screen. Such a check moves the pointer first,
 so that it counts as not verified behind a locked one.
@@ -33,6 +34,7 @@ screen on GitHub's Mac showed that it is.
 | A card without the drive | `trip.json`: 11 checks that its photos can be seen and rated, and that Folium says which card to keep. They use the page Import and the Catalog, so their places are checked there |
 | Choosing items from a card | `choosing.json`: 1 position, 14 checks that its photos stand under their days and what clicks and keys choose. The mockup has no such dialog |
 | Archive status | `archive.json`: 11 positions, 6 colours, 19 checks of what clicks and keys do |
+| Identical pictures, Undated, Add date | `moves.json`: 28 checks. The mockup has no such dialogs, so they follow its others |
 | Album details | `albums.json`: 18 checks, two of them with positions, one with colours |
 | Rule editor | `rules.json`: 8 positions, 3 colours, 12 checks of what clicks and keys do. The mockup has no such dialog, so the numbers come from its others |
 | Edit, Shared | Not built. Each page says so |

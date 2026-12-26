@@ -101,6 +101,12 @@ struct MovesModelTests {
         #expect(moves.undated.map(\.name) == ["Lake.jpg"])
         await moves.putBack(moves.finished[0])
         #expect(moves.undated.count == 2 && moves.datable.isEmpty)
+        // It is wanted there until somebody says otherwise.
+        #expect(moves.undated[0].leftOut && moves.undated[0].day != nil)
+        await moves.refuse(moves.undated[0], false)
+        #expect(moves.datable.count == 1)
+        await moves.putAllBack(aside: false)
+        #expect(moves.datable.count == 2)
     }
 
     @Test func aTypedDateMovesAtOnceAndShowsNoTime() async throws {
@@ -128,7 +134,7 @@ struct MovesModelTests {
         importer.simulateArchive(nil)
         await importer.settle()
         #expect(await moves.addDate(TypedDate(day: "2019-07-05")!, to: [lake]) == nil)
-        #expect(moves.undated.first { $0.capture == lake }?.origin == .typed)
+        #expect(moves.undated.first { $0.capture == lake }?.explanation == "You typed it. It moves as soon as the drive is connected.")
         #expect(try names(moves.folium).isEmpty)
         importer.simulateArchive("field")
         await importer.settleDrive()

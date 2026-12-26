@@ -87,7 +87,7 @@ public final class MovesModel {
 
     /// The photos that *Move* would move out of the folder for undated ones.
     public var datable: [UndatedPhoto] {
-        undated.filter { $0.day != nil && !$0.leftOut && !$0.sharesSettings && $0.origin != .typed }
+        undated.filter { $0.day != nil && !$0.leftOut && !$0.sharesSettings && !$0.waits }
     }
 
     /// Whether anything can move now.

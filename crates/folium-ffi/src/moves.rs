@@ -88,7 +88,7 @@ pub struct IdenticalReport {
 /// Where a date comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum DateOrigin {
-    /// The photographer typed it. The files move as soon as the drive is here.
+    /// The photographer typed it.
     Typed,
     /// It is in the file.
     File,
@@ -109,6 +109,8 @@ pub struct UndatedPhoto {
     pub day: Option<String>,
     /// Where that is from.
     pub origin: Option<DateOrigin>,
+    /// The files move by themselves as soon as the drive is here.
+    pub waits: bool,
     /// The photographer does not want this date.
     pub left_out: bool,
     /// Another photo has the same settings beside it, so it cannot move alone.
@@ -261,6 +263,7 @@ impl Folium {
                     catalog::DateOrigin::Name => DateOrigin::Name,
                 }),
                 paths: photo.paths,
+                waits: photo.waits,
                 left_out: photo.left_out,
                 shares_settings: photo.shares_settings,
             }
@@ -302,7 +305,7 @@ impl Folium {
         catalog.date_photos(&archive(), &captures, day_of(&day)?, time).map_err(refused)
     }
 
-    /// Which of these photos have no date, or one that the photographer typed.
+    /// Which of these photos do not say themselves when they were taken.
     pub fn can_be_dated(&self, captures: Vec<i64>) -> Result<Vec<i64>, FoliumError> {
         self.engine().catalog().can_be_dated(&captures).map_err(refused)
     }

@@ -44,11 +44,11 @@ A challenge to the first version of this design found 13 weak points that had to
 3. Each file is renamed and flushed to the drive. Then it is read in full from the drive at its new place. For *aside* the file that stays is looked at again.
 4. In one transaction the row becomes *moved* and the catalog follows: the known copy gets its new path and stays the same copy, so that settings that come later still find their photo. The old path counts as empty.
 
-**If Folium or the drive stops in between**, the next look settles each planned row before it draws any conclusion. The file is at the old place: nothing happened, and the group goes on if its approval still stands. It is at the new place: it is read, and then it is moved. Both or neither: it needs attention, and nothing is done. Until a group is complete it says *1 of 3 moved*. The rows of the last connection are looked at once more too, because a drive can forget a rename that was not written yet.
+**If Folium or the drive stops in between**, the next look settles each planned row before anything else happens. A group is planned only after all of its files were read, so **a group that was begun is finished**, also after a restart, because half a photo at each place is worse than either. The file is at the old place: it is checked again and then moved. It is at the new place: it is read, and then it is moved. Both or neither: nothing is done, and its content is read anew. Groups that were not begun are forgotten after a restart, and Folium asks again. If a drive forgets a rename that was not written yet, the file is back at its old place, and the list offers it again.
 
-**If the content after a move is not the one that was checked**, all moves stop. The file is named as *not a duplicate, do not remove it*, and *Put back* is offered at once.
+**If the content after a move is not the one that was checked**, all moves stop. The file is named as *not a duplicate, do not remove it*, and Folium does not put it back, because nobody knows any more what it is. The next *Move* starts anew.
 
-***Put back*** is a move with its own row and the same checks. It works while the file is where Folium put it, with the same content, and its old name is free. Otherwise it says why not.
+***Put back*** is a move with its own row and the same checks. It works while the file is where Folium put it, with the same content, and its old name is free. Otherwise it says why not. *Put back* for one photo also means that its files are to stay there: the next *Move* for everything leaves them out, until Dave offers them again. *Put all back* takes the whole request back, and then everything is offered as before.
 
 ### 3. Duplicates
 
@@ -60,21 +60,21 @@ A challenge to the first version of this design found 13 weak points that had to
 - names that Folium cannot write, and paths that would be too long
 - files in the libraries of other programs, and files that are in `Duplicates` already
 
-**Which one stays.** The one with the oldest modification date on the drive. A file whose date nobody has seen has no date and never wins by it. If dates are equal: the one in the folder of its capture date, then the shortest path, then the alphabet. The page shows both folders and dates for each. A group can be left out, and that is remembered.
+**Which one stays.** The one with the oldest modification date on the drive. A file whose date nobody has seen has no date and never wins by it. If dates are equal: the one in the folder of its capture date, then the shortest path, then the alphabet. The page shows both folders and dates for each. *Keep all* leaves the copies of a photo where they are, and that is remembered.
 
 **The approval.** *Move to Duplicates* says how many files it moves, and covers exactly the files on the list at that moment. It is not stored. After a restart Folium asks again. *Stop* works between two groups.
 
 **A file in `Duplicates` never counts as a copy, for any purpose.** It is in no count, no warning uses it as a second copy, and it never makes a photo *already archived*. Its absence raises no question, because Dave is meant to clean that folder. It does not answer for a file that was lost outside either.
 
 - If nothing with its content is left outside, Folium says **Only in Duplicates. Put it back.** An import or a connected source writes a new copy outside.
-- **Before Dave cleans up**, the page says for how many files in there an identical file outside was read today, and names those that are the only ones. It never says that the folder is safe to empty as a whole unless that is so.
+- **Before Dave cleans up**, the page says for how many files in there an identical file outside was read within the last day, and names those that are the only ones. Opening the page has the others read again, behind everything else. It never says that the folder is safe to empty.
 - This holds for a folder of that name that was there before Folium, too. Photos that are only in there are shown, and say so.
 
 ### 4. Out of Undated
 
-**A date that Dave types.** The inspector offers *Add date* for a photo or video without one, also for several at once. A day is needed, the time is optional. A day without a time is stored as such, shows no time, and never makes two files one photo. The date is stored in the catalog as Dave's, beside what the file says. It never goes into a file.
+**A date that Dave types.** The inspector offers *Add date* for a photo or video without one, also for several at once. A day is needed, the time is optional. A day without a time is stored as such, shows no time, and never makes two files one photo. The date is stored in the catalog as Dave's, beside what the file says. It never goes into a file. A photo of which only the day is known is neither in nor out of an album for a time of day. A date can be changed as long as the file itself says none. A photo whose file says when it was taken offers no *Add date*.
 
-**Typing it is one request to move exactly these files to that date.** It is stored, so that it survives until the drive is there, also after a restart. The move uses it up, and so does *Put back*. A file that Dave put back stays in `Undated`, whatever its date.
+**Typing it is one request to move exactly these files to that date.** It is stored, so that it survives until the drive is there, also after a restart. The move uses it up. A file that Dave put back stays in `Undated`, whatever its date. The page shows that date as left out, and *Move* takes the photo again only if Dave says so. Typing another date is a new request. For a photo outside `Undated` the date changes the catalog alone, and its file stays where it is.
 
 **A date that Folium found.** The page *Undated* lists every file in the folder for which it knows a date, says where it is from, and waits for *Move*:
 
@@ -83,9 +83,8 @@ A challenge to the first version of this design found 13 weak points that had to
 | Another copy of the same file, or a type that Folium could not read before | The date in the file |
 | A camera's file name, such as `IMG_20190704_153012` | From the name |
 | `IMG-20190704-WA0001` | From the name. WhatsApp writes the day on which it sent or received the picture |
-| The export of Google Photos | Google's time is in UTC. The day can be off by one |
 
-A date before 1990 or in the future is no date. Each one can be changed or left out.
+Google Photos has a date in its export, in UTC. It comes with the first real Google source. A date in a name before 1990 or in the future is no date. Each one can be changed or left out.
 
 **What moves together.** Files that are one photo in the Catalog, or that had the same folder and the same name at one source, and the settings beside them. A RAW and a JPEG that only share a name in `Undated` may be from two cameras. The page and *Add date* then show both, and Dave chooses.
 
@@ -106,6 +105,10 @@ A date before 1990 or in the future is no date. Each one can be changed or left 
 | You empty `Duplicates` | Notices nothing and asks nothing | Those files are gone. What the page named as the only one is gone for good | **No** |
 | Your drive is formatted as exFAT | Offers no moves | Duplicates and undated files stay where they are | Only with another format |
 | You type a wrong date | Moves the file to that day | *Put back*, then type it again | Put back |
+
+## How it looks
+
+*Archive status* has a line for each of the two pages, but only if there is something to show, so that nobody has to wonder on a tidy drive. Both pages list photos, not files: the RAW and the JPEG of a photo are one line. They stay readable while the drive is away. The inspector says *In Duplicates* for such a copy, and *Only in Duplicates* in copper if there is no other. *Add date* takes `Jul 5, 2019`, `2019-07-05` and `7/5/2019`, the last by the order of the country, and writes the day out in full before anything happens.
 
 ## Not decided here
 

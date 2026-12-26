@@ -286,7 +286,7 @@ struct UndatedDialog: View {
                         .foregroundStyle(photo.day == nil || photo.leftOut ? Palette.quiet : Palette.ivory)
                     Text(photo.explanation)
                 } buttons: {
-                    if photo.day != nil && photo.origin != .typed {
+                    if photo.day != nil && !photo.waits {
                         QuietButton("Leave out", .close, isOn: photo.leftOut) { Task { await moves.refuse(photo, !photo.leftOut) } }
                             .help(photo.leftOut ? "This photo stays in Undated. Click to offer it again." : "This date is wrong, or the photo should stay where it is.")
                             .accessibilityLabel("Leave out \(photo.name)")

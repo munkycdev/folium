@@ -83,7 +83,7 @@ extension UndatedPhoto {
     public var explanation: String {
         if sharesSettings { return "Another photo has the same settings beside it. Give both the same date." }
         return switch origin {
-        case .typed: "You typed it. It moves as soon as the drive is connected."
+        case .typed: waits ? "You typed it. It moves as soon as the drive is connected." : "You typed it."
         case .file: "From the file."
         case .name: "From the name of the file."
         case .sent: "From the name of the file. WhatsApp writes the day on which it sent or received the picture."

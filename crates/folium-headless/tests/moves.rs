@@ -1,7 +1,7 @@
 //! The two moves on the archive drive, and putting back (ADR 020).
 
-use folium_catalog::{DateOrigin, NotOffered, SqliteCatalog};
-use folium_domain::{CardId, Day, MountId, VolumeId};
+use folium_catalog::{DateOrigin, Filter, NotOffered, Order, Set, SqliteCatalog, Within};
+use folium_domain::{CardId, Criterion, Day, MountId, Rule, VolumeId};
 use folium_engine::inventory::{Question, ScanEnd, read_rest};
 use folium_engine::moves::LeftBecause;
 use folium_engine::{Decision, Engine, Step, Waiting};
@@ -276,6 +276,23 @@ fn a_raw_and_its_jpeg_go_aside_together_and_get_one_number() {
 }
 
 #[test]
+fn only_what_was_on_the_list_moves_and_no_half_of_a_photo() {
+    let pair = [("Old/P.JPG", "jpeg", 1), ("Old/P.RAF", "raw", 1)];
+    let copies = [("New/P.JPG", "jpeg", 2), ("New/P.RAF", "raw", 2)];
+    let mut rig = Rig::new(&[pair[0], pair[1], copies[0], copies[1], TRIP, DATED]);
+    let groups = rig.catalog().duplicates(&volume()).unwrap().groups;
+    let copy = |path: &str| {
+        groups.iter().flat_map(|group| &group.others).find(|file| file.path == path).unwrap().copy
+    };
+    let asked = [copy(DATED.0), copy("New/P.RAF")];
+    let units = rig.catalog().aside_units(&volume(), &asked).unwrap();
+    rig.engine.approve_moves(units);
+    rig.work();
+    assert!(!rig.there(DATED.0));
+    assert!(rig.there("New/P.JPG") && rig.there("New/P.RAF"));
+}
+
+#[test]
 fn a_group_that_stays_as_it_is_is_remembered() {
     let mut rig = Rig::new(&[TRIP, DATED]);
     let asset = rig.catalog().duplicates(&volume()).unwrap().groups[0].asset;
@@ -517,6 +534,17 @@ fn a_typed_date_moves_a_photo_at_once_with_everything_that_belongs_to_it() {
 }
 
 #[test]
+fn a_dated_photo_gets_no_settings_of_a_photo_that_was_there() {
+    let mut rig = Rig::new(&[
+        ("Undated/A.JPG", "photo", 1),
+        ("2019/2019-07-04/A.JPG.xmp", "<x> of a photo that is gone", 1),
+    ]);
+    rig.date("Undated/A.JPG", "2019-07-04");
+    rig.work();
+    assert_eq!(rig.paths(), ["2019/2019-07-04/A-2.JPG", "2019/2019-07-04/A.JPG.xmp"]);
+}
+
+#[test]
 fn a_typed_date_waits_for_the_drive_and_a_put_back_photo_stays() {
     let mut rig = Rig::new(&[("Undated/IMG_20190704_153012.jpg", "photo", 1)]);
     let photo = rig.photo("Undated/IMG_20190704_153012.jpg");
@@ -532,11 +560,29 @@ fn a_typed_date_waits_for_the_drive_and_a_put_back_photo_stays() {
     rig.unplug();
     rig.plug();
     assert_eq!(rig.paths(), ["Undated/IMG_20190704_153012.jpg"], "whatever its date");
-    assert_eq!(rig.catalog().undated(&volume()).unwrap()[0].found, None);
+    let undated = &rig.catalog().undated(&volume()).unwrap()[0];
+    assert_eq!(undated.found, Some((day("2018-01-02"), DateOrigin::Typed)));
+    assert!(!undated.waits);
     // Another date is another request.
     rig.date("Undated/IMG_20190704_153012.jpg", "2017-01-02");
     rig.work();
     assert_eq!(rig.paths(), ["2017/2017-01-02/IMG_20190704_153012.jpg"]);
+}
+
+#[test]
+fn a_day_without_a_time_is_no_time() {
+    let mut rig = Rig::new(&[("Undated/A.JPG", "photo", 1)]);
+    rig.date("Undated/A.JPG", "2019-07-04");
+    rig.work();
+    let matching = |rig: &mut Rig, undecided| {
+        let set = Set::Rule(Rule::Is(Criterion::TimeOfDay { from: 21, to: 5 }));
+        let within = vec![Within { set, undecided, archive: volume() }];
+        let filter = Filter { within, ..Filter::default() };
+        rig.catalog().page_in_order(&filter, Order::Newest, 0, 9).unwrap()
+    };
+    assert_eq!(matching(&mut rig, false), [], "nobody knows that it was at night");
+    let [photo] = &matching(&mut rig, true)[..] else { panic!("it is undecided") };
+    assert_eq!(photo.captured.as_deref(), Some("2019-07-04"));
 }
 
 #[test]
@@ -549,6 +595,7 @@ fn a_date_that_folium_found_waits_for_move() {
     rig.work();
     assert_eq!(rig.mac.count_events("archive-move"), 0);
     let undated = rig.catalog().undated(&volume()).unwrap();
+    assert!(undated.iter().all(|photo| !photo.waits));
     let found: Vec<_> =
         undated.iter().filter_map(|photo| Some((photo.capture, photo.found?))).collect();
     let [(capture, (when, DateOrigin::Name))] = found[..] else { panic!("{found:?}") };

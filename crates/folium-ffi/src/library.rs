@@ -9,7 +9,8 @@ use folium_catalog::{
 };
 use folium_domain::{ItemId, MediaKind, MountId, VolumeId};
 use folium_engine::inventory::{
-    DriveEntry, DriveFile, DriveReader, DriveStore, Finding, ScanEnd, Wanted, read_again, read_rest, scan,
+    DriveEntry, DriveFile, DriveReader, DriveStore, Finding, ScanEnd, Wanted, read_again,
+    read_rest, scan,
 };
 use folium_engine::ports::{ArchiveError, Asset, CatalogError, Revision, SourceError};
 use folium_engine::{CardFile, EngineError};
@@ -870,9 +871,8 @@ impl Folium {
         let mut end = read_rest(&mut drive, &mut shared, &volume, look, stop);
         if matches!(end, Ok(ScanEnd::Complete)) && self.checks_identical.load(Ordering::SeqCst) {
             let files = self.engine().catalog().unproven_outside(&volume);
-            end = files.and_then(|files| {
-                read_again(&mut drive, &mut shared, &volume, look, files, stop)
-            });
+            end = files
+                .and_then(|files| read_again(&mut drive, &mut shared, &volume, look, files, stop));
             if matches!(end, Ok(ScanEnd::Complete)) {
                 self.checks_identical.store(false, Ordering::SeqCst);
             }

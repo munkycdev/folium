@@ -105,6 +105,8 @@ pub struct Undated {
     pub paths: Vec<String>,
     /// The day, if Folium knows one, and where it is from.
     pub found: Option<(Day, DateOrigin)>,
+    /// The photographer typed it, and nobody has tried to move the files since the drive was here.
+    pub waits: bool,
     /// The photographer does not want this date.
     pub left_out: bool,
     /// Another photo there has the same name and the same settings, so they cannot move alone.
@@ -439,7 +441,8 @@ impl SqliteCatalog {
     pub fn undated(&self, volume: &VolumeId) -> Result<Vec<Undated>> {
         let photos = self.all(
             &format!(
-                "SELECT DISTINCT a.photo_id, k.captured, k.keep_undated, g.origin
+                "SELECT DISTINCT a.photo_id, k.captured, k.keep_undated, g.origin,
+                     coalesce(g.open, 0)
                  FROM {COPIES} AND {COUNTS} AND a.kind IN (1, 2, 4)
                  AND c.path > 'Undated/' AND c.path < 'Undated0' ORDER BY a.photo_id"
             )
@@ -455,13 +458,14 @@ impl SqliteCatalog {
                     r.get::<_, String>(1)?,
                     r.get::<_, bool>(2)?,
                     r.get::<_, Option<String>>(3)?,
+                    r.get::<_, bool>(4)?,
                 ))
             },
         )?;
         let today = self.today()?;
         let mut seen = BTreeSet::new();
         let mut undated = Vec::new();
-        for (capture, captured, left_out, origin) in photos {
+        for (capture, captured, left_out, origin, waits) in photos {
             if seen.contains(&capture) {
                 continue;
             }
@@ -482,9 +486,8 @@ impl SqliteCatalog {
                     let day = day.to_string();
                     day.as_str() >= "1990-01-01" && day <= today
                 });
-            let put_back = files.iter().any(|file| self.was_put_back(file.copy).unwrap_or(true));
-            let found = found.filter(|_| !put_back);
-            undated.push(Undated { capture, paths, found, left_out, shares_settings });
+            let waits = waits && !left_out;
+            undated.push(Undated { capture, paths, found, waits, left_out, shares_settings });
         }
         Ok(undated)
     }
@@ -493,15 +496,6 @@ impl SqliteCatalog {
     /// system.
     fn today(&self) -> Result<String> {
         self.db.query_row("SELECT date('now', '+14 hours')", [], |r| r.get(0)).map_err(failed)
-    }
-
-    /// Whether the last thing that happened to a file is that it was put back.
-    fn was_put_back(&self, copy: i64) -> Result<bool> {
-        self.exists(
-            "SELECT 1 FROM moves WHERE kind = 'back' AND state = 'moved' AND id =
-                 (SELECT max(id) FROM moves WHERE copy_id = ?1 AND state IN ('moved', 'returned'))",
-            [copy],
-        )
     }
 
     /// The photo, and others in the folder for undated ones that had the same folder and name at
@@ -636,12 +630,12 @@ impl SqliteCatalog {
             .map(drop)
     }
 
-    /// Which of these photos say nothing about their date, or only what the photographer typed.
+    /// Which of these photos do not say themselves when they were taken.
     pub fn can_be_dated(&self, captures: &[i64]) -> Result<Vec<i64>> {
         self.all(
             "SELECT id FROM captures WHERE id IN (SELECT value FROM json_each(?1))
              AND (captured = '' OR EXISTS (SELECT 1 FROM given_dates g
-                 WHERE g.capture_id = captures.id AND g.origin = 'typed')) ORDER BY id",
+                 WHERE g.capture_id = captures.id)) ORDER BY id",
             [format!("{captures:?}")],
             |r| r.get(0),
         )
@@ -692,7 +686,7 @@ impl SqliteCatalog {
             if given == 1 {
                 let captured = time.map_or_else(|| day.to_string(), |time| time.to_string());
                 tx.execute(
-                    "UPDATE captures SET captured = ?2 WHERE id = ?1 OR lead_id = ?1",
+                    "UPDATE captures SET captured = ?2, keep_undated = 0 WHERE id = ?1 OR lead_id = ?1",
                     params![photo, captured],
                 )
                 .map_err(failed)?;
