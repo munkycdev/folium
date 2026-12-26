@@ -135,7 +135,8 @@ struct Acceptance {
                 if words[0] == "in" { models.importer.simulateCardInserted() } else { models.importer.simulateCardRemoved() }
             // The archive drive comes or goes while something is on the screen.
             case "drive":
-                models.library.folium.simulateArchive(volume: words[0] == "in" ? "field" : nil)
+                models.importer.simulateArchive(words[0] == "in" ? "field" : nil)
+                await models.importer.settle()
                 await models.library.reload()
             default: problem("unknown step \(name)")
             }

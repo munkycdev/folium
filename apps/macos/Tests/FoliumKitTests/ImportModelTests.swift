@@ -41,6 +41,31 @@ struct ImportModelTests {
         #expect(model.folium.simulatedFilesOn(volume: "field") == 271)
     }
 
+    /// ADR 018: most of a drive disappears. Nothing is written until the photographer goes on.
+    @Test func aDriveThatHasLostManyFilesIsAskedAbout() async throws {
+        let model = try model()
+        model.simulateCardInserted()
+        model.importNew()
+        await model.settle()
+        for number in 1...15 {
+            for kind in ["RAF", "JPG"] {
+                let path = "2026/2026-12-20/DSCF\(String(format: "%04d", number)).\(kind)"
+                model.folium.simulateFileVanished(path: path)
+            }
+        }
+        #expect(model.folium.simulatedFilesOn(volume: "field") == 241)
+        model.importNew()
+        await model.settle()
+        #expect(model.phase == .waiting(.manyGone(files: 30)) && model.waiting.isQuestion)
+        #expect(model.folium.simulatedFilesOn(volume: "field") == 241)
+        #expect(try model.folium.archiveReport().verified == 241)
+        model.goOn()
+        await model.settle()
+        #expect(model.phase == .finished && model.waiting == .nothing)
+        #expect(model.lastImport?.account == "30 files copied, 241 already on the archive. All 271 files verified.")
+        #expect(model.folium.simulatedFilesOn(volume: "field") == 271)
+    }
+
     @Test func thePickerImportsOnlyWhatWasChosen() async throws {
         let model = try model()
         model.simulateCardInserted()

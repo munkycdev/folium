@@ -116,7 +116,8 @@ extension PlaceState {
         case .verified: "Verified"
         case .inProgress: "Being copied"
         case .unusable: "Unfinished or damaged copy, kept"
-        case .missing: "Not found in the last scan"
+        case .missing: "Not found at the last look"
+        case .unchecked: "To be read again before it counts"
         case .gone: "No longer there"
         }
     }
@@ -128,9 +129,9 @@ extension ScanOutcome {
         switch self {
         case .finished: nil
         case .looksEmpty: "The archive looks empty. Nothing was changed. Check that the right drive is connected."
-        case .noArchive: "The archive drive is not connected. The scan continues when it returns."
+        case .noArchive: "The archive drive is not connected. What was read stays known."
         case .wrongDrive: "This is not your archive drive. It was not read."
-        case .failed: "The archive could not be read. The scan can be continued."
+        case .failed: "The archive could not be read. What was read stays known."
         }
     }
 }
@@ -143,28 +144,33 @@ extension ArchiveReport {
             : "\(verified.formatted()) of \(counted(Int(files), "file")) in the catalog verified on the archive"
     }
 
-    /// When the last scan reached the end of the drive.
+    /// When the drive was last listed to its end, and whether all of it is known.
     public func scanned(locale: Locale = .current) -> String? {
-        guard let ended = scan?.finished else { return nil }
+        guard let scan, let ended = scan.finished else { return nil }
         let day = Date(timeIntervalSince1970: TimeInterval(ended))
             .formatted(.dateTime.month(.abbreviated).day().year().locale(locale))
-        return "Last scan · \(day). This includes files that are only on the drive."
+        return "Last look · \(day). " + (scan.unread == 0 ? "This includes files that are only on the drive."
+            : "\(counted(Int(scan.unread), "file")) on it \(scan.unread == 1 ? "has" : "have") not been read yet.")
     }
 
     /// Files that do not get to the archive by themselves.
     public var trouble: UInt64 { missing + attention }
 
+    /// Files that get to the archive, or count again, by themselves.
+    public var underway: UInt64 { queued + unchecked }
+
     /// "30 verified · 13 queued". Queued files wait for the drive, for their card or for their
     /// source. What needs the photographer goes before what comes by itself.
     public var queue: String {
         if trouble > 0 { return "\(verified) verified · \(trouble) \(trouble == 1 ? "needs" : "need") attention" }
-        return queued == 0 ? "\(verified) verified" : "\(verified) verified · \(queued) queued"
+        if queued > 0 { return "\(verified) verified · \(queued) queued" }
+        return unchecked == 0 ? "\(verified) verified" : "\(verified) verified · \(unchecked) to check"
     }
 
     /// What to say where no photo lacks a copy. Files that have not come from their card or
     /// source yet have no photo to show.
     public var nothingListed: (title: String, detail: String) {
-        let waiting = queued + missing + attention
+        let waiting = underway + trouble
         guard waiting > 0 else {
             return ("Nothing is missing", "Every file Folium knows about has a verified copy on the archive.")
         }
@@ -176,27 +182,44 @@ extension ArchiveReport {
     public var account: String {
         var parts = ["\(counted(Int(verified), "file")) verified"]
         if queued > 0 { parts.append("\(queued) queued") }
-        if missing > 0 { parts.append("\(missing) not found in the last scan") }
+        if unchecked > 0 { parts.append("\(unchecked) to be read again") }
+        if missing > 0 { parts.append("\(missing) not found on the drive") }
         if attention > 0 { parts.append("\(attention) stopped") }
         return parts.joined(separator: ", ")
     }
 
     /// How much of everything that is known has reached the archive.
     public var share: Double {
-        let all = verified + queued + trouble
+        let all = verified + underway + trouble
         return all == 0 ? 0 : Double(verified) / Double(all)
     }
 
     /// What the scans have not established.
     public var gaps: [String] {
-        guard let scan else { return ["This drive has not been scanned."] }
+        guard let scan else { return ["Folium has not looked at this drive yet."] }
         var gaps: [String] = []
-        if scan.finished == nil { gaps.append("The last scan did not finish.") }
+        if scan.interrupted { gaps.append("The latest look at the drive did not finish.") }
         if scan.missing > 0 { gaps.append("\(counted(Int(scan.missing), "known copy", "known copies")) not found.") }
         if !scan.unreadable.isEmpty {
-            gaps.append("\(counted(scan.unreadable.count, "item")) could not be read.")
+            let named = Array(scan.unreadable.prefix(3))
+            let more = scan.unreadable.count - named.count
+            let all = named + (more > 0 ? ["\(more) more"] : [])
+            gaps.append("Could not be read: \(all.formatted(.list(type: .and).locale(Locale(identifier: "en_US")))).")
         }
         return gaps
+    }
+
+    /// What happened on the drive that nobody asked about.
+    public var remarks: [String] {
+        guard let scan else { return [] }
+        var remarks: [String] = []
+        if scan.restored > 0 {
+            remarks.append("\(counted(Int(scan.restored), "file")) that had gone from the drive \(scan.restored == 1 ? "was" : "were") copied to it again within the last 30 days.")
+        }
+        if scan.other > 0 {
+            remarks.append("\(counted(Int(scan.other), "other file")) on it \(scan.other == 1 ? "is" : "are") hidden or of an unknown type, and left out.")
+        }
+        return remarks
     }
 }
 

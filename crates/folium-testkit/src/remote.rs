@@ -2,6 +2,7 @@
 
 use crate::wire::{Refused, Wire, from_hex, to_hex};
 use folium_domain::{ArchivePath, ContentDigest, ItemId, ListingPass, MountId, ReadPass, VolumeId};
+use folium_engine::inventory::{DriveEntry, DriveReader};
 use folium_engine::ports::*;
 use serde_json::{Value, json};
 
@@ -45,9 +46,17 @@ fn archive_error(Refused(code): Refused) -> ArchiveError {
 fn entry(value: &Value) -> Option<SourceEntry> {
     Some(SourceEntry {
         item: ItemId::new(value["item"].as_str()?),
-        revision: Revision { size: value["size"].as_u64()?, modified: value["modified"].as_i64()? },
+        revision: revision(value)?,
         captured: value["captured"].as_str().and_then(|t| t.parse().ok()),
     })
+}
+
+fn revision(value: &Value) -> Option<Revision> {
+    Some(Revision { size: value["size"].as_u64()?, modified: value["modified"].as_i64()? })
+}
+
+fn unexpected() -> ArchiveError {
+    ArchiveError::Failed("unexpected answer".into())
 }
 
 fn garbled() -> SourceError {
@@ -101,7 +110,7 @@ impl ArchiveVolume for RemoteArchive {
 
     fn free_space(&mut self) -> Result<u64, ArchiveError> {
         let free = self.0.request("archive-free", json!({})).map_err(archive_error)?;
-        free.as_u64().ok_or_else(|| ArchiveError::Failed("unexpected answer".into()))
+        free.as_u64().ok_or_else(unexpected)
     }
 
     fn create_new(
@@ -121,10 +130,7 @@ impl ArchiveVolume for RemoteArchive {
     ) -> Result<ContentDigest, ArchiveError> {
         let request = json!({ "volume": volume.as_str(), "path": path.as_str() });
         let digest = self.0.request("archive-readback", request).map_err(archive_error)?;
-        digest
-            .as_str()
-            .and_then(|d| d.parse().ok())
-            .ok_or_else(|| ArchiveError::Failed("unexpected answer".into()))
+        digest.as_str().and_then(|d| d.parse().ok()).ok_or_else(unexpected)
     }
 }
 
@@ -134,8 +140,45 @@ impl NewFile for RemoteFile {
         self.wire.request("archive-append", request).map(drop).map_err(archive_error)
     }
 
-    fn finish(self) -> Result<(), ArchiveError> {
+    fn finish(self) -> Result<Revision, ArchiveError> {
         let request = json!({ "handle": self.handle });
-        self.wire.request("archive-finish", request).map(drop).map_err(archive_error)
+        let file = self.wire.request("archive-finish", request).map_err(archive_error)?;
+        revision(&file).ok_or_else(unexpected)
+    }
+}
+
+impl DriveReader for RemoteArchive {
+    fn list(
+        &mut self,
+        volume: &VolumeId,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<DriveEntry>, ArchiveError> {
+        let request = json!({ "volume": volume.as_str(), "after": after, "limit": limit });
+        let listed = self.0.request("archive-list", request).map_err(archive_error)?;
+        let entry = |file: &Value| {
+            let found = match file["problem"].as_str() {
+                Some(why) => Err(why.to_owned()),
+                None => Ok(revision(file)?),
+            };
+            Some(DriveEntry { path: file["path"].as_str()?.to_owned(), found })
+        };
+        listed.as_array().and_then(|l| l.iter().map(entry).collect()).ok_or_else(unexpected)
+    }
+
+    fn read_at(
+        &mut self,
+        volume: &VolumeId,
+        path: &str,
+        offset: u64,
+        buffer: &mut [u8],
+    ) -> Result<usize, ArchiveError> {
+        let request = json!({
+            "volume": volume.as_str(), "path": path, "offset": offset, "len": buffer.len()
+        });
+        let data = self.0.request("archive-read", request).map_err(archive_error)?;
+        let bytes = data.as_str().and_then(from_hex).ok_or_else(unexpected)?;
+        buffer.get_mut(..bytes.len()).ok_or_else(unexpected)?.copy_from_slice(&bytes);
+        Ok(bytes.len())
     }
 }

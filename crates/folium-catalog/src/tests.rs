@@ -1,7 +1,7 @@
 use super::*;
 use folium_domain::{Criterion, MediaKind, Rule};
 use folium_engine::feeds::*;
-use folium_engine::inventory::{Finding, ScanStore};
+use folium_engine::inventory::{DriveEntry, DriveStore};
 
 fn volume() -> VolumeId {
     VolumeId::new("field")
@@ -79,7 +79,6 @@ fn an_open_attempt_survives_reopening_and_blocks_its_name() {
         let asset = catalog.observe(&item, ContentDigest::of(b"one"), &NO_FACTS).unwrap();
         let copy = catalog.plan_copy(&item, &asset, &volume(), &path).unwrap();
         catalog.settle(copy, CopyState::Copying, &item, ItemState::Copying).unwrap();
-        assert!(!catalog.has_verified_copy(&volume(), &asset).unwrap());
         assert_eq!(catalog.files_created(id).unwrap(), 1);
     }
     let catalog = SqliteCatalog::open(&file).unwrap();
@@ -101,8 +100,13 @@ fn history_cannot_be_deleted() {
     let asset = catalog.observe(item, ContentDigest::of(b"one"), &NO_FACTS).unwrap();
     let path = ArchivePath::new("Undated/1.RAF").unwrap();
     catalog.plan_copy(item, &asset, &volume(), &path).unwrap();
-    let scan = catalog.open_scan(&volume()).unwrap().id;
-    catalog.record(scan, "2020", &Finding::Unreadable("closed".into())).unwrap();
+    let look = catalog.open_look(&volume()).unwrap();
+    let file = Ok(Revision { size: 3, modified: 1 });
+    let listed = [("2019/1.RAF", file), ("2020", Err("closed".to_owned()))];
+    let page = listed.map(|(path, found)| DriveEntry { path: path.into(), found });
+    catalog.record_listing(look, &page).unwrap();
+    assert!(catalog.complete_look(look).unwrap());
+    assert_eq!(catalog.closed_places(look).unwrap(), 1);
     let feed = FeedId("drive".into());
     catalog.connect_feed(&feed, "Drive", Provider::OneDrive, FeedScope::Whole).unwrap();
     let entry = FeedEntry {
@@ -136,7 +140,7 @@ fn history_cannot_be_deleted() {
             |r| r.get::<_, String>(0),
         )
         .unwrap();
-    assert_eq!(tables.len(), 23);
+    assert_eq!(tables.len(), 24);
     for table in tables {
         // Spelled in two parts because the guard rejects destructive SQL in source.
         let statement = format!("{} FROM {table}", "DELETE");
@@ -825,8 +829,8 @@ mod scanning {
         Drive { files: files.into(), ..Drive::default() }
     }
 
-    fn run(drive: &mut Drive, catalog: &mut SqliteCatalog, all: bool) -> ScanEnd {
-        scan(drive, catalog, &volume(), all, || false).unwrap()
+    fn run(drive: &mut Drive, catalog: &mut SqliteCatalog) -> ScanEnd {
+        scan(drive, catalog, &volume(), || false).unwrap()
     }
 
     fn state(catalog: &SqliteCatalog) -> Vec<(String, String, String)> {
@@ -848,7 +852,7 @@ mod scanning {
     fn an_existing_drive_is_catalogued_and_read_once() {
         let (mut drive, mut catalog) = (drive(), SqliteCatalog::in_memory().unwrap());
         assert_eq!(catalog.last_scan(&volume()).unwrap(), None);
-        assert_eq!(run(&mut drive, &mut catalog, false), ScanEnd::Complete);
+        assert_eq!(run(&mut drive, &mut catalog), ScanEnd::Complete);
         let first = report(&catalog);
         assert_eq!((first.media, first.other, first.missing), (4, 1, 0));
         assert_eq!(
@@ -861,9 +865,12 @@ mod scanning {
         assert_eq!(names(&catalog, &Filter::default()).len(), 3, "drive-only files are browsable");
 
         drive.reads.clear();
-        assert_eq!(run(&mut drive, &mut catalog, false), ScanEnd::Complete);
-        assert!(drive.reads.is_empty(), "{:?}", drive.reads);
-        assert_eq!(run(&mut drive, &mut catalog, true), ScanEnd::Complete);
+        assert_eq!(run(&mut drive, &mut catalog), ScanEnd::Complete);
+        // One that could not be read gets another try.
+        assert_eq!(drive.reads, Vec::<String>::new());
+        // Another date asks for a second look, and nothing more.
+        drive.files.values_mut().for_each(|file| file.1 += 3600);
+        assert_eq!(run(&mut drive, &mut catalog), ScanEnd::Complete);
         assert_eq!(drive.reads.len(), 4);
         assert_eq!(state(&catalog).len(), 4, "and no copy is recorded twice");
     }
@@ -872,16 +879,18 @@ mod scanning {
     fn leaving_at_any_moment_concludes_nothing_and_continues_later() {
         let mut expected = SqliteCatalog::in_memory().unwrap();
         let mut whole = drive();
-        run(&mut whole, &mut expected, false);
+        run(&mut whole, &mut expected);
         assert!(whole.requests > 15);
         for moment in 0..whole.requests {
             let mut catalog = SqliteCatalog::in_memory().unwrap();
             let mut leaving = Drive { leaves_after: Some(moment), ..drive() };
-            let end = run(&mut leaving, &mut catalog, false);
+            let end = run(&mut leaving, &mut catalog);
             assert_eq!(end, ScanEnd::Drive(ArchiveError::Unavailable), "{moment}");
-            assert_eq!((report(&catalog).ended, report(&catalog).missing), (None, 0));
+            let left = catalog.last_scan(&volume()).unwrap();
+            assert_eq!(left.is_none(), moment == 0);
+            assert!(left.is_none_or(|l| l.missing == 0 && (l.ended.is_none() || l.unread > 0)));
             let mut back = Drive { leaves_after: None, ..leaving };
-            assert_eq!(run(&mut back, &mut catalog, false), ScanEnd::Complete);
+            assert_eq!(run(&mut back, &mut catalog), ScanEnd::Complete);
             assert_eq!(state(&catalog), state(&expected), "{moment}");
             let (a, b) = (report(&catalog), report(&expected));
             assert_eq!((a.media, a.other, a.unreadable), (b.media, b.other, b.unreadable));
@@ -891,22 +900,22 @@ mod scanning {
     #[test]
     fn a_vanished_file_becomes_a_gap_and_can_return() {
         let (mut drive, mut catalog) = (drive(), SqliteCatalog::in_memory().unwrap());
-        run(&mut drive, &mut catalog, false);
+        run(&mut drive, &mut catalog);
         let raw = drive.files.remove("2019/2019-05-01/IMG_1.CR2").unwrap();
-        run(&mut drive, &mut catalog, false);
+        run(&mut drive, &mut catalog);
         assert_eq!(report(&catalog).missing, 1);
         let coverage = catalog.coverage(&volume()).unwrap();
         assert_eq!((coverage.files, coverage.verified), (3, 2), "still known, no longer safe");
         assert_eq!(names(&catalog, &Filter::default()).len(), 3);
 
         drive.files.insert("2019/2019-05-01/IMG_1.CR2", raw);
-        run(&mut drive, &mut catalog, false);
+        run(&mut drive, &mut catalog);
         assert_eq!(report(&catalog).missing, 0);
         assert_eq!(catalog.coverage(&volume()).unwrap().verified, 3);
 
         // Other content under a known name is another file. The first is a gap.
         drive.files.insert("2020/HOLIDAY?.MOV", ("other video", 9));
-        run(&mut drive, &mut catalog, false);
+        run(&mut drive, &mut catalog);
         let coverage = catalog.coverage(&volume()).unwrap();
         assert_eq!((coverage.files, coverage.verified), (4, 3));
     }
@@ -922,7 +931,7 @@ mod scanning {
             catalog.db.execute("UPDATE archive_copies SET modified = ?1", [modified]).unwrap();
             let files = [("2026/notes.xyz", ("notes", 1)), ("2026/other.xyz", ("other", 1))];
             let mut drive = Drive { files: files.into(), ..Drive::default() };
-            assert_eq!(run(&mut drive, &mut catalog, false), ScanEnd::Complete);
+            assert_eq!(run(&mut drive, &mut catalog), ScanEnd::Complete);
             let report = report(&catalog);
             assert_eq!((report.media, report.other, report.missing), (1, 1, 0));
         }
@@ -931,18 +940,24 @@ mod scanning {
     #[test]
     fn an_empty_or_blocked_or_foreign_drive_proves_nothing() {
         let (mut full, mut catalog) = (drive(), SqliteCatalog::in_memory().unwrap());
-        run(&mut full, &mut catalog, false);
+        run(&mut full, &mut catalog);
         let before = state(&catalog);
-        assert_eq!(run(&mut Drive::default(), &mut catalog, false), ScanEnd::LooksEmpty);
-        assert_eq!((state(&catalog), report(&catalog).ended), (before.clone(), None));
+        assert_eq!(run(&mut Drive::default(), &mut catalog), ScanEnd::LooksEmpty);
+        assert_eq!(state(&catalog), before);
+        assert!(report(&catalog).ended.is_some() && report(&catalog).interrupted);
 
         let mut blocked = Drive { blocked: Some("2019/2019-05-01"), ..drive() };
-        assert_eq!(run(&mut blocked, &mut catalog, false), ScanEnd::Complete);
+        assert_eq!(run(&mut blocked, &mut catalog), ScanEnd::Complete);
+        assert_eq!((report(&catalog).unreadable.len(), report(&catalog).missing), (2, 0));
+        for (path, _, state) in state(&catalog) {
+            let closed = path.starts_with("2019/2019-05-01");
+            assert_eq!(state, if closed { "changed" } else { "verified" }, "{path}");
+        }
+        run(&mut full, &mut catalog);
         assert_eq!(state(&catalog), before, "a closed folder is not an empty one");
-        assert_eq!(report(&catalog).unreadable.len(), 2);
 
         let other = VolumeId::new("other");
-        let end = scan(&mut drive(), &mut catalog, &other, false, || false).unwrap();
+        let end = scan(&mut drive(), &mut catalog, &other, || false).unwrap();
         assert_eq!(end, ScanEnd::Drive(ArchiveError::WrongVolume));
         assert_eq!(state(&catalog), before);
     }
@@ -951,7 +966,7 @@ mod scanning {
     fn a_file_that_changes_while_read_is_not_recorded_as_a_copy() {
         let mut catalog = SqliteCatalog::in_memory().unwrap();
         let mut drive = Drive { files: [("a.RAF", ("raw", -1))].into(), ..Drive::default() };
-        assert_eq!(run(&mut drive, &mut catalog, false), ScanEnd::Complete);
+        assert_eq!(run(&mut drive, &mut catalog), ScanEnd::Complete);
         assert_eq!((report(&catalog).unreadable.len(), state(&catalog).len()), (1, 0));
     }
 
@@ -965,7 +980,7 @@ mod scanning {
         let copy = catalog.plan_copy(&item, &asset, &volume(), &path).unwrap();
         catalog.settle(copy, CopyState::Interrupted, &item, ItemState::Pending).unwrap();
         let mut drive = Drive { files: [("2026/1.RAF", ("whole", 1))].into(), ..Drive::default() };
-        assert_eq!(run(&mut drive, &mut catalog, true), ScanEnd::Complete);
+        assert_eq!(run(&mut drive, &mut catalog), ScanEnd::Complete);
         assert_eq!(report(&catalog).incomplete, 1);
         let coverage = catalog.coverage(&volume()).unwrap();
         assert_eq!((coverage.files, coverage.verified), (1, 0));

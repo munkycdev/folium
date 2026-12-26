@@ -130,7 +130,7 @@ impl Folium {
     /// Asks every connected source for news. Follow with `work`.
     pub fn check_sources(&self) -> Result<(), FoliumError> {
         let mut engine = self.engine();
-        engine.archive_changed();
+        engine.try_again();
         engine.catalog_mut().check_feeds().map_err(refused)
     }
 
@@ -138,7 +138,7 @@ impl Folium {
     pub fn retry_source(&self, id: String) -> Result<u32, FoliumError> {
         let mut engine = self.engine();
         // Room may have been made, and a copy may only need another reading.
-        engine.archive_changed();
+        engine.try_again();
         engine.catalog_mut().retry_feed(&FeedId(id)).map(count).map_err(refused)
     }
 

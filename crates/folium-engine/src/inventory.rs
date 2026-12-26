@@ -1,19 +1,23 @@
-//! A read-only inventory of a drive that already holds media (ADR 006).
+//! What the archive drive really holds (ADR 018).
 //!
-//! It learns what is there. It has no way to write to the drive, and it never
-//! concludes that a file is gone unless it saw everything around it.
+//! A look lists the names, sizes and dates on a drive and reads nothing. Files
+//! are read one by one, when a question depends on their content. Neither has a
+//! way to write to the drive, and a look concludes that a file is gone only if
+//! it saw everything around it.
 
-use crate::ports::{ArchiveError, CatalogError, Revision};
+use crate::ports::{ArchiveError, Asset, CatalogError, Revision};
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
-use folium_domain::{ContentDigest, ContentHasher, MediaFacts, MediaKind, VolumeId, read_facts};
+use folium_domain::{ContentDigest, ContentHasher, MediaFacts, VolumeId, read_facts};
 
-const PAGE: usize = 1000;
+pub(crate) const PAGE: usize = 1000;
 const CHUNK: usize = 1 << 20;
+/// Files of one size are told apart by this many bytes, if they differ in them.
+const HEAD: u64 = 1 << 20;
 
 /// Something found on the drive.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DriveEntry {
-    /// Path from the top of the volume, separated by `/`.
+    /// Path from the top of the archive, separated by `/`.
     pub path: String,
     /// The file as it is now, or why this file or folder could not be examined.
     pub found: Result<Revision, String>,
@@ -21,6 +25,10 @@ pub struct DriveEntry {
 
 /// Read-only access to a drive. Every call names the expected volume, and fails
 /// with `WrongVolume` or `Unavailable` if that is not what is mounted.
+///
+/// Paths start where the paths of `ArchiveVolume` start. A file that `create_new`
+/// made is listed under the very path that was asked for, whatever the drive does
+/// to capitals and accents.
 pub trait DriveReader {
     /// Up to `limit` entries after a path, ordered by the bytes of the path. An
     /// empty answer means that the end was reached, never that something failed.
@@ -40,52 +48,192 @@ pub trait DriveReader {
     ) -> Result<usize, ArchiveError>;
 }
 
-/// A scan that is open in the catalog.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OpenScan {
-    /// Catalog identifier.
-    pub id: i64,
-    /// Everything up to and including this path is already recorded.
-    pub after: Option<String>,
-}
-
-/// What the catalog knows about a path on the drive.
+/// The digest of a file and of its first part.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Known {
-    /// Nothing.
-    New,
-    /// A copy with verified content, and the revision it had when last read.
-    Verified(Option<Revision>),
-    /// A copy Folium did not finish or could not verify. Never a photo by itself.
-    Incomplete,
+pub struct Content {
+    /// Digest of all bytes.
+    pub digest: ContentDigest,
+    /// Digest of the first mebibyte, or of all bytes if there are fewer.
+    pub head: ContentDigest,
 }
 
-/// What the scan learned about one entry.
+/// Digests a file and its first part in one pass.
+#[derive(Clone, Default)]
+pub(crate) struct ContentReader {
+    hasher: ContentHasher,
+    offset: u64,
+    head: Option<ContentDigest>,
+}
+
+impl ContentReader {
+    pub(crate) fn offset(&self) -> u64 {
+        self.offset
+    }
+
+    pub(crate) fn update(&mut self, bytes: &[u8]) {
+        let left = usize::try_from(HEAD.saturating_sub(self.offset)).unwrap_or(usize::MAX);
+        let (head, rest) = bytes.split_at(left.min(bytes.len()));
+        self.hasher.update(head);
+        self.offset += head.len() as u64;
+        if self.offset == HEAD && self.head.is_none() {
+            self.head = Some(self.hasher.clone().finish());
+        }
+        self.hasher.update(rest);
+        self.offset += rest.len() as u64;
+    }
+
+    pub(crate) fn finish(self) -> Content {
+        let digest = self.hasher.finish();
+        Content { digest, head: self.head.unwrap_or(digest) }
+    }
+}
+
+/// A media file on the drive.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DriveFile {
+    /// Path from the top of the archive.
+    pub path: String,
+    /// The file as it was listed.
+    pub revision: Revision,
+}
+
+/// Which files to read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wanted {
+    /// Every media file whose content is not known.
+    Unknown,
+    /// Known copies that changed, and files that may be a lost copy under another
+    /// name.
+    Doubtful,
+    /// Files that hold this content, or may hold it, and were not read since the
+    /// look began.
+    Like(Asset, u64, ContentDigest),
+}
+
+/// What reading a file showed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Finding {
-    /// It looks the same as when it was last read. It was not read again.
-    Unchanged,
     /// It was read in full. The facts are what it says about itself.
-    Read(Revision, ContentDigest, Box<MediaFacts>),
-    /// It is an unfinished or damaged copy that Folium already keeps track of.
-    Incomplete,
-    /// It is not a type Folium catalogs. It was not read.
-    OtherType,
-    /// It could not be examined, for this reason.
+    Read(Content, Box<MediaFacts>),
+    /// Its first part has this digest, which is not the one that was wanted.
+    Different(ContentDigest),
+    /// It could not be read, for this reason.
     Unreadable(String),
 }
 
-/// Durable memory for a scan. Every method commits before it returns.
-pub trait ScanStore {
-    /// Continues the volume's unfinished scan, or starts one.
-    fn open_scan(&mut self, volume: &VolumeId) -> Result<OpenScan, CatalogError>;
-    /// What is known about a path.
-    fn known(&self, volume: &VolumeId, path: &str) -> Result<Known, CatalogError>;
-    /// Records one finding and moves the scan past it.
-    fn record(&mut self, scan: i64, path: &str, finding: &Finding) -> Result<(), CatalogError>;
-    /// Ends a scan that reached the end of the drive. Copies that it should have
-    /// met and did not are marked missing. Nothing is forgotten.
-    fn complete_scan(&mut self, scan: i64) -> Result<ScanEnd, CatalogError>;
+/// If one look loses more known copies than this, Folium asks before it writes.
+pub(crate) const MANY: u64 = 20;
+
+/// Something about the drive that only the photographer can judge. Nothing is
+/// written until then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Question {
+    /// The drive shows no file at all, although it should hold some. That is more
+    /// likely an empty mount folder than an empty drive, so nothing may be written.
+    /// The only answer is to look again.
+    LooksEmpty,
+    /// The drive is there and cannot be listed. The only answer is to look again.
+    CannotList,
+    /// This many known copies are lost at once: gone, unreadable, or with other
+    /// content. The drive may be damaged.
+    ManyGone(u64),
+    /// This many files or folders cannot be examined. Photos may be in them.
+    Closed(u64),
+}
+
+/// Durable memory of what a drive showed. Every method commits before it returns.
+pub trait DriveStore {
+    /// Starts a look at a drive, from the top.
+    fn open_look(&mut self, volume: &VolumeId) -> Result<i64, CatalogError>;
+    /// Records what one page of the listing showed.
+    fn record_listing(&mut self, look: i64, page: &[DriveEntry]) -> Result<(), CatalogError>;
+    /// Ends a look that reached the end. Copies that it should have met and did not
+    /// are marked missing, and those that changed no longer count. Nothing is
+    /// forgotten. A drive that looks empty concludes nothing and returns `false`.
+    fn complete_look(&mut self, look: i64) -> Result<bool, CatalogError>;
+    /// How many copies the worst look at this drive lost, not counting those whose
+    /// content was found elsewhere on it, or that were let go.
+    fn lost_at_once(&self, look: i64) -> Result<u64, CatalogError>;
+    /// Records that the photographer knows of these losses and says: go on.
+    fn let_go(&mut self, look: i64) -> Result<(), CatalogError>;
+    /// How many places the look could not examine.
+    fn closed_places(&self, look: i64) -> Result<u64, CatalogError>;
+    /// The next file to read among those that the look showed.
+    fn next_unread(&self, look: i64, wanted: &Wanted) -> Result<Option<DriveFile>, CatalogError>;
+    /// Records what reading showed, if the file is still the one that was listed.
+    fn record_read(
+        &mut self,
+        look: i64,
+        file: &DriveFile,
+        finding: &Finding,
+    ) -> Result<(), CatalogError>;
+    /// A copy of an asset that was read since the look began, and was right.
+    fn proven_copy(&self, look: i64, asset: &Asset) -> Result<Option<DriveFile>, CatalogError>;
+}
+
+/// Whether a file is still there and reaches as far as it did. Reads one byte.
+pub(crate) fn is_there(
+    drive: &mut impl DriveReader,
+    volume: &VolumeId,
+    file: &DriveFile,
+) -> Result<bool, ArchiveError> {
+    let last = file.revision.size.saturating_sub(1);
+    match drive.read_at(volume, &file.path, last, &mut [0]) {
+        Ok(read) => Ok(read > 0 || file.revision.size == 0),
+        Err(gone @ (ArchiveError::Unavailable | ArchiveError::WrongVolume)) => Err(gone),
+        Err(_) => Ok(false),
+    }
+}
+
+/// A file on its way through the hasher.
+pub(crate) struct FileRead {
+    pub(crate) file: DriveFile,
+    content: ContentReader,
+    /// Stop after the first part if it is not this.
+    head: Option<ContentDigest>,
+}
+
+impl FileRead {
+    pub(crate) fn new(file: DriveFile, wanted: &Wanted) -> Self {
+        let head = if let Wanted::Like(_, _, head) = wanted { Some(*head) } else { None };
+        Self { file, content: ContentReader::default(), head }
+    }
+
+    /// Reads one chunk. `None` means that there is more. An error means that the
+    /// drive went away, which says nothing about the file.
+    pub(crate) fn step(
+        &mut self,
+        drive: &mut impl DriveReader,
+        volume: &VolumeId,
+        buffer: &mut [u8],
+    ) -> Result<Option<Finding>, ArchiveError> {
+        let DriveFile { path, revision } = &self.file;
+        let failed = |error| match error {
+            gone @ (ArchiveError::Unavailable | ArchiveError::WrongVolume) => Err(gone),
+            ArchiveError::Failed(why) => Ok(Some(Finding::Unreadable(why))),
+            _ => Ok(Some(Finding::Unreadable("it could not be read".into()))),
+        };
+        let offset = self.content.offset();
+        match drive.read_at(volume, path, offset, buffer) {
+            Ok(0) if offset == revision.size => {}
+            Ok(read) if read > 0 && offset + read as u64 <= revision.size => {
+                self.content.update(&buffer[..read]);
+                return Ok(match (self.head, self.content.head) {
+                    (Some(wanted), Some(head)) if head != wanted => Some(Finding::Different(head)),
+                    _ => None,
+                });
+            }
+            Ok(_) => return Ok(Some(Finding::Unreadable("it changed while read".into()))),
+            Err(error) => return failed(error),
+        }
+        match read_facts(revision.size, |at, part| drive.read_at(volume, path, at, part)) {
+            Ok(facts) => {
+                let content = core::mem::take(&mut self.content).finish();
+                Ok(Some(Finding::Read(content, Box::new(facts))))
+            }
+            Err(error) => failed(error),
+        }
+    }
 }
 
 /// How a scan ended.
@@ -96,91 +244,57 @@ pub enum ScanEnd {
     /// The drive showed nothing, although it should hold files. That is more
     /// likely an empty mount folder than an empty drive, so nothing is concluded.
     LooksEmpty,
-    /// Stopped by the caller. The next scan continues.
+    /// Stopped by the caller. What was read stays known.
     Stopped,
-    /// The drive went away or could not be listed. The next scan continues.
+    /// The drive went away or could not be listed. What was read stays known.
     Drive(ArchiveError),
 }
 
-/// Examines a drive until its end, a failure, or `stop`. Unless `read_all` is
-/// set, files that look unchanged are not read again.
+/// Looks at a drive, and then reads every media file that is not known. `stop` has
+/// to say yes when the drive was unplugged in between, because a look is good for
+/// one connection.
 pub fn scan(
     drive: &mut impl DriveReader,
-    store: &mut impl ScanStore,
+    store: &mut impl DriveStore,
     volume: &VolumeId,
-    read_all: bool,
     mut stop: impl FnMut() -> bool,
 ) -> Result<ScanEnd, CatalogError> {
-    let OpenScan { id, mut after } = store.open_scan(volume)?;
-    let mut buffer = vec![0; CHUNK];
-    loop {
+    let mut open = None;
+    let mut after: Option<String> = None;
+    let look = loop {
         let page = match drive.list(volume, after.as_deref(), PAGE) {
             Ok(page) => page,
             Err(error) => return Ok(ScanEnd::Drive(error)),
         };
-        if page.is_empty() {
-            return store.complete_scan(id);
+        if stop() {
+            return Ok(ScanEnd::Stopped);
         }
-        for DriveEntry { path, found } in page {
-            let finding = match (found, store.known(volume, &path)?) {
-                (Err(reason), _) => Finding::Unreadable(reason),
-                (Ok(_), Known::Incomplete) => Finding::Incomplete,
-                (Ok(now), Known::Verified(Some(before))) if now == before && !read_all => {
-                    Finding::Unchanged
-                }
-                // A known copy is examined whatever its name says.
-                (Ok(_), Known::New) if MediaKind::of(&path) == MediaKind::Unrecognised => {
-                    Finding::OtherType
-                }
-                (Ok(now), _) => {
-                    match read_file(drive, volume, &path, now, &mut buffer, &mut stop) {
-                        Ok(finding) => finding,
-                        Err(end) => return Ok(end),
-                    }
-                }
-            };
-            store.record(id, &path, &finding)?;
-            after = Some(path);
+        // A drive that cannot be listed at all leaves the last look as it is.
+        let look = match open {
+            Some(look) => look,
+            None => *open.insert(store.open_look(volume)?),
+        };
+        let Some(last) = page.last() else { break look };
+        after = Some(last.path.clone());
+        store.record_listing(look, &page)?;
+    };
+    if !store.complete_look(look)? {
+        return Ok(ScanEnd::LooksEmpty);
+    }
+    let mut buffer = vec![0; CHUNK];
+    while let Some(file) = store.next_unread(look, &Wanted::Unknown)? {
+        let mut read = FileRead::new(file, &Wanted::Unknown);
+        let finding = loop {
+            match read.step(drive, volume, &mut buffer) {
+                Ok(Some(finding)) => break finding,
+                Ok(None) => {}
+                Err(error) => return Ok(ScanEnd::Drive(error)),
+            }
             if stop() {
                 return Ok(ScanEnd::Stopped);
             }
-        }
+        };
+        store.record_read(look, &read.file, &finding)?;
     }
-}
-
-/// Reads one file in full. An error ends the scan, and the file is met again by
-/// the next one.
-fn read_file(
-    drive: &mut impl DriveReader,
-    volume: &VolumeId,
-    path: &str,
-    now: Revision,
-    buffer: &mut [u8],
-    stop: &mut impl FnMut() -> bool,
-) -> Result<Finding, ScanEnd> {
-    let failed = |error| match error {
-        gone @ (ArchiveError::Unavailable | ArchiveError::WrongVolume) => Err(ScanEnd::Drive(gone)),
-        ArchiveError::Failed(why) => Ok(Finding::Unreadable(why)),
-        _ => Ok(Finding::Unreadable("it could not be read".into())),
-    };
-    let mut hasher = ContentHasher::default();
-    let mut offset = 0;
-    loop {
-        if stop() {
-            return Err(ScanEnd::Stopped);
-        }
-        match drive.read_at(volume, path, offset, buffer) {
-            Ok(0) if offset == now.size => break,
-            Ok(read) if read > 0 && offset + read as u64 <= now.size => {
-                hasher.update(&buffer[..read]);
-                offset += read as u64;
-            }
-            Ok(_) => return Ok(Finding::Unreadable("it changed while read".into())),
-            Err(error) => return failed(error),
-        }
-    }
-    match read_facts(now.size, |at, part| drive.read_at(volume, path, at, part)) {
-        Ok(facts) => Ok(Finding::Read(now, hasher.finish(), Box::new(facts))),
-        Err(error) => failed(error),
-    }
+    Ok(ScanEnd::Complete)
 }

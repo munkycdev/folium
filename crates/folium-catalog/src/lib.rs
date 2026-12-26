@@ -50,6 +50,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/006_posters.sql"),
     include_str!("../migrations/007_search.sql"),
     include_str!("../migrations/008_sorting.sql"),
+    include_str!("../migrations/009_drive.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.
@@ -131,7 +132,8 @@ impl SqliteCatalog {
              PRAGMA synchronous = FULL;
              PRAGMA fullfsync = ON;
              PRAGMA foreign_keys = ON;
-             PRAGMA trusted_schema = OFF;",
+             PRAGMA trusted_schema = OFF;
+             PRAGMA temp_store = MEMORY;",
         )
         .map_err(failed)?;
         add_functions(&db).map_err(failed)?;
@@ -489,14 +491,6 @@ impl Catalog for SqliteCatalog {
         Ok(Asset { id, digest })
     }
 
-    fn has_verified_copy(&self, volume: &VolumeId, asset: &Asset) -> Result<bool> {
-        self.exists(
-            "SELECT 1 FROM archive_copies WHERE volume = ?1 AND asset_id = ?2
-             AND state IN ('verified', 'found-identical')",
-            params![volume.as_str(), asset.id],
-        )
-    }
-
     fn unread_copy(&self, volume: &VolumeId, asset: &Asset) -> Result<Option<(i64, ArchivePath)>> {
         let found = self.all(
             "SELECT id, path FROM archive_copies
@@ -508,10 +502,12 @@ impl Catalog for SqliteCatalog {
     }
 
     fn path_known(&self, volume: &VolumeId, path: &ArchivePath) -> Result<bool> {
-        // The row for a file that never came to exist does not occupy its name.
+        // Neither a file that never came to exist nor one that is gone occupies its name.
         self.exists(
-            "SELECT 1 FROM archive_copies
-             WHERE volume = ?1 AND path = ?2 AND state <> 'never-created'",
+            "SELECT 1 FROM archive_copies WHERE volume = ?1 AND path = ?2
+             AND state NOT IN ('never-created', 'name-taken', 'missing', 'replaced')
+             UNION ALL SELECT 1 FROM drive_files WHERE volume = ?1 AND path = ?2
+             AND look >= (SELECT max(id) FROM scans WHERE volume = ?1 AND ended IS NOT NULL)",
             params![volume.as_str(), path.as_str()],
         )
     }
@@ -529,6 +525,14 @@ impl Catalog for SqliteCatalog {
             params![volume.as_str(), path.as_str(), asset.id, item.id],
         )?;
         Ok(self.db.last_insert_rowid())
+    }
+
+    fn written(&mut self, copy: i64, item: &BatchItem, revision: Revision) -> Result<()> {
+        self.run(
+            "UPDATE archive_copies SET modified = ?2 WHERE id = ?1",
+            params![copy, revision.modified],
+        )?;
+        self.settle(copy, CopyState::Written, item, ItemState::AwaitingVerification)
     }
 
     fn settle(
@@ -556,6 +560,9 @@ impl Catalog for SqliteCatalog {
             params![copy, copy_state(state), created],
         )
         .map_err(failed)?;
+        if matches!(state, CopyState::Verified | CopyState::FoundIdentical) {
+            scans::proved(&tx, copy)?;
+        }
         tx.execute(
             "UPDATE batch_items SET state = ?2 WHERE id = ?1",
             params![item.id, item_state(next)],
