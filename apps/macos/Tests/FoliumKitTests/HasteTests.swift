@@ -61,9 +61,9 @@ struct HasteTests {
         await library.show(.section(.unrated))
         let all = await shown(library)
         library.select(5)
-        async let first: Void = library.rate(3)
-        async let second: Void = library.rate(4)
-        _ = await (first, second)
+        // Two keys, in their order.
+        let keys = [Task { await library.rate(3) }, Task { await library.rate(4) }]
+        for key in keys { await key.value }
         #expect(try library.folium.libraryDetails(capture: all[5]).rating == 3)
         #expect(try library.folium.libraryDetails(capture: all[6]).rating == 4)
     }

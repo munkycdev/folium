@@ -305,6 +305,8 @@ public final class Navigator {
     }
 
     public func close() {
+        // Whoever has picked a winner goes on with that photo alone, and not with those that lost.
+        if let comparison, comparison.hasWinner { library.show(winner: comparison.kept) }
         (overlay, isDark, comparison) = (nil, false, nil)
         zoom.end()
     }

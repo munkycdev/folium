@@ -170,7 +170,7 @@ struct CatalogTests {
         model.toggle(1)
         await model.toggleRejection()
         #expect(model.tally?.rejected == 2 && model.tally?.flagged == 0, "it takes the place of a flag")
-        #expect(model.notice?.text == "Rejected 2 items" && model.undo?.title == "Undo Reject")
+        #expect(model.notice?.text == "Rejected 2 items · 1 flag taken off" && model.undo?.title == "Undo Reject")
         #expect(await captures(model) == all && model.item(at: 1)?.rejected == true)
         #expect(model.archive == archive, "nothing about the copies has changed")
         await settled { model.sum?.rejected == true }
@@ -476,7 +476,7 @@ struct CatalogTests {
         navigator.close()
         model.select(all.count - 1)
         await navigator.toggleCompare()
-        #expect(navigator.compared == [all.last, all.first])
+        #expect(navigator.compared == [all[all.count - 1], all[all.count - 2]], "nothing comes after the last one")
         navigator.close()
         model.select(5)
         model.toggle(2)

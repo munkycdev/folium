@@ -44,7 +44,7 @@ struct Models {
     /// Takes the last change back. An album that goes away with it is not left on the screen.
     @MainActor func takeBack() async {
         let shown = albums.albums
-        await lastChange.takeBack()
+        await lastChange.takeBack(in: navigator.comparison)
         guard case .album(let id, _) = library.scope, shown.contains(where: { $0.id == id }),
               albums.album(id)?.putAway == true else { return }
         await navigator.show(.section(.all))
@@ -689,12 +689,17 @@ private struct Keys: ViewModifier {
             event.window?.makeFirstResponder(nil)
             return true
         }
+        // A key that is held moves on, but it marks one photo and not all that follow.
+        if event.isARepeat, !Self.moves(key) { return true }
         if isEscape { return navigator.escape() }
         if flags == .command, key == "z" {
             Task { await models.takeBack() }
             return true
         }
-        if navigator.overlay != nil { return flags.isEmpty && handleLarge(key) }
+        if navigator.overlay != nil {
+            if flags == .shift, navigator.zoom.isOn { return moveZoom(key) }
+            return flags.isEmpty && handleLarge(key)
+        }
         if flags == [.command, .shift], key == "b" {
             Task { await navigator.show(.section(.lightbox)) }
             return true
@@ -705,6 +710,21 @@ private struct Keys: ViewModifier {
         case .shift where key == "f": navigator.toggleFocus()
         case .shift where key == "t": Task { await navigator.steer() }
         case []: return handlePlain(key)
+        default: return false
+        }
+        return true
+    }
+
+    /// The arrow keys, and those that go by pages.
+    private static func moves(_ key: String) -> Bool { key.unicodeScalars.first.map { 0xF700...0xF72F ~= $0.value } ?? false }
+
+    /// Shows another part of a photo in its actual size.
+    private func moveZoom(_ key: String) -> Bool {
+        switch key {
+        case "\u{F700}": navigator.zoom.move(down: -1)
+        case "\u{F701}": navigator.zoom.move(down: 1)
+        case "\u{F702}": navigator.zoom.move(right: -1)
+        case "\u{F703}": navigator.zoom.move(right: 1)
         default: return false
         }
         return true
@@ -747,12 +767,12 @@ private struct Keys: ViewModifier {
         case "z": navigator.zoom.toggle()
         case "\u{F702}": pair.step(-1)
         case "\u{F703}": pair.step(1)
-        case "\r": pair.keepChallenger()
+        case "\r": pair.pick()
         case "\t": pair.side = pair.side.other
-        case "0", "1", "2", "3", "4", "5": Task { await pair.rate(Int(key) ?? 0) }
-        case "p": Task { await pair.toggleFlag() }
-        case "x": Task { await pair.toggleRejection() }
-        case "b": Task { await pair.toggleLightbox() }
+        case "0", "1", "2", "3", "4", "5": pair.rate(Int(key) ?? 0)
+        case "p": pair.toggleFlag()
+        case "x": pair.toggleRejection()
+        case "b": pair.toggleLightbox()
         default: return false
         }
         return true

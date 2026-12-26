@@ -5,7 +5,10 @@ import Observation
 /// A change that can be taken back, and what to call that.
 public struct Change: Identifiable, Sendable {
     public let id = UUID()
+    /// What the menu calls taking it back, such as "Undo Rating".
     public let title: String
+    /// What the message calls it afterwards.
+    var words: String { "Taken back: " + (title.hasPrefix("Undo ") ? String(title.dropFirst(5)) : title) }
     /// The photo it was about, if there was only one. Taking the change back returns to it.
     var photo: Int64?
     var isAboutAlbums = false
@@ -57,10 +60,11 @@ public struct LastChange {
     /// What taking it back is called, or nil if that is not possible.
     public var title: String? { log.last?.title }
 
-    /// Takes the last change back, or says why not.
-    public func takeBack() async {
+    /// Takes the last change back, or says why not. In Compare that can be a pick.
+    public func takeBack(in comparison: Comparison? = nil) async {
         // A key that came just before may still be at work.
         await library.inTurn { [library, albums, log] in
+            if comparison?.takeBack() == true { return }
             guard let change = log.takeLast() else {
                 return library.say(log.isCut ? "The last change cannot be taken back." : "There is nothing to take back.")
             }

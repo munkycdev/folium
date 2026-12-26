@@ -1,6 +1,6 @@
 import FoliumBindings
 import Foundation
-import FoliumKit
+@testable import FoliumKit
 import Testing
 
 /// ADR 017: the actual size is that of the original, and a preview never passes for it.
@@ -27,6 +27,33 @@ struct ZoomTests {
         #expect(!zoom.isOn == false && abs(zoom.offset(size: size, in: frame).width - 600) < 0.001)
     }
 
+    @Test func aDragStartsFromWhatIsShown() {
+        let zoom = Zoom()
+        zoom.toggle(at: CGPoint(x: 0, y: 0))
+        zoom.drag(from: zoom.middle, by: CGSize(width: -240, height: 0), size: size, in: frame)
+        #expect(abs(zoom.offset(size: size, in: frame).width - 660) < 0.001, "it does not make up for what was hidden")
+    }
+
+    @Test func keysMoveItByHalfOfWhatIsShown() {
+        let zoom = Zoom()
+        zoom.toggle()
+        zoom.show(size: size, in: frame)
+        zoom.move(right: 1)
+        #expect(abs(zoom.offset(size: size, in: frame).width + 300) < 0.001)
+        for _ in 0..<9 { zoom.move(right: 1, down: -1) }
+        #expect(abs(zoom.offset(size: size, in: frame).width + 900) < 0.001)
+        zoom.move(right: -1)
+        #expect(abs(zoom.offset(size: size, in: frame).width + 600) < 0.001, "the edge is no detour")
+    }
+
+    /// ADR 007: nothing smaller passes for the original.
+    @Test func itSaysHowManyPixelsAreShown() {
+        let raw = LibraryModel.ActualName(file: "a.RAF", isInside: true), jpeg = LibraryModel.ActualName(file: "a.JPG", isInside: false)
+        #expect(raw.words(shown: (1200, 800), whole: (1200, 800)) == "Camera’s JPEG inside a.RAF · 1200 × 800 pixels")
+        #expect(jpeg.words(shown: (800, 1200), whole: (1200, 800)) == "Actual size · a.JPG")
+        #expect(jpeg.words(shown: (160, 120), whole: (6000, 4000)) == "This is a preview of a.JPG · 160 × 120 pixels")
+    }
+
     @Test func theOriginalIsReadOnlyFromTheDriveAndSaysWhatItIs() async throws {
         let library = try await CatalogTests().library()
         let folium = library.folium
@@ -38,11 +65,11 @@ struct ZoomTests {
         guard case .picture(let data, let name) = await library.actualSize(jpeg.capture) else {
             Issue.record("no picture"); return
         }
-        #expect(name == "Actual size · \(jpeg.name)" && data.starts(with: [0xFF, 0xD8]))
+        #expect(name == .init(file: jpeg.name, isInside: false) && data.starts(with: [0xFF, 0xD8]))
         guard case .picture(let inside, let remark) = await library.actualSize(raw.capture) else {
             Issue.record("no picture inside"); return
         }
-        #expect(remark == "Actual size · Camera’s JPEG inside \(raw.name)" && inside.starts(with: [0xFF, 0xD8]))
+        #expect(remark == .init(file: raw.name, isInside: true) && inside.starts(with: [0xFF, 0xD8]))
         folium.simulateArchive(volume: nil)
         #expect(await library.actualSize(jpeg.capture)
             == .preview("This is a preview. Connect Field SSD to see the actual size."))
