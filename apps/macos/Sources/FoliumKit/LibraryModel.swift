@@ -817,7 +817,11 @@ public final class LibraryModel {
     // MARK: Pairs
 
     public func answer(_ pair: PossiblePair, together: Bool) async {
-        attempt { try folium.answerPair(pairing: pair.pairing, together: together) }
+        attempt {
+            try folium.answerPair(pairing: pair.pairing, together: together)
+            // This has no way back, and an older change must not take its place.
+            undo = nil
+        }
         await reload()
     }
 
@@ -825,6 +829,7 @@ public final class LibraryModel {
     public func confirmPairs() async {
         do {
             try folium.confirmPairs(expected: UInt32(waitingPairs))
+            undo = nil
             await reload()
         } catch {
             await reload()

@@ -208,7 +208,7 @@ extension LibraryScope {
 }
 
 extension LibraryOrder {
-    public static let all: [LibraryOrder] = [.added, .newest, .oldest, .rating, .name]
+    public static let all: [LibraryOrder] = [.added, .newest, .oldest, .rating, .name, .safety]
 
     public var title: String {
         switch self {
@@ -217,6 +217,7 @@ extension LibraryOrder {
         case .oldest: "Oldest first"
         case .rating: "Highest rated"
         case .name: "File name"
+        case .safety: "Archive status"
         }
     }
 }

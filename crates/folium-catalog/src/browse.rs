@@ -43,6 +43,8 @@ pub enum Order {
     Rating,
     /// The file name, from A to Z.
     Name,
+    /// The least safe, and then the latest: without a copy, with only one, with more.
+    Safety,
 }
 
 /// A set of captures to stay within.
@@ -239,6 +241,15 @@ const GAPS: &str = "SELECT id FROM assets WHERE archived_on IS NULL
 /// and used again, and nobody tells Folium.
 const ELSEWHERE: &str = "EXISTS (SELECT 1 FROM source_copies s
      JOIN feeds f ON f.source_id = s.source_id WHERE s.asset_id = a.id AND s.available)";
+
+/// How safe a capture is: 0 without a verified copy of every file, 1 if one of them has no
+/// other lasting place, 2 otherwise.
+fn safety(capture: &str) -> String {
+    format!(
+        "(SELECT CASE WHEN count(*) > count(a.archived_on) THEN 0
+              ELSE 1 + min({ELSEWHERE}) END FROM assets a WHERE a.photo_id = {capture})"
+    )
+}
 
 const MONTHS: [&str; 12] = [
     "january",
@@ -593,6 +604,7 @@ impl SqliteCatalog {
                 "folium_base((SELECT name FROM assets WHERE capture_id = c.id ORDER BY id LIMIT 1)),
                  c.id"
             }
+            Order::Safety => &format!("{}, c.captured DESC, c.id DESC", safety("c.id")),
         };
         self.entries(Conditions::new(self, filter, true)?, order, skip, limit)
     }
@@ -641,6 +653,11 @@ impl SqliteCatalog {
         )?;
         let Some((id, captured, rating, name)) = found.into_iter().next() else { return Ok(None) };
         let mut conditions = Conditions::new(self, filter, true)?;
+        let (this, wanted) = (safety("c.id"), safety(":id"));
+        let safety = format!(
+            " AND ({this} < {wanted}
+                 OR ({this} = {wanted} AND (c.captured, c.id) > (:at, :id)))"
+        );
         conditions.sql.push_str(match order {
             Order::Newest => " AND (c.captured, c.id) > (:at, :id)",
             Order::Oldest => " AND (c.captured = '', c.captured, c.id) < (:at = '', :at, :id)",
@@ -650,10 +667,11 @@ impl SqliteCatalog {
                 " AND (folium_base((SELECT name FROM assets WHERE capture_id = c.id
                      ORDER BY id LIMIT 1)), c.id) < (folium_base(:called), :id)"
             }
+            Order::Safety => &safety,
         });
         conditions.bind(":id", id);
         match order {
-            Order::Newest | Order::Oldest => conditions.bind(":at", captured),
+            Order::Newest | Order::Oldest | Order::Safety => conditions.bind(":at", captured),
             Order::Rating => {
                 conditions.bind(":at", captured);
                 conditions.bind(":stars", rating);

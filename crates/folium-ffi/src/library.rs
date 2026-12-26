@@ -64,6 +64,8 @@ pub enum LibraryOrder {
     Rating,
     /// The file name.
     Name,
+    /// The least safe: without a copy on the archive, with only that copy, with more.
+    Safety,
 }
 
 impl From<LibraryOrder> for Order {
@@ -74,6 +76,7 @@ impl From<LibraryOrder> for Order {
             LibraryOrder::Added => Self::Added,
             LibraryOrder::Rating => Self::Rating,
             LibraryOrder::Name => Self::Name,
+            LibraryOrder::Safety => Self::Safety,
         }
     }
 }

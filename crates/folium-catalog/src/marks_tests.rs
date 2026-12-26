@@ -246,6 +246,18 @@ fn a_memory_card_is_not_a_second_place() {
     let page = catalog.page(&Filter::default(), None, 9).unwrap();
     let alone: Vec<_> = page.iter().map(|e| (e.capture, e.single)).collect();
     assert_eq!(alone, [(in_cloud, false), (on_card, true)]);
+    let bare = add(&catalog, "c.JPG", "2025-01-01T10:00:00");
+    let order: Vec<_> = catalog
+        .page_in_order(&Filter::default(), Order::Safety, 0, 9)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.capture)
+        .collect();
+    assert_eq!(order, [bare, on_card, in_cloud], "the least safe comes first");
+    for (index, capture) in (0..).zip(order) {
+        let place = catalog.place(&Filter::default(), Order::Safety, capture).unwrap();
+        assert_eq!(place, Some(index));
+    }
     let lasting = |capture: i64| -> Vec<bool> {
         let files = catalog.evidence(capture).unwrap();
         files[0].copies.iter().map(|copy| copy.lasting).collect()
@@ -318,7 +330,8 @@ fn a_photo_has_a_place_even_where_it_is_not_shown() {
         .collect();
     catalog.mark(&[ids[2]], Mark::Rating(4)).unwrap();
     catalog.mark(&[ids[1], ids[3]], Mark::Gathered(true)).unwrap();
-    let orders = [Order::Newest, Order::Oldest, Order::Added, Order::Rating, Order::Name];
+    let orders =
+        [Order::Newest, Order::Oldest, Order::Added, Order::Rating, Order::Name, Order::Safety];
     for order in orders {
         let page = catalog.page_in_order(&Filter::default(), order, 0, 9).unwrap();
         for (index, entry) in page.iter().enumerate() {
