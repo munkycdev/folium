@@ -57,7 +57,7 @@ fn marks_can_be_changed_and_taken_back() {
     let before = catalog.mark(&[a, b], Mark::Rating(5)).unwrap();
     assert_eq!(before, [(a, Mark::Rating(0)), (b, Mark::Rating(2))]);
     assert_eq!(shown(&catalog, Order::Newest), [(b, 5, false, false), (a, 5, false, false)]);
-    catalog.mark_each(&before).unwrap();
+    catalog.unmark(&before).unwrap();
     assert_eq!(shown(&catalog, Order::Newest), [(b, 2, false, false), (a, 0, false, false)]);
 
     // All or none of them.
@@ -99,6 +99,63 @@ fn a_pair_keeps_the_marks_of_both_files() {
     assert!(shown(&catalog, Order::Newest).iter().all(|entry| entry.1 == 1));
 }
 
+/// Taking a mark back returns to each file what it had, not what the pair had showed.
+#[test]
+fn a_mark_on_a_pair_is_taken_back_from_each_file() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let raw = add(&catalog, "a.RAF", "2026-01-01T10:00:00");
+    let jpeg = add(&catalog, "a.JPG", "2026-01-01T10:00:00");
+    catalog.mark(&[raw], Mark::Judged(Verdict::Pick)).unwrap();
+    catalog.mark(&[jpeg], Mark::Judged(Verdict::Reject)).unwrap();
+    catalog.mark(&[jpeg], Mark::Rating(3)).unwrap();
+    let pairing = pair(&catalog, raw, jpeg);
+    catalog.answer_pairing(pairing, true).unwrap();
+    let verdict = catalog.mark(&[raw], Mark::Judged(Verdict::Reject)).unwrap();
+    let stars = catalog.mark(&[raw], Mark::Rating(5)).unwrap();
+    catalog.unmark(&stars).unwrap();
+    catalog.unmark(&verdict).unwrap();
+    let of = |catalog: &SqliteCatalog| -> Vec<_> {
+        let mut page = catalog.page(&Filter::default(), None, 9).unwrap();
+        page.sort_by_key(|e| e.capture);
+        page.into_iter().map(|e| (e.capture, e.rating, e.flagged, e.rejected)).collect()
+    };
+    assert_eq!(of(&catalog), [(raw, 3, true, false)]);
+    catalog.answer_pairing(pairing, false).unwrap();
+    assert_eq!(of(&catalog), [(raw, 0, true, false), (jpeg, 3, false, true)]);
+
+    // They can also have been separated in the meantime.
+    catalog.answer_pairing(pairing, true).unwrap();
+    let verdict = catalog.mark(&[raw], Mark::Judged(Verdict::None)).unwrap();
+    catalog.answer_pairing(pairing, false).unwrap();
+    catalog.unmark(&verdict).unwrap();
+    assert_eq!(of(&catalog), [(raw, 0, true, false), (jpeg, 3, false, true)]);
+}
+
+/// Several photos have a mark only if all of them have it.
+#[test]
+fn some_of_several_photos_are_not_all_of_them() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let photos = [
+        add(&catalog, "c.JPG", "2026-01-01T10:00:00"),
+        add(&catalog, "a.JPG", "2026-01-02T10:00:00"),
+        add(&catalog, "b.JPG", "2026-01-03T10:00:00"),
+    ];
+    catalog.mark(&photos[..1], Mark::Judged(Verdict::Reject)).unwrap();
+    catalog.mark(&photos[1..2], Mark::Judged(Verdict::Pick)).unwrap();
+    let sum = catalog.together(&photos, &archive()).unwrap();
+    assert_eq!((sum.rejected, sum.rejects, sum.flagged, sum.picks), (false, 1, false, 1));
+
+    let arranged = |filter: &Filter, order| catalog.arranged(filter, order, &photos).unwrap();
+    assert_eq!(arranged(&Filter::default(), Order::Name), [photos[1], photos[2], photos[0]]);
+    assert_eq!(arranged(&Filter::default(), Order::Newest), [photos[2], photos[1], photos[0]]);
+    let kept = Rule::Is(Criterion::Rejected(false));
+    let filter = Filter {
+        within: vec![Within { set: Set::Rule(kept), undecided: false, archive: archive() }],
+        ..Filter::default()
+    };
+    assert_eq!(arranged(&filter, Order::Oldest), photos[1..], "without what the view leaves out");
+}
+
 /// ADR 017: a rejection is a word about a photo, never both that and a flag, and nothing
 /// else follows from it.
 #[test]
@@ -121,7 +178,7 @@ fn a_rejection_and_a_flag_take_each_others_place() {
     assert_eq!(catalog.facts(a, &archive()).unwrap().rating, 4, "the stars stay");
 
     // One step takes both halves back.
-    catalog.mark_each(&before).unwrap();
+    catalog.unmark(&before).unwrap();
     assert_eq!(verdicts(&catalog), [(b, false, false), (a, true, false)]);
     catalog.mark(&[b], Mark::Judged(Verdict::Reject)).unwrap();
     catalog.mark(&[b], Mark::Judged(Verdict::Pick)).unwrap();

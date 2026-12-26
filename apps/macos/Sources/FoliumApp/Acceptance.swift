@@ -112,6 +112,8 @@ struct Acceptance {
                 await click(words[0], nil)
                 await click(words[0], nil, count: 2)
             case "key": await press(words[0], words.dropFirst().first)
+            // As if the finger stayed on it.
+            case "hold": await press(words[0], nil, times: 6)
             case "type": for character in words[0] { await press(String(character), nil) }
             case "drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]))
             case "drag-across": await drag(words[0], (numbers[0], 0.5), (numbers[1], 0.5))
@@ -122,26 +124,6 @@ struct Acceptance {
             case "let-go": if let place = await point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
             case "hover": await hover(words[0], numbers[0])
             case "choose": await choose(words[1], from: words[0], .control)
-            case "try":
-                guard let place = await point(words[0], 0.5, 0.5) else { continue }
-                Self.menu = nil
-                let screen = window.convertPoint(toScreen: place)
-                let at = CGPoint(x: screen.x, y: NSScreen.screens[0].frame.height - screen.y)
-                func make(_ type: CGEventType) -> NSEvent? {
-                    guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .right) else { return nil }
-                    event.setIntegerValueField(.mouseEventClickState, value: 1)
-                    event.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(window.windowNumber))
-                    event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(window.windowNumber))
-                    return NSEvent(cgEvent: event)
-                }
-                if let down = make(.rightMouseDown) {
-                    print("FOLIUM-PROBLEM debug button \(down.buttonNumber) window \(down.windowNumber) at \(down.locationInWindow) wanted \(place)")
-                    if words[1] == "send" { DispatchQueue.main.async { NSApp.sendEvent(down) } } else { NSApp.postEvent(down, atStart: false) }
-                }
-                for _ in 0..<20 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
-                print("FOLIUM-PROBLEM debug \(words) menu: \(Self.menu?.items.count ?? 0)")
-                Self.menu?.cancelTracking()
-                try? await Task.sleep(for: .milliseconds(400))
             case "pick": await choose(words[1], from: words[0])
             // No click asks for an album that is not there.
             case "album-error":
@@ -361,14 +343,14 @@ struct Acceptance {
         "u": 32, "[": 33, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46, "0": 29, ",": 43, "/": 44,
     ]
 
-    private func press(_ key: String, _ modifier: String?) async {
+    private func press(_ key: String, _ modifier: String?, times: Int = 1) async {
         let (text, code) = Self.named[key] ?? (key, Self.codes[key.first ?? " "] ?? 0)
         let typed = modifier?.contains("shift") == true ? text.uppercased() : text
-        for kind in [NSEvent.EventType.keyDown, .keyUp] {
+        for step in 0...times {
             let event = NSEvent.keyEvent(
-                with: kind, location: .zero, modifierFlags: flags(modifier),
+                with: step < times ? .keyDown : .keyUp, location: .zero, modifierFlags: flags(modifier),
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                characters: typed, charactersIgnoringModifiers: typed, isARepeat: false, keyCode: code)
+                characters: typed, charactersIgnoringModifiers: typed, isARepeat: step > 0 && step < times, keyCode: code)
             if let event { NSApp.postEvent(event, atStart: false) }
             try? await Task.sleep(for: .milliseconds(20))
         }

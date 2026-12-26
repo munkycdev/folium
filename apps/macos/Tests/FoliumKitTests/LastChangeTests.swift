@@ -1,4 +1,4 @@
-import FoliumKit
+@testable import FoliumKit
 import Testing
 
 /// Taking back never reaches past the last change.
@@ -96,6 +96,7 @@ struct LastChangeTests {
         library.select(library.total - 1)
         await library.rate(2)
         #expect(library.selectedIndex == library.total - 1)
+        #expect(library.notice?.text.hasSuffix("rated 2 / 5 · That was the last photo") == true)
         library.select(4)
         await library.rate(5, only: 4)
         #expect(library.selectedIndex == 4)
@@ -127,6 +128,48 @@ struct LastChangeTests {
         let second = try #require(library.item(at: 1)?.capture)
         await library.rate(1)
         #expect(library.selection == second)
+    }
+
+    /// New photos can arrive above between two keys.
+    @Test func itGoesOnToTheNextPhotoDuringAnImport() async throws {
+        let (library, _, _) = try await models()
+        library.goesOn = true
+        library.select(5)
+        let next = try #require(library.item(at: 6)?.capture)
+        let card = ImportModel(folium: library.folium)
+        library.folium.simulateArchive(volume: "field")
+        card.simulateCardInserted()
+        card.importNew()
+        await card.settle()
+        await library.toggleFlag()
+        #expect(library.selection == next)
+    }
+
+    @Test func theMessageSaysWhatAMarkHasReplaced() async throws {
+        let (library, _, last) = try await models()
+        library.select(1)
+        await library.toggleFlag()
+        library.select(2)
+        await library.toggleRejection()
+        library.select(1)
+        await library.extend(to: 3)
+        await library.toggleRejection()
+        #expect(library.notice?.text == "Rejected 3 items · 1 flag taken off" && library.tally?.rejected == 3)
+        await last.takeBack()
+        #expect(library.notice?.text == "Taken back: Reject" && library.selected.count == 3)
+        #expect(library.tally?.flagged == 1 && library.tally?.rejected == 1)
+        await library.toggleFlag()
+        #expect(library.notice?.text == "Flagged 3 items · 1 rejection taken back")
+    }
+
+    @Test func aStepBackThatFailsCanBeTriedAgain() async throws {
+        struct Trouble: Error {}
+        let (library, _, last) = try await models()
+        for isAboutAlbums in [false, true] {
+            library.changes.add(Change(title: "Undo Something", isAboutAlbums: isAboutAlbums) { _ in throw Trouble() })
+            await last.takeBack()
+            #expect(last.title == "Undo Something" && library.changes.changes.count == (isAboutAlbums ? 2 : 1))
+        }
     }
 
     @Test func aMessageIsNoChange() async throws {

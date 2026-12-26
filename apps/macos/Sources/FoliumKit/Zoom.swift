@@ -12,6 +12,9 @@ public final class Zoom {
     public private(set) var middle = Zoom.centre
     public nonisolated static let centre = CGPoint(x: 0.5, y: 0.5)
 
+    /// Half of what the frame shows of the photo that was drawn last.
+    @ObservationIgnored private var half = CGSize(width: 0.5, height: 0.5)
+
     public init() {}
 
     /// Shows the actual size around a place, or the whole photo again.
@@ -31,6 +34,18 @@ public final class Zoom {
         middle = Self.within(CGPoint(x: seen.x - way.width / size.width, y: seen.y - way.height / size.height), half)
     }
 
+    /// Says how large the photo and its frame are, so that keys know how far to move it.
+    public func show(size: CGSize, in frame: CGSize) {
+        guard size.width > 0, size.height > 0 else { return }
+        half = CGSize(width: frame.width / size.width / 2, height: frame.height / size.height / 2)
+    }
+
+    /// Moves on by half of what is shown: 1 to the right or down, -1 to the left or up.
+    public func move(right: Double = 0, down: Double = 0) {
+        let seen = Self.within(middle, half)
+        middle = Self.within(CGPoint(x: seen.x + right * half.width, y: seen.y + down * half.height), half)
+    }
+
     /// How far the middle of a photo is from the middle of its frame.
     public func offset(size: CGSize, in frame: CGSize) -> CGSize {
         guard size.width > 0, size.height > 0 else { return .zero }
@@ -46,25 +61,44 @@ public final class Zoom {
 }
 
 extension LibraryModel {
-    /// The picture of a photo in its actual size, and which one it is, or why only a preview
-    /// can be shown.
+    /// The picture of a photo in its actual size, or why only a preview can be shown.
     public enum ActualSize: Equatable, Sendable {
-        case picture(Data, String)
+        case picture(Data, ActualName)
         case preview(String)
     }
 
-    /// Reads the original from the archive. Nothing of it is kept.
-    public func actualSize(_ capture: Int64) async -> ActualSize {
-        let folium = folium
-        let drive = archive?.name ?? "the archive"
-        return await Task.detached {
-            switch try? folium.readOriginal(capture: capture) {
-            case .read(let name, let isInside, let image):
-                .picture(image, isInside ? "Actual size · Camera’s JPEG inside \(name)" : "Actual size · \(name)")
-            case .noDrive: .preview("This is a preview. Connect \(drive) to see the actual size.")
-            case .notArchived: .preview("This is a preview. The archive has no copy to show in its actual size.")
-            case .unreadable, nil: .preview("This is a preview. The original cannot be shown.")
+    /// What is shown in its actual size.
+    public struct ActualName: Equatable, Sendable {
+        public let file: String
+        /// Whether it is only the JPEG that a camera has put inside its RAW file. That can have
+        /// fewer pixels than the photo, and it is sharpened by the camera.
+        public let isInside: Bool
+
+        /// What the window says about it. `shown` is what was drawn, `whole` is what the
+        /// picture says it has. Nothing smaller passes for the original (ADR 007).
+        public func words(shown: (width: Int, height: Int), whole: (width: Int, height: Int)) -> String {
+            let size = "\(shown.width) × \(shown.height) pixels"
+            if isInside { return "Camera’s JPEG inside \(file) · \(size)" }
+            // A photo on its side has its width and height the other way round.
+            guard max(shown.width, shown.height) >= max(whole.width, whole.height) else {
+                return "This is a preview of \(file) · \(size)"
             }
-        }.value
+            return "Actual size · \(file)"
+        }
+    }
+
+    /// Reads the original from the archive, away from the main thread. Nothing of it is kept.
+    public func actualSize(_ capture: Int64) async -> ActualSize {
+        await Self.read(capture, folium, drive: archive?.name ?? "the archive")
+    }
+
+    @concurrent
+    private nonisolated static func read(_ capture: Int64, _ folium: Folium, drive: String) async -> ActualSize {
+        switch try? folium.readOriginal(capture: capture) {
+        case .read(let name, let isInside, let image): .picture(image, ActualName(file: name, isInside: isInside))
+        case .noDrive: .preview("This is a preview. Connect \(drive) to see the actual size.")
+        case .notArchived: .preview("This is a preview. The archive has no copy to show in its actual size.")
+        case .unreadable, nil: .preview("This is a preview. The original cannot be shown.")
+        }
     }
 }

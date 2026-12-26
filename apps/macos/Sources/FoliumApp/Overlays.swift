@@ -175,7 +175,7 @@ struct CompareView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            DialogHead(eyebrow: "Side by side · Previews", title: "Compare frames", close: models.navigator.close)
+            DialogHead(eyebrow: models.navigator.zoom.isOn ? "Side by side · Actual size" : "Side by side · Previews", title: "Compare frames", close: models.navigator.close)
                 .overlay(alignment: .trailing) {
                     HStack(spacing: 10) {
                         Text("← → next frame   /   Return keeps the right one   /   Tab changes sides")
@@ -196,6 +196,11 @@ struct CompareView: View {
         .part("compare-view")
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Compare")
+        .onChange(of: [pair[.kept], pair[.challenger], Int64(pair.side.rawValue)]) {
+            // The copper frame says it to the eye only.
+            let side = pair.side == .kept ? "Left" : "Right"
+            AccessibilityNotification.Announcement("\(side) photo, \(pair.place(pair.side) ?? ""). Keys mark this one.").post()
+        }
     }
 
     private func photo(_ side: Comparison.Side) -> some View {
@@ -224,14 +229,14 @@ struct CompareView: View {
                 }
                 Spacer()
                 Stars(rating: Int(details?.rating ?? 0), size: 16, width: 19, height: 26, part: "compare-\(side.rawValue)-star") { stars in
-                    Task { await pair.rate(stars, side) }
+                    pair.rate(stars, side)
                 }
                 IconButton(name: "Flag · P", sign: .flag, isOn: details?.flagged == true, width: 26, height: 26, size: 15) {
-                    Task { await pair.toggleFlag(side) }
+                    pair.toggleFlag(side)
                 }
                 .part("compare-\(side.rawValue)-flag")
                 IconButton(name: "Reject · X", sign: .close, isOn: details?.rejected == true, width: 26, height: 26, size: 14) {
-                    Task { await pair.toggleRejection(side) }
+                    pair.toggleRejection(side)
                 }
                 .part("compare-\(side.rawValue)-reject")
                 if side == .challenger {
@@ -255,6 +260,7 @@ struct CompareView: View {
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(name)
+        .accessibilityAddTraits(isMarked ? .isSelected : [])
     }
 
     private func step(_ offset: Int, _ name: String, _ sign: Glyph) -> some View {
@@ -354,6 +360,9 @@ struct LargePicture: View {
             guard isZoomed, let capture else { return actual = nil }
             // Of a video there is only a still.
             guard !isVideo else { return actual = (capture, .init(remark: "This is a still. A video has no actual size here.")) }
+            // Whoever holds an arrow key passes photos without reading each of them.
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
             let answer = await ActualPicture.read(capture, library)
             if !Task.isCancelled { actual = (capture, answer) }
         }
@@ -398,6 +407,7 @@ struct ActualPicture: View {
                 // Between two pixels everything would look soft.
                 .position(x: whole(frame.size.width / 2 + offset.width - size.width / 2) + size.width / 2,
                           y: whole(frame.size.height / 2 + offset.height - size.height / 2) + size.height / 2)
+                .onChange(of: [size, frame.size], initial: true) { zoom.show(size: size, in: frame.size) }
         }
         .background(Palette.behind)
         .clipped()
@@ -418,22 +428,24 @@ struct ActualPicture: View {
 
     private func whole(_ length: CGFloat) -> CGFloat { (length * scale).rounded() / scale }
 
-    /// Reads and draws the original away from the main thread.
+    /// Reads the original and draws it. A photo that was left meanwhile is not drawn.
     static func read(_ capture: Int64, _ library: LibraryModel) async -> Answer {
         switch await library.actualSize(capture) {
-        case .preview(let reason): return Answer(remark: reason)
-        case .picture(let data, let name):
-            return await Task.detached {
-                guard let picture = decoded(data) else {
-                    return Answer(remark: "This is a preview. macOS cannot show the original.")
-                }
-                return Answer(picture: picture, remark: name)
-            }.value
+        case .preview(let reason): Answer(remark: reason)
+        case .picture(let data, let name): await draw(data, name)
         }
     }
 
-    /// All pixels of an image, turned the right way up.
-    private nonisolated static func decoded(_ data: Data) -> CGImage? {
+    @concurrent
+    private nonisolated static func draw(_ data: Data, _ name: LibraryModel.ActualName) async -> Answer {
+        guard !Task.isCancelled, let (picture, whole) = decoded(data) else {
+            return Answer(remark: "This is a preview. macOS cannot show the original.")
+        }
+        return Answer(picture: picture, remark: name.words(shown: (picture.width, picture.height), whole: whole))
+    }
+
+    /// All pixels of an image, turned the right way up, and how many it says it has.
+    private nonisolated static func decoded(_ data: Data) -> (CGImage, (width: Int, height: Int))? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = facts[kCGImagePropertyPixelWidth] as? Int,
@@ -444,6 +456,6 @@ struct ActualPicture: View {
             kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: max(width, height),
         ]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { ($0, (width, height)) }
     }
 }

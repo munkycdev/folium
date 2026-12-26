@@ -245,7 +245,7 @@ public final class AlbumsModel {
         do {
             try change.run(folium)
             message = nil
-            notice = Notice("Taken back")
+            notice = Notice(change.words)
         } catch {
             changes.putBack(change)
             message = error.sentence

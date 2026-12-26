@@ -66,10 +66,10 @@ impl From<Mark> for PhotoMark {
     }
 }
 
-/// A mark on one photo.
+/// A mark on one file of a photo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct MarkedPhoto {
-    /// The photo.
+    /// The photo, or a file that belongs to one.
     pub capture: i64,
     /// Its mark.
     pub mark: PhotoMark,
@@ -124,6 +124,10 @@ pub struct PhotoSum {
     pub flagged: bool,
     /// Whether each was rejected.
     pub rejected: bool,
+    /// How many have a flag.
+    pub picks: u32,
+    /// How many were rejected.
+    pub rejects: u32,
     /// Whether each is in the Lightbox.
     pub in_lightbox: bool,
     /// Their stars, if all have the same.
@@ -145,23 +149,20 @@ pub struct PinnedView {
 
 #[uniffi::export]
 impl Folium {
-    /// Marks photos, all or none of them. Returns what each had before.
+    /// Marks photos, all or none of them. Returns what each of their files had before.
     pub fn mark_photos(
         &self,
         captures: Vec<i64>,
         mark: PhotoMark,
     ) -> Result<Vec<MarkedPhoto>, FoliumError> {
-        self.restore_marks(
-            captures.into_iter().map(|capture| MarkedPhoto { capture, mark }).collect(),
-        )
+        let before = self.engine().catalog_mut().mark(&captures, mark.into()).map_err(refused)?;
+        Ok(before.into_iter().map(|(capture, m)| MarkedPhoto { capture, mark: m.into() }).collect())
     }
 
-    /// Gives each photo its own mark. With the answer of `mark_photos`, it takes a
-    /// change back.
-    pub fn restore_marks(&self, marks: Vec<MarkedPhoto>) -> Result<Vec<MarkedPhoto>, FoliumError> {
-        let marks: Vec<_> = marks.into_iter().map(|m| (m.capture, m.mark.into())).collect();
-        let before = self.engine().catalog_mut().mark_each(&marks).map_err(refused)?;
-        Ok(before.into_iter().map(|(capture, m)| MarkedPhoto { capture, mark: m.into() }).collect())
+    /// Takes a change of marks back, with the answer of `mark_photos`.
+    pub fn restore_marks(&self, before: Vec<MarkedPhoto>) -> Result<(), FoliumError> {
+        let before: Vec<_> = before.into_iter().map(|m| (m.capture, m.mark.into())).collect();
+        self.engine().catalog_mut().unmark(&before).map_err(refused)
     }
 
     /// Adds a keyword to photos, or takes it off. Returns the photos that changed.
@@ -186,6 +187,8 @@ impl Folium {
             verified: number(sum.verified),
             flagged: sum.flagged,
             rejected: sum.rejected,
+            picks: number(sum.picks),
+            rejects: number(sum.rejects),
             in_lightbox: sum.gathered,
             rating: sum.rating,
             keywords: sum.keywords,

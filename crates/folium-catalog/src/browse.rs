@@ -635,6 +635,20 @@ impl SqliteCatalog {
         conditions.fetch(self, &sql, |r| r.get(0))
     }
 
+    /// Some photos in the order of the grid. Those that are not in this view are left out.
+    pub fn arranged(&self, filter: &Filter, order: Order, photos: &[i64]) -> Result<Vec<i64>> {
+        let mut conditions = Conditions::new(self, filter, true)?;
+        let list = photos.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+        conditions.bind(":photos", format!("[{list}]"));
+        let sql = format!(
+            "SELECT c.id FROM captures c
+             WHERE c.id IN (SELECT value FROM json_each(:photos)) AND {} ORDER BY {}",
+            conditions.sql,
+            sorting(order)
+        );
+        conditions.fetch(self, &sql, |r| r.get(0))
+    }
+
     /// The rule that finds what a search finds, as far as the names in the catalog go today.
     /// `None` for a search without words.
     pub fn search_rule(&self, text: &str) -> Result<Option<Rule>> {

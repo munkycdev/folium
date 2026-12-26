@@ -1,4 +1,4 @@
-import FoliumKit
+@testable import FoliumKit
 import Testing
 
 /// ADR 017: Compare picks the winner of a burst, and nothing is marked by itself.
@@ -24,7 +24,8 @@ struct ComparisonTests {
         pair.step(1)
         #expect((pair.kept, pair.challenger) == (all[4], all[7]))
         pair.step(1)
-        #expect(pair.challenger == all[7] && library.notice?.text == "That was the last photo to compare.")
+        #expect(pair.challenger == all[7] && pair.side == .kept && pair.isDecided, "the last one has lost too")
+        #expect(library.notice?.text == "That was the last photo to compare. The winner is on the left.")
         pair.step(-1)
         pair.step(-1)
         #expect(pair.challenger == all[2], "it goes past the kept one")
@@ -32,7 +33,68 @@ struct ComparisonTests {
         pair.step(1)
         pair.keepChallenger()
         #expect((pair.kept, pair.challenger, pair.side) == (all[7], all[4], .kept), "the winner gets the marks")
+        pair.pick()
+        #expect((pair.kept, pair.challenger, pair.side) == (all[7], all[4], .kept), "Return once too often")
         #expect(library.tally?.flagged == 0 && library.tally?.rejected == 0 && library.selected.count == 4)
+    }
+
+    @Test func aPhotoThatLostDoesNotComeAgainByItself() async throws {
+        let (_, _, all, pair) = try await compared([5])
+        pair.step(-1)
+        #expect((pair.kept, pair.challenger) == (all[5], all[4]))
+        pair.pick()
+        #expect((pair.kept, pair.challenger) == (all[4], all[6]), "5 has just lost")
+        pair.step(-1)
+        #expect(pair.challenger == all[5], "but it can be brought back")
+        pair.pick()
+        #expect((pair.kept, pair.challenger) == (all[5], all[6]))
+    }
+
+    @Test func thePhotoAfterTheLastOneIsTheOneBeforeIt() async throws {
+        let library = try await CatalogTests().library()
+        let (_, _, all, pair) = try await compared([library.total - 1])
+        #expect((pair.kept, pair.challenger) == (all[all.count - 1], all[all.count - 2]))
+    }
+
+    /// Command-Z takes back what was done last, a pick or a mark.
+    @Test func picksAreTakenBackLikeMarks() async throws {
+        let (library, navigator, all, pair) = try await compared([2, 4, 5])
+        let last = LastChange(library: library, albums: AlbumsModel(folium: library.folium, changes: library.changes))
+        pair.pick()
+        await pair.toggleFlag(.kept).value
+        pair.pick()
+        #expect((pair.kept, pair.challenger) == (all[5], all[4]) && pair.isDecided)
+        await last.takeBack(in: pair)
+        #expect((pair.kept, pair.challenger, pair.side) == (all[4], all[5], .challenger) && !pair.isDecided)
+        #expect(library.tally?.flagged == 1)
+        await last.takeBack(in: pair)
+        #expect(library.tally?.flagged == 0 && pair.kept == all[4])
+        await last.takeBack(in: pair)
+        #expect((pair.kept, pair.challenger) == (all[2], all[4]) && !pair.hasWinner)
+        await last.takeBack(in: pair)
+        #expect(library.notice?.text == "There is nothing to take back." && navigator.comparison === pair)
+    }
+
+    @Test func whoeverPicksAWinnerGoesOnWithIt() async throws {
+        let (library, navigator, all, pair) = try await compared([2, 4, 5])
+        navigator.close()
+        await library.inTurn {}
+        #expect(library.selected.count == 3, "nothing was picked")
+        await navigator.toggleCompare()
+        navigator.comparison?.pick()
+        navigator.close()
+        await library.toggleRejection()
+        #expect(library.selected == [all[4]] && library.tally?.rejected == 1, "the others are not meant any more")
+        #expect(pair.photos.count == 3)
+    }
+
+    @Test func aMarkGoesToThePhotoThatWasShown() async throws {
+        let (library, _, all, pair) = try await compared([3])
+        let mark = pair.toggleRejection()
+        pair.step(1)
+        await mark.value
+        #expect(try library.folium.libraryDetails(capture: all[4]).rejected)
+        #expect(try !library.folium.libraryDetails(capture: all[5]).rejected)
     }
 
     @Test func marksGoToTheSideThatIsMeant() async throws {
@@ -43,14 +105,14 @@ struct ComparisonTests {
             let details = try library.folium.libraryDetails(capture: photo)
             return ["\(details.rating)"] + (details.flagged ? ["flagged"] : []) + (details.rejected ? ["rejected"] : [])
         }
-        await pair.toggleRejection()
+        await pair.toggleRejection().value
         pair.side = .kept
-        await pair.toggleFlag()
-        await pair.rate(4)
-        await pair.rate(2, .challenger)
+        await pair.toggleFlag().value
+        await pair.rate(4).value
+        await pair.rate(2, .challenger).value
         #expect(try marks(all[3]) == ["4", "flagged"] && marks(all[4]) == ["2", "rejected"])
         #expect(library.selection == all[3] && navigator.overlay == .compare, "the grid behind stays")
-        await pair.rate(4)
+        await pair.rate(4).value
         #expect(try marks(all[3]) == ["0", "flagged"], "the same star again takes it off")
         await library.undoLast()
         #expect(try marks(all[3]) == ["4", "flagged"] && navigator.comparison === pair)
@@ -64,7 +126,7 @@ struct ComparisonTests {
         await navigator.toggleCompare()
         let pair = try #require(navigator.comparison)
         let (kept, total) = (pair.kept, library.total)
-        await pair.rate(3, .kept)
+        await pair.rate(3, .kept).value
         #expect(library.total == total - 1 && pair.kept == kept && pair.place(.kept) == "1 of \(total)")
     }
 }

@@ -550,6 +550,16 @@ impl Folium {
         found.map_err(refused)
     }
 
+    /// Some photos in the order of the grid, without those that are not in this view.
+    pub fn library_arranged(
+        &self,
+        filter: LibraryFilter,
+        order: LibraryOrder,
+        captures: Vec<i64>,
+    ) -> Result<Vec<i64>, FoliumError> {
+        self.engine().catalog().arranged(&filter.into(), order.into(), &captures).map_err(refused)
+    }
+
     /// Where a photo is in the grid, or where it would be. `None` if there is no such photo.
     pub fn library_place(
         &self,

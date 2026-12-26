@@ -196,7 +196,11 @@ public final class LibraryModel {
 
     /// Does what somebody asked for once everything before it is done and on the screen. A
     /// second key can come before the catalog has answered the first, and means the next photo.
-    func inTurn(_ work: @escaping @MainActor () async -> Void) async {
+    func inTurn(_ work: @escaping @MainActor () async -> Void) async { await nextTurn(work).value }
+
+    /// The same without waiting for it. Whatever is asked for later comes later.
+    @discardableResult
+    private func nextTurn(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
         let before = turn
         let mine = Task {
             await before?.value
@@ -204,7 +208,7 @@ public final class LibraryModel {
             await work()
         }
         turn = mine
-        await mine.value
+        return mine
     }
 
     /// Those who wait for an answer to be on the screen.
@@ -560,6 +564,13 @@ public final class LibraryModel {
         findSelectionAgain()
     }
 
+    /// Selects the photo that has won in Compare, unless it has left the view or something
+    /// else is selected by then.
+    func show(winner photo: Int64) {
+        let mine = choices
+        nextTurn { if mine == self.choices { await self.goTo(photo: photo) } }
+    }
+
     /// Selects a photo that is asked about, unless it is one of several that are selected.
     public func include(_ index: Int) {
         guard let photo = item(at: index)?.capture, !selected.contains(photo) else { return }
@@ -590,17 +601,18 @@ public final class LibraryModel {
     func pair() async -> (pair: [Int64], among: [Int64]) {
         guard total > 1 else { return ([], []) }
         guard selected.count < 2 else {
-            let photos = selected
-            let found = (await captures(in: 0..<total)?.photos ?? []).filter(photos.contains)
-            return (Array(found.prefix(2)), found)
+            let (folium, view, photos) = (folium, view, Array(selected))
+            let found = await Task.detached {
+                (try? folium.libraryArranged(filter: view.filter, order: view.order, captures: photos)) ?? []
+            }.value
+            return view == self.view ? (Array(found.prefix(2)), found) : ([], [])
         }
         let index = selectedIndex ?? 0
         let near = max(index - Self.compareReach, 0)..<min(index + Self.compareReach, total)
         guard let photos = await captures(in: near)?.photos, photos.count == near.count else { return ([], []) }
-        if index + 1 < total { return ([photos[index - near.lowerBound], photos[index - near.lowerBound + 1]], photos) }
-        // After the last one comes the first.
-        guard let first = await captures(in: 0..<1)?.photos.first, let last = photos.last else { return ([], []) }
-        return ([last, first], photos.contains(first) ? photos : [first] + photos)
+        let place = index - near.lowerBound
+        // The last photo has nothing after it, so the one before challenges it.
+        return ([photos[place], photos[index + 1 < total ? place + 1 : place - 1]], photos)
     }
 
     /// Adds a photo to the selection or takes it out, as a click with Command does.
@@ -791,9 +803,10 @@ public final class LibraryModel {
             let photos = photo.map { [$0] } ?? self.marked
             let goesOn = self.goesOn && photo == nil
             guard let sum = await self.added(Set(photos)), sum.photos > 0 else { return }
+            let lost = sum.rejects == 0 ? "" : " · \(counted(Int(sum.rejects), "rejection")) taken back"
             await self.mark(photos, .judged(verdict: sum.flagged ? .undecided : .pick),
                             sum.flagged ? "Undo Unflag" : "Undo Flag",
-                            sum.flagged ? "Flag cleared" : "Flagged \(self.named(photos, goesOn))",
+                            sum.flagged ? "Flag cleared" : "Flagged \(self.named(photos, goesOn))\(lost)",
                             goingOn: goesOn && !sum.flagged)
         }
     }
@@ -805,9 +818,10 @@ public final class LibraryModel {
             let photos = photo.map { [$0] } ?? self.marked
             let goesOn = self.goesOn && photo == nil
             guard let sum = await self.added(Set(photos)), sum.photos > 0 else { return }
+            let lost = sum.picks == 0 ? "" : " · \(counted(Int(sum.picks), "flag")) taken off"
             await self.mark(photos, .judged(verdict: sum.rejected ? .undecided : .reject),
                             sum.rejected ? "Undo Take Rejection Back" : "Undo Reject",
-                            sum.rejected ? "Rejection taken back" : "Rejected \(self.named(photos, goesOn))",
+                            sum.rejected ? "Rejection taken back" : "Rejected \(self.named(photos, goesOn))\(lost)",
                             goingOn: goesOn && !sum.rejected)
         }
     }
@@ -834,14 +848,18 @@ public final class LibraryModel {
     private func mark(_ photos: [Int64], _ mark: PhotoMark, _ title: String,
                       _ text: @autoclosure () -> String, goingOn: Bool = false) async {
         guard !photos.isEmpty else { return }
-        let place = selectedIndex
-        let isDone = await change(text()) { folium in
+        let goingOn = goingOn && photos.count == 1 && selected == Set(photos)
+        // New photos and the mark itself can move everything, so the next one is known by itself.
+        let next = goingOn ? await following() : nil
+        let isLast = goingOn && next == nil && selectedIndex == total - 1
+        let isDone = await change(text() + (isLast ? " · That was the last photo" : "")) { folium in
             let before = try folium.markPhotos(captures: photos, mark: mark)
             return Change(title: title, photo: photos.count == 1 ? photos[0] : nil) {
-                _ = try $0.restoreMarks(marks: before)
+                try $0.restoreMarks(before: before)
             }
         }
-        if isDone, goingOn, let place, photos.count == 1 { await goOn(from: photos[0], at: place) }
+        // If the photo has left the view, the next one is selected already.
+        if isDone, let next, selected == Set(photos) { await goTo(photo: next) }
     }
 
     /// What the message calls the photos. After going on, another one is on the screen, so
@@ -852,12 +870,11 @@ public final class LibraryModel {
         return photo.stem
     }
 
-    /// Selects the photo after one that was just marked. If that one has left the view, the
-    /// next one is selected already.
-    private func goOn(from photo: Int64, at place: Int) async {
-        guard selected == [photo], let now = selectedIndex else { return }
-        // A rating can move a photo to another place. The next one is the one that followed it.
-        await goTo(now > place ? place : place + 1)
+    /// The photo after the selected one.
+    private func following() async -> Int64? {
+        guard let index = selectedIndex, index + 1 < total else { return nil }
+        if let photo = item(at: index + 1)?.capture { return photo }
+        return await captures(in: index + 1..<index + 2)?.photos.first
     }
 
     private func goTo(_ index: Int) async {
@@ -948,16 +965,19 @@ public final class LibraryModel {
         do {
             try change.run(folium)
             await reload()
-            if let photo = change.photo, selected.count < 2, selection != photo { await goBack(to: photo) }
-            say("Taken back")
+            if let photo = change.photo, selected.count < 2, selection != photo { await goTo(photo: photo) }
+            say(change.words)
         } catch {
             changes.putBack(change)
             fail(error)
         }
     }
 
-    /// Selects a photo again if it is in the present view.
-    private func goBack(to photo: Int64) async {
+    /// Selects a photo if it is in the present view.
+    private func goTo(photo: Int64) async {
+        if let index = selectedIndex, let near = [index + 1, index, index - 1].first(where: { $0 >= 0 && item(at: $0)?.capture == photo }) {
+            return await goTo(near)
+        }
         let (folium, view, mine) = (folium, view, generation)
         let place = await Task.detached {
             try? folium.libraryPlace(filter: view.filter, order: view.order, capture: photo)

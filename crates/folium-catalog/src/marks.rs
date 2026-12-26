@@ -67,6 +67,10 @@ pub struct Together {
     pub flagged: bool,
     /// Whether each was rejected.
     pub rejected: bool,
+    /// How many have a flag.
+    pub picks: u64,
+    /// How many were rejected.
+    pub rejects: u64,
     /// Whether each is in the Lightbox.
     pub gathered: bool,
     /// Their stars, if all have the same.
@@ -110,66 +114,83 @@ fn lead(db: &Connection, capture: i64) -> Result<i64> {
         .map_err(failed)
 }
 
-impl SqliteCatalog {
-    /// Marks photos, all or none of them. Returns what each had before, so that the
-    /// change can be taken back.
-    pub fn mark(&mut self, captures: &[i64], mark: Mark) -> Result<Vec<(i64, Mark)>> {
-        let changes = captures.iter().map(|&capture| (capture, mark)).collect::<Vec<_>>();
-        self.mark_each(&changes)
+/// Writes a mark next to a capture. Nothing is shown by that yet.
+fn write(db: &Connection, capture: i64, mark: Mark) -> Result<()> {
+    let columns: &[(&str, u8)] = match mark {
+        Mark::Rating(stars) if stars > 5 => {
+            return Err(CatalogError("a rating has at most five stars".into()));
+        }
+        Mark::Rating(stars) => &[("rating", stars)],
+        Mark::Judged(verdict) => &[
+            ("flagged", (verdict == Verdict::Pick) as u8),
+            ("rejected", (verdict == Verdict::Reject) as u8),
+        ],
+        Mark::Gathered(yes) => &[("gathered", yes as u8)],
+    };
+    for (column, value) in columns {
+        db.prepare_cached(&format!(
+            "INSERT INTO marks (capture_id, {column}) VALUES (?1, ?2)
+             ON CONFLICT (capture_id) DO UPDATE
+             SET {column} = excluded.{column}, changed_at = unixepoch()"
+        ))
+        .and_then(|mut s| s.execute(params![capture, value]))
+        .map_err(failed)?;
     }
+    Ok(())
+}
 
-    /// Marks each photo in its own way, all or none of them.
-    pub fn mark_each(&mut self, changes: &[(i64, Mark)]) -> Result<Vec<(i64, Mark)>> {
+impl SqliteCatalog {
+    /// Marks photos, all or none of them. All files of a photo get the mark. Returns what
+    /// each file had by itself before, for `unmark`.
+    pub fn mark(&mut self, captures: &[i64], mark: Mark) -> Result<Vec<(i64, Mark)>> {
         let tx = self.db.transaction().map_err(failed)?;
         let mut before = Vec::new();
-        for &(capture, mark) in changes {
+        for &capture in captures {
             // It may have joined another photo since the grid was drawn.
             let capture = lead(&tx, capture)?;
-            let columns: &[(&str, u8)] = match mark {
-                Mark::Rating(stars) if stars > 5 => {
-                    return Err(CatalogError("a rating has at most five stars".into()));
-                }
-                Mark::Rating(stars) => &[("rating", stars)],
-                Mark::Judged(verdict) => &[
-                    ("flagged", (verdict == Verdict::Pick) as u8),
-                    ("rejected", (verdict == Verdict::Reject) as u8),
-                ],
-                Mark::Gathered(yes) => &[("gathered", yes as u8)],
-            };
-            let (stars, flagged, rejected, gathered) = tx
+            let members = tx
                 .prepare_cached(
-                    "SELECT rating, flagged, rejected, gathered FROM captures WHERE id = ?1",
+                    "SELECT m.id, coalesce(k.rating, 0), coalesce(k.flagged, 0),
+                         coalesce(k.rejected, 0), coalesce(k.gathered, 0)
+                     FROM captures m LEFT JOIN marks k ON k.capture_id = m.id
+                     WHERE m.id = ?1 OR m.lead_id = ?1",
                 )
                 .and_then(|mut s| {
-                    s.query_row([capture], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+                    let had = s.query_map([capture], |r| {
+                        let had = match mark {
+                            Mark::Rating(_) => Mark::Rating(r.get(1)?),
+                            Mark::Judged(_) => Mark::Judged(match (r.get(2)?, r.get(3)?) {
+                                (true, _) => Verdict::Pick,
+                                (_, true) => Verdict::Reject,
+                                _ => Verdict::None,
+                            }),
+                            Mark::Gathered(_) => Mark::Gathered(r.get(4)?),
+                        };
+                        Ok((r.get(0)?, had))
+                    })?;
+                    had.collect::<rusqlite::Result<Vec<(i64, Mark)>>>()
                 })
                 .map_err(failed)?;
-            before.push((
-                capture,
-                match mark {
-                    Mark::Rating(_) => Mark::Rating(stars),
-                    Mark::Judged(_) => Mark::Judged(match (flagged, rejected) {
-                        (true, _) => Verdict::Pick,
-                        (_, true) => Verdict::Reject,
-                        _ => Verdict::None,
-                    }),
-                    Mark::Gathered(_) => Mark::Gathered(gathered),
-                },
-            ));
-            for (column, value) in columns {
-                tx.prepare_cached(&format!(
-                    "INSERT INTO marks (capture_id, {column})
-                     SELECT id, ?2 FROM captures WHERE id = ?1 OR lead_id = ?1
-                     ON CONFLICT (capture_id) DO UPDATE
-                     SET {column} = excluded.{column}, changed_at = unixepoch()"
-                ))
-                .and_then(|mut s| s.execute(params![capture, value]))
-                .map_err(failed)?;
+            for &(member, _) in &members {
+                write(&tx, member, mark)?;
             }
             show_marks(&tx, capture)?;
+            before.extend(members);
         }
         tx.commit().map_err(failed)?;
         Ok(before)
+    }
+
+    /// Gives each file its own mark back, all or none of them.
+    pub fn unmark(&mut self, before: &[(i64, Mark)]) -> Result<()> {
+        let tx = self.db.transaction().map_err(failed)?;
+        for &(member, mark) in before {
+            write(&tx, member, mark)?;
+        }
+        for &(member, _) in before {
+            show_marks(&tx, lead(&tx, member)?)?;
+        }
+        tx.commit().map_err(failed)
     }
 
     /// Adds a keyword to photos, or takes it off. Returns the photos that changed.
@@ -225,7 +246,8 @@ impl SqliteCatalog {
             .prepare_cached(
                 "SELECT count(*), coalesce(sum(kinds & 4 <> 0), 0), coalesce(min(flagged), 0),
                      coalesce(min(rejected), 0), coalesce(min(gathered), 0),
-                     CASE WHEN min(rating) = max(rating) THEN min(rating) END
+                     CASE WHEN min(rating) = max(rating) THEN min(rating) END,
+                     coalesce(sum(flagged), 0), coalesce(sum(rejected), 0)
                  FROM captures WHERE id IN (SELECT value FROM json_each(?1))",
             )
             .and_then(|mut s| {
@@ -237,6 +259,8 @@ impl SqliteCatalog {
                         rejected: r.get(3)?,
                         gathered: r.get(4)?,
                         rating: r.get(5)?,
+                        picks: r.get(6)?,
+                        rejects: r.get(7)?,
                         ..Together::default()
                     })
                 })
