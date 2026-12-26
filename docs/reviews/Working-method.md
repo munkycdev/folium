@@ -51,3 +51,13 @@ second kind of Mac was worth as much as any rule: on Dave's nothing had failed.
 | Only synthetic photos have been used | A first real source with a test account | Dave |
 
 Two barriers stay on purpose: access to real photos, and anything that could remove a file.
+
+## What the reviews find
+
+Dave agreed on 25 December 2026 to keep each kind of review only as long as it pays. This records the
+next three features.
+
+| Feature | Review | Faults with a consequence | Only taste | Time |
+| --- | --- | --- | --- | --- |
+| Tools for sorting | Quality of the code | Not done yet | | |
+| Tools for sorting | Unlogged choices and use | Not done yet | | |

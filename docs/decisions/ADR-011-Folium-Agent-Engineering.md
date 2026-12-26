@@ -2,6 +2,7 @@
 
 **24 December 2026** · Proposed operating model for the Claude handoff
 **25 December 2026** · *When it is finished* and *What reaches Dave* added after the first trial. **Adopted by Dave** the same day, with a separate reviewing agent for each screen. [Evidence](../reviews/Working-method.md)
+**25 December 2026, evening** · *Who reviews what* and *Choices that nobody asked for* added. **Agreed by Dave**: "This looks right to me"
 
 Dave defines what the product should do, which consequences are unacceptable and what requires a human decision. Within those boundaries, an engineering agent owns the change from investigation through implementation, testing, correction and evidence. The goal is to let routine work proceed without Dave reviewing every line.
 
@@ -35,8 +36,33 @@ A result counts when it was seen in the running product. Passing tests of the en
 2. **One screen at a time.** Work on a second screen starts when the first has passed in the running app. At most one screen may be waiting for proof.
 3. **Build where it runs.** Write native interface code on a machine that compiles and opens it. If none is available, work on something else.
 4. **Say what is not proven.** List every line of the specification as proven, built without proof, or missing. A check that could not run is `NOT VERIFIED`, never a pass. A milestone with such a line is not complete, and its report starts with that line.
-5. **Somebody else judges.** An agent that did not build the change compares the checks with the specification before the work, and the pictures of the running app with the design after it. It gets the specification and the result, not the builder's opinion.
+5. **Somebody else judges.** An agent that did not build the change compares the checks with the specification before the work, and the pictures of the running app with the design after it. It gets the specification and the result, not the builder's opinion. How many reviewers, and when, depends on the risk: see *Who reviews what*.
 6. **Every escaped defect becomes a check.** If Dave finds a defect, the check that would have caught it comes before the repair, and the log in [Working-method.md](../reviews/Working-method.md) says why nothing caught it.
+
+## Who reviews what
+
+Reviews grow with the risk, because each one costs time and tokens.
+
+| Work | What it gets |
+| --- | --- |
+| Everything | Automated rules for format, lint and dependencies, and a log of the behaviour that Dave did not specify |
+| An ordinary feature | One review at the end by one separate agent. It reads the change only, and covers the quality of the code, unlogged choices and how the result feels to use |
+| Stored data, archive, import, or anything that is hard to undo | A challenge to the design before any code. At the end two separate reviewers: one asks whether it is built well, the other whether Dave agreed to it |
+
+- **Per feature, before it merges.** Later work copies whatever is there, so nothing waits for the end of the project.
+- **One round, and one look at the repairs.** Then it stops.
+- **Every finding names its consequence.** Only a fault with a real one is repaired. The others go on a list.
+- **Full runs on a Mac belong before a merge.** While building, run only the checks that the change affects.
+- **What does not pay goes.** [Working-method.md](../reviews/Working-method.md) records what each review found for the next three features. If the one about code finds only matters of taste, it ends.
+
+## Choices that nobody asked for
+
+A gap in the specification that the agent fills is a product decision, even if it looks like a detail. A test only makes it permanent.
+
+- **Log each one in the terms of a user**: when this happens, Folium does that, because of this, and changing it later costs so much. The log stands in the decision record of the feature.
+- **The cost of changing it decides, not its size.** What shapes stored data, or what later features will build on, reaches Dave before it is built. Anything else gets a sensible default and a line in the log.
+- **Each milestone shows Dave about five of them**, those most likely to surprise. Dave can refuse any of them. Silence is no approval, and the log says which ones Dave has seen.
+- **Somebody else looks for the ones that are missing**, by comparing what the app does with what was specified.
 
 ## What reaches Dave
 
@@ -44,6 +70,7 @@ Dave decides what the product does, accepts changes in risk and approves steps t
 
 - Bring a question once, with a recommendation, and continue with whatever does not depend on it.
 - Check a fact before reporting it. That includes whether something really waits for Dave.
+- Show the few choices most likely to surprise, with their consequences, as described above.
 - Show a screen after its checks have passed and the reviewer has compared it with the design.
 - Keep standing permissions in `CLAUDE.md` with their date. An approval that exists only in a conversation does not reach the next session.
 
