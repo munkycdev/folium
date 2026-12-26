@@ -43,7 +43,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   in parts. Two separate Claudes then reviewed the code and the choices. Their findings that could mark
   the wrong photo, lose a mark or claim too much are repaired, and 138 Swift tests pass on Linux.
   One look at the repairs found 11 smaller faults, which are repaired and, as agreed, not reviewed again.
-  **UI NOT VERIFIED** for these repairs until the full run on the pull request. ADR 017 lists the rest.
+  The full run at 5b5d31c passed 244 of 247 window checks. The three others pass at d0a9e92 in a
+  short run. The full run at d0a9e92 is on PR 10. ADR 017 lists the rest.
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
   with a regression test except the scroll position. None could remove a file. M0's
   guard became stricter: `guard/trusted.py`, `guard/isolation.py`, `guard/verify.py`.
@@ -73,8 +74,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   1. *Repaired on `claude/trust-the-drive`.* Folium trusted its last scan of
      the drive. It now lists the drive in each connection before it copies, and reads a copy
      back before it says that a photo is already archived.
-     The window is verified in part: 11 of 13 checks passed on GitHub's Mac at b8b1a9b. The app's
-     words now fit `whole-words` again. `lost-many-asks` expects the sidebar's words behind an
+     The window is verified in part: 12 of 13 checks passed on GitHub's Mac at d1f7644. The full
+     run is on PR 12. `lost-many-asks` expects the sidebar's words behind an
      open dialog and still fails. Correcting that check needs Dave's word.
   2. *Repaired on the same branch.* A verified copy that disappeared was never
      queued again. It is now, if a connected source has it. A card is never read for this.
@@ -88,8 +89,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
      arrives.
 - **Waits for Dave's answer, do not build.** What counts as a second place, which date chooses
   the folder on the drive, and what happens to files of unknown types.
-- **Next.** The run of the sorting tools and of the repaired faults on GitHub's Mac, and the two
-  reviews of the repair. Then part 3 of ADR 018 with Dave, and the other refinements that Dave chose: card items as pictures by day, and quieter Share and Edit
+- **Next.** Read the full window runs of PR 10, 11 and 12. Then part 3 of ADR 018 with Dave, and the other refinements that Dave chose: card items as pictures by day, and quieter Share and Edit
   buttons. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
