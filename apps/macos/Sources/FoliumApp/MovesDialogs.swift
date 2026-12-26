@@ -1,3 +1,4 @@
+import FoliumBindings
 import FoliumKit
 import SwiftUI
 
@@ -6,6 +7,7 @@ private struct MovesPage<Rows: View, Buttons: View>: View {
     let title: String
     let explanation: String
     let part: String
+    let isAside: Bool
     let models: Models
     let limit: CGFloat
     let close: () -> Void
@@ -20,10 +22,7 @@ private struct MovesPage<Rows: View, Buttons: View>: View {
             DialogHead(eyebrow: "Archive · \(models.library.archive?.name ?? "Drive")", title: title, close: close)
             Words(explanation).padding(.top, 11)
             if let obstacle = moves.obstacle { warning(obstacle).part("moves-obstacle") }
-            ForEach(moves.damaged, id: \.id) { file in
-                warning("\(file.to) is not a duplicate any more. Do not remove it. It held something else right after its move, so Folium stopped.")
-                    .part("moves-damaged")
-            }
+            ForEach(moves.damage(aside: isAside), id: \.id) { warning($0.text).part("moves-damaged") }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) { rows }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
@@ -56,7 +55,7 @@ private struct MovesPage<Rows: View, Buttons: View>: View {
                     Text(account).font(.ui(13, .medium)).monospacedDigit().part("moves-account")
                 }
                 Spacer()
-                if moves.isMoving { Button("Stop") { moves.stop() }.buttonStyle(.folium).part("moves-stop") }
+                if moves.canStop { Button("Stop") { Task { await moves.stop() } }.buttonStyle(.folium).part("moves-stop") }
                 buttons
             }
             .frame(minHeight: 34)
@@ -112,12 +111,24 @@ private struct Heading: View {
     var body: some View { SectionTitle(title).frame(height: 15).padding(.top, 20).padding(.bottom, 4) }
 }
 
-/// More would only slow the window down. What is not listed moves too, and the button counts it.
-private let listed = 200
+/// How many rows a list has at first, and how many each click adds. Thousands at once would slow
+/// the window down. What is not listed yet moves too, and the button counts it.
+private let step = 200
 
-@ViewBuilder private func rest(_ count: Int) -> some View {
-    if count > listed {
-        Text("and \(counted(count - listed, "more photo"))").font(.ui(12)).foregroundStyle(Palette.quiet).padding(.vertical, 11)
+/// Shows more of a long list.
+private struct Rest: View {
+    let count: Int
+    let what: String
+    @Binding var listed: Int
+
+    var body: some View {
+        if count > listed {
+            HStack {
+                Text("and \(counted(count - listed, "more \(what)"))").font(.ui(12)).foregroundStyle(Palette.quiet)
+                QuietButton("Show \(min(step, count - listed)) more", .plus) { listed += step }
+            }
+            .padding(.vertical, 5)
+        }
     }
 }
 
@@ -125,16 +136,19 @@ private let listed = 200
 private struct Finished: View {
     let models: Models
     let isAside: Bool
+    @State private var listed = step
 
     private var moves: MovesModel { models.moves }
 
     var body: some View {
         let photos = moves.finished.filter { $0.isAside == isAside }
+        let last = moves.lastRequest(aside: isAside).count
         if !photos.isEmpty {
             HStack {
                 Heading("What has moved")
                 Spacer()
-                QuietButton("Put all back", .again) { Task { await moves.putAllBack(aside: isAside) } }
+                QuietButton("Put the last \(last == 1 ? "file" : counted(last, "file")) back", .again) { Task { await moves.putLastBack(aside: isAside) } }
+                    .help("Puts back what moved when you last asked for it.")
                     .disabled(!moves.canMove)
                     .part("back-all")
             }
@@ -150,7 +164,7 @@ private struct Finished: View {
                         .part("back-\(index)")
                 }
             }
-            rest(photos.count)
+            Rest(count: photos.count, what: "photo", listed: $listed)
         }
     }
 }
@@ -161,13 +175,16 @@ struct IdenticalDialog: View {
     let models: Models
     let limit: CGFloat
     @State private var showsStaying = false
+    @State private var listed = step
+    @State private var listedOnly = step
+    @State private var listedStaying = step
 
     private var moves: MovesModel { models.moves }
 
     var body: some View {
         MovesPage(title: "Identical pictures",
                   explanation: "These pictures are on the drive more than once, byte for byte. The file with the oldest date stays. The others move to the folder Duplicates on the same drive when you say so. Folium never deletes anything there. You clean it yourself.",
-                  part: "identical-page", models: models, limit: limit, close: { asking = nil }) {
+                  part: "identical-page", isAside: true, models: models, limit: limit, close: { asking = nil }) {
             if moves.identical.isEmpty && !moves.isReading {
                 Text("No identical pictures to move.").foregroundStyle(Palette.quiet).padding(.vertical, 11)
             }
@@ -186,7 +203,7 @@ struct IdenticalDialog: View {
                         .part("keep-\(index)")
                 }
             }
-            rest(moves.identical.count)
+            Rest(count: moves.identical.count, what: "photo", listed: $listed)
             staying
             duplicates
             Finished(models: models, isAside: true)
@@ -217,7 +234,7 @@ struct IdenticalDialog: View {
             .accessibilityValue(showsStaying ? "Shown" : "Hidden")
             .part("staying-toggle")
             if showsStaying {
-                ForEach(moves.staying.prefix(listed), id: \.path) { file in
+                ForEach(moves.staying.prefix(listedStaying), id: \.path) { file in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(file.path).foregroundStyle(Palette.calm)
                         Text(file.why.explanation).foregroundStyle(Palette.quiet)
@@ -226,9 +243,7 @@ struct IdenticalDialog: View {
                     .padding(.vertical, 5)
                     .accessibilityElement(children: .combine)
                 }
-                if count > listed {
-                    Text("and \(counted(count - listed, "more file"))").font(.ui(12)).foregroundStyle(Palette.quiet)
-                }
+                Rest(count: count, what: "file", listed: $listedStaying)
             }
         }
     }
@@ -237,11 +252,26 @@ struct IdenticalDialog: View {
         if moves.inDuplicates > 0 {
             Heading("Before you clean up Duplicates")
             if let proof = moves.proof { Words(proof, size: 12).part("moves-proof") }
+            if !moves.unread.isEmpty {
+                Text("Folium has not read \(moves.unread.count == 1 ? "this file" : "these \(moves.unread.count) files"), so nobody knows whether \(moves.unread.count == 1 ? "it is" : "they are") somewhere else. Do not remove \(moves.unread.count == 1 ? "it" : "them"):")
+                    .font(.ui(12, .bold)).foregroundStyle(Palette.copper)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 8)
+                    .part("moves-unread")
+                ForEach(moves.unread.prefix(step), id: \.path) { file in
+                    Text(file.path + (file.problem.map { ": \($0)" } ?? "")).font(.ui(12)).foregroundStyle(Palette.calm)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 5)
+                }
+                if moves.unread.count > step {
+                    Text("and \(counted(moves.unread.count - step, "more file"))").font(.ui(12)).foregroundStyle(Palette.copper)
+                }
+            }
             if !moves.only.isEmpty {
                 Text("Do not remove \(moves.only.count == 1 ? "this file. It is" : "these \(moves.only.count) files. They are") nowhere else on the drive:")
                     .font(.ui(12, .bold)).foregroundStyle(Palette.copper)
                     .padding(.top, 8)
-                ForEach(moves.only.prefix(listed), id: \.path) { file in
+                ForEach(moves.only.prefix(listedOnly), id: \.path) { file in
                     HStack {
                         Text(file.path).font(.ui(12)).foregroundStyle(Palette.calm)
                             .fixedSize(horizontal: false, vertical: true)
@@ -252,14 +282,12 @@ struct IdenticalDialog: View {
                                 .disabled(!moves.canMove)
                                 .accessibilityLabel("Put back \(file.path)")
                         } else {
-                            Text("Was there before Folium").font(.ui(12)).foregroundStyle(Palette.quiet)
+                            Text("Move it out in Finder").font(.ui(12)).foregroundStyle(Palette.quiet)
                         }
                     }
                     .padding(.vertical, 5)
                 }
-                if moves.only.count > listed {
-                    Text("and \(counted(moves.only.count - listed, "more file"))").font(.ui(12)).foregroundStyle(Palette.copper)
-                }
+                Rest(count: moves.only.count, what: "file", listed: $listedOnly)
             }
         }
     }
@@ -270,21 +298,23 @@ struct UndatedDialog: View {
     @Binding var asking: Asking?
     let models: Models
     let limit: CGFloat
+    @State private var listed = step
 
     private var moves: MovesModel { models.moves }
 
     var body: some View {
         MovesPage(title: "Undated",
-                  explanation: "These photos were archived before anybody knew when they were taken. Type a date, and the files move to the folder of that day at once. Dates that Folium found wait here until you have seen them.",
-                  part: "undated-page", models: models, limit: limit, close: { asking = nil }) {
+                  explanation: "These photos were archived before anybody knew when they were taken. Type a date, and the files move to the folder of that day at once. Dates that Folium found wait here until you press Move.",
+                  part: "undated-page", isAside: false, models: models, limit: limit, close: { asking = nil }) {
             if moves.undated.isEmpty && !moves.isReading {
-                Text("The folder Undated is empty.").foregroundStyle(Palette.quiet).padding(.vertical, 11)
+                Text("Folium knows no photo in the folder Undated.").foregroundStyle(Palette.quiet).padding(.vertical, 11)
             }
             ForEach(Array(moves.undated.prefix(listed).enumerated()), id: \.element.capture) { index, photo in
                 PhotoRow(models: models, capture: photo.capture, name: photo.name, part: "undated-\(index)") {
                     Text(photo.day.map { day in photo.leftOut ? "Left out: \(PhotoTime.text(day))" : PhotoTime.text(day) } ?? "No date known")
                         .foregroundStyle(photo.day == nil || photo.leftOut ? Palette.quiet : Palette.ivory)
                     Text(photo.explanation)
+                    ForEach([moves.sameName(as: photo), photo.folderNote].compactMap { $0 }, id: \.self) { Text($0) }
                 } buttons: {
                     if photo.day != nil && !photo.waits {
                         QuietButton("Leave out", .close, isOn: photo.leftOut) { Task { await moves.refuse(photo, !photo.leftOut) } }
@@ -293,14 +323,16 @@ struct UndatedDialog: View {
                             .disabled(moves.isMoving)
                             .part("refuse-\(index)")
                     }
-                    Button(photo.day == nil ? "Add date…" : "Change…") { asking = .addDate([photo.capture], fromList: true) }
-                        .buttonStyle(.folium)
-                        .accessibilityLabel("\(photo.day == nil ? "Add date to" : "Change date of") \(photo.name)")
-                        .disabled(moves.isMoving)
-                        .part("date-\(index)")
+                    if photo.origin != .file {
+                        Button(photo.day == nil ? "Add date…" : "Change…") { asking = .addDate([photo.capture], fromList: true) }
+                            .buttonStyle(.folium)
+                            .accessibilityLabel("\(photo.day == nil ? "Add date to" : "Change date of") \(photo.name)")
+                            .disabled(moves.isMoving)
+                            .part("date-\(index)")
+                    }
                 }
             }
-            rest(moves.undated.count)
+            Rest(count: moves.undated.count, what: "photo", listed: $listed)
             Finished(models: models, isAside: false)
         } buttons: {
             Button("Move \(counted(moves.datable.count, "photo"))") { Task { await moves.moveDated() } }
@@ -320,14 +352,16 @@ struct AddDateDialog: View {
     @State private var time = ""
     @State private var problem: String?
     @State private var name = ""
-    /// How many files are in the folder for undated photos.
-    @State private var inUndated = 0
+    /// What the date does to the files, once that is known.
+    @State private var effect: DateEffect?
+    /// Whether somebody gave them a date before.
+    @State private var isChange = false
 
     private var typed: TypedDate? { TypedDate(day: day, time: time) }
 
     var body: some View {
-        DialogHead(eyebrow: photos.count == 1 ? name : counted(photos.count, "photo"), title: "Add date", close: close)
-        Words("The date is kept in Folium's catalog. Nothing is written into a file. " + effect).padding(.top, 11)
+        DialogHead(eyebrow: photos.count == 1 ? name : counted(photos.count, "photo"), title: isChange ? "Change date" : "Add date", close: close)
+        Words("The date is kept in Folium's catalog. Nothing is written into a file. " + consequence).padding(.top, 11)
         HStack(alignment: .top, spacing: 12) {
             Field(name: "Day", prompt: "Jul 5, 2019", text: $day, done: save)
             TimeField(text: $time, done: save).frame(width: 130)
@@ -341,23 +375,35 @@ struct AddDateDialog: View {
             .padding(.top, 10)
             .part("date-read")
             .onChange(of: day + "\n" + time) { problem = nil }
-        Finish(title: "Add date", sign: .calendar, action: save).padding(.top, 20)
-            .task {
-                await models.moves.refresh()
-                let mine = models.moves.undated.filter { photos.contains($0.capture) }
-                inUndated = mine.reduce(0) { $0 + $1.paths.count }
-                guard let first = photos.first else { return }
-                let details = try? models.library.folium.libraryDetails(capture: first)
-                name = mine.first?.name ?? details?.files.first?.name ?? ""
+        HStack {
+            if isChange { QuietButton("Remove date", .close, action: remove).part("date-remove") }
+            Finish(title: isChange ? "Change date" : "Add date", sign: .calendar, action: save)
+        }
+        .padding(.top, 20)
+        .task {
+            await models.moves.refresh()
+            effect = await models.moves.effect(of: photos)
+            isChange = await models.moves.dates(of: photos).missing.isEmpty
+            guard let first = photos.first else { return }
+            let details = try? models.library.folium.libraryDetails(capture: first)
+            name = details?.files.map { $0.name.split(separator: "/").last.map(String.init) ?? $0.name }
+                .formatted(.list(type: .and).locale(Locale(identifier: "en_US"))) ?? ""
+            // Somebody who changes only the day would lose the time without a word.
+            if photos.count == 1, isChange, let captured = details?.captured, day.isEmpty, time.isEmpty {
+                day = String(captured.prefix(10))
+                if captured.count > 10 { time = String(captured.dropFirst(11).prefix(5)) }
             }
+        }
     }
 
-    private var effect: String {
-        guard inUndated > 0 else { return "The files stay where they are." }
-        let files = counted(inUndated, "file")
-        return models.library.archive?.connected == true
-            ? "\(files) will move from Undated to the folder of that day on your archive drive. You can put \(inUndated == 1 ? "it" : "them") back."
-            : "\(files) will move from Undated to the folder of that day as soon as the drive is connected."
+    private var consequence: String { effect.map { models.moves.consequence(of: $0) } ?? "" }
+
+    private func remove() {
+        Task {
+            await models.moves.removeDate(of: photos)
+            await models.library.refresh()
+            close()
+        }
     }
 
     private func save() {

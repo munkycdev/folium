@@ -88,6 +88,7 @@ fn approve_moves(engine: &mut HeadlessEngine, command: &Value) -> Result<(), Box
                 if let Some(file) = photo.paths.iter().find_map(|path| asked(path)) {
                     let day = text(file, "day")?.parse()?;
                     engine.catalog_mut().date_photos(&volume, &[photo.capture], day, None)?;
+                    engine.asked_for_moves();
                 }
             }
             return Ok(());
@@ -170,7 +171,11 @@ impl Session {
                 let (left, report) = engine.moves();
                 let stayed: Vec<_> =
                     report.left.iter().map(|(p, why)| json!([p, format!("{why:?}")])).collect();
+                let (volume, catalog) = (engine.designated(), engine.catalog());
+                let aside = catalog.aside_report(volume)?;
                 return Ok(json!({
+                    "verified": catalog.coverage(volume)?.verified,
+                    "aside": [aside.files, aside.proven, aside.only.len(), aside.unread.len()],
                     "waiting": left, "moved": report.moved, "left": stayed,
                     "damaged": report.damaged
                 }));

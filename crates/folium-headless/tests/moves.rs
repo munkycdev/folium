@@ -2,8 +2,11 @@
 
 use folium_catalog::{DateOrigin, Filter, NotOffered, Order, Set, SqliteCatalog, Within};
 use folium_domain::{CardId, Criterion, Day, MountId, Rule, VolumeId};
-use folium_engine::inventory::{Question, ScanEnd, read_rest};
+use folium_engine::inventory::{
+    DriveFile, DriveReader, DriveStore, Finding, Question, ScanEnd, read_rest,
+};
 use folium_engine::moves::LeftBecause;
+use folium_engine::ports::Revision;
 use folium_engine::{Decision, Engine, Step, Waiting};
 use folium_testkit::synthetic::{MoveFault, SyntheticFile, SyntheticMac};
 use std::collections::BTreeMap;
@@ -147,6 +150,7 @@ impl Rig {
     fn date(&mut self, name: &str, text: &str) {
         let photo = self.photo(name);
         self.catalog().date_photos(&volume(), &[photo], day(text), None).unwrap();
+        self.engine.asked_for_moves();
     }
 
     fn insert(&mut self, files: &[(&str, &str)]) {
@@ -638,4 +642,308 @@ fn settings_that_two_photos_share_keep_both_where_they_are() {
     rig.date("Undated/P.RAF", "2019-07-04");
     rig.work();
     assert_eq!(rig.mac.count_events("archive-move"), 3);
+}
+
+// What two separate reviews of this found.
+
+#[test]
+fn nothing_vouches_for_what_nobody_has_read_in_duplicates() {
+    let mut rig = Rig::new(&[TRIP, DATED, ("Duplicates/Broken.JPG", "only copy", 1)]);
+    rig.approve_aside();
+    rig.work();
+    let look = rig.engine.look_to_read().unwrap();
+    let revision = Revision { size: 9, modified: 1 };
+    let file = DriveFile { path: "Duplicates/Broken.JPG".into(), revision };
+    let broken = Finding::Unreadable("a bad sector".into());
+    rig.catalog().record_read(look, &file, &broken, false).unwrap();
+    rig.mac.place_on_archive(ARCHIVE, "Duplicates/ByHand.JPG", b"never read".to_vec());
+    rig.unplug();
+    rig.mac.attach_archive(Some(ARCHIVE));
+    rig.engine.archive_changed();
+    rig.work();
+    let report = rig.catalog().aside_report(&volume()).unwrap();
+    assert_eq!((report.files, report.proven), (1, 1));
+    let unread: Vec<_> = report.unread.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(unread, ["Duplicates/Broken.JPG", "Duplicates/ByHand.JPG"]);
+    rig.settle();
+    let report = rig.catalog().aside_report(&volume()).unwrap();
+    assert_eq!((report.unread.len(), report.only.len()), (0, 2), "it is read by now");
+}
+
+#[test]
+fn what_stays_is_read_again_if_the_drive_left_in_between() {
+    for changed in [false, true] {
+        let mut rig = Rig::new(&[TRIP, DATED]);
+        rig.approve_aside();
+        rig.mac.disturb_move(MoveFault::LeaveAfter);
+        rig.work();
+        if changed {
+            // The same length and date, so that only reading it can tell.
+            rig.mac.hide_on_archive(ARCHIVE, TRIP.0);
+            rig.mac.place_on_archive(ARCHIVE, TRIP.0, b"r0me".to_vec());
+        }
+        let before = rig.mac.count_events("readback");
+        rig.plug();
+        assert!(rig.mac.count_events("readback") >= before + 2, "both of them are read");
+        let report = rig.catalog().aside_report(&volume()).unwrap();
+        assert_eq!((report.proven, report.only.len()), if changed { (0, 1) } else { (1, 0) });
+    }
+}
+
+#[test]
+fn nothing_moves_while_the_drive_is_listed_and_nothing_is_listed_while_files_move() {
+    let files: Vec<_> =
+        (0..25).map(|n| (format!("Undated/{n}.JPG"), format!("photo {n}"))).collect();
+    let files: Vec<_> = files.iter().map(|(path, bytes)| (&**path, &**bytes, 1)).collect();
+    let mut rig = Rig::new(&files);
+    assert!(rig.engine.scan_begins().unwrap());
+    let look = rig.catalog().open_look(&volume()).unwrap();
+    let page = rig.mac.clone().list(&volume(), None, 10_000).unwrap();
+    rig.catalog().record_listing(look, &page).unwrap();
+    let undated = rig.catalog().undated(&volume()).unwrap();
+    let all: Vec<_> = undated.iter().map(|photo| photo.capture).collect();
+    rig.catalog().date_photos(&volume(), &all, day("2019-07-04"), None).unwrap();
+    rig.work();
+    assert_eq!(rig.moved(), 0, "the list would miss them");
+    assert!(rig.catalog().complete_look(look).unwrap());
+    rig.engine.drive_was_scanned(Some(look)).unwrap();
+    rig.engine.scan_ended();
+    while rig.mac.count_events("archive-move") == 0 {
+        rig.engine.step().unwrap();
+    }
+    assert!(!rig.engine.scan_begins().unwrap());
+    rig.settle();
+    assert_eq!((rig.moved(), rig.verified(), rig.missing()), (25, 25, 0));
+    assert_eq!(rig.engine.question(), None);
+    assert_eq!(rig.catalog().made_moves(&volume()).unwrap().len(), 25);
+}
+
+#[test]
+fn a_camera_that_uses_a_name_again_takes_another_photo() {
+    let mut rig = Rig::new(&[]);
+    rig.insert(&[("DCIM/P.RAF", "a raw of 2018")]);
+    rig.settle();
+    rig.mac.eject_card("m1");
+    rig.engine.card_removed(&MountId::new("m1")).unwrap();
+    rig.insert(&[("DCIM/P.JPG", "a jpeg of 2020")]);
+    rig.settle();
+    rig.date("Undated/P.JPG", "2020-07-04");
+    rig.work();
+    assert_eq!(rig.paths(), ["2020/2020-07-04/P.JPG", "Undated/P.RAF"]);
+}
+
+#[test]
+fn it_is_known_before_which_files_a_date_moves() {
+    let mut rig = Rig::new(&[
+        ("Undated/S.RAF", "one", 1),
+        ("Undated/S.JPG", "two", 1),
+        ("Undated/S.XMP", "<x>", 1),
+    ]);
+    rig.insert(&[("DCIM/P.RAF", "raw"), ("DCIM/P.JPG", "jpeg")]);
+    rig.settle();
+    let effect = |rig: &mut Rig, photos: &[i64]| {
+        let (files, some_stay) = rig.catalog().files_to_date(&volume(), photos).unwrap();
+        (files.into_iter().collect::<Vec<_>>(), some_stay)
+    };
+    let photo = |rig: &mut Rig, name: &str| {
+        let entries = rig.catalog().page_in_order(&Filter::default(), Order::Name, 0, 9).unwrap();
+        let named = |id: &i64| {
+            let details = rig.catalog().evidence(*id).unwrap();
+            details.iter().any(|file| file.name.ends_with(name))
+        };
+        entries.iter().map(|entry| entry.capture).find(named).unwrap()
+    };
+    let (raw, jpeg) = (photo(&mut rig, "P.RAF"), photo(&mut rig, "P.JPG"));
+    assert_ne!(raw, jpeg);
+    for either in [raw, jpeg] {
+        let both = vec!["Undated/P.JPG".to_owned(), "Undated/P.RAF".into()];
+        assert_eq!(effect(&mut rig, &[either]), (both, false));
+    }
+    let (raw, jpeg) = (photo(&mut rig, "S.RAF"), photo(&mut rig, "S.JPG"));
+    assert_eq!(effect(&mut rig, &[raw]), (vec![], true));
+    assert_eq!(effect(&mut rig, &[raw, jpeg]).0.len(), 3);
+    assert!(!effect(&mut rig, &[raw, jpeg]).1);
+}
+
+#[test]
+fn stop_also_stops_what_was_typed_and_each_request_is_counted_alone() {
+    let mut rig = Rig::new(&[
+        TRIP,
+        DATED,
+        ("Undated/A.JPG", "a", 1),
+        ("Undated/B.JPG", "b", 1),
+        ("Undated/C.JPG", "c", 1),
+    ]);
+    rig.approve_aside();
+    rig.work();
+    let undated = rig.catalog().undated(&volume()).unwrap();
+    let all: Vec<_> = undated.iter().map(|photo| photo.capture).collect();
+    rig.catalog().date_photos(&volume(), &all, day("2019-07-04"), None).unwrap();
+    rig.engine.asked_for_moves();
+    assert_eq!(rig.moved(), 0, "the duplicate was asked for before");
+    while rig.moved() == 0 {
+        rig.engine.step().unwrap();
+    }
+    rig.engine.stop_moves().unwrap();
+    rig.work();
+    assert_eq!(rig.moved(), 1);
+    let left = rig.catalog().undated(&volume()).unwrap();
+    assert_eq!(left.len(), 2);
+    // They are offered with their date, and nothing moves before somebody asks again.
+    assert!(left.iter().all(|photo| photo.found.is_some() && !photo.waits && !photo.left_out));
+    rig.restart();
+    rig.plug();
+    assert_eq!(rig.catalog().undated(&volume()).unwrap().len(), 2);
+}
+
+#[test]
+fn a_file_is_queued_once() {
+    let mut files: Vec<_> =
+        (0..25).map(|n| (format!("Old/{n}.JPG"), format!("photo {n}"), 1)).collect();
+    for (path, bytes, modified) in [TRIP, DATED] {
+        files.push((path.into(), bytes.into(), modified));
+    }
+    let files: Vec<_> = files.iter().map(|(p, b, m)| (&**p, &**b, *m)).collect();
+    let mut rig = Rig::new(&files);
+    rig.unplug();
+    for n in 0..25 {
+        rig.mac.hide_on_archive(ARCHIVE, &format!("Old/{n}.JPG"));
+    }
+    rig.plug();
+    let question = rig.engine.question().expect("25 files are missing");
+    for _ in 0..2 {
+        rig.approve_aside();
+        rig.work();
+        assert_eq!(rig.engine.moves().0, 1, "it waits for the answer, once");
+    }
+    rig.engine.answer(question).unwrap();
+    rig.work();
+    assert_eq!((rig.moved(), rig.engine.moves().1.left.len()), (1, 0));
+}
+
+#[test]
+fn an_old_day_is_a_day() {
+    let mut rig =
+        Rig::new(&[("Undated/Scan.TIF", "a", 1), ("Undated/IMG_19740705_101010.jpg", "b", 1)]);
+    let photo = rig.photo("Undated/Scan.TIF");
+    rig.unplug();
+    rig.catalog().date_photos(&volume(), &[photo], day("1974-07-05"), None).unwrap();
+    let shown = |rig: &mut Rig| -> Vec<_> {
+        let undated = rig.catalog().undated(&volume()).unwrap();
+        undated.iter().map(|photo| (photo.found, photo.waits)).collect()
+    };
+    let typed = Some((day("1974-07-05"), DateOrigin::Typed));
+    assert_eq!(shown(&mut rig), [(None, false), (typed, true)], "a name is no proof of that");
+    rig.plug();
+    rig.put_back_all();
+    rig.work();
+    assert_eq!(shown(&mut rig), [(None, false), (typed, false)], "it is offered again");
+}
+
+#[test]
+fn capitals_do_not_part_what_belongs_together() {
+    let mut rig = Rig::new(&[
+        ("Old/IMG_1.HEIC", "still", 1),
+        ("New/IMG_1.HEIC", "still", 2),
+        ("New/img_1.mov", "motion", 2),
+        ("Old/S.JPG", "settings beside", 1),
+        ("New/S.JPG", "settings beside", 2),
+        ("New/s.xmp", "<x>", 2),
+        ("Undated/U.JPG", "undated", 1),
+        ("Undated/u.jpg.xmp", "<u>", 1),
+    ]);
+    assert_eq!(rig.offered(), []);
+    assert_eq!(rig.not_offered().len(), 2);
+    rig.date("Undated/U.JPG", "2019-07-04");
+    rig.work();
+    assert!(rig.there("2019/2019-07-04/U.JPG") && rig.there("2019/2019-07-04/U.JPG.xmp"));
+}
+
+#[test]
+fn what_stays_is_read_before_every_single_move() {
+    let mut rig =
+        Rig::new(&[("Old/P.JPG", "same", 1), ("New/P.JPG", "same", 2), ("New/P.jpeg", "same", 3)]);
+    rig.approve_aside();
+    rig.work();
+    assert_eq!(rig.moved(), 2);
+    let trace: Vec<Vec<serde_json::Value>> = serde_json::from_str(&rig.mac.trace_json()).unwrap();
+    let moves: Vec<_> = (0..trace.len()).filter(|&n| trace[n][0] == "archive-move").collect();
+    let between = &trace[moves[0]..moves[1]];
+    let read = between.iter().filter(|event| event[0] == "readback").count();
+    assert_eq!(read, 2, "the first at its new place, and again the one that stays: {between:?}");
+}
+
+#[test]
+fn a_file_that_changed_is_not_offered_again_as_it_was() {
+    let mut rig = Rig::new(&[TRIP, DATED, ("Old/B.JPG", "two", 1), ("New/B.JPG", "two", 2)]);
+    for (path, bytes) in [(DATED.0, "rome, edited"), ("New/B.JPG", "two, edited")] {
+        rig.mac.hide_on_archive(ARCHIVE, path);
+        rig.mac.place_on_archive(ARCHIVE, path, bytes.as_bytes().to_vec());
+        let groups = rig.catalog().duplicates(&volume()).unwrap().groups;
+        let mut others = groups.iter().flat_map(|group| &group.others);
+        let copy = others.find(|other| other.path == path).unwrap().copy;
+        let units = rig.catalog().aside_units(&volume(), &[copy]).unwrap();
+        rig.engine.approve_moves(units);
+        rig.settle();
+        assert_eq!(rig.engine.moves().1.left, [(path.into(), LeftBecause::Changed)]);
+        assert!(rig.offered().iter().all(|(_, others)| !others.iter().any(|other| other == path)));
+    }
+}
+
+#[test]
+fn a_typed_day_goes_on_after_something_went_wrong() {
+    let mut rig = Rig::new(&[TRIP, DATED, ("Undated/A.JPG", "a", 1)]);
+    rig.approve_aside();
+    rig.mac.disturb_move(MoveFault::Overwritten);
+    rig.settle();
+    assert!(rig.engine.moves().1.damaged.is_some());
+    rig.date("Undated/A.JPG", "2019-07-04");
+    rig.settle();
+    assert!(rig.there("2019/2019-07-04/A.JPG"));
+}
+
+#[test]
+fn a_photo_that_was_parted_says_so() {
+    let mut rig = Rig::new(&[("Undated/P.JPG", "jpeg", 1), ("Undated/P.JPG.xmp", "<x>", 1)]);
+    rig.date("Undated/P.JPG", "2019-07-04");
+    while rig.mac.count_events("archive-move") == 0 {
+        rig.engine.step().unwrap();
+    }
+    rig.mac.place_on_archive(ARCHIVE, "2019/2019-07-04/P.JPG.xmp", b"other".to_vec());
+    rig.settle();
+    let left = ("Undated/P.JPG.xmp".to_owned(), LeftBecause::Parted);
+    assert_eq!(rig.engine.moves().1.left, [left]);
+    assert_eq!(rig.catalog().made_moves(&volume()).unwrap().len(), 1, "it can be put back");
+}
+
+#[test]
+fn what_was_asked_for_at_once_has_one_number() {
+    let mut rig = Rig::new(&[TRIP, DATED, ("Old/B.JPG", "two", 1), ("New/B.JPG", "two", 2)]);
+    rig.approve_aside();
+    rig.work();
+    rig.mac.place_dated(ARCHIVE, "Later/B.JPG", b"two".to_vec(), 9);
+    rig.unplug();
+    rig.plug();
+    rig.approve_aside();
+    rig.work();
+    let made = rig.catalog().made_moves(&volume()).unwrap();
+    let requests: Vec<_> = made.iter().map(|made| made.request).collect();
+    assert!(requests[0] > requests[1] && requests[1] == requests[2], "{requests:?}");
+}
+
+#[test]
+fn a_date_can_be_taken_back() {
+    let mut rig = Rig::new(&[("Undated/A.JPG", "a", 1)]);
+    let photo = rig.photo("Undated/A.JPG");
+    rig.date("Undated/A.JPG", "2019-07-04");
+    rig.work();
+    assert_eq!(rig.catalog().without_date(&[photo]).unwrap(), [0_i64; 0]);
+    rig.catalog().take_dates_back(&volume(), &[photo]).unwrap();
+    assert_eq!(rig.catalog().without_date(&[photo]).unwrap(), [photo]);
+    assert_eq!(rig.catalog().can_be_dated(&[photo]).unwrap(), [photo]);
+    rig.settle();
+    assert_eq!(rig.paths(), ["2019/2019-07-04/A.JPG"], "its file stays where it is");
+    rig.put_back_all();
+    rig.work();
+    assert_eq!(rig.catalog().undated(&volume()).unwrap()[0].found, None);
 }

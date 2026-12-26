@@ -7,6 +7,8 @@ public struct IdenticalPhoto: Identifiable, Equatable, Sendable {
     public let groups: [IdenticalPictures]
     public var id: Int64 { capture }
 
+    public init(capture: Int64, groups: [IdenticalPictures]) { (self.capture, self.groups) = (capture, groups) }
+
     public var others: [IdenticalFile] { groups.flatMap(\.others) }
     /// Its copies move only if none of them is to stay.
     public var keepsAll: Bool { groups.contains(where: \.keepAll) }
@@ -15,10 +17,18 @@ public struct IdenticalPhoto: Identifiable, Equatable, Sendable {
 
     /// One line for each folder: which of its files stay or move, and their date.
     public func lines(locale: Locale = .current) -> [(stays: Bool, text: String)] {
-        lines(groups.map(\.stays), "Stays", locale).map { (true, $0) } + lines(others, "Moves", locale).map { (false, $0) }
+        let days = Set((groups.map(\.stays) + others).map { shortDate($0.modified, false, locale) })
+        // The day alone does not say which one is older if all of them have the same.
+        let isTimed = days.count < 2
+        return lines(groups.map(\.stays), "Stays", isTimed, locale).map { (true, $0) }
+            + lines(others, "Moves", isTimed, locale).map { (false, $0) }
+            + (isEven ? [(true, "They have the same date. The one in the folder of its day stays, or else the one with the shortest path.")] : [])
     }
 
-    private func lines(_ files: [IdenticalFile], _ verb: String, _ locale: Locale) -> [String] {
+    /// Whether the dates do not decide which file stays.
+    private var isEven: Bool { groups.contains { group in group.others.contains { $0.modified == group.stays.modified } } }
+
+    private func lines(_ files: [IdenticalFile], _ verb: String, _ isTimed: Bool, _ locale: Locale) -> [String] {
         var folders: [(name: String, oldest: Int64)] = []
         for file in files {
             let folder = folder(of: file.path)
@@ -28,7 +38,7 @@ public struct IdenticalPhoto: Identifiable, Equatable, Sendable {
                 folders.append((folder, file.modified))
             }
         }
-        return folders.map { "\(verb): \($0.name.isEmpty ? "the top of the drive" : $0.name) · file date \(shortDate($0.oldest, locale))" }
+        return folders.map { "\(verb): \($0.name.isEmpty ? "the top of the drive" : $0.name) · file date \(shortDate($0.oldest, isTimed, locale))" }
     }
 
     static func photos(_ groups: [IdenticalPictures]) -> [IdenticalPhoto] {
@@ -71,9 +81,9 @@ private func names(_ paths: [String]) -> String {
     paths.map(file).sorted().formatted(.list(type: .and).locale(Locale(identifier: "en_US")))
 }
 
-private func shortDate(_ seconds: Int64, _ locale: Locale) -> String {
-    Date(timeIntervalSince1970: TimeInterval(seconds))
-        .formatted(.dateTime.month(.abbreviated).day().year().locale(locale))
+private func shortDate(_ seconds: Int64, _ isTimed: Bool, _ locale: Locale) -> String {
+    let (date, day) = (Date(timeIntervalSince1970: TimeInterval(seconds)), Date.FormatStyle.dateTime.month(.abbreviated).day().year())
+    return date.formatted((isTimed ? day.hour().minute().second() : day).locale(locale))
 }
 
 extension UndatedPhoto {
@@ -83,11 +93,36 @@ extension UndatedPhoto {
     public var explanation: String {
         if sharesSettings { return "Another photo has the same settings beside it. Give both the same date." }
         return switch origin {
-        case .typed: waits ? "You typed it. It moves as soon as the drive is connected." : "You typed it."
+        case .typed: waits ? "You typed it. The files move as soon as Folium can move them." : "You typed it."
         case .file: "From the file."
         case .name: "From the name of the file."
         case .sent: "From the name of the file. WhatsApp writes the day on which it sent or received the picture."
         case nil: "Folium found no date in the file or its name."
+        }
+    }
+
+    /// What is not kept: the folder that it has in the folder for undated photos.
+    public var folderNote: String? {
+        let folders = Set(paths.map(folder)).subtracting(["Undated"]).sorted()
+        guard let first = folders.first else { return nil }
+        return "It is in \(first). The folder of its day does not show that."
+    }
+}
+
+extension MovesModel {
+    /// Another photo in that folder has the same name. Only the photographer knows whether both
+    /// are one.
+    public func sameName(as photo: UndatedPhoto) -> String? {
+        let stems = Set(photo.paths.map(stem))
+        let other = undated.first { $0.capture != photo.capture && $0.paths != photo.paths && $0.paths.contains { stems.contains(stem($0)) } }
+        return other.map { "\($0.name) has the same name. If both are one photo, give both the same date." }
+    }
+
+    /// What went wrong with a move, and what not to do.
+    public func damage(aside: Bool) -> [(id: Int64, text: String)] {
+        damaged.filter { ($0.isAside || $0.from.hasPrefix("Duplicates/")) == aside }.map { file in
+            let what = file.isAside ? "is not a duplicate any more" : "is not what it was"
+            return (file.id, "\(file.to) \(what). Do not remove it. Right after its move it could not be read as it was before, so Folium stopped.")
         }
     }
 }
@@ -110,6 +145,8 @@ extension StayedFile {
         let reason = switch why {
         case .changed: "It, or the identical file, has changed since this list was made."
         case .nameTaken: "Another file has its old name now."
+        case .newNameTaken: "Another file took its new name at that moment. It is offered again."
+        case .parted: "Something got in the way after the other files of this photo had moved. Put those back to have them together again."
         case .noName: "No name is free for it."
         case .drive(let reason): "The drive says: \(reason)."
         }
@@ -120,18 +157,39 @@ extension StayedFile {
 extension MovesModel {
     /// Why nothing can move now, if that is so.
     public var obstacle: String? {
-        switch state?.canMove {
+        if state?.canMove == true, state?.asks == true {
+            return "Folium has a question about the drive. Nothing moves before you answer it in Archive status."
+        }
+        return switch state?.canMove {
         case nil: state == nil ? nil : "Connect the drive to move files."
         case false?: "Folium cannot move files safely on this drive, because of the way it is formatted. It can on APFS and Mac OS Extended."
         case true?: nil
         }
     }
 
+    /// What a date does to the files, before somebody gives it.
+    public func consequence(of effect: DateEffect) -> String {
+        let (count, files) = (Int(effect.files), counted(Int(effect.files), "file"))
+        if count == 0 {
+            return effect.someStay ? "The files stay in Undated, because another photo has the same settings beside it. Give both the same date."
+                : "The files stay where they are."
+        }
+        let rest = effect.someStay ? " Others stay there, because another photo has the same settings beside it." : ""
+        return switch state?.canMove {
+        case nil: "\(files) will move from Undated to the folder of that day as soon as the drive is connected." + rest
+        case false?: "\(files) \(count == 1 ? "stays" : "stay") in Undated, because Folium cannot move files safely on this drive."
+        case true? where state?.asks == true:
+            "\(files) will move from Undated to the folder of that day once you have answered the question about the drive." + rest
+        case true?: "\(files) will move from Undated to the folder of that day on your archive drive. You can put \(count == 1 ? "it" : "them") back." + rest
+        }
+    }
+
     /// What the folder for duplicates holds, before somebody cleans it.
     public var proof: String? {
         guard inDuplicates > 0 else { return nil }
-        let (files, unread) = (inDuplicates - only.count, inDuplicates - only.count - proven)
-        guard files > 0 else { return nil }
+        let known = inDuplicates - only.count - self.unread.count
+        let unread = known - proven
+        guard known > 0 else { return nil }
         let all = "For \(proven == inDuplicates ? "all \(counted(inDuplicates, "file"))" : "\(proven) of the \(counted(inDuplicates, "file"))") in Duplicates, Folium has read an identical file outside within the last day."
         return unread > 0 ? all + " It reads the others while the drive is connected and nothing else is to be done." : all
     }

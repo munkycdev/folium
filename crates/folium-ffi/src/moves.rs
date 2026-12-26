@@ -70,6 +70,15 @@ pub struct OnlyInDuplicates {
     pub moved: Option<i64>,
 }
 
+/// A file in the folder for duplicates that nobody has read.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct UnreadDuplicate {
+    /// Where it is.
+    pub path: String,
+    /// What is in the way of reading it, if anything is.
+    pub problem: Option<String>,
+}
+
 /// What *Identical pictures* shows.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct IdenticalReport {
@@ -77,12 +86,23 @@ pub struct IdenticalReport {
     pub groups: Vec<IdenticalPictures>,
     /// What is identical and cannot move.
     pub staying: Vec<StayingFile>,
-    /// Photos and videos in the folder for duplicates.
+    /// Files in the folder for duplicates, read or not.
     pub in_duplicates: u64,
     /// Those of them for which an identical file outside was read within the last day.
     pub proven: u64,
     /// Those of them that are nowhere else on the drive.
     pub only: Vec<OnlyInDuplicates>,
+    /// Those of them that nobody has read, so that nobody knows what they are.
+    pub unread: Vec<UnreadDuplicate>,
+}
+
+/// What a date for some photos would do to their files.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DateEffect {
+    /// Files that it takes out of the folder for undated photos.
+    pub files: u32,
+    /// Some stay there, because another photo has the same settings beside it.
+    pub some_stay: bool,
 }
 
 /// Where a date comes from.
@@ -131,6 +151,8 @@ pub struct DatedPhoto {
 pub struct FinishedMove {
     /// Identifies it.
     pub id: i64,
+    /// What was asked for at once has the same number, and a later request a higher one.
+    pub request: i64,
     /// Whether it went to the folder for duplicates. Otherwise it left the one for undated photos.
     pub is_aside: bool,
     /// Where the file was.
@@ -150,6 +172,10 @@ pub enum StayedBecause {
     Changed,
     /// Something has its old name.
     NameTaken,
+    /// Something took its new name just before it.
+    NewNameTaken,
+    /// The other files of its photo have moved already.
+    Parted,
     /// No name is free, or none can be written.
     NoName,
     /// The drive said this.
@@ -170,6 +196,8 @@ pub struct StayedFile {
 pub struct MovesState {
     /// Whether the drive can move files safely. `None` if it is away.
     pub can_move: Option<bool>,
+    /// Something about the drive has to be answered before anything moves.
+    pub asks: bool,
     /// Files that still have to move.
     pub waiting: u32,
     /// Files that have moved since the last request.
@@ -221,9 +249,14 @@ impl Folium {
         Ok(IdenticalReport {
             groups: found.groups.into_iter().map(group).collect(),
             staying: staying.collect(),
-            in_duplicates: aside.files,
+            in_duplicates: aside.files + aside.unread.len() as u64,
             proven: aside.proven,
             only: only.map(|o| OnlyInDuplicates { path: o.path, moved: o.moved }).collect(),
+            unread: aside
+                .unread
+                .into_iter()
+                .map(|(path, problem)| UnreadDuplicate { path, problem })
+                .collect(),
         })
     }
 
@@ -285,6 +318,14 @@ impl Folium {
         Ok(count(files))
     }
 
+    /// What a date for these photos would do to their files.
+    pub fn date_effect(&self, captures: Vec<i64>) -> Result<DateEffect, FoliumError> {
+        let engine = self.engine();
+        let (files, some_stay) =
+            engine.catalog().files_to_date(&archive(), &captures).map_err(refused)?;
+        Ok(DateEffect { files: count(files.len()), some_stay })
+    }
+
     /// Says that the date Folium found for a photo is wrong, or takes that back.
     pub fn refuse_date(&self, capture: i64, refuse: bool) -> Result<(), FoliumError> {
         self.engine().catalog_mut().keep_undated(capture, refuse).map_err(refused)
@@ -302,7 +343,19 @@ impl Folium {
         let time = time.transpose().map_err(|_| refused("That is no time."))?;
         let mut engine = self.engine();
         let catalog = engine.catalog_mut();
-        catalog.date_photos(&archive(), &captures, day_of(&day)?, time).map_err(refused)
+        catalog.date_photos(&archive(), &captures, day_of(&day)?, time).map_err(refused)?;
+        engine.asked_for_moves();
+        Ok(())
+    }
+
+    /// Takes back the dates that somebody gave these photos. Their files stay where they are.
+    pub fn remove_date(&self, captures: Vec<i64>) -> Result<(), FoliumError> {
+        self.engine().catalog_mut().take_dates_back(&archive(), &captures).map_err(refused)
+    }
+
+    /// Which of these photos have no date at all.
+    pub fn without_date(&self, captures: Vec<i64>) -> Result<Vec<i64>, FoliumError> {
+        self.engine().catalog().without_date(&captures).map_err(refused)
     }
 
     /// Which of these photos do not say themselves when they were taken.
@@ -316,6 +369,7 @@ impl Folium {
         let made = self.engine().catalog().made_moves(&archive()).map_err(refused)?;
         let finished = |made: catalog::MadeMove| FinishedMove {
             id: made.id,
+            request: made.request,
             is_aside: made.kind == MoveKind::Aside,
             from: made.from,
             to: made.to,
@@ -338,27 +392,30 @@ impl Folium {
         Ok(count(files))
     }
 
-    /// Stops after the files that are moving now.
-    pub fn stop_moves(&self) {
-        self.engine().stop_moves();
+    /// Stops after the files that are moving now. Days that were typed wait to be asked for.
+    pub fn stop_moves(&self) -> Result<(), FoliumError> {
+        self.engine().stop_moves().map_err(refused)
     }
 
     /// What the moves are doing.
     pub fn moves_state(&self) -> MovesState {
         let mut engine = self.engine();
-        let can_move = engine.can_move();
+        let (can_move, asks) = (engine.can_move(), engine.question().is_some());
         let (waiting, report) = engine.moves();
         let stayed = |(path, why): &(String, LeftBecause)| StayedFile {
             path: path.clone(),
             why: match why {
                 LeftBecause::Changed => StayedBecause::Changed,
                 LeftBecause::NameTaken => StayedBecause::NameTaken,
+                LeftBecause::NewNameTaken => StayedBecause::NewNameTaken,
+                LeftBecause::Parted => StayedBecause::Parted,
                 LeftBecause::NoName => StayedBecause::NoName,
                 LeftBecause::Drive(reason) => StayedBecause::Drive { reason: reason.clone() },
             },
         };
         MovesState {
             can_move,
+            asks,
             waiting: count(waiting),
             moved: count(usize::try_from(report.moved).unwrap_or(usize::MAX)),
             stayed: report.left.iter().map(stayed).collect(),

@@ -566,7 +566,12 @@ fn arrived(tx: &Transaction<'_>, look: i64, path: &str) -> Result<()> {
 }
 
 /// A known copy at this place does not count any more, and is lost if a look says so.
-fn doubt(tx: &Transaction<'_>, volume: &str, path: &str, lost: Option<i64>) -> Result<()> {
+pub(crate) fn doubt(
+    tx: &Transaction<'_>,
+    volume: &str,
+    path: &str,
+    lost: Option<i64>,
+) -> Result<()> {
     tx.execute(
         "UPDATE archive_copies SET state = 'changed',
              loss = CASE WHEN ?3 IS NULL THEN loss ELSE coalesce(loss, 'open') END,

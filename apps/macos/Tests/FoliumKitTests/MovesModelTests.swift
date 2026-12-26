@@ -55,7 +55,8 @@ struct MovesModelTests {
         #expect(moves.movable.isEmpty)
         await moves.keepAll(moves.identical[0], false)
         #expect(moves.movable.count == 2)
-        await moves.putAllBack(aside: true)
+        #expect(moves.lastRequest(aside: true).count == 3)
+        await moves.putLastBack(aside: true)
         #expect(moves.account == "3 files are back.")
         #expect(moves.movable.count == 5 && moves.inDuplicates == 1 && moves.finished.isEmpty)
     }
@@ -105,14 +106,15 @@ struct MovesModelTests {
         #expect(moves.undated[0].leftOut && moves.undated[0].day != nil)
         await moves.refuse(moves.undated[0], false)
         #expect(moves.datable.count == 1)
-        await moves.putAllBack(aside: false)
+        await moves.putLastBack(aside: false)
         #expect(moves.datable.count == 2)
     }
 
     @Test func aTypedDateMovesAtOnceAndShowsNoTime() async throws {
         let (moves, _) = try await untidy()
         let lake = moves.undated[2].capture
-        #expect(moves.withoutDate([lake, moves.identical[0].capture]) == [lake])
+        #expect(await moves.dates(of: [lake, moves.identical[0].capture]).missing == [lake])
+        #expect(await moves.effect(of: [lake]).map(moves.consequence)?.hasPrefix("1 file will move from Undated") == true)
         let date = try #require(TypedDate(day: "2019-07-05"))
         #expect(await moves.addDate(date, to: [lake]) == nil)
         #expect(try names(moves.folium) == ["2019/2019-07-05/Lake.jpg"])
@@ -126,6 +128,13 @@ struct MovesModelTests {
         let timed = try #require(TypedDate(day: "2019-07-06", time: "15:30"))
         #expect(await moves.addDate(timed, to: [lake]) == nil)
         #expect(try moves.folium.libraryDetails(capture: lake).captured == "2019-07-06T15:30:00")
+        #expect(moves.account == nil, "its file is not in Undated any more, so nothing moved")
+        #expect(await moves.effect(of: [lake]).map(moves.consequence) == "The files stay where they are.")
+        // And taken back.
+        #expect(await moves.dates(of: [lake]).given == [lake])
+        await moves.removeDate(of: [lake])
+        #expect(await moves.dates(of: [lake]).missing == [lake])
+        #expect(try names(moves.folium) == ["2019/2019-07-05/Lake.jpg"])
     }
 
     @Test func aDateTypedWithoutTheDriveWaitsForIt() async throws {
@@ -134,11 +143,42 @@ struct MovesModelTests {
         importer.simulateArchive(nil)
         await importer.settle()
         #expect(await moves.addDate(TypedDate(day: "2019-07-05")!, to: [lake]) == nil)
-        #expect(moves.undated.first { $0.capture == lake }?.explanation == "You typed it. It moves as soon as the drive is connected.")
+        #expect(moves.undated.first { $0.capture == lake }?.explanation == "You typed it. The files move as soon as Folium can move them.")
         #expect(try names(moves.folium).isEmpty)
         importer.simulateArchive("field")
         await importer.settleDrive()
         #expect(try names(moves.folium) == ["2019/2019-07-05/Lake.jpg"])
+    }
+
+    @Test func anOlderChangeIsNotTakenBackInsteadOfAMove() async throws {
+        let folium = try Folium.synthetic(catalogPath: nil)
+        folium.simulateSampleLibrary()
+        folium.simulateUntidyDrive()
+        folium.simulateArchive(volume: "field")
+        let importer = ImportModel(folium: folium)
+        importer.startWork()
+        await importer.settleDrive()
+        let library = LibraryModel(folium: folium, shrink: { $0 })
+        let last = LastChange(library: library, albums: AlbumsModel(folium: folium, changes: library.changes))
+        await library.refresh()
+        library.select(0)
+        await library.rate(3)
+        #expect(last.title != nil)
+        let moves = MovesModel(importer: importer, changes: library.changes)
+        await moves.refresh()
+        await moves.moveAside()
+        #expect(last.title == nil)
+    }
+
+    @Test func theListSaysWhyOneStaysIfTheDatesDoNot() {
+        func photo(_ stays: Int64, _ moves: Int64) -> [String] {
+            let group = IdenticalPictures(asset: 1, capture: 1, size: 1, stays: .init(copy: 1, path: "A/P.JPG", modified: stays),
+                                          others: [.init(copy: 2, path: "B/P.JPG", modified: moves)], keepAll: false)
+            return IdenticalPhoto(capture: 1, groups: [group]).lines(locale: english).map(\.text)
+        }
+        #expect(photo(0, 864_000).count == 2)
+        #expect(photo(1, 2)[0] != photo(1, 2)[1].replacingOccurrences(of: "Moves: B", with: "Stays: A"), "the time shows which is older")
+        #expect(photo(5, 5).last?.hasPrefix("They have the same date.") == true)
     }
 
     @Test func aPhotoThatIsOnlyInDuplicatesSaysSo() async throws {

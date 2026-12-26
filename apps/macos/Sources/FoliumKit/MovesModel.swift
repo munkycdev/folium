@@ -17,6 +17,8 @@ public final class MovesModel {
     public private(set) var proven = 0
     /// Those that are nowhere else on the drive.
     public private(set) var only: [OnlyInDuplicates] = []
+    /// Those that nobody has read, so that nobody knows what they are.
+    public private(set) var unread: [UnreadDuplicate] = []
     /// The photos in the folder for undated ones. Those with a date come first.
     public private(set) var undated: [UndatedPhoto] = []
     /// What can be put back, by photo, the latest first.
@@ -32,13 +34,15 @@ public final class MovesModel {
     private var asked = Asked.nothing
     private var turn: Task<Void, Never>?
 
-    enum Asked { case nothing, aside, dated, back }
+    enum Asked { case nothing, aside, dated, typed, back }
 
     public let folium: Folium
     private let importer: ImportModel
+    /// Moves and dates have their own way back. The list of other changes ends at each of them.
+    private let changes: ChangeLog?
 
-    public init(importer: ImportModel) {
-        (self.importer, folium) = (importer, importer.folium)
+    public init(importer: ImportModel, changes: ChangeLog? = nil) {
+        (self.importer, folium, self.changes) = (importer, importer.folium, changes)
     }
 
     // MARK: What there is
@@ -64,7 +68,7 @@ public final class MovesModel {
         switch lists {
         case .success(let lists):
             identical = IdenticalPhoto.photos(lists.identical.groups)
-            (staying, only) = (lists.identical.staying, lists.identical.only)
+            (staying, only, unread) = (lists.identical.staying, lists.identical.only, lists.identical.unread)
             (inDuplicates, proven) = (Int(lists.identical.inDuplicates), Int(lists.identical.proven))
             undated = lists.undated.filter { $0.day != nil } + lists.undated.filter { $0.day == nil }
             finished = FinishedPhoto.photos(lists.finished.filter { !$0.damaged })
@@ -77,7 +81,7 @@ public final class MovesModel {
     /// Has the files read again that make those in the folder for duplicates superfluous. Reading
     /// waits for everything else, and `refresh` shows how far it is.
     public func check() {
-        guard inDuplicates > proven + only.count else { return }
+        guard inDuplicates > proven + only.count + unread.count else { return }
         folium.checkIdentical()
         importer.startWork()
     }
@@ -90,12 +94,15 @@ public final class MovesModel {
         undated.filter { $0.day != nil && !$0.leftOut && !$0.sharesSettings && !$0.waits }
     }
 
-    /// Whether anything can move now.
-    public var canMove: Bool { state?.canMove == true && !isMoving }
+    /// Whether anything can be asked for now.
+    public var canMove: Bool { state?.canMove == true && state?.asks == false && !canStop }
+
+    /// Whether files move, or were asked for and wait: for the drive, or for an answer about it.
+    public var canStop: Bool { isMoving || (state?.waiting ?? 0) > 0 }
 
     // MARK: What the photographer asks for
 
-    /// Moves exactly the files that are shown.
+    /// Moves exactly the files of the list.
     public func moveAside() async {
         let copies = movable.map(\.copy)
         guard canMove, !copies.isEmpty else { return }
@@ -114,9 +121,16 @@ public final class MovesModel {
         await ask(.back) { try $0.putBack(moves: photo.moves.map(\.id), stay: true) }
     }
 
-    /// Puts everything of one kind back, as if nobody had asked for it.
-    public func putAllBack(aside: Bool) async {
-        let moves = finished.filter { $0.isAside == aside }.flatMap(\.moves).map(\.id)
+    /// The files that moved with the last request of one kind, as far as they can be put back.
+    public func lastRequest(aside: Bool) -> [FinishedMove] {
+        let moves = finished.filter { $0.isAside == aside }.flatMap(\.moves)
+        let last = moves.map(\.request).max()
+        return moves.filter { $0.request == last }
+    }
+
+    /// Puts all of those back, as if nobody had asked for it.
+    public func putLastBack(aside: Bool) async {
+        let moves = lastRequest(aside: aside).map(\.id)
         guard canMove, !moves.isEmpty else { return }
         await ask(.back) { try $0.putBack(moves: moves, stay: false) }
     }
@@ -127,7 +141,8 @@ public final class MovesModel {
         await ask(.back) { try $0.putBack(moves: [move], stay: true) }
     }
 
-    public func stop() { folium.stopMoves() }
+    /// Stops after the files that are moving now. What waits is forgotten, and offered again.
+    public func stop() async { await change(refreshes: !isMoving) { try $0.stopMoves() } }
 
     /// Lets all copies of a photo stay where they are, or offers them again.
     public func keepAll(_ photo: IdenticalPhoto, _ keep: Bool) async {
@@ -147,23 +162,42 @@ public final class MovesModel {
             Result { try folium.addDate(captures: photos, day: typed.day, time: typed.time) }
         }.value
         if case .failure(let error) = result { return error.sentence }
-        await ask(.dated) { _ in 1 }
+        await ask(.typed) { _ in 1 }
         return nil
     }
 
-    /// Which of these photos somebody can give a date.
-    public func withoutDate(_ photos: [Int64]) -> [Int64] { (try? folium.canBeDated(captures: photos)) ?? [] }
+    /// Takes back the dates that somebody gave these photos. Their files stay where they are.
+    public func removeDate(of photos: [Int64]) async { await change { try $0.removeDate(captures: photos) } }
 
-    private func change(_ command: @escaping @Sendable (Folium) throws -> Void) async {
+    /// What a date for these photos would do to their files.
+    public func effect(of photos: [Int64]) async -> DateEffect? {
+        let folium = folium
+        return await Task.detached { try? folium.dateEffect(captures: photos) }.value
+    }
+
+    /// Those of these photos that have no date, and those that somebody gave one. Both can get
+    /// another. What a file says itself stays.
+    public func dates(of photos: [Int64]) async -> (missing: [Int64], given: [Int64]) {
+        let folium = folium
+        return await Task.detached {
+            let missing = (try? folium.withoutDate(captures: photos)) ?? []
+            let all = (try? folium.canBeDated(captures: photos)) ?? []
+            return (missing, all.filter { !missing.contains($0) })
+        }.value
+    }
+
+    private func change(refreshes: Bool = true, _ command: @escaping @Sendable (Folium) throws -> Void) async {
         let folium = folium
         let result = await Task.detached { Result { try command(folium) } }.value
         message = if case .failure(let error) = result { error.sentence } else { nil }
-        await refresh()
+        changes?.add(nil)
+        if refreshes { await refresh() }
     }
 
     private func ask(_ what: Asked, _ command: @escaping @Sendable (Folium) throws -> UInt32) async {
         let folium = folium
         (isMoving, asked, message) = (true, what, nil)
+        changes?.add(nil)
         defer { isMoving = false }
         let result = await Task.detached { Result { try command(folium) } }.value
         switch result {
@@ -184,14 +218,17 @@ public final class MovesModel {
         guard let state, asked != .nothing else { return nil }
         let (moved, waiting) = (Int(state.moved), Int(state.waiting))
         if waiting > 0 {
-            return state.canMove == nil ? "\(counted(waiting, "file")) \(waiting == 1 ? "waits" : "wait") for the drive."
-                : "\(moved) of \(counted(moved + waiting, "file")) moved"
+            let wait = "\(counted(waiting, "file")) \(waiting == 1 ? "waits" : "wait")"
+            if state.canMove == nil { return wait + " for the drive." }
+            if state.asks { return wait + " for your answer about the drive." }
+            // Typed dates are taken one after the other, so nobody has counted them yet.
+            return asked == .typed ? "\(counted(moved, "file")) moved" : "\(moved) of \(counted(moved + waiting, "file")) moved"
         }
         guard moved > 0 else { return nil }
         let files = counted(moved, "file")
         return switch asked {
         case .aside: "\(files) \(moved == 1 ? "has" : "have") moved to Duplicates."
-        case .dated: "\(files) \(moved == 1 ? "has" : "have") moved to the \(moved == 1 ? "folder" : "folders") of \(moved == 1 ? "its" : "their") date."
+        case .dated, .typed: "\(files) \(moved == 1 ? "has" : "have") moved to the \(moved == 1 ? "folder" : "folders") of \(moved == 1 ? "its" : "their") date."
         case .back: "\(files) \(moved == 1 ? "is" : "are") back."
         case .nothing: nil
         }

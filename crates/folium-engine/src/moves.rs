@@ -83,6 +83,8 @@ pub struct MoveFile {
 pub struct MoveUnit {
     /// Which of the moves it is.
     pub kind: MoveKind,
+    /// The request that it was asked for with, so that all of that can be put back at once.
+    pub request: i64,
     /// The day, for files that leave the folder for undated photos.
     pub day: Option<Day>,
     /// What moves. Photos come before the settings beside them.
@@ -122,6 +124,10 @@ pub enum LeftBecause {
     Changed,
     /// Its old place is taken.
     NameTaken,
+    /// Something took its new place just before it.
+    NewNameTaken,
+    /// Other files of its photo have moved already, and then something came in between.
+    Parted,
     /// No name is free, or none can be written.
     NoName,
     /// The drive gave this reason.
@@ -146,6 +152,7 @@ pub trait MoveStore {
         &mut self,
         volume: &VolumeId,
         kind: MoveKind,
+        request: i64,
         files: &[(MoveFile, ArchivePath)],
     ) -> Result<Vec<PlannedMove>, CatalogError>;
     /// The first planned move of a drive whose end nobody has written down.
@@ -155,6 +162,12 @@ pub trait MoveStore {
     /// A photo in the folder for undated ones whose day the photographer typed, and that was not
     /// tried since the look began.
     fn next_dated(&mut self, look: i64) -> Result<Option<MoveUnit>, CatalogError>;
+    /// Days that were typed do not move anything by themselves any more. They stay known, and
+    /// wait to be asked for like those that Folium found.
+    fn hold_dated(&mut self) -> Result<(), CatalogError>;
+    /// This file does not hold what is known about it, or cannot be read. It is no copy of
+    /// anything until somebody has read it.
+    fn file_differs(&mut self, volume: &VolumeId, path: &ArchivePath) -> Result<(), CatalogError>;
 }
 
 /// Where one unit stands.
@@ -185,6 +198,8 @@ pub(crate) struct Moves {
     report: MoveReport,
     /// Set once every planned move has an end. A crash may have left one without.
     settled: bool,
+    /// Somebody else lists the drive. A file that moves meanwhile would look like a lost one.
+    held: bool,
     /// Whether this drive can move files, once it was asked.
     pub(crate) possible: Option<bool>,
 }
@@ -208,18 +223,43 @@ where
     C: Catalog + crate::FeedStore + DriveStore + MoveStore,
     F: crate::FeedSource,
 {
-    /// The photographer asked for these moves, and has seen every one of them. They begin once
-    /// nothing else has to be done. After a restart they have to be asked for again.
-    pub fn approve_moves(&mut self, units: Vec<MoveUnit>) {
-        if self.moves.waiting.is_empty() && self.moves.active.is_none() {
-            self.moves.report = MoveReport::default();
-        }
+    /// The photographer asked for these moves. They begin once nothing else has to be done, and
+    /// wait for the drive if it leaves. After a restart they have to be asked for again.
+    pub fn approve_moves(&mut self, mut units: Vec<MoveUnit>) {
+        self.asked_for_moves();
+        let active = self.moves.active.iter().map(|active| &active.unit);
+        let queued: BTreeSet<_> =
+            self.moves.waiting.iter().chain(active).flat_map(copies).collect();
+        units.retain(|unit| !copies(unit).any(|copy| queued.contains(&copy)));
         self.moves.waiting.extend(units);
     }
 
-    /// Stops after the files that are moving now.
-    pub fn stop_moves(&mut self) {
+    /// A new request begins, so the report about the last one ends. `approve_moves` does this
+    /// itself. A day that was typed needs it.
+    pub fn asked_for_moves(&mut self) {
+        if self.moves.waiting.is_empty() && self.moves.active.is_none() {
+            self.moves.report = MoveReport::default();
+        }
+    }
+
+    /// Stops after the files that are moving now. Nothing begins again by itself.
+    pub fn stop_moves(&mut self) -> Result<(), EngineError> {
         self.moves.waiting.clear();
+        Ok(self.catalog.hold_dated()?)
+    }
+
+    /// Somebody is about to list the drive apart from this. No file begins to move until
+    /// `scan_ended`. Returns `false` if some are moving now: then the drive cannot be listed.
+    pub fn scan_begins(&mut self) -> Result<bool, EngineError> {
+        let moving = self.moves.active.is_some()
+            || self.question.is_none() && self.catalog.open_move(&self.designated)?.is_some();
+        self.moves.held = !moving;
+        Ok(!moving)
+    }
+
+    /// That listing has ended, however it did.
+    pub fn scan_ended(&mut self) {
+        self.moves.held = false;
     }
 
     /// How many files still have to move, and what became of the others.
@@ -257,14 +297,14 @@ where
         if self.moves.active.is_some() {
             return self.move_on().map(Some);
         }
-        if self.moves.settled {
+        if self.moves.settled || self.moves.held {
             return Ok(None);
         }
         let Some(planned) = self.catalog.open_move(&self.designated)? else {
             self.moves.settled = true;
             return Ok(None);
         };
-        let unit = MoveUnit { kind: planned.kind, day: None, files: Vec::new() };
+        let unit = MoveUnit { kind: planned.kind, request: 0, day: None, files: Vec::new() };
         self.moves.active =
             Some(Active { unit, planned: alloc::vec![planned], stage: Stage::Find });
         Ok(Some(Step::Worked))
@@ -273,7 +313,7 @@ where
     /// Begins with the next files, if there are any. Nothing else is to be done.
     pub(crate) fn begin_moves(&mut self) -> Result<Option<Step>, EngineError> {
         let Look::Done(look) = self.look else { return Ok(None) };
-        if self.moves.report.damaged.is_some() || self.can_move() != Some(true) {
+        if self.moves.held || self.moves.report.damaged.is_some() || self.can_move() != Some(true) {
             return Ok(None);
         }
         let unit = match self.moves.waiting.pop_front() {
@@ -293,10 +333,10 @@ where
     fn move_on(&mut self) -> Result<Step, EngineError> {
         let Some(mut active) = self.moves.active.take() else { return Ok(Step::Worked) };
         let next = match active.stage {
-            Stage::Find => self.find(&active)?,
+            Stage::Find => self.find(&mut active)?,
             Stage::Check(at) => match self.read_file(&active, at, false) {
                 Seen::Right => Some(Stage::CheckStay(at)),
-                other => self.not_right(&active, at, other)?,
+                other => self.not_right(&active, at, false, other)?,
             },
             Stage::CheckStay(at) => match self.read_file(&active, at, true) {
                 Seen::Right if !active.planned.is_empty() => Some(Stage::Rename(at)),
@@ -305,9 +345,9 @@ where
                     active.planned = self.plan(&active.unit)?;
                     (!active.planned.is_empty()).then_some(Stage::Rename(0))
                 }
-                other => self.not_right(&active, at, other)?,
+                other => self.not_right(&active, at, true, other)?,
             },
-            Stage::Rename(at) => self.rename(&mut active, at)?,
+            Stage::Rename(at) => self.rename(&active, at)?,
             Stage::ReadAgain(at, revision) => self.read_again(&active, at, revision)?,
         };
         if let Some(stage) = next {
@@ -358,11 +398,12 @@ where
         }
     }
 
-    /// Nothing of a unit moves if one of its files is not as it was listed.
+    /// Nothing of a unit moves if one of its files, or one that stays, is not as it was listed.
     fn not_right(
         &mut self,
         active: &Active,
         at: usize,
+        stays: bool,
         seen: Seen,
     ) -> Result<Option<Stage>, EngineError> {
         let why = match seen {
@@ -376,8 +417,10 @@ where
                 LeftBecause::Changed
             }
         };
-        let path = Self::file_of(active, at).file.path.to_string();
-        self.leave(active, path, why)?;
+        let file = Self::file_of(active, at);
+        let different = if stays { file.stays.as_ref() } else { None }.unwrap_or(&file.file);
+        self.catalog.file_differs(&self.designated, &different.path)?;
+        self.leave(active, at, why)?;
         Ok(None)
     }
 
@@ -389,17 +432,14 @@ where
         self.moves.settled = false;
     }
 
-    /// Leaves what has not moved yet where it is, and says why.
-    fn leave(
-        &mut self,
-        active: &Active,
-        path: String,
-        why: LeftBecause,
-    ) -> Result<(), EngineError> {
-        for planned in &active.planned {
+    /// Leaves this file and those after it where they are, and says why.
+    fn leave(&mut self, active: &Active, at: usize, why: LeftBecause) -> Result<(), EngineError> {
+        for planned in active.planned.iter().skip(at) {
             self.catalog.settle_move(planned, MoveEnd::Left)?;
         }
-        self.moves.report.left.push((path, why));
+        let parted = at > 0 && !active.planned.is_empty();
+        let path = Self::file_of(active, at).file.path.to_string();
+        self.moves.report.left.push((path, if parted { LeftBecause::Parted } else { why }));
         Ok(())
     }
 
@@ -411,10 +451,11 @@ where
             match self.are_free(unit, &places)? {
                 Some(true) => {
                     let files: Vec<_> = unit.files.iter().cloned().zip(places).collect();
-                    return Ok(self.catalog.plan_moves(&self.designated, unit.kind, &files)?);
+                    let (volume, request) = (&self.designated, unit.request);
+                    return Ok(self.catalog.plan_moves(volume, unit.kind, request, &files)?);
                 }
                 Some(false) if unit.kind == MoveKind::Back => {
-                    let path = places[0].to_string();
+                    let path = unit.files[0].file.path.to_string();
                     self.moves.report.left.push((path, LeftBecause::NameTaken));
                     return Ok(Vec::new());
                 }
@@ -454,7 +495,7 @@ where
         Ok(Some(true))
     }
 
-    fn rename(&mut self, active: &mut Active, at: usize) -> Result<Option<Stage>, EngineError> {
+    fn rename(&mut self, active: &Active, at: usize) -> Result<Option<Stage>, EngineError> {
         let planned = &active.planned[at];
         let relocation = Relocation {
             kind: planned.kind,
@@ -470,14 +511,19 @@ where
                 Ok(None)
             }
             Err(error) => {
-                let path = planned.file.file.path.to_string();
-                active.planned.drain(..at);
+                // The drive may have failed after it gave the file its new name.
+                if let (Ok(None), Ok(Some(revision))) = self.where_is(planned) {
+                    return Ok(Some(Stage::ReadAgain(at, revision)));
+                }
                 let why = match error {
-                    ArchiveError::Exists => LeftBecause::NameTaken,
+                    ArchiveError::Exists if planned.kind == MoveKind::Back => {
+                        LeftBecause::NameTaken
+                    }
+                    ArchiveError::Exists => LeftBecause::NewNameTaken,
                     ArchiveError::Failed(why) => LeftBecause::Drive(why),
                     _ => LeftBecause::Changed,
                 };
-                self.leave(active, path, why)?;
+                self.leave(active, at, why)?;
                 // It says what is there now.
                 self.went();
                 Ok(None)
@@ -524,21 +570,52 @@ where
                 self.went();
             }
         }
-        Ok((at + 1 < active.planned.len()).then_some(Stage::Rename(at + 1)))
+        let Some(next) = active.planned.get(at + 1) else { return Ok(None) };
+        // One reading of the file that stays is good for one move.
+        let stays = |planned: &PlannedMove| planned.file.stays.as_ref().map(|s| s.path.clone());
+        let again = stays(next).is_some()
+            && active.planned[..=at].iter().any(|earlier| stays(earlier) == stays(next));
+        Ok(Some(if again { Stage::CheckStay(at + 1) } else { Stage::Rename(at + 1) }))
     }
 
-    /// Where a file is whose move was interrupted.
-    fn find(&mut self, active: &Active) -> Result<Option<Stage>, EngineError> {
-        let planned = &active.planned[0];
+    /// What is at the old place and at the new one.
+    #[allow(clippy::type_complexity, reason = "a named struct would be used once")]
+    fn where_is(
+        &mut self,
+        planned: &PlannedMove,
+    ) -> (Result<Option<Revision>, ArchiveError>, Result<Option<Revision>, ArchiveError>) {
         let mut there =
             |path: &ArchivePath| match self.archive.revision(&self.designated, path.as_str()) {
                 Ok(revision) => Ok(Some(revision)),
                 Err(ArchiveError::NotFound) => Ok(None),
                 Err(error) => Err(error),
             };
-        let places = (there(&planned.file.file.path), there(&planned.to));
-        match places {
-            (Ok(None), Ok(Some(revision))) => Ok(Some(Stage::ReadAgain(0, revision))),
+        (there(&planned.file.file.path), there(&planned.to))
+    }
+
+    /// Where a file is whose move was interrupted.
+    fn find(&mut self, active: &mut Active) -> Result<Option<Stage>, EngineError> {
+        let planned = &mut active.planned[0];
+        match self.where_is(planned) {
+            (Ok(None), Ok(Some(revision))) => {
+                // It has moved, perhaps long ago. Nobody knows what became of the one that
+                // stays since then, and it proves something only if it is read now.
+                if let Some(stays) = planned.file.stays.take() {
+                    match self.is_right(&stays.path, stays.revision, stays.digest) {
+                        Seen::Right => planned.file.stays = Some(stays),
+                        Seen::Away => {
+                            self.lost = true;
+                            self.moves.settled = false;
+                            return Ok(None);
+                        }
+                        Seen::Changed | Seen::Unreadable(_) => {
+                            self.catalog.file_differs(&self.designated, &stays.path)?;
+                            self.went();
+                        }
+                    }
+                }
+                Ok(Some(Stage::ReadAgain(0, revision)))
+            }
             // It is checked again and then goes on, because half a photo is worse than either.
             (Ok(Some(_)), Ok(None)) => Ok(Some(Stage::Check(0))),
             (Err(error), _) | (_, Err(error)) if away(&error) => {
@@ -555,6 +632,10 @@ where
             }
         }
     }
+}
+
+fn copies(unit: &MoveUnit) -> impl Iterator<Item = i64> + '_ {
+    unit.files.iter().map(|file| file.copy)
 }
 
 /// The `attempt`-th names for the files of a unit, or `None` if they cannot be written.

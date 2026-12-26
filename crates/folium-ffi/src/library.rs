@@ -389,6 +389,8 @@ pub enum ScanOutcome {
     WrongDrive,
     /// The drive reported an error.
     Failed,
+    /// Files are moving on it. A list of the drive would miss them.
+    Moving,
 }
 
 /// A picture to make smaller.
@@ -825,11 +827,15 @@ impl Folium {
         let volume = VolumeId::new(ARCHIVE);
         let connections = || self.connections.load(Ordering::SeqCst);
         let before = connections();
+        if !self.engine().scan_begins().map_err(refused)? {
+            return Ok(ScanOutcome::Moving);
+        }
         self.scanning.store(true, Ordering::SeqCst);
         let end = scan(&mut self.mac.clone(), &mut SharedCatalog::new(self), &volume, || {
             connections() != before
         });
         self.scanning.store(false, Ordering::SeqCst);
+        self.engine().scan_ended();
         Ok(match end.map_err(refused)? {
             ScanEnd::Listed(_) | ScanEnd::Complete => ScanOutcome::Finished,
             ScanEnd::Stopped => ScanOutcome::NoArchive,

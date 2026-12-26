@@ -152,6 +152,7 @@ extension ScanOutcome {
         case .noArchive: "The archive drive is not connected. What was read stays known."
         case .wrongDrive: "This is not your archive drive. It was not read."
         case .failed: "The archive could not be read. What was read stays known."
+        case .moving: "Files are moving on the drive. Scan it when they have moved."
         }
     }
 }

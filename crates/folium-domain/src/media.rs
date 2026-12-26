@@ -298,13 +298,16 @@ pub fn stem(path: &str) -> &str {
 }
 
 /// Whether a companion says by its name that it belongs to that photo. `DSCF1.2.XMP` is what
-/// Folium calls a second version.
+/// Folium calls a second version. Capitals make no difference, as on most drives of a Mac.
 pub fn is_beside(companion: &str, photo: &str) -> bool {
     let name = stem(companion);
     let first = name.rsplit_once('.').and_then(|(first, number)| {
         (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())).then_some(first)
     });
-    [Some(name), first].into_iter().flatten().any(|name| name == photo || name == stem(photo))
+    [Some(name), first]
+        .into_iter()
+        .flatten()
+        .any(|name| name.eq_ignore_ascii_case(photo) || name.eq_ignore_ascii_case(stem(photo)))
 }
 
 /// Where a companion goes so that it lies beside its photo, under the name that the photo got
@@ -316,10 +319,14 @@ pub fn beside(
     attempt: u32,
 ) -> Option<ArchivePath> {
     let there = there.as_str();
-    let place = if let Some(ending) = companion.strip_prefix(photo) {
+    let after = |name: &str| {
+        let (first, ending) = companion.split_at_checked(name.len())?;
+        first.eq_ignore_ascii_case(name).then_some(ending)
+    };
+    let place = if let Some(ending) = after(photo) {
         format!("{there}{ending}")
     } else {
-        format!("{}{}", stem(there), companion.strip_prefix(stem(photo))?)
+        format!("{}{}", stem(there), after(stem(photo))?)
     };
     let place = match (attempt, place.rsplit_once('.')) {
         (0, _) => place,
@@ -434,6 +441,8 @@ mod tests {
         for theirs in ["1/A-2.XMP", "1/A-2.RAF.xmp", "1/A-2.2.XMP", "1/A-2.RAF.12.xmp"] {
             assert!(is_beside(theirs, "1/A-2.RAF"), "{theirs}");
         }
+        assert!(is_beside("1/a-2.xmp", "1/A-2.RAF"), "a drive does not tell capitals apart");
+        assert_eq!(place("1/a.raf.xmp", 0).unwrap(), "2026/2026-12-20/A-2.RAF.xmp");
         for other in ["1/A.XMP", "1/A-2-2.XMP", "2/A-2.XMP", "1/A-2.JPG.xmp", "1/A-2..XMP"] {
             assert!(!is_beside(other, "1/A-2.RAF"), "{other}");
         }

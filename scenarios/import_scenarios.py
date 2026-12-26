@@ -638,6 +638,10 @@ def moves_that_are_interrupted(before, after, ask):
             need(w.field.files == after, "%s at %d: %s" % (way, n, sorted(w.field.files)))
             need(w.field.contents() == contents, "a content is gone")
             need(len(w.moves()) <= 3, "moved more than once: %s" % w.moves())
+            aside = sum(path.startswith("Duplicates/") for path in after)
+            known = w.do("moves")
+            need(known["aside"] == [aside, aside, 0, 0] and known["verified"] == len(after) - aside,
+                 "the catalog says something else: %s" % known)
             w.ask_back(sorted(set(after) - set(before)))
             w.run()
             need(w.field.files == before, "putting back: %s" % w.field.files)

@@ -2,12 +2,12 @@
 
 use crate::{Result, SqliteCatalog, failed, scans};
 use folium_domain::{
-    ArchivePath, CaptureTime, Day, MediaKind, VolumeId, aside_place, date_in_name, dated_place,
-    is_aside, is_beside, stem,
+    ASIDE, ArchivePath, CaptureTime, Day, MediaKind, VolumeId, aside_place, date_in_name,
+    dated_place, is_aside, is_beside, stem,
 };
 use folium_engine::moves::{Known, MoveEnd, MoveFile, MoveKind, MoveStore, MoveUnit, PlannedMove};
 use folium_engine::ports::{CatalogError, Revision};
-use rusqlite::{OptionalExtension, Row, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// macOS takes no longer path. The drive's own name needs some of it.
@@ -77,12 +77,14 @@ pub struct OnlyAside {
 /// What is known about the folder for duplicates.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AsideReport {
-    /// Media files in it.
+    /// Files in it whose content is known.
     pub files: u64,
     /// Those for which an identical file outside was read within the last day.
     pub proven: u64,
     /// Those for which there is no identical file outside.
     pub only: Vec<OnlyAside>,
+    /// What is in it and nobody has read, with what is in the way, if anything is.
+    pub unread: Vec<(String, Option<String>)>,
 }
 
 /// Where a date comes from.
@@ -118,6 +120,8 @@ pub struct Undated {
 pub struct MadeMove {
     /// Identifies it.
     pub id: i64,
+    /// What was asked for at once has the same number.
+    pub request: i64,
     /// Which of the moves it was.
     pub kind: MoveKind,
     /// Where the file was.
@@ -199,7 +203,8 @@ impl SqliteCatalog {
     fn beside_on(&self, volume: &VolumeId, path: &str) -> Result<Vec<There>> {
         self.all(
             "SELECT f.path, a.photo_id FROM drive_files f LEFT JOIN assets a ON a.id = f.asset_id
-             WHERE f.volume = ?1 AND f.path > ?2 AND f.path < ?2 || '~' AND NOT f.incomplete
+             WHERE f.volume = ?1 AND lower(f.path) > lower(?2)
+             AND lower(f.path) < lower(?2) || '~' AND NOT f.incomplete
              AND f.look >= (SELECT max(id) FROM scans WHERE volume = ?1 AND ended IS NOT NULL)",
             params![volume.as_str(), stem(path)],
             |r| {
@@ -316,7 +321,7 @@ impl SqliteCatalog {
                     MediaKind::Sidecar if is_beside(&other.path, path) => {
                         Some(NotOffered::Companions)
                     }
-                    _ if stem(&other.path) != stem(path) => None,
+                    _ if !stem(&other.path).eq_ignore_ascii_case(stem(path)) => None,
                     MediaKind::Video => Some(NotOffered::LivePhoto),
                     MediaKind::Raw | MediaKind::Image => {
                         (moving.get(&other.path) != Some(stays)).then_some(NotOffered::Apart)
@@ -355,12 +360,8 @@ impl SqliteCatalog {
                 let Some(mut moving) = self.known_file(volume, file.copy)? else { continue };
                 moving.stays = stays.clone().map(|stays| stays.file);
                 units
-                    .entry(stem(&file.path).to_owned())
-                    .or_insert_with(|| MoveUnit {
-                        kind: MoveKind::Aside,
-                        day: None,
-                        files: Vec::new(),
-                    })
+                    .entry(stem(&file.path).to_ascii_lowercase())
+                    .or_insert_with(|| unit_of(MoveKind::Aside, None))
                     .files
                     .push(moving);
             }
@@ -369,6 +370,15 @@ impl SqliteCatalog {
         units.retain(|unit| {
             unit.files.iter().all(|file| asked.contains(&file.copy) && file.stays.is_some())
         });
+        self.numbered(MoveKind::Aside, units)
+    }
+
+    /// Remembers that these were asked for at once.
+    fn numbered(&self, kind: MoveKind, mut units: Vec<MoveUnit>) -> Result<Vec<MoveUnit>> {
+        if !units.is_empty() {
+            let request = new_request(&self.db, kind)?;
+            units.iter_mut().for_each(|unit| unit.request = request);
+        }
         Ok(units)
     }
 
@@ -411,7 +421,22 @@ impl SqliteCatalog {
             [volume.as_str()],
             |r| Ok(OnlyAside { path: r.get(0)?, moved: r.get(1)? }),
         )?;
-        Ok(AsideReport { files, proven, only })
+        // What a look could not open is no file for it, and may hold some.
+        let unread = self.all(
+            "WITH latest AS (SELECT max(id) AS id FROM scans WHERE volume = ?1 AND ended IS NOT NULL)
+             SELECT path, max(why) FROM (
+                 SELECT f.path, CASE WHEN f.incomplete THEN 'it is not complete' ELSE f.problem END
+                     AS why
+                 FROM drive_files f, latest WHERE f.volume = ?1 AND f.look >= latest.id
+                 AND lower(f.path) > lower(?2) || '/' AND lower(f.path) < lower(?2) || '0'
+                 AND f.asset_id IS NULL
+                 UNION ALL SELECT p.path, p.reason FROM scan_problems p, latest
+                 WHERE p.scan_id = latest.id AND (folium_aside(p.path) OR lower(p.path) = lower(?2)))
+             GROUP BY path ORDER BY path",
+            [volume.as_str(), ASIDE],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(AsideReport { files, proven, only, unread })
     }
 
     /// One file outside for each content in the folder for duplicates that was not read within
@@ -422,10 +447,12 @@ impl SqliteCatalog {
     ) -> Result<Vec<folium_engine::inventory::DriveFile>> {
         self.all(
             &format!(
-                "SELECT min(f.path), f.size, f.modified FROM {COPIES} AND {COUNTS}
-                 AND a.id IN (SELECT asset_id FROM archive_copies WHERE volume = ?1
-                     AND state = 'aside')
-                 GROUP BY a.id HAVING max(c.verified_at) <= unixepoch() - 86400"
+                "SELECT path, size, modified FROM (SELECT f.path, f.size, f.modified,
+                     row_number() OVER (PARTITION BY a.id ORDER BY f.path) AS place,
+                     max(c.verified_at) OVER (PARTITION BY a.id) AS verified_at
+                     FROM {COPIES} AND {COUNTS} AND a.id IN (SELECT asset_id FROM archive_copies
+                         WHERE volume = ?1 AND state = 'aside'))
+                 WHERE place = 1 AND verified_at <= unixepoch() - 86400 ORDER BY path"
             ),
             [volume.as_str()],
             |r| {
@@ -482,9 +509,9 @@ impl SqliteCatalog {
             let found = known
                 .map(|day| (day, origin))
                 .or_else(|| in_name().map(|(day, _)| (day, DateOrigin::Name)))
-                .filter(|(day, _)| {
+                .filter(|(day, origin)| {
                     let day = day.to_string();
-                    day.as_str() >= "1990-01-01" && day <= today
+                    day <= today && (*origin != DateOrigin::Name || day.as_str() >= "1990-01-01")
                 });
             let waits = waits && !left_out;
             undated.push(Undated { capture, paths, found, waits, left_out, shares_settings });
@@ -499,20 +526,33 @@ impl SqliteCatalog {
     }
 
     /// The photo, and others in the folder for undated ones that had the same folder and name at
-    /// one source. A RAW and its JPEG without a date are never joined, and belong together.
+    /// one source at the same time. A RAW and its JPEG without a date are never joined, and
+    /// belong together. A camera uses its card and its names again, so on a card only what was
+    /// imported together counts.
     fn mates(&self, volume: &VolumeId, capture: i64) -> Result<Vec<i64>> {
-        let mut mates = self.all(
-            "SELECT DISTINCT b.photo_id FROM assets a
-             JOIN source_copies s ON s.asset_id = a.id
-             JOIN source_copies t ON t.source_id = s.source_id AND t.path > folium_stem(s.path)
-                 AND t.path < folium_stem(s.path) || '~' AND folium_stem(t.path) = folium_stem(s.path)
-             JOIN assets b ON b.id = t.asset_id AND b.kind IN (1, 2) AND b.photo_id <> a.photo_id
-             JOIN captures k ON k.id = b.photo_id AND (k.captured = '' OR EXISTS
+        const BESIDE: &str = "t.path > folium_stem(s.path) AND t.path < folium_stem(s.path) || '~'
+             AND folium_stem(t.path) = folium_stem(s.path)";
+        const THERE: &str = "JOIN captures k ON k.id = b.photo_id AND (k.captured = '' OR EXISTS
                  (SELECT 1 FROM given_dates g WHERE g.capture_id = k.id))
              JOIN archive_copies c ON c.asset_id = b.id AND c.volume = ?2
                  AND c.state IN ('verified', 'found-identical')
                  AND c.path > 'Undated/' AND c.path < 'Undated0'
-             WHERE a.photo_id = ?1 AND a.kind IN (1, 2) AND a.kind <> b.kind",
+             WHERE a.photo_id = ?1 AND a.kind IN (1, 2) AND a.kind <> b.kind
+             AND b.kind IN (1, 2) AND b.photo_id <> a.photo_id";
+        let mut mates = self.all(
+            &format!(
+                "SELECT b.photo_id FROM assets a
+                 JOIN batch_items s ON s.asset_id = a.id
+                 JOIN batches o ON o.id = s.batch_id
+                     AND o.source_id NOT IN (SELECT source_id FROM feeds)
+                 JOIN batch_items t ON t.batch_id = s.batch_id AND {BESIDE}
+                 JOIN assets b ON b.id = t.asset_id {THERE}
+                 UNION SELECT b.photo_id FROM assets a
+                 JOIN source_copies s ON s.asset_id = a.id AND s.available
+                     AND s.source_id IN (SELECT source_id FROM feeds)
+                 JOIN source_copies t ON t.source_id = s.source_id AND t.available AND {BESIDE}
+                 JOIN assets b ON b.id = t.asset_id {THERE}"
+            ),
             params![capture, volume.as_str()],
             |r| r.get(0),
         )?;
@@ -523,6 +563,16 @@ impl SqliteCatalog {
     /// What moves together with a photo in the folder for undated ones, photos first, and
     /// whether another photo there would lose settings by it.
     fn undated_files(&self, volume: &VolumeId, capture: i64) -> Result<(Vec<MoveFile>, bool)> {
+        self.moving_with(volume, capture, |other| self.have_one_day(capture, other))
+    }
+
+    /// The same, if `also` says which other photos move too.
+    fn moving_with(
+        &self,
+        volume: &VolumeId,
+        capture: i64,
+        also: impl Fn(i64) -> Result<bool>,
+    ) -> Result<(Vec<MoveFile>, bool)> {
         let mut photos = self.mates(volume, capture)?;
         loop {
             let mut files = self.files_in_undated(volume, &photos)?;
@@ -530,7 +580,7 @@ impl SqliteCatalog {
             files.extend(settings);
             match theirs {
                 // Somebody gave the other photo the same day, so both go.
-                Some(Some(other)) if self.have_one_day(capture, other)? => photos.push(other),
+                Some(Some(other)) if also(other)? => photos.push(other),
                 other => return Ok((files, other.is_some())),
             }
         }
@@ -596,8 +646,9 @@ impl SqliteCatalog {
 
     fn have_one_day(&self, one: i64, other: i64) -> Result<bool> {
         self.exists(
-            "SELECT 1 FROM given_dates g JOIN given_dates h ON h.day = g.day AND h.open
-             WHERE g.capture_id = ?1 AND h.capture_id = ?2 AND g.open",
+            "SELECT 1 FROM given_dates g JOIN given_dates h ON h.day = g.day
+             JOIN captures k ON k.id = h.capture_id AND NOT k.keep_undated
+             WHERE g.capture_id = ?1 AND h.capture_id = ?2",
             [one, other],
         )
     }
@@ -608,6 +659,8 @@ impl SqliteCatalog {
         volume: &VolumeId,
         asked: &[(i64, Day)],
     ) -> Result<Vec<MoveUnit>> {
+        let request = new_request(&self.db, MoveKind::Dated)?;
+        let mut taken = BTreeSet::new();
         let mut units = Vec::new();
         for undated in self.undated(volume)? {
             let Some((day, origin)) = undated.found else { continue };
@@ -616,10 +669,13 @@ impl SqliteCatalog {
             }
             if origin == DateOrigin::Name {
                 let time = undated.paths.iter().find_map(|path| date_in_name(path)?.1);
-                self.give(volume, undated.capture, day, time, "name", false)?;
+                self.give(volume, undated.capture, day, time, "name", request)?;
             }
             let (files, _) = self.undated_files(volume, undated.capture)?;
-            units.push(MoveUnit { kind: MoveKind::Dated, day: Some(day), files });
+            // Two photos with the same settings go together, and each of them is on the list.
+            if files.iter().all(|file| taken.insert(file.copy)) {
+                units.push(MoveUnit { files, request, ..unit_of(MoveKind::Dated, Some(day)) });
+            }
         }
         Ok(units)
     }
@@ -641,6 +697,59 @@ impl SqliteCatalog {
         )
     }
 
+    /// Which of these photos have no date at all.
+    pub fn without_date(&self, captures: &[i64]) -> Result<Vec<i64>> {
+        self.all(
+            "SELECT id FROM captures WHERE id IN (SELECT value FROM json_each(?1))
+             AND captured = '' ORDER BY id",
+            [format!("{captures:?}")],
+            |r| r.get(0),
+        )
+    }
+
+    /// The files that a date for these photos takes out of the folder for undated ones, and
+    /// whether some stay there because another photo has the same settings.
+    pub fn files_to_date(
+        &self,
+        volume: &VolumeId,
+        captures: &[i64],
+    ) -> Result<(BTreeSet<String>, bool)> {
+        let (mut paths, mut some_stay) = (BTreeSet::new(), false);
+        for &capture in captures {
+            let (files, theirs) =
+                self.moving_with(volume, capture, |other| Ok(captures.contains(&other)))?;
+            some_stay |= theirs;
+            if !theirs {
+                paths.extend(files.iter().map(|file| file.file.path.to_string()));
+            }
+        }
+        Ok((paths, some_stay))
+    }
+
+    /// The date that somebody gave these photos was wrong, and nobody knows a better one. Their
+    /// files stay where they are.
+    pub fn take_dates_back(&mut self, volume: &VolumeId, captures: &[i64]) -> Result<()> {
+        for &capture in captures {
+            let mates = format!("{:?}", self.mates(volume, capture)?);
+            let tx = self.db.transaction().map_err(failed)?;
+            tx.execute(
+                "UPDATE captures SET captured = '' WHERE coalesce(lead_id, id) IN (
+                     SELECT capture_id FROM given_dates
+                     WHERE capture_id IN (SELECT value FROM json_each(?1)))",
+                [&mates],
+            )
+            .map_err(failed)?;
+            tx.execute(
+                "UPDATE given_dates SET day = NULL, time = NULL, open = 0, given_at = unixepoch()
+                 WHERE capture_id IN (SELECT value FROM json_each(?1))",
+                [&mates],
+            )
+            .map_err(failed)?;
+            tx.commit().map_err(failed)?;
+        }
+        Ok(())
+    }
+
     /// The photographer typed when these photos were taken. Each of them, and what belongs to it,
     /// leaves the folder for undated photos as soon as the drive is there. A photo whose file
     /// says when it was taken keeps that.
@@ -654,8 +763,9 @@ impl SqliteCatalog {
         if day.to_string() > self.today()? {
             return Err(CatalogError("this day is in the future".into()));
         }
+        let request = new_request(&self.db, MoveKind::Dated)?;
         for &capture in captures {
-            self.give(volume, capture, day, time, "typed", true)?;
+            self.give(volume, capture, day, time, "typed", request)?;
         }
         Ok(())
     }
@@ -667,20 +777,20 @@ impl SqliteCatalog {
         day: Day,
         time: Option<CaptureTime>,
         origin: &str,
-        open: bool,
+        request: i64,
     ) -> Result<()> {
         let mates = self.mates(volume, capture)?;
         let tx = self.db.transaction().map_err(failed)?;
         for photo in mates {
             let given = tx
                 .execute(
-                    "INSERT INTO given_dates (capture_id, day, time, origin, open)
-                     SELECT id, ?2, ?3, ?4, ?5 FROM captures WHERE id = ?1 AND (captured = ''
+                    "INSERT INTO given_dates (capture_id, day, time, origin, open, request_id)
+                     SELECT id, ?2, ?3, ?4, ?4 = 'typed', ?5 FROM captures WHERE id = ?1 AND (captured = ''
                          OR EXISTS (SELECT 1 FROM given_dates g WHERE g.capture_id = captures.id))
                      ON CONFLICT DO UPDATE SET day = excluded.day, time = excluded.time,
                          origin = excluded.origin, open = excluded.open, tried_in = NULL,
-                         given_at = unixepoch()",
-                    params![photo, day.to_string(), time.map(|t| t.to_string()), origin, open],
+                         request_id = excluded.request_id, given_at = unixepoch()",
+                    params![photo, day.to_string(), time.map(|t| t.to_string()), origin, request],
                 )
                 .map_err(failed)?;
             if given == 1 {
@@ -698,8 +808,8 @@ impl SqliteCatalog {
     /// Moves that can be put back, and files that are not what they were, the latest first.
     pub fn made_moves(&self, volume: &VolumeId) -> Result<Vec<MadeMove>> {
         self.all(
-            "SELECT m.id, m.kind, m.from_path, m.to_path, m.ended_at, m.state = 'damaged'
-             FROM moves m JOIN archive_copies c ON c.id = m.copy_id
+            "SELECT m.id, m.kind, m.from_path, m.to_path, m.ended_at, m.state = 'damaged',
+                 m.request_id FROM moves m JOIN archive_copies c ON c.id = m.copy_id
              WHERE m.volume = ?1 AND (m.state = 'damaged' OR m.state = 'moved'
                  AND m.kind <> 'back' AND c.path = m.to_path
                  AND c.state IN ('aside', 'verified', 'found-identical'))
@@ -708,6 +818,7 @@ impl SqliteCatalog {
             |r| {
                 Ok(MadeMove {
                     id: r.get(0)?,
+                    request: r.get(6)?,
                     kind: kind_of(&r.get::<_, String>(1)?),
                     from: r.get(2)?,
                     to: r.get(3)?,
@@ -748,28 +859,41 @@ impl SqliteCatalog {
 
     /// The photographer asked to put these back. Files that moved together go back together.
     pub fn back_units(&self, volume: &VolumeId, moves: &[i64]) -> Result<Vec<MoveUnit>> {
-        let made = self.made_moves(volume)?;
-        let mut units: BTreeMap<String, MoveUnit> = BTreeMap::new();
-        for asked in made.iter().filter(|made| moves.contains(&made.id) && !made.damaged) {
-            // What moved with it has the same folder and name at both places.
-            let photo = |made: &MadeMove| (stem_of_photo(&made.from), stem_of_photo(&made.to));
-            for made in made.iter().filter(|made| photo(made) == photo(asked) && !made.damaged) {
+        let asked: BTreeSet<_> = moves.iter().copied().collect();
+        // What moved with a file has the same folder and name at both places.
+        let mut photos: BTreeMap<(String, String), Vec<MadeMove>> = BTreeMap::new();
+        for made in self.made_moves(volume)?.into_iter().filter(|made| !made.damaged) {
+            let photo = (stem_of_photo(&made.from), stem_of_photo(&made.to));
+            photos.entry(photo).or_default().push(made);
+        }
+        let mut units = Vec::new();
+        for photo in photos.values().filter(|p| p.iter().any(|made| asked.contains(&made.id))) {
+            let mut unit = unit_of(MoveKind::Back, None);
+            for made in photo {
                 let copy =
                     self.all("SELECT copy_id FROM moves WHERE id = ?1", [made.id], |r| r.get(0))?;
                 let Some(mut file) = self.known_file(volume, copy[0])? else { continue };
                 file.back_to = ArchivePath::new(&*made.from).ok();
-                let unit = units.entry(photo(asked).1).or_insert_with(|| MoveUnit {
-                    kind: MoveKind::Back,
-                    day: None,
-                    files: Vec::new(),
-                });
                 if file.back_to.is_some() && !unit.files.iter().any(|f| f.copy == file.copy) {
                     unit.files.push(file);
                 }
             }
+            if !unit.files.is_empty() {
+                units.push(unit);
+            }
         }
-        Ok(units.into_values().filter(|unit| !unit.files.is_empty()).collect())
+        self.numbered(MoveKind::Back, units)
     }
+}
+
+fn unit_of(kind: MoveKind, day: Option<Day>) -> MoveUnit {
+    MoveUnit { kind, request: 0, day, files: Vec::new() }
+}
+
+/// The number of something that somebody asks for now.
+fn new_request(db: &Connection, kind: MoveKind) -> Result<i64> {
+    db.execute("INSERT INTO move_requests (kind) VALUES (?1)", [text_of(kind)]).map_err(failed)?;
+    Ok(db.last_insert_rowid())
 }
 
 /// The folder and the name of a photo, also for the settings beside it: `A-2` for `A-2.RAF.xmp`.
@@ -784,6 +908,7 @@ impl MoveStore for SqliteCatalog {
         &mut self,
         volume: &VolumeId,
         kind: MoveKind,
+        request: i64,
         files: &[(MoveFile, ArchivePath)],
     ) -> Result<Vec<PlannedMove>> {
         let tx = self.db.transaction().map_err(failed)?;
@@ -791,7 +916,8 @@ impl MoveStore for SqliteCatalog {
         for (file, to) in files {
             tx.execute(
                 "INSERT INTO moves (volume, kind, copy_id, from_path, to_path, size, modified,
-                     stays, stays_modified) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                     stays, stays_modified, request_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     volume.as_str(),
                     text_of(kind),
@@ -802,6 +928,7 @@ impl MoveStore for SqliteCatalog {
                     file.file.revision.modified,
                     file.stays.as_ref().map(|stays| stays.path.as_str()),
                     file.stays.as_ref().map(|stays| stays.revision.modified),
+                    request,
                 ],
             )
             .map_err(failed)?;
@@ -886,7 +1013,7 @@ impl MoveStore for SqliteCatalog {
             let next = self
                 .db
                 .prepare_cached(
-                    "SELECT g.capture_id, g.day FROM given_dates g WHERE g.open
+                    "SELECT g.capture_id, g.day, g.request_id FROM given_dates g WHERE g.open
                      AND g.tried_in IS NOT ?1 AND EXISTS (SELECT 1 FROM assets a
                          JOIN archive_copies c ON c.asset_id = a.id AND c.volume = ?2
                              AND c.state IN ('verified', 'found-identical')
@@ -896,12 +1023,12 @@ impl MoveStore for SqliteCatalog {
                 )
                 .and_then(|mut s| {
                     s.query_row(params![look, volume.as_str()], |r| {
-                        Ok((r.get::<_, i64>(0)?, crate::parsed::<Day>(r, 1)?))
+                        Ok((r.get::<_, i64>(0)?, crate::parsed::<Day>(r, 1)?, r.get(2)?))
                     })
                     .optional()
                 })
                 .map_err(failed)?;
-            let Some((capture, day)) = next else { return Ok(None) };
+            let Some((capture, day, request)) = next else { return Ok(None) };
             for photo in self.mates(&volume, capture)? {
                 self.run(
                     "UPDATE given_dates SET tried_in = ?2 WHERE capture_id = ?1 AND day = ?3",
@@ -910,9 +1037,29 @@ impl MoveStore for SqliteCatalog {
             }
             let (files, shares_settings) = self.undated_files(&volume, capture)?;
             if !files.is_empty() && !shares_settings {
-                return Ok(Some(MoveUnit { kind: MoveKind::Dated, day: Some(day), files }));
+                return Ok(Some(MoveUnit {
+                    files,
+                    request,
+                    ..unit_of(MoveKind::Dated, Some(day))
+                }));
             }
         }
+    }
+
+    fn hold_dated(&mut self) -> Result<()> {
+        self.run("UPDATE given_dates SET open = 0 WHERE open", []).map(drop)
+    }
+
+    fn file_differs(&mut self, volume: &VolumeId, path: &ArchivePath) -> Result<()> {
+        self.previews.start_again();
+        let tx = self.db.transaction().map_err(failed)?;
+        tx.execute(
+            "UPDATE drive_files SET asset_id = NULL WHERE volume = ?1 AND path = ?2",
+            [volume.as_str(), path.as_str()],
+        )
+        .map_err(failed)?;
+        scans::doubt(&tx, volume.as_str(), path.as_str(), None)?;
+        tx.commit().map_err(failed)
     }
 }
 

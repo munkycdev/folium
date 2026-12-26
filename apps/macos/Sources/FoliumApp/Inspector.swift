@@ -236,12 +236,13 @@ private struct AddDate: View {
     let models: Models
     @Binding var asking: Asking?
     let photos: [Int64]
+    let isGiven: Bool
 
     var body: some View {
         HStack {
             Spacer()
             Button { asking = .addDate(photos, fromList: false) } label: {
-                Text(photos.count == 1 && models.library.details?.captured != nil ? "Change date…" : "Add date…")
+                Text(isGiven ? "Change date…" : "Add date…")
                     .font(.ui(12, .medium)).foregroundStyle(Palette.soft).frame(height: 16.8).contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -254,8 +255,9 @@ private struct AddDate: View {
 private struct SeveralTab: View {
     let models: Models
     @Binding var asking: Asking?
-    /// Those of them that somebody can give a date.
+    /// Those of them without a date, or all that somebody gave one if none is without.
     @State private var undated: [Int64] = []
+    @State private var isGiven = false
 
     private var library: LibraryModel { models.library }
 
@@ -272,12 +274,14 @@ private struct SeveralTab: View {
             }
             .part("selection-sum")
             .task(id: "\(library.selected.hashValue) \(library.revision ?? 0)") {
-                undated = models.moves.withoutDate(library.selected.sorted())
+                let dates = await models.moves.dates(of: library.selected.sorted())
+                (undated, isGiven) = dates.missing.isEmpty ? (dates.given, true) : (dates.missing, false)
             }
             if !undated.isEmpty {
                 HStack {
-                    Text("\(counted(undated.count, "photo")) without a date").font(.ui(12)).foregroundStyle(Palette.copper)
-                    AddDate(models: models, asking: $asking, photos: undated)
+                    Text("\(counted(undated.count, "photo")) \(isGiven ? "with a date that you gave" : "without a date")")
+                        .font(.ui(12)).foregroundStyle(isGiven ? Palette.quiet : Palette.copper)
+                    AddDate(models: models, asking: $asking, photos: undated, isGiven: isGiven)
                 }
                 .padding(.top, 7)
             }
@@ -312,6 +316,8 @@ private struct DetailsTab: View {
     @Binding var asking: Asking?
     let details: LibraryDetails
     let first: LibraryFile
+    /// The photo, if somebody can say when it was taken.
+    @State private var datable: Int64?
 
     private var library: LibraryModel { models.library }
     /// A RAW speaks for the photo. A JPEG fills in what the RAW leaves out.
@@ -364,17 +370,18 @@ private struct DetailsTab: View {
                    let height = sized.height {
                     Fact("Dimensions", "\(width) × \(height)")
                 }
-                if let photo = undated { AddDate(models: models, asking: $asking, photos: [photo]) }
+                if let photo = datable, photo == library.selection {
+                    AddDate(models: models, asking: $asking, photos: [photo], isGiven: details.captured != nil)
+                }
                 Fact("File size", Int64(details.files.reduce(0) { $0 + $1.size }).formatted(.byteCount(style: .file)))
             }
             .padding(.top, 18)
+            .task(id: "\(library.selection ?? 0) \(library.revision ?? 0) \(details.captured ?? "")") {
+                guard let capture = library.selection else { return datable = nil }
+                let dates = await models.moves.dates(of: [capture])
+                datable = (dates.missing + dates.given).first
+            }
         }
-    }
-
-    /// The photo, if somebody can say when it was taken.
-    private var undated: Int64? {
-        guard let capture = library.selection, details.captured?.isEmpty ?? true || details.captured?.count == 10 else { return nil }
-        return models.moves.withoutDate([capture]).first
     }
 
     private var exposure: some View {
