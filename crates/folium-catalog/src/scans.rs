@@ -474,7 +474,11 @@ impl DriveStore for SqliteCatalog {
                     return tx.commit().map_err(failed);
                 }
                 let captured = facts.captured.map(|t| t.to_string());
+                let newest = newest_photo(&tx)?;
                 let asset = upsert_asset(&tx, content.digest, now.size, path, captured.as_deref())?;
+                if newest_photo(&tx)? != newest {
+                    arrived(&tx, look, path)?;
+                }
                 describe(&tx, asset, facts)?;
                 note("asset_id = ?5", &asset)?;
                 if proves {
@@ -509,6 +513,29 @@ impl SqliteCatalog {
             .and_then(|mut s| s.query_row([look], |r| r.get(0)))
             .map_err(failed)
     }
+}
+
+fn newest_photo(tx: &Transaction<'_>) -> Result<Option<i64>> {
+    tx.prepare_cached("SELECT max(id) FROM captures")
+        .and_then(|mut s| s.query_row([], |r| r.get(0)))
+        .map_err(failed)
+}
+
+/// The newest photo came with everything else that this look finds, from this place.
+fn arrived(tx: &Transaction<'_>, look: i64, path: &str) -> Result<()> {
+    tx.prepare_cached(
+        "UPDATE scans SET arrival = (SELECT max(id) FROM captures)
+         WHERE id = ?1 AND arrival IS NULL",
+    )
+    .and_then(|mut s| s.execute([look]))
+    .map_err(failed)?;
+    tx.prepare_cached(
+        "UPDATE captures SET arrival = (SELECT arrival FROM scans WHERE id = ?1), found_at = ?2
+         WHERE id = (SELECT max(id) FROM captures)",
+    )
+    .and_then(|mut s| s.execute(params![look, path]))
+    .map_err(failed)?;
+    Ok(())
 }
 
 /// A known copy at this place does not count any more, and is lost if a look says so.

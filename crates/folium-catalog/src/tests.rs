@@ -1025,6 +1025,39 @@ mod scanning {
     }
 
     #[test]
+    fn date_added_does_not_tell_how_large_the_files_of_a_drive_are() {
+        let mut catalog = SqliteCatalog::in_memory().unwrap();
+        let mut drive = Drive {
+            files: [
+                ("2024/a.RAF", ("0123456789", 1)),
+                ("2025/b.JPG", ("01", 1)),
+                ("2026/c.MOV", ("012345", 1)),
+            ]
+            .into(),
+            ..Drive::default()
+        };
+        let added = |catalog: &SqliteCatalog| -> Vec<String> {
+            let page = catalog.page_in_order(&Filter::default(), Order::Added, 0, 9).unwrap();
+            for (index, entry) in page.iter().enumerate() {
+                let place = catalog.place(&Filter::default(), Order::Added, entry.capture).unwrap();
+                assert_eq!(place, Some(index as u64));
+            }
+            page.into_iter().map(|entry| entry.name).collect()
+        };
+        run(&mut drive, &mut catalog);
+        assert_eq!(
+            added(&catalog),
+            ["2026/c.MOV", "2025/b.JPG", "2024/a.RAF"],
+            "as the folders of the drive"
+        );
+        // What a later look finds is newer, wherever it lies.
+        drive.files.insert("2023/late.JPG", ("0123456", 1));
+        drive.files.insert("2022/later.JPG", ("012345678", 1));
+        run(&mut drive, &mut catalog);
+        assert_eq!(added(&catalog)[..3], ["2023/late.JPG", "2022/later.JPG", "2026/c.MOV"]);
+    }
+
+    #[test]
     fn what_was_listed_anew_meanwhile_leaves_no_photo_without_a_place() {
         let (mut drive, mut catalog) = (drive(), SqliteCatalog::in_memory().unwrap());
         let look = catalog.open_look(&volume()).unwrap();
