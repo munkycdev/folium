@@ -124,6 +124,7 @@ struct Acceptance {
             case "let-go": if let place = await point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
             case "hover": await hover(words[0], numbers[0])
             case "choose": await choose(words[1], from: words[0], .control)
+            case "right-choose": await choose(words[1], from: words[0], byRightClick: true)
             case "pick": await choose(words[1], from: words[0])
             // No click asks for an album that is not there.
             case "album-error":
@@ -169,7 +170,12 @@ struct Acceptance {
     }
 
     private func mouse(_ kind: NSEvent.EventType, _ place: NSPoint, _ flags: NSEvent.ModifierFlags = [],
-                       count: Int = 1) async {
+                       count: Int = 1, byHand: Bool = false) async {
+        if byHand && Hand.isLent {
+            await Hand.perform(kind, at: window.convertPoint(toScreen: place))
+            try? await Task.sleep(for: .milliseconds(30))
+            return
+        }
         let event = NSEvent.mouseEvent(
             with: kind, location: place, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1)
@@ -179,8 +185,20 @@ struct Acceptance {
 
     private func click(_ part: String, _ modifier: String?, count: Int = 1) async {
         guard let place = await point(part, 0.5, 0.5) else { return }
-        await mouse(.leftMouseDown, place, flags(modifier), count: count)
-        await mouse(.leftMouseUp, place, flags(modifier), count: count)
+        // After a menu SwiftUI can miss a click for which no pointer has moved.
+        let byHand = Self.menu != nil && modifier == nil && count == 1
+        if byHand {
+            Self.menu = nil
+            let rest = NSEvent.mouseLocation
+            if Hand.isLent { await Hand.go(to: window.convertPoint(toScreen: place)) }
+            await mouse(.mouseMoved, place, byHand: true)
+            await mouse(.leftMouseDown, place, byHand: true)
+            await mouse(.leftMouseUp, place, byHand: true)
+            if Hand.isLent && Self.menu == nil { await Hand.go(to: rest) }
+        } else {
+            await mouse(.leftMouseDown, place, flags(modifier), count: count)
+            await mouse(.leftMouseUp, place, flags(modifier), count: count)
+        }
         // The first of two clicks must not take longer than macOS allows.
         try? await Task.sleep(for: .milliseconds(count == 1 ? 120 : 300))
     }
@@ -199,12 +217,20 @@ struct Acceptance {
 
     /// Opens the menu of a part, with Control and a click or as a button, and does what one of its entries does. The
     /// entry is not clicked, because a menu closes as soon as anything else happens on the Mac.
-    private func choose(_ title: String, from part: String, _ flags: NSEvent.ModifierFlags = []) async {
+    private func choose(_ title: String, from part: String, _ flags: NSEvent.ModifierFlags = [],
+                        byRightClick: Bool = false) async {
         guard let place = await point(part, 0.5, 0.5) else { return }
+        guard !byRightClick || Hand.isLent else { return problem("NOT VERIFIED: a right click needs a real pointer") }
         Self.menu = nil
         // A click with Control is a right click to macOS. SwiftUI opens no menu for the first right
         // click that an app makes for itself, only for the second one at the same place.
-        await mouse(.leftMouseDown, place, flags)
+        if byRightClick {
+            await Hand.go(to: window.convertPoint(toScreen: place))
+            await mouse(.rightMouseDown, place, byHand: true)
+            await mouse(.rightMouseUp, place, byHand: true)
+        } else {
+            await mouse(.leftMouseDown, place, flags)
+        }
         for _ in 0..<30 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
         guard let menu = Self.menu else { return problem("\(part) has opened no menu") }
         menu.update()
@@ -238,26 +264,28 @@ struct Acceptance {
         }
         if let others = uncover([start, end]) { return problem("NOT VERIFIED: over the place of the drop lies \(others)") }
         let board = NSPasteboard(name: .drag)
-        let before = board.changeCount
-        await mouse(.leftMouseDown, start)
+        let (before, rest) = (board.changeCount, NSEvent.mouseLocation)
+        if Hand.isLent { await Hand.go(to: window.convertPoint(toScreen: start)) }
+        await mouse(.leftMouseDown, start, byHand: true)
         // macOS takes over once it has the photos. A button that is let go before that drops nothing.
         // The pointer has to keep moving, because a busy app can miss the first steps.
         for step in 1...200 where board.changeCount == before {
-            await mouse(.leftMouseDragged, NSPoint(x: start.x + Double(4 + step % 12), y: start.y))
+            await mouse(.leftMouseDragged, NSPoint(x: start.x + Double(4 + step % 12), y: start.y), byHand: true)
             try? await Task.sleep(for: .milliseconds(20))
         }
         if board.changeCount == before { problem("\(part) cannot be dragged") }
         for step in 1...20 {
             let share = Double(step) / 20
             await mouse(.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * share,
-                                                   y: start.y + (end.y - start.y) * share))
+                                                   y: start.y + (end.y - start.y) * share), byHand: true)
         }
         // Nobody lets go before the place has lit up. One that takes nothing never does.
         for step in 0..<40 where Parts.frames["drop-here"] == nil {
-            await mouse(.leftMouseDragged, NSPoint(x: end.x + Double(step % 3), y: end.y))
+            await mouse(.leftMouseDragged, NSPoint(x: end.x + Double(step % 3), y: end.y), byHand: true)
             try? await Task.sleep(for: .milliseconds(50))
         }
-        await mouse(.leftMouseUp, end)
+        await mouse(.leftMouseUp, end, byHand: true)
+        if Hand.isLent { await Hand.go(to: rest) }
         // Until the photos have arrived, nothing says that something is on its way.
         try? await Task.sleep(for: .milliseconds(500))
     }
