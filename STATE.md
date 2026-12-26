@@ -138,6 +138,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   mark that is shown for 0.87 seconds, and that Mac was slower: in a check it now stays for five, and the check waits
   until it is gone. `other-drive` clicked beside its row, because the sidebar grew while the real pointer was on its
   way. The pointer now looks again when it arrives, as a person does.
+- **Edit builds on Greycard**, as Dave prefers (26 December). Evaluated with synthetic files outside this
+  repository, and proposed in ADR 021. Dave chose GPL-3.0 for Folium, which it needs. A slider in a window on Dave's
+  Mac shows its picture after about 60 ms, 95 of 100 times within 83. The same window without an engine needs 57 and
+  66. Not proven: real RAF files.
 - **Next.** The full window run with the moves, and then photos that were deleted at their source. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
