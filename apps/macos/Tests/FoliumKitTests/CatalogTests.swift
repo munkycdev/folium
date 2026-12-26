@@ -21,6 +21,99 @@ struct CatalogTests {
 
     // MARK: Selection and marks
 
+    @Test func theNextPhotoTakesThePlaceOfOneThatLeaves() async throws {
+        let model = try await library()
+        await model.show(.section(.unrated))
+        let all = await captures(model)
+        try #require(all.count > 12)
+        model.select(5)
+        await model.rate(4)
+        #expect(model.total == all.count - 1)
+        #expect(model.selectedIndex == 5 && model.selection == all[6] && model.selected == [all[6]])
+        #expect(model.details?.rating == 0, "the inspector follows")
+        await model.moveSelection(by: 1)
+        #expect(model.selection == all[7])
+        // Several leave at once.
+        model.select(2)
+        model.toggle(4)
+        await model.rate(3)
+        #expect(model.selectedIndex == 3 && model.selection == all[6])
+        // The last one gives its place to the one before it.
+        model.select(model.total - 1)
+        await model.rate(1)
+        #expect(model.selectedIndex == model.total - 1 && model.selected.count == 1)
+        await model.selectAll()
+        await model.rate(2)
+        #expect(model.total == 0 && model.selected.isEmpty && model.selection == nil && model.details == nil)
+        await model.moveSelection(by: 1)
+        #expect(model.selection == nil)
+    }
+
+    @Test func partOfASelectionCanLeave() async throws {
+        let model = try await library()
+        let all = await captures(model)
+        model.select(1)
+        await model.rate(4)
+        await model.show(.section(.unrated))
+        await model.show(.section(.all))
+        model.select(1)
+        model.toggle(3)
+        await model.narrow { $0.filters.stars = 4 }
+        #expect(model.selected == [all[1]])
+        model.select(0)
+        await model.narrow { $0.filters.stars = nil }
+        model.toggle(3)
+        #expect(model.selected == [all[1], all[3]])
+        // Something else changes the library while both are selected.
+        _ = try model.folium.markPhotos(captures: [all[3]], mark: .rating(stars: 4))
+        await model.refresh()
+        #expect(model.selected == [all[1], all[3]] && model.selection == all[3])
+    }
+
+    @Test func aSelectionFarAwayIsFoundAgain() async throws {
+        let folium = try Folium.synthetic(catalogPath: nil)
+        folium.simulateArchive(volume: "field")
+        let card = ImportModel(folium: folium)
+        card.simulateCardInserted()
+        card.importNew()
+        await card.settle()
+        let model = LibraryModel(folium: folium, shrink: { $0 })
+        await model.reload()
+        let all = await captures(model)
+        try #require(all.count > 131)
+        let other = LibraryModel(folium: model.folium, shrink: { $0 })
+        await other.reload()
+        other.select(capture: all[130])
+        #expect(other.selectedIndex == nil, "its page was not read yet")
+        await other.moveSelection(by: 1)
+        #expect(other.selectedIndex == 131 && other.selection == all[131])
+        other.select(capture: all[130])
+        await other.toggleFlag()
+        #expect(other.selectedIndex == 130 && other.selection == all[130])
+    }
+
+    @Test func aSelectionIsNotCarriedIntoAnotherView() async throws {
+        let model = try await library()
+        async let everything: Void = model.selectAll()
+        async let videos: Void = model.show(.section(.videos))
+        _ = await (everything, videos)
+        await model.look(at: 0..<model.total)
+        let shown = Set((0..<model.total).compactMap { model.item(at: $0)?.capture })
+        #expect(model.selected.isSubset(of: shown))
+    }
+
+    @Test func aSearchTakesWordsFromEverywhere() async throws {
+        let model = try await library()
+        let all = model.total
+        await model.find("video")
+        #expect(model.total > 0 && model.total < all)
+        await model.find("raw 2026")
+        #expect((0..<min(model.total, 5)).allSatisfy { model.item(at: $0)?.hasRaw == true })
+        #expect(try model.folium.ruleCount(rule: #require(model.rule())).photos == UInt32(model.total))
+        await model.find("no-such-camera")
+        #expect(model.total == 0)
+    }
+
     @Test func clicksWithCommandAndShiftSelectSeveral() async throws {
         let model = try await library()
         let all = await captures(model)
@@ -188,10 +281,10 @@ struct CatalogTests {
         let model = try await library()
         await model.find("dscf6")
         await model.narrow { $0.filters.format = .jpeg }
-        let rule = try #require(model.view.rule)
+        let rule = try #require(model.rule())
         #expect(try model.folium.ruleCount(rule: rule).photos == UInt32(model.total))
         await model.show(.lightbox)
-        #expect(model.view.rule == nil, "the Lightbox is not a rule")
+        #expect(model.rule() == nil && !model.view.canBeRule, "the Lightbox is not a rule")
     }
 
     @Test func everyOrderShowsEveryPhotoOnce() async throws {
@@ -532,7 +625,8 @@ struct CatalogTests {
         await model.find("no such name")
         #expect(model.selected.isEmpty && model.details == nil)
         await model.show(LibraryView())
-        #expect(model.selectedIndex == 0, "nothing was left, so it starts at the first")
+        #expect(model.selected == [photo], "a search without matches is not the end of it")
+        #expect(model.selection == photo && model.selectedIndex == raw)
         model.select(nil)
         await model.reload()
         #expect(model.selected.isEmpty, "only another view selects by itself")
@@ -629,7 +723,7 @@ struct CatalogTests {
             await model.show(LibraryView(filtering: rule, try model.folium.ruleChoices()))
             #expect(model.total == Int(try model.folium.ruleCount(rule: rule).photos))
             #expect(model.view.filters.chips.count == chips && model.scope == .section(.all))
-            #expect(model.view.rule != nil, "it can be saved again")
+            #expect(model.rule() != nil && model.view.canBeRule, "it can be saved again")
         }
         let none = RuleChoices(cameras: [], lenses: [], keywords: [], sources: [])
         #expect(rules[2].0.summary(none) == "RAW file · ISO 1600 or more")

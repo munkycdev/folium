@@ -165,4 +165,62 @@ struct ImportModelTests {
         summary.problems.append(.init(name: "C.RAF", problem: .checksumMismatch))
         #expect(summary.canTryAgain)
     }
+
+    @Test func anEarlierImportIsNoAnswerForAnotherInsertion() async throws {
+        let model = try model()
+        model.simulateCardInserted()
+        model.importNew()
+        await model.settle()
+        #expect(model.phase == .finished)
+        model.simulateCardRemoved()
+        model.simulateCardInserted()
+        await model.settle()
+        #expect(model.phase == .asking)
+        model.leaveAlone()
+        await model.settle()
+        #expect(model.phase == .leftAlone, "nothing was imported this time")
+        #expect(model.lastImport?.complete == true)
+    }
+
+    @Test func everyCardIsAskedAbout() async throws {
+        let model = try model()
+        model.simulateCardInserted()
+        model.simulateOtherCardInserted()
+        await model.settle()
+        #expect(model.phase == .asking && model.card?.label == "X-T5 card A", "one question at a time")
+        model.leaveAlone()
+        await model.settle()
+        #expect(model.phase == .asking && model.card?.label == "X-T5 card B")
+        model.chooseItems()
+        #expect(model.picker?.count == 4)
+        model.selection = ["DSCF9001.RAF"]
+        model.importSelected()
+        await model.settle()
+        #expect(model.phase == .finished && model.card?.label == "X-T5 card B")
+        #expect(model.lastImport?.files == 1, "the latest import of any card")
+        #expect(model.folium.simulatedFilesOn(volume: "field") == 1, "the other card was left alone")
+        let first = try #require(model.lastImport)
+        model.importNew()
+        await model.settle()
+        let second = try #require(model.card?.summary)
+        let library = LibraryModel(folium: model.folium, shrink: { $0 })
+        await library.show(.shoot(first.id, "B"))
+        #expect(library.total == 1 && library.item(at: 0)?.name == "DSCF9001.RAF" && library.rule() == nil)
+        await library.show(.shoot(second.id, "B"))
+        #expect(second.files == 4 && library.total > 1, "a shoot shows also what was there before")
+    }
+
+    @Test func anOpenPickerStaysWithItsCard() async throws {
+        let model = try model()
+        model.simulateCardInserted()
+        await model.settle()
+        model.leaveAlone()
+        await model.settle()
+        model.chooseItems()
+        model.simulateOtherCardInserted()
+        await model.settle()
+        #expect(model.card?.label == "X-T5 card A" && model.picker?.count == 271)
+        model.cancelPicker()
+        #expect(model.card?.label == "X-T5 card B" && model.phase == .asking)
+    }
 }

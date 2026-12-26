@@ -55,7 +55,8 @@ public final class ImportModel {
             return isWorking || waiting == .nothing ? .importing : .waiting(waiting)
         }
         if card.standing == .asking { return .asking }
-        guard let last = card.summary, card.resumable == 0 else { return .leftAlone }
+        // An earlier import says nothing about what is on the card now.
+        guard let last = card.summary, card.resumable == 0, card.imported else { return .leftAlone }
         if last.complete { return .finished }
         // Every file is written, and the archive left before the last was checked.
         if last.problems.isEmpty { return .waiting(waiting == .nothing ? .archive : waiting) }
@@ -106,6 +107,7 @@ public final class ImportModel {
     public func cancelPicker() {
         picker = nil
         if let card { folium.closePicker(mount: card.mount) }
+        refresh()
     }
 
     /// Files that share a name with a selected file and are not selected, such
@@ -141,7 +143,16 @@ public final class ImportModel {
     /// Reads what the engine knows. Cheap enough to call while work runs.
     public func refresh() {
         do {
-            card = try folium.cards().first
+            let cards = try folium.cards()
+            let shown = cards.first { $0.mount == card?.mount }
+            // A running import is shown to its end, and an open picker stays with its card.
+            // Then every card gets its question.
+            card = if let shown, picker != nil || shown.standing == .asking {
+                shown
+            } else {
+                cards.first { $0.standing == .approved } ?? cards.first { $0.standing == .asking }
+                    ?? shown ?? cards.first
+            }
             lastImport = try folium.lastImport()
         } catch {
             message = error.sentence
@@ -181,6 +192,11 @@ public final class ImportModel {
 
     public func simulateCardInserted() {
         attempt { _ = try folium.simulateCardInserted() }
+        startWork()
+    }
+
+    public func simulateOtherCardInserted() {
+        attempt { _ = try folium.simulateOtherCardInserted() }
         startWork()
     }
 

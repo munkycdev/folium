@@ -7,6 +7,7 @@ struct Models {
     let importer: ImportModel
     let sources: SourcesModel
     let albums: AlbumsModel
+    let lastChange: LastChange
     @MainActor var library: LibraryModel { navigator.library }
 
     /// What the header calls the present place.
@@ -25,17 +26,19 @@ struct Models {
         return (place + narrowed).joined(separator: " · ")
     }
 
-    /// The latest of what was done.
-    @MainActor var notice: Notice? { isAboutAlbums ? albums.notice : library.notice }
-
-    @MainActor private var isAboutAlbums: Bool {
-        guard let album = albums.notice else { return false }
-        return library.notice.map { $0.at < album.at } ?? true
+    /// The latest of what was said.
+    @MainActor var notice: Notice? {
+        [albums.notice, library.notice].compactMap { $0 }.max { $0.at < $1.at }
     }
 
-    /// Takes back what was done last, to photos or to an album.
-    @MainActor func undoLast() async {
-        if isAboutAlbums && albums.undo != nil { await albums.undoLast() } else { await library.undoLast() }
+    /// Opens the selected photo for editing. Of a video there is only a still to see.
+    @MainActor func edit() {
+        guard library.details?.isVideo == true else { return navigator.open(.edit) }
+        if navigator.showsPhotos && navigator.overlay == nil {
+            navigator.toggleQuickLook()
+        } else {
+            library.say("A video cannot be edited.")
+        }
     }
 
     /// Moves the selection, and brings it to the screen.
@@ -86,9 +89,12 @@ struct MainWindow: View {
             .background { WindowSetup(isFocused: navigator.isFocused || navigator.isDark, isAsking: hasDialog) }
             .modifier(Keys(models: models, asking: $asking, searching: $searching))
             .modifier(Upkeep(models: models))
-            .onChange(of: models.importer.card?.standing) { _, standing in
+            .onChange(of: question, initial: true) { _, card in
                 // A new card has a question for the photographer.
-                if standing == .asking { navigator.open(.importing) }
+                if let card { navigator.ask(about: card) }
+            }
+            .onChange(of: models.importer.picker != nil) { _, isOpen in
+                if isOpen, let card = models.importer.card { navigator.noteListing(of: card.mount) }
             }
     }
 
@@ -97,12 +103,18 @@ struct MainWindow: View {
     private var hasDialog: Bool { asking != nil || models.albums.editing != nil || models.importer.picker != nil }
     private var isCovered: Bool { hasDialog || navigator.overlay != nil }
 
+    /// The card that asks. It waits for what lies over the window, and closes nothing.
+    private var question: String? {
+        guard let card = models.importer.card, card.standing == .asking, !isCovered else { return nil }
+        return card.mount
+    }
+
     private var window: some View {
         VStack(spacing: 0) {
             if !navigator.isFocused { HeaderBar(models: models, asking: $asking, searching: $searching) }
             HStack(spacing: 0) {
                 if !navigator.isFocused {
-                    Rail(navigator: navigator, asking: $asking)
+                    Rail(models: models, asking: $asking)
                     if navigator.showsSidebar && navigator.module != .edit {
                         Sidebar(models: models, asking: $asking)
                     }
@@ -130,7 +142,8 @@ struct MainWindow: View {
         .buttonStyle(.plain)
         .part("exit-focus")
         .padding(.top, 13)
-        .padding(.trailing, 17)
+        // Beside the timeline, whose year it would cover.
+        .padding(.trailing, navigator.hasTimeline ? 17 + TimelineStrip.width : 17)
     }
 
     @ViewBuilder private var module: some View {
@@ -218,8 +231,12 @@ private struct WindowSetup: NSViewRepresentable {
         }
 
         func hideButtons(_ areHidden: Bool) {
-            guard let window else { return }
+            guard let window, let first = buttons(of: window).first, first.isHidden != areHidden else { return }
             for button in buttons(of: window) { button.isHidden = areHidden }
+            guard !areHidden else { return }
+            // AppKit puts them back in the corner when it shows them again.
+            place(in: window)
+            DispatchQueue.main.async { [weak self, weak window] in if let window { self?.place(in: window) } }
         }
 
         private func place(in window: NSWindow) {
@@ -408,20 +425,30 @@ struct HeaderBar: View {
             }
             .part("inspector-toggle")
             Menu {
-                Toggle("Timeline", isOn: Binding { navigator.hasTimeline } set: { _ in
+                ForEach(PhotoLayout.allCases) { layout in
+                    Toggle(layout.title, isOn: Binding { navigator.layout == layout } set: { _ in navigator.layout = layout })
+                }
+                Divider()
+                Toggle("Filters  F", isOn: $navigator.showsFilters)
+                Toggle("Inspector  I", isOn: $navigator.showsInspector)
+                Toggle("Sidebar", isOn: $navigator.showsSidebar)
+                Button("Compare photos  C") { Task { await navigator.toggleCompare() } }.disabled(library.total < 2)
+                Toggle("Focus mode  ⇧F", isOn: Binding { navigator.isFocused } set: { _ in navigator.toggleFocus() })
+                Divider()
+                Toggle("Timeline  T", isOn: Binding { navigator.hasTimeline } set: { _ in
                     Task { await navigator.toggleTimeline() }
                 })
                 Button("Go to a date  D") { asking = .date }.disabled(library.total == 0)
                 Button("Browse by date with the arrow keys  ⇧T") { Task { await navigator.steer() } }
                     .disabled(library.total == 0)
                 Divider()
-                Toggle("Filters", isOn: $navigator.showsFilters)
-                Toggle("Inspector", isOn: $navigator.showsInspector)
-                Toggle("Sidebar", isOn: $navigator.showsSidebar)
-                if let undo = library.undo {
-                    Divider()
-                    Button("\(undo.title)  ⌘Z") { Task { await library.undoLast() } }
+                Button(library.pin == nil ? "Pin this view" : "Unpin this view") {
+                    Task { await library.togglePin(named: models.pinName) }
                 }
+                Button("Guide and shortcuts") { asking = .help }
+                Divider()
+                Button("\(models.lastChange.title ?? "Nothing to Take Back")  ⌘Z") { Task { await models.lastChange.takeBack() } }
+                    .disabled(models.lastChange.title == nil)
             } label: {
                 Icon(.more, 17).foregroundStyle(Palette.quiet)
                     .frame(width: 31, height: 32).contentShape(.rect)
@@ -469,8 +496,10 @@ extension PhotoLayout {
 // MARK: Rail
 
 struct Rail: View {
-    let navigator: Navigator
+    let models: Models
     @Binding var asking: Asking?
+
+    private var navigator: Navigator { models.navigator }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -482,7 +511,9 @@ struct Rail: View {
             VStack(spacing: 6) {
                 ForEach(Module.allCases) { module in
                     RailButton(name: module.title, part: "rail-\(module.rawValue)",
-                               isOn: navigator.module == module) { navigator.open(module) } icon: { Icon(module.sign, 20) }
+                               isOn: navigator.module == module) {
+                        if module == .edit { models.edit() } else { navigator.open(module) }
+                    } icon: { Icon(module.sign, 20) }
                         .disabled(module == .edit && navigator.library.total == 0)
                         .opacity(module == .edit && navigator.library.total == 0 ? 0.4 : 1)
                 }
@@ -493,6 +524,7 @@ struct Rail: View {
                     Task { await navigator.show(.section(.lightbox)) }
                 } icon: { Icon(.lightbox, 19) }
                 .overlay(alignment: .topLeading) { collected }
+                .modifier(PhotoTarget(models: models, place: .lightbox))
                 RailButton(name: "Guide and shortcuts", part: "rail-help", isOn: false) { asking = .help } icon: {
                     Icon(.help, 18)
                 }
@@ -624,6 +656,10 @@ private struct Keys: ViewModifier {
             if isEscape { asking = nil }
             return isEscape
         }
+        if isEscape, navigator.overlay == nil, asksAboutCard {
+            models.importer.leaveAlone()
+            return true
+        }
         let isTyping = event.window?.firstResponder is NSText
         if navigator.overlay == nil, flags == .command, ["k", "[", "]"].contains(key) {
             switch key {
@@ -641,7 +677,7 @@ private struct Keys: ViewModifier {
         }
         if isEscape { return navigator.escape() }
         if flags == .command, key == "z" {
-            Task { await models.undoLast() }
+            Task { await models.lastChange.takeBack() }
             return true
         }
         if navigator.overlay != nil { return flags.isEmpty && handleLarge(key) }
@@ -658,6 +694,11 @@ private struct Keys: ViewModifier {
         default: return false
         }
         return true
+    }
+
+    /// Escape has one meaning while the question is on the screen.
+    private var asksAboutCard: Bool {
+        navigator.module == .catalog && navigator.desk == .importing && models.importer.card?.standing == .asking
     }
 
     private func find() {
@@ -677,7 +718,7 @@ private struct Keys: ViewModifier {
         case "l" where isAlone: navigator.toggleDark()
         case "\u{F702}" where isAlone: models.step(-1)
         case "\u{F703}" where isAlone: models.step(1)
-        case "e" where isAlone: navigator.open(.edit)
+        case "e" where isAlone: models.edit()
         case _ where isAlone: return handleMark(key)
         default: return false
         }
@@ -712,7 +753,7 @@ private struct Keys: ViewModifier {
         case "/": find()
         case "c": Task { await navigator.toggleCompare() }
         case "d": if navigator.module == .catalog, library.total > 0 { asking = .date }
-        case "e": if library.selection != nil { navigator.open(.edit) }
+        case "e": if library.selection != nil { models.edit() }
         case "f": navigator.showsFilters.toggle()
         case "g": navigator.toggleGrid()
         case "i": navigator.showsInspector.toggle()

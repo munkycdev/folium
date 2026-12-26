@@ -3,15 +3,12 @@ import SwiftUI
 
 /// What went wrong with an album last, and the way back from the last change.
 struct AlbumNotice: View {
-    let model: AlbumsModel
+    let models: Models
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let message = model.message {
-                Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.copper)
-            }
-            if let undo = model.undo {
-                Button(undo.title, systemImage: "arrow.uturn.backward") { Task { await model.undoLast() } }
+            if models.lastChange.isAboutAlbums, let title = models.lastChange.title {
+                Button(title, systemImage: "arrow.uturn.backward") { Task { await models.lastChange.takeBack() } }
                     .buttonStyle(.link)
             }
         }

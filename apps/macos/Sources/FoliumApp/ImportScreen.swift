@@ -54,6 +54,8 @@ struct ImportScreen: View {
         switch model.phase {
         case .noCard: "Folium asks before it reads a card."
         case .needsCard: "Reconnect it, then choose Resume import. What is on the archive stays there."
+        case .asking where models.navigator.listed == model.card?.mount:
+            "Its list of files was read for the picker. No file has been opened or copied."
         case .asking: "Nothing on it has been read since it was connected."
         case .leftAlone: "Folium is leaving it alone."
         case .importing: "Finished files stay on the archive. You can stop and resume later."
@@ -164,7 +166,8 @@ struct ImportScreen: View {
                     }
                 default:
                     if phase == .asking {
-                        Button("Not now") { model.leaveAlone() }.keyboardShortcut(.cancelAction).part("not-now")
+                        // The window takes Escape for it, before anything else can.
+                        Button("Not now") { model.leaveAlone() }.part("not-now")
                     }
                     choose
                     if canResume {
@@ -192,10 +195,10 @@ struct ImportScreen: View {
         Button("Choose items…") { model.chooseItems() }.part("choose-items")
     }
 
-    /// The photos that came last are the ones from this card.
+    /// The photos of this import and no others.
     private func review() {
-        var view = LibraryView()
-        view.order = .added
+        guard let card = model.card, let last = card.summary else { return }
+        let view = LibraryView(.shoot(last.id, card.label))
         Task { await models.navigator.show(view) }
     }
 }

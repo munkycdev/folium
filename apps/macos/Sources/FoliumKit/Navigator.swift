@@ -242,6 +242,23 @@ public final class Navigator {
         await library.show(stop.view, selecting: stop.selected, lead: stop.lead, at: stop.position)
     }
 
+    // MARK: Cards
+
+    /// The insertion whose question was opened. Each is opened once.
+    private var asked: String?
+    /// The insertion whose files were listed for the picker.
+    public private(set) var listed: String?
+
+    /// Shows the question about a card that has just come.
+    public func ask(about card: String) {
+        guard card != asked else { return }
+        asked = card
+        if isFocused { toggleFocus() }
+        open(.importing)
+    }
+
+    public func noteListing(of card: String) { listed = card }
+
     // MARK: Around the photos
 
     /// The timeline follows time. Asking for it restores that order.
