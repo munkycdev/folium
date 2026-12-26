@@ -68,9 +68,11 @@ pub enum Waiting {
     WrongDrive,
     /// The archive is full.
     Space,
-    /// The drive shows no file, although it held some. `answer_drive` goes on.
+    /// The drive shows no file, although it held some. `answer_drive` looks again.
     LooksEmpty,
-    /// This many known files are gone at once. `answer_drive` goes on.
+    /// The drive is there and cannot be listed. `answer_drive` looks again.
+    CannotList,
+    /// This many known files are lost at once. `answer_drive` goes on.
     ManyGone {
         /// How many.
         files: u64,
@@ -80,6 +82,17 @@ pub enum Waiting {
         /// How many.
         places: u64,
     },
+}
+
+/// What the drive is read for, apart from copying.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum Inspection {
+    /// Nothing.
+    Nothing,
+    /// Its files are being listed. Nothing is copied before that ends.
+    Listing,
+    /// Files that changed or moved are being read.
+    Checking,
 }
 
 /// Why a file stopped.
@@ -395,6 +408,7 @@ impl Folium {
                         folium_engine::Waiting::Space => Waiting::Space,
                         folium_engine::Waiting::Answer(question) => match question {
                             Question::LooksEmpty => Waiting::LooksEmpty,
+                            Question::CannotList => Waiting::CannotList,
                             Question::ManyGone(files) => Waiting::ManyGone { files },
                             Question::Closed(places) => Waiting::Closed { places },
                         },
@@ -404,9 +418,28 @@ impl Folium {
         }
     }
 
-    /// The photographer has read what is odd about the drive, and says: go on.
-    pub fn answer_drive(&self) -> Result<(), FoliumError> {
-        self.engine().answer().map_err(refused)
+    /// The photographer has read this about the drive, and says: go on, or look again.
+    /// Nothing happens if it is no longer what stands in the way.
+    pub fn answer_drive(&self, shown: Waiting) -> Result<(), FoliumError> {
+        let shown = match shown {
+            Waiting::LooksEmpty => Question::LooksEmpty,
+            Waiting::CannotList => Question::CannotList,
+            Waiting::ManyGone { files } => Question::ManyGone(files),
+            Waiting::Closed { places } => Question::Closed(places),
+            Waiting::Nothing | Waiting::Archive | Waiting::WrongDrive | Waiting::Space => {
+                return Ok(());
+            }
+        };
+        self.engine().answer(shown).map_err(refused)
+    }
+
+    /// What the drive is being read for at this moment, apart from copying.
+    pub fn inspection(&self) -> Inspection {
+        match self.engine().inspection() {
+            None => Inspection::Nothing,
+            Some(folium_engine::Inspection::Listing) => Inspection::Listing,
+            Some(folium_engine::Inspection::Checking) => Inspection::Checking,
+        }
     }
 
     /// Synthetic: inserts the sample card and returns its mount.

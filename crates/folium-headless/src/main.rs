@@ -90,7 +90,11 @@ impl Session {
                 };
                 engine.decide(&mount()?, decision)?;
             }
-            "answer" => engine.answer()?,
+            "answer" => {
+                if let Some(question) = engine.question() {
+                    engine.answer(question)?;
+                }
+            }
             "cancel" => engine.cancel(&mount()?)?,
             "retry" => return Ok(json!({ "retried": engine.retry(&mount()?)? })),
             "run" => {

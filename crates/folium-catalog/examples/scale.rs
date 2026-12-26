@@ -47,10 +47,10 @@ fn look_again(
     }
     report("record a page of the drive", &pages);
     let step = Instant::now();
-    assert!(catalog.complete_look(look, false)?);
+    assert!(catalog.complete_look(look)?);
     report("compare the drive with the catalog", &[step.elapsed()]);
     let step = Instant::now();
-    assert_eq!(catalog.open_question(look)?, None);
+    assert_eq!(catalog.lost_at_once(look)?, 5);
     assert_eq!(catalog.next_unread(look, &Wanted::Doubtful)?, None);
     assert_eq!(catalog.queue_lost(field)?, 0);
     report("find what is lost", &[step.elapsed()]);

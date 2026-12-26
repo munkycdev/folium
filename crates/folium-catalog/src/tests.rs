@@ -1,7 +1,7 @@
 use super::*;
 use folium_domain::{Criterion, MediaKind, Rule};
 use folium_engine::feeds::*;
-use folium_engine::inventory::{DriveEntry, DriveStore, Question};
+use folium_engine::inventory::{DriveEntry, DriveStore};
 
 fn volume() -> VolumeId {
     VolumeId::new("field")
@@ -105,10 +105,8 @@ fn history_cannot_be_deleted() {
     let listed = [("2019/1.RAF", file), ("2020", Err("closed".to_owned()))];
     let page = listed.map(|(path, found)| DriveEntry { path: path.into(), found });
     catalog.record_listing(look, &page).unwrap();
-    assert!(catalog.complete_look(look, false).unwrap());
-    assert_eq!(catalog.open_question(look).unwrap(), Some(Question::Closed(1)));
-    catalog.answer(look, Question::Closed(1)).unwrap();
-    assert_eq!(catalog.open_question(look).unwrap(), None);
+    assert!(catalog.complete_look(look).unwrap());
+    assert_eq!(catalog.closed_places(look).unwrap(), 1);
     let feed = FeedId("drive".into());
     catalog.connect_feed(&feed, "Drive", Provider::OneDrive, FeedScope::Whole).unwrap();
     let entry = FeedEntry {
@@ -142,7 +140,7 @@ fn history_cannot_be_deleted() {
             |r| r.get::<_, String>(0),
         )
         .unwrap();
-    assert_eq!(tables.len(), 25);
+    assert_eq!(tables.len(), 24);
     for table in tables {
         // Spelled in two parts because the guard rejects destructive SQL in source.
         let statement = format!("{} FROM {table}", "DELETE");
@@ -945,12 +943,18 @@ mod scanning {
         run(&mut full, &mut catalog);
         let before = state(&catalog);
         assert_eq!(run(&mut Drive::default(), &mut catalog), ScanEnd::LooksEmpty);
-        assert_eq!((state(&catalog), report(&catalog).ended), (before.clone(), None));
+        assert_eq!(state(&catalog), before);
+        assert!(report(&catalog).ended.is_some() && report(&catalog).interrupted);
 
         let mut blocked = Drive { blocked: Some("2019/2019-05-01"), ..drive() };
         assert_eq!(run(&mut blocked, &mut catalog), ScanEnd::Complete);
+        assert_eq!((report(&catalog).unreadable.len(), report(&catalog).missing), (2, 0));
+        for (path, _, state) in state(&catalog) {
+            let closed = path.starts_with("2019/2019-05-01");
+            assert_eq!(state, if closed { "changed" } else { "verified" }, "{path}");
+        }
+        run(&mut full, &mut catalog);
         assert_eq!(state(&catalog), before, "a closed folder is not an empty one");
-        assert_eq!(report(&catalog).unreadable.len(), 2);
 
         let other = VolumeId::new("other");
         let end = scan(&mut drive(), &mut catalog, &other, || false).unwrap();

@@ -498,5 +498,5 @@ fn files_without_a_verified_copy_are_told_apart() {
         )
         .unwrap();
     let outlook = catalog.outlook(&archive()).unwrap();
-    assert_eq!(outlook, Outlook { queued: 3, missing: 1, attention: 3 });
+    assert_eq!(outlook, Outlook { queued: 3, missing: 1, unchecked: 0, attention: 3 });
 }

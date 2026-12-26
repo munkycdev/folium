@@ -19,7 +19,7 @@ use folium_domain::{
     CardDesk, CardId, Denied, ItemId, MediaKind, MountId, ShootCount, Standing, VolumeId,
     count_shoot,
 };
-use inventory::{DriveReader, DriveStore, FileRead, PAGE, Question, Wanted};
+use inventory::{DriveReader, DriveStore, FileRead, MANY, PAGE, Question, Wanted};
 use ports::*;
 use transfer::{Opened, Transfer};
 
@@ -108,6 +108,15 @@ enum Look {
     Done(i64),
 }
 
+/// What the drive is being read for, apart from copying.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Inspection {
+    /// Its files are being listed. Nothing is copied before that ends.
+    Listing,
+    /// Files that changed or moved are being read.
+    Checking,
+}
+
 /// A card prompt, built from mount information and the catalog alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CardPrompt {
@@ -186,6 +195,8 @@ pub struct Engine<S: CardSource, A: ArchiveVolume, C, F: FeedSource = NoFeeds> {
     reading: Option<FileRead>,
     /// Set whenever copies may be lost that a source could bring back.
     lost_copies: bool,
+    /// How many closed places the photographer accepted in this connection.
+    accepted: u64,
     /// The picker's transient listing. Never written to the catalog.
     picked: Option<(MountId, Vec<SourceEntry>)>,
     /// Set whenever attempts may be open that this run is not writing.
@@ -239,6 +250,7 @@ where
             question: None,
             reading: None,
             lost_copies: false,
+            accepted: 0,
             picked: None,
             reconcile: true,
             full: None,
@@ -271,44 +283,97 @@ where
 
     /// The archive path changed. The engine checks what is really mounted.
     pub fn archive_changed(&mut self) {
-        self.full = None;
-        self.lost = false;
-        self.reconcile = true;
+        self.try_again();
         self.drive_left();
     }
 
-    /// A look is good for one connection. The drive can change while it is away.
+    /// Gives work that stopped at the drive another chance, in the same connection.
+    pub fn try_again(&mut self) {
+        self.full = None;
+        self.lost = false;
+        self.reconcile = true;
+    }
+
+    /// What is known about the drive is good for one connection. It can change
+    /// while it is away.
     fn drive_left(&mut self) {
+        self.look_again();
+        self.accepted = 0;
+    }
+
+    fn look_again(&mut self) {
         self.look = Look::Needed;
         self.question = None;
         self.reading = None;
     }
 
-    /// The photographer has seen the question and says: go on.
-    pub fn answer(&mut self) -> Result<(), EngineError> {
-        let (Look::Listing(look, _) | Look::Done(look)) = self.look else { return Ok(()) };
-        let Some(question) = self.question else { return Ok(()) };
-        if question == Question::LooksEmpty {
-            self.catalog.complete_look(look, true)?;
-        }
-        self.catalog.answer(look, question)?;
-        self.looked(look)
+    /// What has to be answered before anything is written.
+    pub fn question(&self) -> Option<Question> {
+        self.question
     }
 
-    /// A scan looked at the drive or read from it, so more is known, and there may be
-    /// something to ask.
-    pub fn drive_was_scanned(&mut self) -> Result<(), EngineError> {
-        self.lost_copies = true;
-        if let Look::Done(look) = self.look {
-            self.question = self.catalog.open_question(look)?;
+    /// What the drive is being read for, apart from copying.
+    pub fn inspection(&self) -> Option<Inspection> {
+        match (&self.look, &self.reading) {
+            (Look::Listing(..), _) => Some(Inspection::Listing),
+            (_, Some(_)) => Some(Inspection::Checking),
+            _ => None,
         }
-        Ok(())
+    }
+
+    /// The photographer has seen this very question, and says: go on, or look again.
+    /// If it is no longer the question, nothing happens.
+    pub fn answer(&mut self, shown: Question) -> Result<(), EngineError> {
+        if self.question != Some(shown) {
+            return Ok(());
+        }
+        match (shown, &self.look) {
+            (Question::ManyGone(_), Look::Done(look)) => self.catalog.let_go(*look)?,
+            (Question::Closed(places), _) => self.accepted = places,
+            _ => {
+                self.look_again();
+                return Ok(());
+            }
+        }
+        self.lost_copies = true;
+        self.ask()
+    }
+
+    /// A scan has looked at the whole drive. What it saw is newer than what this
+    /// knows. `None` means that the drive did not show itself, so look again.
+    pub fn drive_was_scanned(&mut self, look: Option<i64>) -> Result<(), EngineError> {
+        match (look, &self.look) {
+            // It comes to its own conclusion.
+            (_, Look::Listing(..)) => Ok(()),
+            (Some(look), _) => self.looked(look),
+            (None, _) => {
+                self.look_again();
+                Ok(())
+            }
+        }
+    }
+
+    /// A scan has read files, so more is known.
+    pub fn drive_was_read(&mut self) {
+        self.lost_copies = true;
     }
 
     fn looked(&mut self, look: i64) -> Result<(), EngineError> {
         self.look = Look::Done(look);
-        self.question = self.catalog.open_question(look)?;
         self.lost_copies = true;
+        self.ask()
+    }
+
+    /// Finds out whether something has to be answered before anything is written.
+    fn ask(&mut self) -> Result<(), EngineError> {
+        let Look::Done(look) = self.look else { return Ok(()) };
+        let lost = self.catalog.lost_at_once(look)?;
+        self.question = if lost > MANY {
+            Some(Question::ManyGone(lost))
+        } else {
+            let closed = self.catalog.closed_places(look)?;
+            (closed > self.accepted).then_some(Question::Closed(closed))
+        };
         Ok(())
     }
 
@@ -320,9 +385,14 @@ where
         };
         let page = match self.archive.list(&self.designated, after.as_deref(), PAGE) {
             Ok(page) => page,
-            Err(_) => {
+            Err(ArchiveError::Unavailable | ArchiveError::WrongVolume) => {
                 self.lost = true;
                 self.drive_left();
+                return Ok(());
+            }
+            Err(_) => {
+                self.look_again();
+                self.question = Some(Question::CannotList);
                 return Ok(());
             }
         };
@@ -333,10 +403,10 @@ where
         if let Some(last) = page.last() {
             self.catalog.record_listing(look, &page)?;
             self.look = Look::Listing(look, Some(last.path.clone()));
-        } else if self.catalog.complete_look(look, false)? {
+        } else if self.catalog.complete_look(look)? {
             self.looked(look)?;
         } else {
-            self.look = Look::Listing(look, after);
+            self.look_again();
             self.question = Some(Question::LooksEmpty);
         }
         Ok(())
@@ -354,7 +424,11 @@ where
         };
         match read.step(&mut self.archive, &self.designated, &mut self.buffer) {
             Ok(None) => self.reading = Some(read),
-            Ok(Some(finding)) => self.catalog.record_read(look, &read.file, &finding)?,
+            Ok(Some(finding)) => {
+                self.catalog.record_read(look, &read.file, &finding)?;
+                // It may have been found, or be one more that is lost.
+                self.ask()?;
+            }
             Err(_) => {
                 self.lost = true;
                 self.drive_left();
@@ -504,8 +578,8 @@ where
             // The record may lag behind the drive. Look at the drive again before
             // writing anything more.
             self.transfer = None;
-            self.reading = None;
             self.reconcile = true;
+            self.look_again();
         }
         done
     }
@@ -558,19 +632,18 @@ where
             waiting = blocked;
         }
         // An approved card goes first, so that a shoot is not kept waiting by a
-        // large backlog.
+        // large backlog. Listing a source needs no archive, and it tells the
+        // photographer what exists, so it goes before reading and fetching.
+        if let Some(feed) = self.catalog.feeds_to_list()?.into_iter().next() {
+            self.list_feed(&feed)?;
+            return Ok(Step::Worked);
+        }
         if let (Look::Done(look), true) = (&self.look, self.lost_copies) {
             let look = *look;
             if !self.read_doubtful(look)? {
                 self.lost_copies = false;
                 self.catalog.queue_lost(&self.designated)?;
             }
-            return Ok(Step::Worked);
-        }
-        // Listing a source needs no archive, and it tells the photographer
-        // what exists, so it goes before fetching.
-        if let Some(feed) = self.catalog.feeds_to_list()?.into_iter().next() {
-            self.list_feed(&feed)?;
             return Ok(Step::Worked);
         }
         if let Some(next) = self.catalog.next_feed_item()? {
@@ -581,7 +654,7 @@ where
             waiting = blocked;
         }
         if waiting == Waiting::Nothing
-            && let Some(question @ (Question::LooksEmpty | Question::ManyGone(_))) = self.question
+            && let Some(question) = self.question
         {
             waiting = Waiting::Answer(question);
         }
