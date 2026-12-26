@@ -231,10 +231,31 @@ private struct Chip: View {
     }
 }
 
+/// The way to say when photos were taken whose files do not.
+private struct AddDate: View {
+    let models: Models
+    @Binding var asking: Asking?
+    let photos: [Int64]
+
+    var body: some View {
+        HStack {
+            Spacer()
+            Button { asking = .addDate(photos, fromList: false) } label: {
+                Text(photos.count == 1 && models.library.details?.captured != nil ? "Change date…" : "Add date…")
+                    .font(.ui(12, .medium)).foregroundStyle(Palette.soft).frame(height: 16.8).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .part("add-date")
+        }
+    }
+}
+
 /// What several photos add up to.
 private struct SeveralTab: View {
     let models: Models
     @Binding var asking: Asking?
+    /// Those of them that somebody can give a date.
+    @State private var undated: [Int64] = []
 
     private var library: LibraryModel { models.library }
 
@@ -250,6 +271,16 @@ private struct SeveralTab: View {
                      warns: sum.map { $0.verified < $0.files } ?? false)
             }
             .part("selection-sum")
+            .task(id: "\(library.selected.hashValue) \(library.revision ?? 0)") {
+                undated = models.moves.withoutDate(library.selected.sorted())
+            }
+            if !undated.isEmpty {
+                HStack {
+                    Text("\(counted(undated.count, "photo")) without a date").font(.ui(12)).foregroundStyle(Palette.copper)
+                    AddDate(models: models, asking: $asking, photos: undated)
+                }
+                .padding(.top, 7)
+            }
         }
         Block {
             VStack(alignment: .leading, spacing: 12) {
@@ -333,10 +364,17 @@ private struct DetailsTab: View {
                    let height = sized.height {
                     Fact("Dimensions", "\(width) × \(height)")
                 }
+                if let photo = undated { AddDate(models: models, asking: $asking, photos: [photo]) }
                 Fact("File size", Int64(details.files.reduce(0) { $0 + $1.size }).formatted(.byteCount(style: .file)))
             }
             .padding(.top, 18)
         }
+    }
+
+    /// The photo, if somebody can say when it was taken.
+    private var undated: Int64? {
+        guard let capture = library.selection, details.captured?.isEmpty ?? true || details.captured?.count == 10 else { return nil }
+        return models.moves.withoutDate([capture]).first
     }
 
     private var exposure: some View {
@@ -454,7 +492,10 @@ private struct DetailsTab: View {
         return names.map { name in
             // A copy that was moved or made again is there under another name.
             let here = files.map { file in file.places.filter { $0.storage == name && !($0.onArchive && $0.state == .gone) } }
-            let known = here.flatMap { $0 }
+            // One in the folder for duplicates is worth a word only if there is no other.
+            let known = here.flatMap { file in
+                file.contains { $0.onArchive && $0.state == .verified } ? file.filter { $0.state != .aside } : file
+            }
             let isArchive = known.contains(where: \.onArchive)
             if let trouble = known.first(where: { $0.state != .seen && $0.state != .verified }) {
                 return Whereabouts(name: name, isArchive: isArchive, state: trouble.state.explanation, colour: Palette.copper)
@@ -544,9 +585,10 @@ private struct VersionsTab: View {
 
 enum PhotoTime {
     /// "Oct 8, 2025 · 18:24", by the camera's own clock.
+    /// Or only the day, if nobody knows the time.
     static func text(_ captured: String) -> String {
         let day = DateMark(period: String(captured.prefix(10)), index: 0, captures: 0, videos: 0)
-        return "\(day.title()) · \(captured.dropFirst(11).prefix(5))"
+        return captured.count > 10 ? "\(day.title()) · \(captured.dropFirst(11).prefix(5))" : day.title()
     }
 }
 
@@ -691,6 +733,7 @@ struct FileRow: View {
         case .seen where !place.onArchive:
             place.lasting ? Palette.sage : file.needsItsCard ? Palette.copper : Palette.quiet
         case .verified: file.onlyCopy ? Palette.copper : Palette.sage
+        case .aside where file.archived: Palette.quiet
         default: Palette.copper
         }
     }

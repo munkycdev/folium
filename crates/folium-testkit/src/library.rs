@@ -91,6 +91,33 @@ pub fn sample_library() -> Vec<DriveFile> {
     files
 }
 
+/// What an untidy drive has besides the library, with the date of each file on the drive. There
+/// are older copies of two photos, a newer one of a third, one with settings beside it, photos
+/// without a date, and a folder of the name that Folium uses for duplicates.
+pub fn untidy_files() -> Vec<(String, Vec<u8>, i64)> {
+    const DAY: i64 = 86_400;
+    let library = sample_library();
+    let copy = |name: &str| {
+        let found = library.iter().find(|file| file.0.ends_with(name));
+        found.expect("a file of the library").1.clone()
+    };
+    let old = |days: i64| crate::synthetic::MODIFIED - days * DAY;
+    let mut files = Vec::new();
+    for name in ["DSCF6002.RAF", "DSCF6002.JPG", "DSCF6003.RAF", "DSCF6003.JPG"] {
+        files.push((format!("Old laptop/Pictures/{name}"), copy(name), old(300)));
+    }
+    files.push(("Phone backup/DSCF6004.JPG".into(), copy("DSCF6004.JPG"), old(-1)));
+    files.push(("Phone backup/DSCF6007.JPG".into(), copy("DSCF6007.JPG"), old(-1)));
+    files.push(("Phone backup/DSCF6007.xmp".into(), b"<x:xmpmeta/>".to_vec(), old(-1)));
+    for (number, name) in
+        [(7101, "IMG_20190704_153012.jpg"), (7102, "IMG-20190705-WA0001.jpg"), (7103, "Lake.jpg")]
+    {
+        files.push((format!("Undated/{name}"), photo(number, None), old(2)));
+    }
+    files.push(("Duplicates/From before/Pier.jpg".into(), photo(7104, None), old(900)));
+    files
+}
+
 /// A camera card with two days of a trip: eleven photos, one of them without a JPEG, a video
 /// and a file that no camera made. The card has no list of capture dates.
 pub fn trip_card() -> Vec<DriveFile> {

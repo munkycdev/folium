@@ -318,16 +318,41 @@ pub fn scan(
 
 /// Reads every media file that a look has shown and that is not known. `stop` is asked before
 /// each piece and before anything is recorded. It may take its time to answer.
-pub fn read_rest(
+pub fn read_rest<S: DriveStore>(
     drive: &mut impl DriveReader,
-    store: &mut impl DriveStore,
+    store: &mut S,
     volume: &VolumeId,
     look: i64,
+    stop: impl FnMut() -> bool,
+) -> Result<ScanEnd, CatalogError> {
+    let next = |store: &S, last: Option<&DriveFile>| store.next_unknown(look, last);
+    read_each(drive, store, volume, (look, false), next, stop)
+}
+
+/// Reads these files in full, although it is known what they hold, so that it is known once more.
+pub fn read_again<S: DriveStore>(
+    drive: &mut impl DriveReader,
+    store: &mut S,
+    volume: &VolumeId,
+    look: i64,
+    files: Vec<DriveFile>,
+    stop: impl FnMut() -> bool,
+) -> Result<ScanEnd, CatalogError> {
+    let mut files = files.into_iter();
+    read_each(drive, store, volume, (look, true), |_, _| Ok(files.next()), stop)
+}
+
+fn read_each<S: DriveStore>(
+    drive: &mut impl DriveReader,
+    store: &mut S,
+    volume: &VolumeId,
+    (look, proves): (i64, bool),
+    mut next: impl FnMut(&S, Option<&DriveFile>) -> Result<Option<DriveFile>, CatalogError>,
     mut stop: impl FnMut() -> bool,
 ) -> Result<ScanEnd, CatalogError> {
     let mut buffer = vec![0; CHUNK];
     let mut last = None;
-    while let Some(file) = store.next_unknown(look, last.as_ref())? {
+    while let Some(file) = next(store, last.as_ref())? {
         let mut read = FileRead::new(file, None);
         let mut finding = None;
         while finding.is_none() {
@@ -343,7 +368,7 @@ pub fn read_rest(
             return Ok(ScanEnd::Stopped);
         }
         if let Some(finding) = finding {
-            store.record_read(look, &read.file, &finding, false)?;
+            store.record_read(look, &read.file, &finding, proves)?;
         }
         last = Some(read.file);
     }

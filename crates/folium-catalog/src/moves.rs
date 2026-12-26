@@ -636,6 +636,17 @@ impl SqliteCatalog {
             .map(drop)
     }
 
+    /// Which of these photos say nothing about their date, or only what the photographer typed.
+    pub fn can_be_dated(&self, captures: &[i64]) -> Result<Vec<i64>> {
+        self.all(
+            "SELECT id FROM captures WHERE id IN (SELECT value FROM json_each(?1))
+             AND (captured = '' OR EXISTS (SELECT 1 FROM given_dates g
+                 WHERE g.capture_id = captures.id AND g.origin = 'typed')) ORDER BY id",
+            [format!("{captures:?}")],
+            |r| r.get(0),
+        )
+    }
+
     /// The photographer typed when these photos were taken. Each of them, and what belongs to it,
     /// leaves the folder for undated photos as soon as the drive is there. A photo whose file
     /// says when it was taken keeps that.
@@ -711,6 +722,34 @@ impl SqliteCatalog {
                 })
             },
         )
+    }
+
+    /// From now on these files are not suggested again, because the photographer wants them where
+    /// they were.
+    pub fn stay_back(&mut self, moves: &[i64]) -> Result<()> {
+        let moves = format!("{moves:?}");
+        let photo = |kind: &str| {
+            format!(
+                "SELECT a.id AS asset, a.photo_id AS photo FROM moves m
+                 JOIN archive_copies c ON c.id = m.copy_id JOIN assets a ON a.id = c.asset_id
+                 WHERE m.kind = '{kind}' AND m.id IN (SELECT value FROM json_each(?1))"
+            )
+        };
+        self.run(
+            &format!(
+                "UPDATE assets SET keep_all = 1 WHERE id IN (SELECT asset FROM ({}))",
+                photo("aside")
+            ),
+            [&moves],
+        )?;
+        self.run(
+            &format!(
+                "UPDATE captures SET keep_undated = 1 WHERE id IN (SELECT photo FROM ({}))",
+                photo("dated")
+            ),
+            [&moves],
+        )?;
+        Ok(())
     }
 
     /// The photographer asked to put these back. Files that moved together go back together.

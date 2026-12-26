@@ -172,7 +172,7 @@ struct Acceptance {
             looks += 1
             try? await Task.sleep(for: .milliseconds(300))
             // A slow Mac can have the answer and still be placing the parts. What never comes to rest is not waited for.
-        } while models.library.isLoading || models.importer.isWorking
+        } while models.library.isLoading || models.importer.isWorking || models.moves.isMoving || models.moves.isReading
             || models.importer.picker.map { $0.isReading || $0.picturesMissing > 0 } == true
             || (looks < 20 && (Parts.frames != before || Parts.frames["actual-reading"] != nil))
     }
@@ -475,6 +475,9 @@ struct Acceptance {
             let scale = window.backingScaleFactor
             state["\(part)-pixels"] = Parts.frames[part].map { [$0.width * scale, $0.height * scale] }
         }
+        state["moved"] = Int(library.folium.movesState().moved)
+        state["in-duplicates"] = (try? library.folium.identicalPictures()).map { Int($0.inDuplicates) }
+        state["in-undated"] = (try? library.folium.undatedPhotos())?.count
         if let picker = importer.picker {
             state["picker-order"] = picker.tiles.map(\.title)
             // By what is on the screen, not by what the model believes to be there.

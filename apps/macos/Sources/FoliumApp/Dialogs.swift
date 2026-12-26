@@ -15,6 +15,14 @@ enum Asking: Equatable {
     case archive(coverage: Bool)
     case albumDetails(Int64)
     case help
+    /// Files on the archive drive that can move.
+    case identical, undated
+    /// When these photos were taken. `fromList` leads back to the undated photos.
+    case addDate([Int64], fromList: Bool)
+}
+
+extension Asking {
+    var isList: Bool { self == .identical || self == .undated }
 }
 
 enum AlbumTab: String, CaseIterable, Identifiable {
@@ -58,9 +66,13 @@ struct Dialog: View {
         } else if let picker = models.importer.picker {
             box(width: 820) { ItemPicker(model: models.importer, picker: picker, height: $0) }
         } else if let asking {
-            box(width: asking == .help ? 820 : 500) { limit in
+            box(width: asking == .help ? 820 : asking.isList ? 640 : 500) { limit in
                 if case .archive = asking {
                     ArchiveDialog(asking: $asking, models: models, limit: limit)
+                } else if asking == .identical {
+                    IdenticalDialog(asking: $asking, models: models, limit: limit)
+                } else if asking == .undated {
+                    UndatedDialog(asking: $asking, models: models, limit: limit)
                 } else {
                     VStack(alignment: .leading, spacing: 0) { question(asking) }.padding(25)
                 }
@@ -91,7 +103,9 @@ struct Dialog: View {
         case .editKeywords: EditKeywordsDialog(models: models, close: close)
         case .date: DateDialog(models: models, close: close)
         case .sources: SourcesDialog(close: close) { self.asking = .archive(coverage: true) }
-        case .archive: EmptyView()
+        case .archive, .identical, .undated: EmptyView()
+        case .addDate(let photos, let fromList):
+            AddDateDialog(models: models, photos: photos) { self.asking = fromList ? .undated : nil }
         case .help: Guide(close: close)
         }
     }
@@ -175,7 +189,7 @@ private struct Covers: View {
 }
 
 /// The one thing a dialog is for, at its foot. It looks the same before anything is typed.
-private struct Finish: View {
+struct Finish: View {
     let title: String
     let sign: Glyph
     let action: () -> Void

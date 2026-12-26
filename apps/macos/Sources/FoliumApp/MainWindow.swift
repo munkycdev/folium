@@ -8,6 +8,7 @@ struct Models {
     let sources: SourcesModel
     let albums: AlbumsModel
     let lastChange: LastChange
+    let moves: MovesModel
     @MainActor var library: LibraryModel { navigator.library }
 
     /// What the header calls the present place.

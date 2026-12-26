@@ -2,7 +2,7 @@
 
 use crate::unsaved::NEVER_SAVED;
 use crate::{Result, SqliteCatalog, failed, rules};
-use folium_domain::{CaptureTime, Criterion, MediaKind, Rule, VolumeId, YearDay};
+use folium_domain::{Criterion, MediaKind, Rule, VolumeId, YearDay};
 use rusqlite::{Row, ToSql};
 
 /// Narrows what is shown. The default shows everything.
@@ -90,8 +90,8 @@ pub struct GridEntry {
     pub capture: i64,
     /// Where to continue after this entry.
     pub cursor: Cursor,
-    /// Capture time, or `None` for the undated group.
-    pub captured: Option<CaptureTime>,
+    /// Capture time, or only the day if nobody knows the time. `None` for the undated group.
+    pub captured: Option<String>,
     /// A file name to show.
     pub name: String,
     /// Whether it contains a RAW file.
@@ -793,7 +793,7 @@ impl SqliteCatalog {
                 (row.get(0)?, row.get(1)?, row.get(2)?);
             Ok(GridEntry {
                 capture,
-                captured: captured.parse().ok(),
+                captured: Some(captured.clone()).filter(|time| !time.is_empty()),
                 name: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
                 has_image: kinds & kind_bit(MediaKind::Image) != 0,
                 has_raw: kinds & kind_bit(MediaKind::Raw) != 0,

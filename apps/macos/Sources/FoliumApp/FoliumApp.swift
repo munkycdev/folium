@@ -22,7 +22,8 @@ struct FoliumApp: App {
                                         : { DayOfYear(month: 7, day: 19) }, changes: library.changes)
             _models = State(initialValue: Models(navigator: Navigator(library: library), importer: importer,
                                                  sources: SourcesModel(folium: importer.folium), albums: albums,
-                                                 lastChange: LastChange(library: library, albums: albums)))
+                                                 lastChange: LastChange(library: library, albums: albums),
+                                                 moves: MovesModel(importer: importer)))
         } catch {
             fatalError("The synthetic catalog could not be created: \(error.localizedDescription)")
         }
@@ -90,6 +91,10 @@ enum Showcase: String {
     case unread
     /// A drive with one file of each type that other programs write, and settings beside a photo.
     case types
+    /// A drive with copies of photos, photos without a date, and an old folder for duplicates.
+    case untidy, undated
+    /// The same on a drive that cannot move files safely, and with a move that goes wrong.
+    case untidyFormat = "untidy-exfat", untidyDamaged = "untidy-damaged"
     /// The same drive, read in full. Then another program puts a photo on it.
     case added
     /// A drive that has lost most of what Folium knows.
@@ -124,6 +129,8 @@ enum Showcase: String {
         switch self {
         case .sources, .unread, .added, .lostMany: .archive(coverage: false)
         case .sourcesFilled: .archive(coverage: true)
+        case .untidy, .untidyFormat, .untidyDamaged: .identical
+        case .undated: .undated
         default: nil
         }
     }
@@ -203,6 +210,11 @@ enum Showcase: String {
             await models.importer.settle()
             return await library.reload()
         }
+        if [.untidy, .undated, .untidyFormat, .untidyDamaged].contains(self) {
+            library.folium.simulateUntidyDrive()
+            if self == .untidyFormat { library.folium.simulateDriveWithoutMoves() }
+            if self == .untidyDamaged { library.folium.simulateDamagingMove() }
+        }
         await readDrive(models)
         repeat {
             await library.makeThumbnails()
@@ -213,6 +225,7 @@ enum Showcase: String {
             library.folium.simulateFileOnArchive(path: "From another program/new.JPG", bytes: photo ?? Data())
             return
         }
+        if [.untidy, .undated, .untidyFormat, .untidyDamaged].contains(self) { return await models.moves.refresh() }
         await prepareLargePictures(models)
         if self == .gap {
             library.folium.simulateFileVanished(path: "2026/2026-12-20/DSCF6069.RAF")
