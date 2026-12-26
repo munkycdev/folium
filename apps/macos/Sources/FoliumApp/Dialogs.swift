@@ -55,8 +55,8 @@ struct Dialog: View {
                     Task { await models.navigator.show(.album(id)) }
                 }
             }
-        } else if models.importer.picker != nil {
-            box(width: 500) { ItemPicker(model: models.importer, limit: $0) }
+        } else if let picker = models.importer.picker {
+            box(width: 820) { ItemPicker(model: models.importer, picker: picker, height: $0) }
         } else if let asking {
             box(width: asking == .help ? 820 : 500) { limit in
                 if case .archive = asking {

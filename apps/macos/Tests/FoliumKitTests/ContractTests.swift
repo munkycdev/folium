@@ -47,7 +47,7 @@ func contractCases() throws -> [ContractCase] {
         case "new": model.importNew()
         case "selected":
             model.chooseItems()
-            model.selection = Set(one.inputs.keys)
+            model.picker?.selection = Set(one.inputs.keys)
             model.importSelected()
         default: break
         }

@@ -663,9 +663,9 @@ private struct Keys: ViewModifier {
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         let isEscape = key == "\u{1B}"
-        if models.importer.picker != nil {
+        if let picker = models.importer.picker {
             if isEscape { models.importer.cancelPicker() }
-            return isEscape
+            return isEscape || picker.handle(key, flags)
         }
         if models.albums.editing != nil {
             if isEscape { models.albums.editing = nil }

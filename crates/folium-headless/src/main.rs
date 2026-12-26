@@ -75,6 +75,13 @@ impl Session {
                 let names: Vec<_> = items.iter().map(|e| e.item.as_str()).collect();
                 return Ok(json!({ "items": names }));
             }
+            // Looks into a file for the picker, as the app does to show it.
+            "look" => {
+                let item = ItemId::new(text(command, "item")?);
+                let facts = engine.facts_for_picker(&mount()?, &item);
+                let facts = facts.map_err(|error| format!("{error:?}"))?;
+                return Ok(json!({ "captured": facts.captured.map(|time| time.to_string()) }));
+            }
             "pick-cancel" => engine.close_picker(&mount()?),
             "decide" => {
                 let decision = match text(command, "decision")? {

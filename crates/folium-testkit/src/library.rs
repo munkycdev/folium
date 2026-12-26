@@ -113,6 +113,14 @@ pub fn trip_card() -> Vec<DriveFile> {
     files
 }
 
+/// The card of the trip with a photo that has no date, and settings that belong to a photo.
+pub fn mixed_card() -> Vec<DriveFile> {
+    let mut files = trip_card();
+    files.push(("DCIM/100_FUJI/DSCF8003.XMP".into(), b"<x:xmpmeta/>".to_vec()));
+    files.push(("DCIM/100_FUJI/DSCF8020.JPG".into(), photo(8020, None)));
+    files
+}
+
 /// The first photo on that card once the camera has emptied it.
 pub fn photo_after_the_trip() -> DriveFile {
     ("DCIM/100_FUJI/DSCF8101.JPG".into(), photo(8101, Some("2026-12-26T10:12:00")))

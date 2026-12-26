@@ -53,6 +53,7 @@ struct World {
     read_back_takes: Duration,
     card_clock: i64,
     events: Vec<Vec<String>>,
+    looked_at: Vec<String>,
 }
 
 /// A shared handle to the synthetic Mac. It is every port at once.
@@ -148,6 +149,11 @@ impl SyntheticMac {
         self.world().events.push(event.iter().map(|&s| s.to_owned()).collect());
     }
 
+    /// The files on cards that were opened for the picker, in order.
+    pub fn looked_at(&self) -> Vec<String> {
+        self.world().looked_at.clone()
+    }
+
     /// The recorded events, as the JSON the contract checker reads.
     pub fn trace_json(&self) -> String {
         serde_json::json!(self.world().events).to_string()
@@ -190,7 +196,12 @@ impl CardSource for SyntheticMac {
 
     fn open(&mut self, pass: ReadPass) -> Result<(SourceEntry, SyntheticStream), SourceError> {
         let (mount, item) = (pass.mount().as_str(), pass.item().as_str());
-        self.record(&["source-read", item]);
+        // The guard's host keeps what a picker looks at apart from the contract too.
+        if pass.is_for_picker() {
+            self.world().looked_at.push(item.to_owned());
+        } else {
+            self.record(&["source-read", item]);
+        }
         let world = self.world();
         let files = world.cards.get(mount).ok_or(SourceError::Gone)?;
         let file = files.iter().find(|f| f.name == item).ok_or(SourceError::NotFound)?;

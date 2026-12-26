@@ -159,6 +159,7 @@ struct Acceptance {
             try? await Task.sleep(for: .milliseconds(300))
             // A slow Mac can have the answer and still be placing the parts. What never comes to rest is not waited for.
         } while models.library.isLoading || models.importer.isWorking
+            || models.importer.picker.map { $0.isReading || $0.picturesMissing > 0 } == true
             || (looks < 20 && (Parts.frames != before || Parts.frames["actual-reading"] != nil))
     }
 
@@ -452,6 +453,10 @@ struct Acceptance {
         for part in ["actual", "actual-0", "actual-1"] {
             let scale = window.backingScaleFactor
             state["\(part)-pixels"] = Parts.frames[part].map { [$0.width * scale, $0.height * scale] }
+        }
+        if let picker = importer.picker {
+            state["picker-order"] = picker.tiles.map(\.title)
+            state["picker-without-picture"] = picker.picturesMissing
         }
         if let pair = navigator.comparison {
             func position(_ photo: Int64) -> Int? { (0..<library.total).first { library.item(at: $0)?.capture == photo } }

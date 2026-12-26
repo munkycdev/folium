@@ -109,7 +109,7 @@ struct TripTests {
         let (importer, _) = try models()
         let library = LibraryModel(folium: importer.folium, shrink: { $0 }, poster: { _, content in content.read(at: 0, count: 10) }, enlarge: { $0 })
         await importTrip(importer)
-        let movie = Movie(path: "DCIM/100_FUJI/DSCF8010.MOV", size: 1, card: MovieCard(import: importer.lastImport?.id ?? 0, modified: 0))
+        let movie = Movie(path: "DCIM/100_FUJI/DSCF8010.MOV", size: 1, card: .import(batch: importer.lastImport?.id ?? 0, modified: 0))
         #expect(MovieContent(folium: importer.folium, movie: movie).read(at: 0, count: 10) == nil, "another date is another file")
         await library.makeThumbnails()
         #expect(try importer.folium.picturesFromCard(free: 0) == 0)

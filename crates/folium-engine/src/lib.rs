@@ -12,12 +12,13 @@ pub mod inventory;
 pub mod ports;
 mod transfer;
 
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::{borrow::ToOwned, string::String, vec::Vec};
 use core::fmt;
 use feeds::{FeedError, FeedSource, FeedState, FeedStore, NoFeeds};
 use folium_domain::{
-    CardDesk, CardId, Denied, ItemId, MediaKind, MountId, ShootCount, Standing, VolumeId,
-    count_shoot,
+    CardDesk, CardId, Denied, ItemId, MediaFacts, MediaKind, MountId, ShootCount, Standing,
+    VolumeId, count_shoot, read_facts,
 };
 use inventory::{DriveReader, DriveStore, FileRead, MANY, PAGE, Question, Wanted};
 use ports::*;
@@ -187,6 +188,14 @@ pub struct CardFile {
     pub revision: Revision,
 }
 
+/// What the open picker knows of its card. Never written to the catalog.
+struct Picked<T> {
+    mount: MountId,
+    listed: Vec<SourceEntry>,
+    /// The file that was looked into last.
+    open: Option<(ItemId, T)>,
+}
+
 type Moving<S, A, F> = Transfer<
     Opened<<S as CardSource>::Stream, <F as FeedSource>::Stream>,
     <A as ArchiveVolume>::File,
@@ -212,8 +221,7 @@ pub struct Engine<S: CardSource, A: ArchiveVolume, C, F: FeedSource = NoFeeds> {
     lost_copies: bool,
     /// How many closed places the photographer accepted in this connection.
     accepted: u64,
-    /// The picker's transient listing. Never written to the catalog.
-    picked: Option<(MountId, Vec<SourceEntry>)>,
+    picked: Option<Picked<S::Stream>>,
     /// Set whenever attempts may be open that this run is not writing.
     reconcile: bool,
     /// The archive refused a file for lack of room. Try again once this many
@@ -282,8 +290,8 @@ where
         card: CardId,
         label: String,
     ) -> Result<(), EngineError> {
-        if self.desk.mounted(mount, card, label) {
-            self.picked = None;
+        if self.desk.mounted(mount.clone(), card, label) {
+            self.forget_picked(&mount);
             // A card can be swapped without a removal notice.
             self.drop_transfer_without_permission()?;
         }
@@ -293,7 +301,7 @@ where
     /// A card went away. Its permission ends, and partial files stay.
     pub fn card_removed(&mut self, mount: &MountId) -> Result<(), EngineError> {
         self.desk.removed(mount);
-        self.picked = None;
+        self.forget_picked(mount);
         self.drop_transfer_without_permission()
     }
 
@@ -454,17 +462,73 @@ where
         Ok(true)
     }
 
-    /// Lists the card for the picker. Nothing is stored or queued.
+    /// Lists the card for the picker. Nothing is stored or queued. There is one picker, so
+    /// that of another card closes.
     pub fn open_picker(&mut self, mount: &MountId) -> Result<&[SourceEntry], EngineError> {
         let pass = self.desk.open_picker(mount)?;
-        let listed = self.source.list(pass).map_err(EngineError::Source)?;
-        Ok(&self.picked.insert((mount.clone(), listed)).1)
+        if let Some(before) = self.picked.take().filter(|p| p.mount != *mount) {
+            self.desk.close_picker(&before.mount);
+        }
+        match self.source.list(pass) {
+            Ok(listed) => {
+                let picked = Picked { mount: mount.clone(), listed, open: None };
+                Ok(&self.picked.insert(picked).listed)
+            }
+            Err(error) => {
+                self.desk.close_picker(mount);
+                Err(EngineError::Source(error))
+            }
+        }
     }
 
     /// Closes the picker and forgets what it showed.
     pub fn close_picker(&mut self, mount: &MountId) {
         self.desk.close_picker(mount);
-        self.picked = None;
+        self.forget_picked(mount);
+    }
+
+    fn forget_picked(&mut self, mount: &MountId) {
+        self.picked.take_if(|picked| picked.mount == *mount);
+    }
+
+    /// Reads a part of a file that the open picker shows. The permission is asked for again
+    /// each time, so closing the picker takes effect between two parts.
+    pub fn look_into(
+        &mut self,
+        mount: &MountId,
+        item: &ItemId,
+        offset: u64,
+        buffer: &mut [u8],
+    ) -> Result<usize, SourceError> {
+        let pass = self.desk.look(mount, item).map_err(|_| SourceError::Gone)?;
+        let picked = self.picked.as_mut().filter(|p| p.mount == *mount).ok_or(SourceError::Gone)?;
+        let mut stream = match picked.open.take() {
+            Some((open, stream)) if open == *item => stream,
+            _ => {
+                let listed = picked.listed.iter().find(|e| e.item == *item);
+                let revision = listed.ok_or(SourceError::NotFound)?.revision;
+                let (entry, stream) = self.source.open(pass)?;
+                if entry.revision != revision {
+                    return Err(SourceError::NotFound);
+                }
+                stream
+            }
+        };
+        let count = stream.read_at(offset, buffer)?;
+        picked.open = Some((item.clone(), stream));
+        Ok(count)
+    }
+
+    /// What a file that the open picker shows says about itself. Reads only small parts of it.
+    pub fn facts_for_picker(
+        &mut self,
+        mount: &MountId,
+        item: &ItemId,
+    ) -> Result<MediaFacts, SourceError> {
+        let picked = self.picked.as_ref().filter(|p| p.mount == *mount).ok_or(SourceError::Gone)?;
+        let listed = picked.listed.iter().find(|e| e.item == *item);
+        let size = listed.ok_or(SourceError::NotFound)?.revision.size;
+        read_facts(size, |offset, buffer| self.look_into(mount, item, offset, buffer))
     }
 
     /// Applies the photographer's answer. Repeating an answer changes nothing.
@@ -503,7 +567,7 @@ where
                 self.desk.approve_items(mount, batch.id, left.into_iter().map(|i| i.item))?;
             }
         }
-        self.picked = None;
+        self.forget_picked(mount);
         Ok(())
     }
 
@@ -523,13 +587,16 @@ where
     }
 
     fn describe_selection(&self, mount: &MountId, items: Vec<ItemId>) -> Vec<NewItem> {
-        let listed = self.picked.as_ref().filter(|(m, _)| m == mount).map(|(_, l)| l);
+        let picked = self.picked.iter().filter(|p| p.mount == *mount);
+        let listed: BTreeMap<_, _> =
+            picked.flat_map(|p| &p.listed).map(|entry| (&entry.item, entry)).collect();
+        let mut seen = BTreeSet::new();
         let mut chosen: Vec<NewItem> = Vec::new();
         for item in items {
-            if chosen.iter().any(|c| c.item == item) {
+            if !seen.insert(item.clone()) {
                 continue;
             }
-            let entry = listed.and_then(|l| l.iter().find(|e| e.item == item));
+            let entry = listed.get(&item);
             chosen.push(NewItem {
                 revision: entry.map(|e| e.revision),
                 captured: entry.and_then(|e| e.captured),
@@ -545,7 +612,7 @@ where
     /// Stops this card's import and withdraws permission. Progress is kept.
     pub fn cancel(&mut self, mount: &MountId) -> Result<(), EngineError> {
         self.desk.leave_alone(mount)?;
-        self.picked = None;
+        self.forget_picked(mount);
         self.drop_transfer_without_permission()
     }
 

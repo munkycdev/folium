@@ -7,13 +7,14 @@ use folium_catalog::{
     Bucket, FileEvidence, GridEntry, NextPreview, Order, Pairing, Set, SqliteCatalog, ThumbnailJob,
     Unit, Within,
 };
-use folium_domain::{ItemId, MediaKind, VolumeId};
+use folium_domain::{ItemId, MediaKind, MountId, VolumeId};
 use folium_engine::inventory::{
     DriveEntry, DriveFile, DriveReader, DriveStore, Finding, ScanEnd, Wanted, scan,
 };
 use folium_engine::ports::{ArchiveError, Asset, CatalogError, Revision, SourceError};
 use folium_engine::{CardFile, EngineError};
 use folium_testkit::library::sample_library;
+use std::ops::Range;
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
 
@@ -397,13 +398,13 @@ pub struct Movie {
     pub card: Option<MovieCard>,
 }
 
-/// What a card needs to know to give a part of a video.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct MovieCard {
-    /// The import that covers it.
-    pub import: i64,
-    /// The date of the file, by which a changed one is noticed.
-    pub modified: i64,
+/// What allows reading a part of a video on a card.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum MovieCard {
+    /// An import covers it. The date of the file shows whether it has changed.
+    Import { batch: i64, modified: i64 },
+    /// The picker of this card is open.
+    Picker { mount: String },
 }
 
 /// A card whose photos have no counted copy yet.
@@ -790,9 +791,10 @@ impl Folium {
         loop {
             let Some(job) = self.thumbnail_job(&visible)? else { return Ok(None) };
             if job.is_video {
-                let card = job
-                    .card
-                    .map(|card| MovieCard { import: card.batch, modified: card.revision.modified });
+                let card = job.card.map(|card| MovieCard::Import {
+                    batch: card.batch,
+                    modified: card.revision.modified,
+                });
                 let movie = Movie { path: job.path, size: job.part.end, card };
                 return Ok(Some(ThumbnailRequest {
                     asset: job.asset,
@@ -940,10 +942,15 @@ impl Folium {
     pub fn read_movie(&self, movie: Movie, at: u64, length: u32) -> Result<Vec<u8>, FoliumError> {
         let mut part = vec![0; usize::try_from(length).unwrap_or(MAX_PART).min(MAX_PART)];
         let read = match movie.card {
-            Some(MovieCard { import, modified }) => {
+            Some(MovieCard::Import { batch, modified }) => {
                 let revision = Revision { size: movie.size, modified };
-                let file = CardFile { batch: import, item: ItemId::new(movie.path), revision };
+                let file = CardFile { batch, item: ItemId::new(movie.path), revision };
                 self.engine().read_card(&file, at, &mut part).map_err(|e| format!("{e:?}"))
+            }
+            Some(MovieCard::Picker { mount }) => {
+                let (mount, item) = (MountId::new(mount), ItemId::new(movie.path));
+                let read = self.engine().look_into(&mount, &item, at, &mut part);
+                read.map_err(|e| format!("{e:?}"))
             }
             // The drive is read without holding the catalog.
             None => {
@@ -960,7 +967,9 @@ impl Folium {
     /// next opened, or when a drive or card that left has come back.
     pub fn pass_over_thumbnail(&self, asset: i64, movie: Movie) -> Result<(), FoliumError> {
         let is_here = match movie.card {
-            Some(card) => self.engine().approved().contains(&card.import),
+            Some(MovieCard::Import { batch, .. }) => self.engine().approved().contains(&batch),
+            // It belongs to no photo of the catalog.
+            Some(MovieCard::Picker { .. }) => false,
             None => self.mac.is_mounted(ARCHIVE),
         };
         if is_here { self.set_aside(asset) } else { Ok(()) }
@@ -987,7 +996,7 @@ impl Folium {
 }
 
 /// Larger images are left without a thumbnail for now.
-const MAX_IMAGE: usize = 256 << 20;
+const MAX_IMAGE: u64 = 256 << 20;
 
 /// What came of reading an image.
 enum Image {
@@ -1022,8 +1031,7 @@ impl Folium {
 
     /// Reads a drive without holding the catalog, and a card in parts.
     fn read_image(&self, job: &ThumbnailJob) -> Image {
-        let length = usize::try_from(job.part.end - job.part.start).unwrap_or(usize::MAX);
-        if length > MAX_IMAGE {
+        if job.part.end.saturating_sub(job.part.start) > MAX_IMAGE {
             return Image::TooLarge;
         }
         let card = job.card.map(|card| CardFile {
@@ -1032,28 +1040,45 @@ impl Folium {
             revision: card.revision,
         });
         let volume = VolumeId::new(ARCHIVE);
-        let mut image = vec![0; length];
-        let mut filled = 0;
         let mut drive = self.mac.clone();
-        while filled < length {
-            let at = job.part.start + filled as u64;
-            let read = if let Some(card) = &card {
-                let end = length.min(filled + CARD_PART);
-                let read = self.engine().read_card(card, at, &mut image[filled..end]);
+        let read = read_whole(&job.part, |at, buffer| {
+            if let Some(card) = &card {
+                let end = buffer.len().min(CARD_PART);
+                let read = self.engine().read_card(card, at, &mut buffer[..end]);
                 read.map_err(|error| error == SourceError::Gone)
             } else {
-                let read = drive.read_at(&volume, &job.path, at, &mut image[filled..]);
+                let read = drive.read_at(&volume, &job.path, at, buffer);
                 read.map_err(|e| matches!(e, ArchiveError::Unavailable | ArchiveError::WrongVolume))
-            };
-            match read {
-                Ok(0) | Err(false) => return Image::Unreadable,
-                Ok(more) => filled += more,
-                Err(true) => return Image::Away,
             }
+        });
+        match read {
+            Ok(Some(image)) => Image::Read(image),
+            Ok(None) | Err(false) => Image::Unreadable,
+            Err(true) => Image::Away,
         }
-        Image::Read(image)
     }
 }
+
+/// Reads a range completely. `None` if it is too large or ends too early.
+pub(crate) fn read_whole<E>(
+    part: &Range<u64>,
+    mut read: impl FnMut(u64, &mut [u8]) -> Result<usize, E>,
+) -> Result<Option<Vec<u8>>, E> {
+    let length = part.end.saturating_sub(part.start);
+    if length > MAX_IMAGE {
+        return Ok(None);
+    }
+    let mut image = vec![0; length as usize];
+    let mut filled = 0;
+    while filled < image.len() {
+        match read(part.start + filled as u64, &mut image[filled..])? {
+            0 => return Ok(None),
+            more => filled += more,
+        }
+    }
+    Ok(Some(image))
+}
+
 /// How much of a card is read before somebody else gets a turn.
-const CARD_PART: usize = 1 << 20;
+pub(crate) const CARD_PART: usize = 1 << 20;
 const MAX_PART: usize = 4 << 20;

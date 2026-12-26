@@ -60,7 +60,7 @@ struct ImportScreen: View {
         case .noCard: "Folium asks before it reads a card."
         case .needsCard: "Reconnect it, then choose Resume import. What is on the archive stays there."
         case .asking where models.navigator.listed == model.card?.mount:
-            "Its list of files was read for the picker. No file has been opened or copied."
+            "Folium looked at its photos so that you could choose. Nothing was copied."
         case .asking: "Nothing on it has been read since it was connected."
         case .leftAlone: "Folium is leaving it alone."
         case .importing where models.library.archive?.connected == false:
@@ -219,58 +219,5 @@ struct ImportScreen: View {
         guard let last = model.card == nil ? model.lastImport : model.card?.summary else { return }
         let view = LibraryView(.shoot(last.id, last.card))
         Task { await models.navigator.show(view) }
-    }
-}
-
-/// Shows what is on the card. Only what is selected is read and copied.
-struct ItemPicker: View {
-    @Bindable var model: ImportModel
-    let limit: CGFloat
-
-    private var items: [PickerItem] { model.picker ?? [] }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            DialogHead(eyebrow: "\(model.card?.label ?? "Card") · \(counted(items.count, "file"))",
-                       title: "Choose items to import") { model.cancelPicker() }
-            Words("Only what you select is read and copied.").padding(.top, 11)
-            List(Array(items.enumerated()), id: \.element.name, selection: $model.selection) { index, item in
-                HStack(spacing: 10) {
-                    Icon(item.isVideo ? .video : .photo, 14).foregroundStyle(Palette.quiet)
-                    Text(item.name).font(.ui(13))
-                    Spacer()
-                    Text(Int64(item.size).formatted(.byteCount(style: .file))).font(.ui(12)).foregroundStyle(Palette.quiet)
-                }
-                .frame(height: 28)
-                .part("picker-\(index)")
-                .listRowBackground(model.selection.contains(item.name) ? Color(0x3B3229) : .clear)
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .padding(6)
-            .background(Palette.well, in: .rect(cornerRadius: 7))
-            .frame(height: min(CGFloat(items.count) * 34 + 12, limit - 240, 420))
-            .padding(.top, 15)
-            HStack(spacing: 9) {
-                let companions = model.missingCompanions.count
-                if companions > 0 {
-                    QuietButton("Add \(counted(companions, "matching file"))", .plus) { model.addCompanions() }
-                        .part("picker-companions")
-                }
-                Spacer(minLength: 0)
-                Button("Cancel") { model.cancelPicker() }.buttonStyle(.folium).part("picker-cancel")
-                Button(importTitle) { model.importSelected() }
-                    .buttonStyle(.foliumPrimary)
-                    .disabled(model.selection.isEmpty)
-                    .part("picker-import")
-            }
-            .padding(.top, 20)
-        }
-        .padding(25)
-        .part("picker")
-    }
-
-    private var importTitle: String {
-        model.selection.isEmpty ? "Import selected" : "Import \(counted(model.selection.count, "file"))"
     }
 }

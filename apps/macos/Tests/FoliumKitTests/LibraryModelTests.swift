@@ -326,7 +326,7 @@ struct LibraryModelTests {
         card.simulateCardInserted()
         await card.settle()
         card.chooseItems()
-        card.selection = ["DSCF0007.RAF", "DSCF0007.JPG"]
+        card.picker?.selection = ["DSCF0007.RAF", "DSCF0007.JPG"]
         card.importSelected()
         await card.settle()
         #expect(try folium.archiveReport().queue == "2 verified" && folium.archiveReport().share == 1)

@@ -11,7 +11,8 @@ struct FoliumApp: App {
     init() {
         do {
             // The engine has no other constructor. This build cannot open real media.
-            let importer = ImportModel(folium: try Folium.synthetic(catalogPath: nil), paceMilliseconds: 4)
+            let importer = ImportModel(folium: try Folium.synthetic(catalogPath: nil), paceMilliseconds: 4,
+                                       shrink: { shrink($0, to: 320) }, poster: poster)
             importer.folium.simulateArchive(volume: "field")
             if Showcase.requested == .connected { importer.simulateCardInserted() } else { importer.startWork() }
             let library = LibraryModel(folium: importer.folium, shrink: { shrink($0) }, poster: poster,
@@ -103,6 +104,8 @@ enum Showcase: String {
     case slowCard = "slow-card"
     /// A card that was read while the archive drive was away.
     case trip
+    /// The photos of a card, to choose from.
+    case choosing
     /// A card that was there before Folium was.
     case connected
 
@@ -132,6 +135,11 @@ enum Showcase: String {
         case .trip:
             models.navigator.open(.importing)
             await playTrip(models)
+        case .choosing:
+            models.navigator.open(.importing)
+            models.importer.simulateMixedCardInserted()
+            await models.importer.settle()
+            models.importer.chooseItems()
         case .asking, .importing, .picker, .finished, .resume, .problem, .wrongDrive, .needsCard, .twoCards, .again,
              .slowCard:
             models.navigator.open(.importing)
@@ -266,7 +274,7 @@ enum Showcase: String {
         case .picker: model.chooseItems()
         case .problem:
             model.chooseItems()
-            model.selection = ["DSCF0007.RAF", "DSCF0007.JPG"]
+            model.picker?.selection = ["DSCF0007.RAF", "DSCF0007.JPG"]
             model.importSelected()
             await model.settle()
             // The drive answers well again, so that trying again can work.

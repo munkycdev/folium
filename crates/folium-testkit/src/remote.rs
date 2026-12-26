@@ -78,7 +78,8 @@ impl CardSource for RemoteCards {
     fn open(&mut self, pass: ReadPass) -> Result<(SourceEntry, RemoteStream), SourceError> {
         let mut request = mount(pass.mount());
         request["item"] = pass.item().as_str().into();
-        let opened = self.0.request("source-open", request).map_err(source_error)?;
+        let op = if pass.is_for_picker() { "source-peek" } else { "source-open" };
+        let opened = self.0.request(op, request).map_err(source_error)?;
         let stream = RemoteStream { wire: self.0.clone(), handle: opened["handle"].clone() };
         Ok((entry(&opened).ok_or_else(garbled)?, stream))
     }
