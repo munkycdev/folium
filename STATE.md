@@ -98,17 +98,22 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   are repaired. ADR 018 lists what Claude chose, and what it leaves. In the window all 9 checks of a trip pass
   on GitHub's Mac at 8b2fbd5, and all 20 of the picker after the repair of a fault that they found: a row
   that was made while the dates were read kept only its first photo. The full window run is still to come.
-- **Dave answered on 26 December, to be built next.** The archive drive is scanned by itself in the
-  background when it is plugged in, without a button (ADR 018 left that open). And Folium shows every
-  type of image that it can render, and supports as many types of files as possible.
-- **Waits for Dave's answer, do not build.** What counts as a second place, and when a photo that Dave
-  deleted in its source stops being shown, which is about display only and removes no file. Which date
-  chooses the folder on the drive: Dave does not like that the first folder is permanent, or `Undated`.
-  And whether Dave can tell Folium that photos deleted in the camera are gone on purpose.
+- **Dave answered on 26 December, to be built.** Folium shows every type of image that it can render, and
+  supports as many types of files as possible.
+- **Waits for Dave's answer, do not build.** Whether Dave can tell Folium that photos deleted in the camera
+  are gone on purpose, and what happens to the library of another photo program on the drive.
 - **What is not built stands back**, on `claude/quiet-unfinished`. Share and Edit have a line instead of
   the green, and five pages of Explore stand under "Coming later" (ADR 016). Four checks were seen to fail
   and pass in the window. One separate review found no fault that a user would meet.
-- **Next.** The full window run of `claude/picture-picker`. Then the archive drive is read by itself.
+- **The archive drive is read by itself**, on `claude/scan-by-itself` (ADR 018, part 4). A challenge to the
+  design found 10 weak points before any code, and all are settled. Each safeguard has a test that was seen
+  to fail without it. **UI NOT VERIFIED** until its window run is read.
+- **Confirmed by Dave on 26 December, to be built after that**, on synthetic files, with the full review and
+  a change to AGENTS.md and the guard for Dave to review: moving pictures with identical content on the
+  archive drive into a Duplicates folder when Dave presses Move, and moving photos out of `Undated` once
+  their date is known. Nothing is deleted or overwritten, and every move can be put back. Also: a photo
+  that was deleted at its source stays if the archive has it, and otherwise leaves the grid, with its entry.
+- **Next.** Two separate reviews of the drive that is read by itself, and its window run. Then more types of files.
   A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source

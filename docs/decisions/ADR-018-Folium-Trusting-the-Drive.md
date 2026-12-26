@@ -82,13 +82,18 @@ Dave's list of 25 December: card items as pictures by day instead of file names.
 
 Dave, 26 December 2026: "Let's change 1 to scan the archive drive when it's plugged in - but this happens in a separate thread, behind the scenes." Part 1 already lists the drive each time it comes. Until now *Scan* had to be pressed before Folium read the files on it that it did not know.
 
-- **After the list, a thread of its own reads every photo and video on the drive whose content is not known**, one after the other, and enters it. It uses the list of part 1 and makes none of its own. It starts when the drive is connected and when Folium starts.
-- **It is always last.** While Folium lists, copies, checks or reads a card, it waits, in the middle of a file if need be, and then goes on at that place. It never holds the catalog while it reads the drive, so browsing does not wait for the drive.
-- **It only reads.** It uses the two requests of the guard that exist, and can lead to a copy only as *Scan* could: by showing that a photo is lost, or is not.
-- **It ends with the connection**, and with the list it works on. What was read stays known, so the next connection goes on with the rest. A file that could not be read is tried again only in the next connection.
+- **After the list, a thread of its own reads every photo and video on the drive whose content is not known**, one after the other, and enters it. It uses the list of part 1 and makes none of its own. It starts whenever the engine has come to rest: after the drive was connected, after an import, after an answer and after *Scan*.
+- **It is always last.** While Folium lists, copies, checks, reads a card, makes a picture or shows an original, it waits, in the middle of a file if need be, and then goes on at that place. It never holds the catalog while it reads the drive.
+- **The smallest files come first**, so a long video does not keep photos waiting. A file that takes longer to read than the drive is ever connected is never finished, and stays among those to be read.
+- **It only reads**, with the two requests of the guard that exist. **What it has read proves nothing for an import.** Before Folium says that a photo of a card is archived already, it reads the copy again, as in part 1: hours may have passed, and somebody may erase the card because of that sentence. For the same reason a copy whose size or date has changed since it was proven is not proven any more.
+- **A file counts only if it had the same size and date before and after it was read.** If it was moved or changed, nothing is recorded and Folium lists the drive again, once in each connection. After that it stands among the files that could not be read, until the next list.
+- **Nothing without a place on the drive enters the catalog**, because nothing in the catalog is ever removed.
+- **It ends with the connection**, and with the list it works on. What was read stays known, so the next connection goes on with the rest. A file that could not be read is tried again after the next list.
 - **It waits while Folium asks about many lost files.** The drive may be damaged, and hours of reading could cost what can still be rescued. A folder that cannot be opened does not stop it.
-- **What it found appears in the Catalog from time to time**, not with each file, and the photos on the screen stay where they are.
-- *Archive status* says how many files are still to be read, and that Folium is reading them. No message appears when it ends. The button stays, and means *look at the drive again now*: for files that another program has just put there.
+- **What it found appears in the Catalog after 2 seconds, then 4, up to once a minute**, because the whole catalog is counted each time. If photos come in above those on the screen, the grid follows the photo at the top. At the very top, the newest come in. Orders by rating and by archive status do not follow, because a mark moves photos there.
+- **The library of another photo program is left out** as a whole, by the ending of its folder: `photoslibrary`, `photolibrary`, `migratedphotolibrary`, `aplibrary`, `lrdata`, `lrcat-data`. It holds small and edited versions next to the originals, and what enters the catalog stays for ever. *Archive status* names each of them and says that photos that are only in there are not in Folium. A copy that Folium knows already is followed there, too.
+- *Archive status* says how many files are still to be read, and that Folium is reading them. No message appears when it ends. *Scan the archive* stays, and means *look at the drive again now*: for files that another program has just put there.
+- **"Verified" says how many of the files were on the drive before Folium.** They were read in full, and there was nothing to compare them with.
 - **An adapter for a real drive has to let go of the drive** when macOS asks to eject it. Otherwise an open file would keep the drive from being ejected for hours.
 
 ## What this means for Dave
@@ -116,6 +121,17 @@ Dave, 26 December 2026: "Let's change 1 to scan the archive drive when it's plug
 | The clock of the card shifts after a trip | Compares by content what it has read before. New pictures of such files wait for the drive | Some photos can stay without a picture until the drive is back | Easy |
 | You used several cards on a trip and the drive is back | Names every card to keep. It explains *Resume import* only for the last one | You have to know that the others go in again, one by one | Easy |
 
+## What part 4 means for Dave
+
+| When | Folium | Consequence | To change it later |
+| --- | --- | --- | --- |
+| You connect a drive that Folium does not know | Reads all of it, for hours, also on battery. At an assumed 150 MB a second, 4 TB take about 7.5 hours. **Not measured** | The drive is busy and warm. You can eject it at any time, and it goes on the next time | Easy |
+| The drive holds pictures that are no photos of yours, such as graphics or the folders of others | Enters all of them, except in libraries of other programs | **Stored data.** Entries stay. You can reject or filter them | Hard |
+| The drive holds an Apple Photos library | Leaves it out and names it | Photos that are only in there are not in Folium until you decide about it | Easy |
+| You import a card whose photos are on the drive already | Reads each copy once more, even if it was read an hour ago | The import takes about as long as a first one | Easy |
+| Another program puts files on the drive while it stays connected | Does not see them | *Scan the archive*, or connecting it again, finds them | Easy |
+| You move files on the drive while Folium reads it | Lists it once more. After a second time some files say *it was moved or changed* until the next list | Nothing is lost and nothing is copied | Easy |
+
 ## Chosen while building, not asked for
 
 | What you see | Why | To change it later |
@@ -125,7 +141,6 @@ Dave, 26 December 2026: "Let's change 1 to scan the archive drive when it's plug
 | Your *Go on* for folders that cannot be opened is good until the drive is disconnected or Folium quits | You can change your mind without looking for a list of old answers | Easy |
 | A drive that cannot be listed although it is connected says so, and offers *Look again* | Before, Folium asked to connect a drive that was there | Easy |
 | *Check now* and *Try again* at a source do not list the drive again | It would delay the answer by the length of a list | Easy |
-| *Archive status* says how many files on the drive nobody has read yet. *Scan* reads them | A list alone does not show what is in them | Easy |
 | The finished import in the list still says how many files were verified that day, although copies may have been lost since | It is a record of that day. The count under *Archive* is the current one | Easy |
 | A lost photo keeps its page. *File locations* there names the card it was read from | Folium does not ask for the card by itself | Easy |
 | In *Choose items* each click adds or takes back one photo. Shift takes everything in between. The arrows only move, and the space bar chooses. Command-A chooses all photos | Before, a click replaced the choice. With pictures that would lose a choice too easily | Easy |
@@ -139,7 +154,8 @@ Dave, 26 December 2026: "Let's change 1 to scan the archive drive when it's plug
 
 - Whether you can tell Folium that photos you deleted in the camera are gone on purpose. Until then the sentence about them, and the count beside the archive, stay.
 
-- Whether photos that are only on the drive are read and shown without pressing *Scan*. Until then the button stays, and Folium says how many files it has not read.
+- What happens to the library of another photo program on the drive. Until then it is left out and named.
+- The inspector says *Checksum matched* for a file that was on the drive before Folium, too, as the mockup does. Only *Archive status* tells the two apart.
 - What joins when two cloud entries are one photo: ratings that differ, a rejection, or an earlier answer to keep them apart.
 
 ## How it is proven
