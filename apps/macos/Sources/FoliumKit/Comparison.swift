@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 
 /// Two photos beside each other. The one on the left is kept for now, and the one on the
@@ -29,11 +30,13 @@ public final class Comparison {
     /// The photos that lost to another one. They do not come again by themselves.
     private var lost: Set<Int64> = []
 
-    /// A pick that can be taken back, and the last change to a mark before it.
-    private struct Pick {
+    /// A pick that can be taken back.
+    private struct Pick: Identifiable {
+        let id = UUID()
         let kept, challenger: Int64
-        let isNew: Bool
-        let after: Change.ID?
+        let lost: Set<Int64>
+        /// The last change to a mark before it. A mark may still be on its way when it is made.
+        var after: Change.ID??
     }
     private var picks: [Pick] = []
 
@@ -70,7 +73,7 @@ public final class Comparison {
         } else if step > 0 {
             end()
         } else {
-            side = .challenger
+            (side, isDecided) = (.challenger, false)
             library.say("That was the first photo to compare.")
         }
     }
@@ -84,8 +87,16 @@ public final class Comparison {
     /// lost yet challenges it. After the last one, the two change places.
     public func keepChallenger() {
         let (winner, loser) = (challenger, kept)
-        picks.append(Pick(kept: kept, challenger: challenger, isNew: lost.insert(loser).inserted,
-                          after: library.changes.last?.id))
+        let pick = Pick(kept: kept, challenger: challenger, lost: lost)
+        picks.append(pick)
+        // Marks take their turn in the same way.
+        Task { [library] in
+            await library.inTurn {
+                if let index = self.picks.firstIndex(where: { $0.id == pick.id }) { self.picks[index].after = .some(library.changes.last?.id) }
+            }
+        }
+        library.hideUndo()
+        lost.insert(loser)
         lost.remove(winner)
         kept = winner
         if let next = following(winner, 1, without: lost) {
@@ -103,10 +114,10 @@ public final class Comparison {
 
     /// Takes the last pick back, unless a mark was changed since. Returns whether it did.
     func takeBack() -> Bool {
-        guard let last = picks.last, last.after == library.changes.last?.id else { return false }
+        guard let last = picks.last, last.after.map({ $0 == library.changes.last?.id }) ?? true else { return false }
         picks.removeLast()
-        if last.isNew { lost.remove(last.kept) }
-        (kept, challenger, side, isDecided) = (last.kept, last.challenger, .challenger, false)
+        (kept, challenger, lost) = (last.kept, last.challenger, last.lost)
+        (side, isDecided) = (.challenger, false)
         library.say("Taken back: the pick")
         return true
     }

@@ -43,7 +43,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   a rating, a hundred steps back with an Undo button, Compare that picks winners, and zoom to
   the pixels of the original (ADR 017). GitHub's Mac has passed its 18 window
   checks. Two separate Claudes then reviewed the code and the choices. Their findings that could mark
-  the wrong photo, lose a mark or claim too much are repaired, and 133 Swift tests pass on Linux.
+  the wrong photo, lose a mark or claim too much are repaired, and 138 Swift tests pass on Linux.
+  One look at the repairs found 11 smaller faults, which are repaired and, as agreed, not reviewed again.
   **UI NOT VERIFIED** for these repairs until the run on GitHub's Mac. ADR 017 lists the rest.
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
   with a regression test except the scroll position. None could remove a file. M0's
@@ -83,8 +84,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
      arrives.
 - **Waits for Dave's answer, do not build.** What counts as a second place, which date chooses
   the folder on the drive, and what happens to files of unknown types.
-- **Next.** Run the sorting tools in the window, and let a separate Claude try them. Then the
-  other refinements that Dave chose: card items as pictures by day, and quieter Share and Edit
+- **Next.** The run of the sorting tools on GitHub's Mac. Then the design against the three
+  faults above, and the other refinements that Dave chose: card items as pictures by day, and quieter Share and Edit
   buttons. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source

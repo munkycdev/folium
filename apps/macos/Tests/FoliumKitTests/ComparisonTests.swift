@@ -83,9 +83,64 @@ struct ComparisonTests {
         await navigator.toggleCompare()
         navigator.comparison?.pick()
         navigator.close()
-        await library.toggleRejection()
+        await Task { await library.toggleRejection() }.value
         #expect(library.selected == [all[4]] && library.tally?.rejected == 1, "the others are not meant any more")
         #expect(pair.photos.count == 3)
+    }
+
+    /// ADR 017: whoever goes on after Compare never marks a photo that has lost.
+    @Test func aWinnerThatHasLeftTheViewLeavesNothingSelected() async throws {
+        for others in [[], [4, 5]] {
+            let library = try await CatalogTests().library()
+            let navigator = Navigator(library: library)
+            await library.show(.unrated)
+            library.select(3)
+            for index in others { library.toggle(index) }
+            await navigator.toggleCompare()
+            let pair = try #require(navigator.comparison)
+            pair.pick()
+            let winner = pair.kept
+            pair.rate(5, .kept)
+            navigator.close()
+            await Task { await library.toggleRejection() }.value
+            #expect(library.selected.isEmpty && library.tally?.rejected == 0)
+            #expect(try library.folium.libraryDetails(capture: winner).rating == 5)
+        }
+    }
+
+    @Test func aStepBackDoesNotHideTheWinner() async throws {
+        let (library, navigator, all, pair) = try await compared([2, 4, 5])
+        let last = LastChange(library: library, albums: AlbumsModel(folium: library.folium, changes: library.changes))
+        await pair.toggleFlag().value
+        pair.pick()
+        await pair.toggleFlag().value
+        let back = Task { await last.takeBack(in: pair) }
+        await Task.yield()
+        navigator.close()
+        await back.value
+        await Task { await library.inTurn {} }.value
+        #expect(library.selected == [all[4]] && library.tally?.flagged == 1)
+    }
+
+    @Test func aMarkOnItsWayComesBeforeThePick() async throws {
+        let (library, _, all, pair) = try await compared([2, 4, 5])
+        let last = LastChange(library: library, albums: AlbumsModel(folium: library.folium, changes: library.changes))
+        let mark = pair.toggleFlag()
+        pair.pick()
+        await mark.value
+        await Task { await last.takeBack(in: pair) }.value
+        #expect(library.tally?.flagged == 1 && pair.kept == all[2], "the pick was the last thing")
+        #expect(library.notice?.change == nil, "no message offers to take back the flag")
+    }
+
+    @Test func theLastOneCanStillWinAfterAStepBack() async throws {
+        let (_, _, all, pair) = try await compared([2, 4])
+        pair.step(1)
+        pair.pick()
+        #expect(pair.kept == all[2])
+        pair.step(-1)
+        pair.pick()
+        #expect(pair.kept == all[4])
     }
 
     @Test func aMarkGoesToThePhotoThatWasShown() async throws {

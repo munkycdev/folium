@@ -130,6 +130,30 @@ struct LastChangeTests {
         #expect(library.selection == second)
     }
 
+    /// The next photo is on a page that nobody has read, and moves away before it is.
+    @Test func itGoesOnPastTheEndOfAPageDuringAScan() async throws {
+        let folium = try Folium.synthetic(catalogPath: nil)
+        folium.simulateArchive(volume: "field")
+        let card = ImportModel(folium: folium)
+        card.simulateCardInserted()
+        card.importNew()
+        await card.settle()
+        let library = LibraryModel(folium: folium, shrink: { $0 })
+        await library.sort(.oldest)
+        library.goesOn = true
+        let edge = LibraryModel.pageSize - 1
+        try #require(library.total > edge + 1)
+        library.select(edge)
+        try #require(library.item(at: edge) != nil && library.item(at: edge + 1) == nil)
+        let next = try folium.libraryCaptures(
+            filter: library.view.filter, order: library.view.order, skip: UInt32(edge + 1), limit: 1)
+        folium.simulateSampleLibrary()
+        _ = try folium.scanArchive()
+        await library.toggleFlag()
+        #expect(library.selection == next.first)
+        #expect(library.selectedIndex.map { $0 > edge + 1 } == true, "older photos came before it")
+    }
+
     /// New photos can arrive above between two keys.
     @Test func itGoesOnToTheNextPhotoDuringAnImport() async throws {
         let (library, _, _) = try await models()

@@ -407,7 +407,8 @@ struct ActualPicture: View {
                 // Between two pixels everything would look soft.
                 .position(x: whole(frame.size.width / 2 + offset.width - size.width / 2) + size.width / 2,
                           y: whole(frame.size.height / 2 + offset.height - size.height / 2) + size.height / 2)
-                .onChange(of: [size, frame.size], initial: true) { zoom.show(size: size, in: frame.size) }
+                .onChange(of: [size, frame.size], initial: true) { zoom.show(part, size: size, in: frame.size) }
+                .onDisappear { zoom.hide(part) }
         }
         .background(Palette.behind)
         .clipped()
