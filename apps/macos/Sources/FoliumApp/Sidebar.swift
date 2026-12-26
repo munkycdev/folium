@@ -279,7 +279,7 @@ struct Sidebar: View {
         .padding(.top, 4)
     }
 
-    static func sign(for source: String) -> Glyph {
+    nonisolated static func sign(for source: String) -> Glyph {
         switch source {
         case "OneDrive": .cloud
         case "Apple Photos": .apple

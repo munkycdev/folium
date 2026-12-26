@@ -182,7 +182,8 @@ struct Acceptance {
 
     private static func watchMenus() {
         NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
-            let opened = note.object as? NSMenu
+            // AppKit says so on the main thread, and nobody else is about to use the menu.
+            nonisolated(unsafe) let opened = note.object as? NSMenu
             MainActor.assumeIsolated { menu = opened }
         }
     }
