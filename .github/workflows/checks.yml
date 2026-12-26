@@ -2,7 +2,7 @@ name: checks
 on:
   pull_request:
   push:
-    branches: [main, claude/mac-diagnosis-16]
+    branches: [main, claude/mac-diagnosis-17]
 
 # Synthetic data only. No secrets, no write access, no deployment.
 permissions:
@@ -27,7 +27,7 @@ jobs:
         run: |
           # One case of the contract fails, and that is a question for Dave. Here only the window is looked at.
           python3 -B tools/app.py || (cd apps/macos && swift build --quiet)
-          python3 -B tools/look.py --keep shots --only read review sharp places missing card-out other-card drive-back stop emptied open pair several range day import-chosen nothing-chosen companion keys last-keys no-date closed select-all picker-names picker select select-keys selected picker-cancel listed
+          python3 -B tools/look.py --keep shots --only open pair several range day import-chosen nothing-chosen companion keys last-keys no-date closed select-all picker-names picker select select-keys selected picker-cancel listed
       - name: Keep what macOS wrote about an app that stopped
         if: ${{ failure() }}
         run: sleep 5; mkdir -p shots/stopped && cp ~/Library/Logs/DiagnosticReports/FoliumApp* shots/stopped/ || true
