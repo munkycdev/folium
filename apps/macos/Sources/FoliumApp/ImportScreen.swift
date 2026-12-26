@@ -155,6 +155,7 @@ struct ImportScreen: View {
                 switch phase {
                 case .importing, .waiting:
                     Button("Stop") { model.leaveAlone() }.part("import-stop")
+                    if case .waiting(let reason) = phase, reason.isQuestion { GoOn(model: model) }
                 case .finished, .problems:
                     choose
                     new.buttonStyle(.folium)

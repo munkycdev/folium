@@ -170,7 +170,7 @@ struct LibraryModelTests {
         await model.scanArchive()
         #expect(model.message == ScanOutcome.wrongDrive.explanation)
         #expect(model.archive?.verified == before?.verified)
-        #expect(model.archive?.gaps == ["The last scan did not finish."])
+        #expect(model.archive?.gaps == [])
     }
 
     @Test func aPictureThatCannotBeMadeIsNotTriedForever() async throws {

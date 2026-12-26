@@ -57,6 +57,20 @@ extension Waiting {
         case .archive: "Connect the archive drive to continue."
         case .wrongDrive: "This is not your archive drive. Nothing will be written to it."
         case .space: "The archive is full. Nothing was removed."
+        case .looksEmpty:
+            "The drive shows no files, although it held some before. It may be damaged, or not be there at all. Folium writes nothing to it until you go on."
+        case .manyGone(let files):
+            "\(counted(Int(files), "file")) that Folium knows \(files == 1 ? "is" : "are") gone from the drive. If it is damaged, new copies could destroy what can still be rescued. Folium writes nothing to it until you go on."
+        case .closed(let places):
+            "\(counted(Int(places), "place")) on the drive cannot be opened. Photos in there may be copied a second time. Folium writes nothing to the drive until you go on."
+        }
+    }
+
+    /// Whether only the photographer can end it, by looking at the drive and going on.
+    public var isQuestion: Bool {
+        switch self {
+        case .looksEmpty, .manyGone, .closed: true
+        case .nothing, .archive, .wrongDrive, .space: false
         }
     }
 }

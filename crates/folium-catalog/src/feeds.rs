@@ -467,6 +467,31 @@ impl FeedStore for SqliteCatalog {
         )?;
         Ok(found.into_iter().next())
     }
+
+    fn queue_lost(&mut self, archive: &VolumeId) -> Result<usize> {
+        // Only an item that has done its work is queued again. One that fails then
+        // needs attention, so nothing is tried without end.
+        self.run(
+            "UPDATE batch_items SET state = 'pending' WHERE id IN (
+                 SELECT max(i.id) FROM (SELECT DISTINCT asset_id FROM archive_copies
+                         WHERE volume = ?1 AND state IN ('missing', 'changed', 'replaced')) l
+                     JOIN batch_items i ON i.asset_id = l.asset_id AND i.remote IS NOT NULL
+                         AND i.state IN ('verified', 'already-archived')
+                     JOIN batches b ON b.id = i.batch_id
+                     JOIN feeds f ON f.source_id = b.source_id AND f.connected
+                         AND f.failure IS NULL
+                     JOIN feed_files x ON x.source_id = b.source_id AND x.remote = i.remote
+                         AND x.size = i.size AND x.modified = i.modified
+                         AND x.available AND x.withheld IS NULL
+                 WHERE NOT EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = l.asset_id
+                         AND v.volume = ?1 AND v.state IN ('verified', 'found-identical'))
+                     AND NOT EXISTS (SELECT 1 FROM batch_items o WHERE o.asset_id = l.asset_id
+                         AND o.remote IS NOT NULL
+                         AND o.state IN ('pending', 'copying', 'awaiting-verification'))
+                 GROUP BY l.asset_id)",
+            [archive.as_str()],
+        )
+    }
 }
 
 impl SqliteCatalog {

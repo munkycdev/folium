@@ -104,8 +104,8 @@ pub trait ArchiveVolume {
 pub trait NewFile {
     /// Adds bytes at the end.
     fn append(&mut self, bytes: &[u8]) -> Result<(), ArchiveError>;
-    /// Makes the bytes durable and closes the file.
-    fn finish(self) -> Result<(), ArchiveError>;
+    /// Makes the bytes durable and closes the file. Returns it as a listing shows it.
+    fn finish(self) -> Result<Revision, ArchiveError>;
 }
 
 /// The catalog could not be read or saved. Work stops rather than continue
@@ -285,15 +285,13 @@ pub trait Catalog {
         digest: ContentDigest,
         facts: &MediaFacts,
     ) -> Result<Asset, CatalogError>;
-    /// Whether a verified copy of an asset is recorded on a volume.
-    fn has_verified_copy(&self, volume: &VolumeId, asset: &Asset) -> Result<bool, CatalogError>;
     /// A copy of an asset that was written in full and never read back.
     fn unread_copy(
         &self,
         volume: &VolumeId,
         asset: &Asset,
     ) -> Result<Option<(i64, ArchivePath)>, CatalogError>;
-    /// Whether the catalog already knows a file at this path.
+    /// Whether a file is known to be at this path. The name of a lost copy is free.
     fn path_known(&self, volume: &VolumeId, path: &ArchivePath) -> Result<bool, CatalogError>;
     /// Records the intention to create a file, before creating it.
     fn plan_copy(
@@ -303,6 +301,14 @@ pub trait Catalog {
         volume: &VolumeId,
         path: &ArchivePath,
     ) -> Result<i64, CatalogError>;
+    /// Every byte of a copy is on the drive, which describes the file like this. It
+    /// still has to be read back.
+    fn written(
+        &mut self,
+        copy: i64,
+        item: &BatchItem,
+        revision: Revision,
+    ) -> Result<(), CatalogError>;
     /// Moves an attempt and its item on together.
     fn settle(
         &mut self,

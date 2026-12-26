@@ -19,6 +19,7 @@ use folium_domain::{
     CardDesk, CardId, Denied, ItemId, MediaKind, MountId, ShootCount, Standing, VolumeId,
     count_shoot,
 };
+use inventory::{DriveReader, DriveStore, FileRead, PAGE, Question, Wanted};
 use ports::*;
 use transfer::{Opened, Transfer};
 
@@ -93,6 +94,18 @@ pub enum Waiting {
     WrongVolume,
     /// The archive has no room for the next file.
     Space,
+    /// The photographer has to say whether writing to this drive is right.
+    Answer(Question),
+}
+
+/// What is known about the drive in this connection.
+enum Look {
+    /// Nothing yet.
+    Needed,
+    /// It is being listed. Everything up to and including this path is recorded.
+    Listing(i64, Option<String>),
+    /// It was listed to its end.
+    Done(i64),
 }
 
 /// A card prompt, built from mount information and the catalog alone.
@@ -166,6 +179,13 @@ pub struct Engine<S: CardSource, A: ArchiveVolume, C, F: FeedSource = NoFeeds> {
     desk: CardDesk,
     designated: VolumeId,
     transfer: Option<Moving<S, A, F>>,
+    look: Look,
+    /// Why nothing may be written although the drive is there.
+    question: Option<Question>,
+    /// A file on the drive that is being read for its own sake.
+    reading: Option<FileRead>,
+    /// Set whenever copies may be lost that a source could bring back.
+    lost_copies: bool,
     /// The picker's transient listing. Never written to the catalog.
     picked: Option<(MountId, Vec<SourceEntry>)>,
     /// Set whenever attempts may be open that this run is not writing.
@@ -179,7 +199,12 @@ pub struct Engine<S: CardSource, A: ArchiveVolume, C, F: FeedSource = NoFeeds> {
     buffer: Vec<u8>,
 }
 
-impl<S: CardSource, A: ArchiveVolume, C: Catalog + FeedStore> Engine<S, A, C> {
+impl<S, A, C> Engine<S, A, C>
+where
+    S: CardSource,
+    A: ArchiveVolume + DriveReader,
+    C: Catalog + FeedStore + DriveStore,
+{
     /// Starts with no permission to read anything. `chunk` bounds memory use.
     pub fn new(source: S, archive: A, catalog: C, designated: VolumeId, chunk: usize) -> Self {
         Self::with_feeds(source, NoFeeds, archive, catalog, designated, chunk)
@@ -189,8 +214,8 @@ impl<S: CardSource, A: ArchiveVolume, C: Catalog + FeedStore> Engine<S, A, C> {
 impl<S, A, C, F> Engine<S, A, C, F>
 where
     S: CardSource,
-    A: ArchiveVolume,
-    C: Catalog + FeedStore,
+    A: ArchiveVolume + DriveReader,
+    C: Catalog + FeedStore + DriveStore,
     F: FeedSource,
 {
     /// Like `new`, with sources that were connected earlier.
@@ -210,6 +235,10 @@ where
             desk: CardDesk::default(),
             designated,
             transfer: None,
+            look: Look::Needed,
+            question: None,
+            reading: None,
+            lost_copies: false,
             picked: None,
             reconcile: true,
             full: None,
@@ -245,6 +274,93 @@ where
         self.full = None;
         self.lost = false;
         self.reconcile = true;
+        self.drive_left();
+    }
+
+    /// A look is good for one connection. The drive can change while it is away.
+    fn drive_left(&mut self) {
+        self.look = Look::Needed;
+        self.question = None;
+        self.reading = None;
+    }
+
+    /// The photographer has seen the question and says: go on.
+    pub fn answer(&mut self) -> Result<(), EngineError> {
+        let (Look::Listing(look, _) | Look::Done(look)) = self.look else { return Ok(()) };
+        let Some(question) = self.question else { return Ok(()) };
+        if question == Question::LooksEmpty {
+            self.catalog.complete_look(look, true)?;
+        }
+        self.catalog.answer(look, question)?;
+        self.looked(look)
+    }
+
+    /// A scan looked at the drive or read from it, so more is known, and there may be
+    /// something to ask.
+    pub fn drive_was_scanned(&mut self) -> Result<(), EngineError> {
+        self.lost_copies = true;
+        if let Look::Done(look) = self.look {
+            self.question = self.catalog.open_question(look)?;
+        }
+        Ok(())
+    }
+
+    fn looked(&mut self, look: i64) -> Result<(), EngineError> {
+        self.look = Look::Done(look);
+        self.question = self.catalog.open_question(look)?;
+        self.lost_copies = true;
+        Ok(())
+    }
+
+    /// Lists one page of the drive, or ends the look.
+    fn look_on(&mut self) -> Result<(), EngineError> {
+        let (open, after) = match &self.look {
+            Look::Listing(look, after) => (Some(*look), after.clone()),
+            _ => (None, None),
+        };
+        let page = match self.archive.list(&self.designated, after.as_deref(), PAGE) {
+            Ok(page) => page,
+            Err(_) => {
+                self.lost = true;
+                self.drive_left();
+                return Ok(());
+            }
+        };
+        let look = match open {
+            Some(look) => look,
+            None => self.catalog.open_look(&self.designated)?,
+        };
+        if let Some(last) = page.last() {
+            self.catalog.record_listing(look, &page)?;
+            self.look = Look::Listing(look, Some(last.path.clone()));
+        } else if self.catalog.complete_look(look, false)? {
+            self.looked(look)?;
+        } else {
+            self.look = Look::Listing(look, after);
+            self.question = Some(Question::LooksEmpty);
+        }
+        Ok(())
+    }
+
+    /// Reads on in a file whose content decides whether something is lost. Returns
+    /// whether there was one.
+    fn read_doubtful(&mut self, look: i64) -> Result<bool, EngineError> {
+        let mut read = match self.reading.take() {
+            Some(read) => read,
+            None => match self.catalog.next_unread(look, &Wanted::Doubtful)? {
+                Some(file) => FileRead::new(file, &Wanted::Doubtful),
+                None => return Ok(false),
+            },
+        };
+        match read.step(&mut self.archive, &self.designated, &mut self.buffer) {
+            Ok(None) => self.reading = Some(read),
+            Ok(Some(finding)) => self.catalog.record_read(look, &read.file, &finding)?,
+            Err(_) => {
+                self.lost = true;
+                self.drive_left();
+            }
+        }
+        Ok(true)
     }
 
     /// Lists the card for the picker. Nothing is stored or queued.
@@ -388,6 +504,7 @@ where
             // The record may lag behind the drive. Look at the drive again before
             // writing anything more.
             self.transfer = None;
+            self.reading = None;
             self.reconcile = true;
         }
         done
@@ -399,10 +516,22 @@ where
         }
         let mounted = self.archive.mounted();
         let designated = mounted.as_ref() == Some(&self.designated);
-        let ready = designated && !self.lost;
-        if ready && self.reconcile {
+        let here = designated && !self.lost;
+        if !here {
+            self.drive_left();
+        } else if self.reconcile {
             return self.reconcile_one();
+        } else if self.question.is_none() && !matches!(self.look, Look::Done(_)) {
+            self.look_on()?;
+            return Ok(Step::Worked);
         }
+        let ready = here && self.question.is_none();
+        let blocked = match (mounted.is_some(), self.question) {
+            _ if ready => Waiting::Space,
+            (_, Some(question)) => Waiting::Answer(question),
+            (true, _) if !designated => Waiting::WrongVolume,
+            _ => Waiting::Archive,
+        };
         let approved: Vec<(MountId, i64)> = self
             .desk
             .cards()
@@ -426,14 +555,19 @@ where
                 self.begin(&mount, item)?;
                 return Ok(Step::Worked);
             }
-            waiting = match mounted {
-                _ if ready => Waiting::Space,
-                Some(_) if !designated => Waiting::WrongVolume,
-                _ => Waiting::Archive,
-            };
+            waiting = blocked;
         }
         // An approved card goes first, so that a shoot is not kept waiting by a
-        // large backlog. Listing needs no archive, and it tells the photographer
+        // large backlog.
+        if let (Look::Done(look), true) = (&self.look, self.lost_copies) {
+            let look = *look;
+            if !self.read_doubtful(look)? {
+                self.lost_copies = false;
+                self.catalog.queue_lost(&self.designated)?;
+            }
+            return Ok(Step::Worked);
+        }
+        // Listing a source needs no archive, and it tells the photographer
         // what exists, so it goes before fetching.
         if let Some(feed) = self.catalog.feeds_to_list()?.into_iter().next() {
             self.list_feed(&feed)?;
@@ -444,11 +578,12 @@ where
                 self.begin_feed(next)?;
                 return Ok(Step::Worked);
             }
-            waiting = match mounted {
-                _ if ready => Waiting::Space,
-                Some(_) if !designated => Waiting::WrongVolume,
-                _ => Waiting::Archive,
-            };
+            waiting = blocked;
+        }
+        if waiting == Waiting::Nothing
+            && let Some(question @ (Question::LooksEmpty | Question::ManyGone(_))) = self.question
+        {
+            waiting = Waiting::Answer(question);
         }
         if waiting == Waiting::Nothing && !ready && self.reconcile {
             // A file that was written just before the archive left.
@@ -466,7 +601,11 @@ where
     /// Reads one page of a source's listing.
     fn list_feed(&mut self, state: &FeedState) -> Result<(), EngineError> {
         match self.feeds.page(&state.feed, state.cursor.as_deref()) {
-            Ok(page) => self.catalog.record_page(&state.feed, &page)?,
+            Ok(page) => {
+                self.catalog.record_page(&state.feed, &page)?;
+                // This source may have what the drive has lost.
+                self.lost_copies |= !page.more;
+            }
             // Refusing the top of the listing too is a failure, not a loop.
             Err(FeedError::CursorExpired) if state.cursor.is_some() => {
                 self.catalog.restart_feed(&state.feed)?;

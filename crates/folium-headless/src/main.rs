@@ -1,6 +1,6 @@
 //! The real engine and catalog, driven by the guard (`guard/PROTOCOL.md`).
 //!
-//! `summary` and `retry` extend the protocol for the scenarios in `scenarios/`.
+//! `answer`, `summary` and `retry` extend the protocol for the scenarios in `scenarios/`.
 #![forbid(unsafe_code)]
 
 use folium_catalog::{KnownCopy, SqliteCatalog};
@@ -90,6 +90,7 @@ impl Session {
                 };
                 engine.decide(&mount()?, decision)?;
             }
+            "answer" => engine.answer()?,
             "cancel" => engine.cancel(&mount()?)?,
             "retry" => return Ok(json!({ "retried": engine.retry(&mount()?)? })),
             "run" => {

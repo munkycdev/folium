@@ -99,6 +99,12 @@ public final class ImportModel {
         }
     }
 
+    /// The photographer has read what is odd about the drive, and lets Folium write to it.
+    public func goOn() {
+        attempt { try folium.answerDrive() }
+        startWork()
+    }
+
     public func chooseItems() {
         selection = []
         attempt { picker = try card.map { try folium.openPicker(mount: $0.mount) } }

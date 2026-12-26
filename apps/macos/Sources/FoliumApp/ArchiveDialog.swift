@@ -23,6 +23,7 @@ struct ArchiveDialog: View {
                 VStack(alignment: .leading, spacing: 0) {
                     DialogHead(eyebrow: "Archive · \(state)", title: report?.name ?? "Archive", close: close)
                     Words(explanation).padding(.top, 11)
+                    if models.importer.waiting.isQuestion { GoOn(model: models.importer).padding(.top, 11) }
                     well.padding(.top, 15)
                     rows(way).padding(.top, 14)
                     coverage.padding(.top, 14).id("coverage")
@@ -51,7 +52,7 @@ struct ArchiveDialog: View {
     private var explanation: String {
         let reason = models.importer.waiting
         let drive = if report?.connected == true {
-            reason == .space ? reason.explanation : "The drive is connected."
+            reason == .space || reason.isQuestion ? reason.explanation : "The drive is connected."
         } else if reason == .wrongDrive {
             reason.explanation
         } else {
@@ -210,7 +211,7 @@ struct ArchiveDialog: View {
             .part("source-\(index)")
         }
         if let report, let scan = report.scan {
-            Line(title: report.name, detail: report.scanned() ?? "The last scan did not finish.") {
+            Line(title: report.name, detail: report.scanned() ?? "The last look at the drive did not finish.") {
                 Text(counted(Int(scan.media), "file")).font(.ui(13)).monospacedDigit()
             }
             .part("source-drive")
@@ -228,7 +229,13 @@ struct ArchiveDialog: View {
     private var foot: some View {
         HStack(spacing: 9) {
             Spacer()
-            Button { Task { await library.scanArchive() } } label: {
+            Button {
+                Task {
+                    await library.scanArchive()
+                    // What the scan found can be missing in a source, or bring something back.
+                    models.importer.startWork()
+                }
+            } label: {
                 Signed(library.isScanning ? "Scanning…" : "Scan the archive", .drive)
             }
             .buttonStyle(.folium)
@@ -237,6 +244,18 @@ struct ArchiveDialog: View {
             .part("archive-scan")
             Button("Done", action: close).buttonStyle(.foliumPrimary).part("archive-done")
         }
+    }
+}
+
+/// Lets Folium write to a drive about which something is odd. The words beside it say what.
+struct GoOn: View {
+    let model: ImportModel
+
+    var body: some View {
+        Button("Go on") { model.goOn() }
+            .buttonStyle(.folium)
+            .help("Folium writes to the drive again. It never changes a file that is there.")
+            .part("go-on")
     }
 }
 

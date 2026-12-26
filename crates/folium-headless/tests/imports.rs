@@ -3,6 +3,7 @@
 
 use folium_catalog::SqliteCatalog;
 use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MountId, VolumeId};
+use folium_engine::inventory::{DriveEntry, DriveReader};
 use folium_engine::ports::{ArchiveError, ArchiveVolume, Attention};
 use folium_engine::{Decision, Engine, Step, Waiting};
 use folium_testkit::synthetic::{SyntheticFile, SyntheticMac, SyntheticNewFile};
@@ -22,6 +23,8 @@ struct Faults {
     /// Answers the next readings in place of the drive.
     readings: Vec<ArchiveError>,
     room: Option<u64>,
+    /// A file that cannot be read.
+    bad: Option<String>,
 }
 
 impl ArchiveVolume for Drive {
@@ -53,6 +56,30 @@ impl ArchiveVolume for Drive {
             self.mac.attach_archive(None);
         }
         fault.map_or_else(|| self.mac.read_back(volume, path), Err)
+    }
+}
+
+impl DriveReader for Drive {
+    fn list(
+        &mut self,
+        volume: &VolumeId,
+        after: Option<&str>,
+        limit: usize,
+    ) -> Result<Vec<DriveEntry>, ArchiveError> {
+        self.mac.clone().list(volume, after, limit)
+    }
+
+    fn read_at(
+        &mut self,
+        volume: &VolumeId,
+        path: &str,
+        offset: u64,
+        buffer: &mut [u8],
+    ) -> Result<usize, ArchiveError> {
+        if self.faults.lock().unwrap().bad.as_deref() == Some(path) {
+            return Err(ArchiveError::Failed("a bad sector".into()));
+        }
+        DriveReader::read_at(&mut self.mac, volume, path, offset, buffer)
     }
 }
 
@@ -116,7 +143,8 @@ impl Rig {
 fn a_file_that_could_not_be_compared_is_compared_later() {
     for error in [ArchiveError::Unavailable, ArchiveError::Failed("a bad cable".into())] {
         let mut rig = Rig::new();
-        // The same photograph, from before this catalog existed.
+        rig.run();
+        // The same photograph. Another program puts it there once the drive was listed.
         let there = "2026/2026-12-20/A.RAF";
         rig.mac.place_on_archive(ARCHIVE, there, b"bytes of A.RAF".to_vec());
         rig.fail_reading(error.clone());
@@ -134,6 +162,24 @@ fn a_file_that_could_not_be_compared_is_compared_later() {
         assert_eq!(rig.summary().already_archived, 1, "{error:?}");
         assert_eq!(rig.mac.files_on(ARCHIVE), 1, "{error:?}: no second copy");
     }
+}
+
+/// ADR 018: it is said first, and then the photo is made safe.
+#[test]
+fn a_file_of_the_same_size_that_cannot_be_read_is_left_out_the_second_time() {
+    let mut rig = Rig::new();
+    rig.mac.place_on_archive(ARCHIVE, "Old/x.RAF", b"bytes of ?.RAF".to_vec());
+    rig.drive.faults.lock().unwrap().bad = Some("Old/x.RAF".into());
+    let mount = rig.insert(&["A.RAF"]);
+    rig.engine.decide(&mount, Decision::ImportNew).unwrap();
+    assert_eq!(rig.run(), Waiting::Nothing);
+    assert_eq!(rig.summary().attention[0].1, Attention::ArchiveFailed);
+    assert_eq!(rig.mac.files_on(ARCHIVE), 1);
+    rig.engine.retry(&mount).unwrap();
+    rig.engine.decide(&mount, Decision::Resume).unwrap();
+    rig.run();
+    assert!(rig.summary().complete());
+    assert_eq!(rig.mac.files_on(ARCHIVE), 2);
 }
 
 #[test]

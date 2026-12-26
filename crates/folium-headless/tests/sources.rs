@@ -251,10 +251,7 @@ fn the_archive_becomes_the_union_of_all_sources() {
     let volume = VolumeId::new(ARCHIVE);
     rig.mac.place_on_archive(ARCHIVE, "Old/DSCF9.RAF", b"only on the drive".to_vec());
     let mut mac = rig.mac.clone();
-    assert_eq!(
-        scan(&mut mac, rig.catalog_mut(), &volume, false, || false).unwrap(),
-        ScanEnd::Complete
-    );
+    assert_eq!(scan(&mut mac, rig.catalog_mut(), &volume, || false).unwrap(), ScanEnd::Complete);
     let live = vec![
         RemoteFile::new("IMG_1.HEIC", b"still").with_motion("IMG_1.MOV"),
         RemoteFile::new("IMG_1.MOV", b"motion"),
@@ -640,6 +637,73 @@ fn a_disconnected_source_keeps_its_history() {
 }
 
 /// Stops the work at every possible point, in every way, and lets it recover.
+/// ADR 018: what the drive has lost comes back if a source has it, once for each loss.
+#[test]
+fn a_lost_copy_is_fetched_again() {
+    let mut rig = Rig::new();
+    rig.services.put(&onedrive(), RemoteFile::new("a.JPG", b"in one source"));
+    rig.services.put(&onedrive(), RemoteFile::new("b.JPG", b"in both"));
+    rig.services.put(&onedrive(), RemoteFile::new("d.JPG", b"stays"));
+    rig.services.deliver(&apple(), None, vec![RemoteFile::new("b.JPG", b"in both")]);
+    rig.mac.insert_card("m1", vec![card_file("c.JPG", b"on a card")]);
+    rig.card_mounted(MountId::new("m1"), CardId::new("x"), "X-T5".into()).unwrap();
+    rig.decide(&MountId::new("m1"), Decision::ImportNew).unwrap();
+    assert_eq!(rig.run(), Waiting::Nothing);
+    let whole = rig.drive();
+    assert_eq!(whole.len(), 4);
+    let lose = |rig: &mut Rig, gone: &[&str]| {
+        rig.mac.attach_archive(None);
+        rig.archive_changed();
+        assert!(matches!(rig.run(), Waiting::Nothing | Waiting::Archive));
+        for path in whole.keys().filter(|p| gone.iter().any(|g| p.ends_with(g))) {
+            rig.mac.hide_on_archive(ARCHIVE, path);
+        }
+        rig.mac.attach_archive(Some(ARCHIVE));
+        rig.archive_changed();
+        rig.run()
+    };
+    // Both come back under their own names. The card is not read without a decision.
+    let reads = rig.mac.count_events("source-read");
+    assert_eq!(lose(&mut rig, &["a.JPG", "c.JPG"]), Waiting::Nothing);
+    let mut expected = whole.clone();
+    expected.retain(|path, _| !path.ends_with("c.JPG"));
+    assert_eq!(rig.drive(), expected);
+    assert_eq!((rig.verified(b"in one source"), rig.verified(b"on a card")), (1, 0));
+    assert_eq!(rig.mac.count_events("source-read"), reads);
+
+    // A source that is away at the time brings it when it returns.
+    rig.services.out_of_reach(&onedrive(), Some("no network"));
+    rig.check();
+    lose(&mut rig, &["a.JPG", "b.JPG"]);
+    assert_eq!((rig.verified(b"in one source"), rig.verified(b"in both")), (0, 1), "Apple has it");
+    rig.services.out_of_reach(&onedrive(), None);
+    assert_eq!(rig.check(), Waiting::Nothing);
+    assert_eq!(rig.drive(), expected);
+
+    // A copy that comes back wrong every time is not tried without end.
+    rig.mac.corrupt_read_back(true);
+    assert_eq!(lose(&mut rig, &["a.JPG"]), Waiting::Nothing);
+    let after = rig.drive().len();
+    assert_eq!(rig.check(), Waiting::Nothing);
+    assert_eq!(rig.drive().len(), after);
+}
+
+/// A lost copy that is only under another name is found before anything is fetched.
+#[test]
+fn a_moved_copy_is_found_and_not_fetched() {
+    let mut rig = Rig::new();
+    rig.services.put(&onedrive(), RemoteFile::new("a.JPG", b"moved about"));
+    rig.run();
+    let (path, bytes) = rig.drive().into_iter().next().unwrap();
+    rig.mac.hide_on_archive(ARCHIVE, &path);
+    rig.mac.place_on_archive(ARCHIVE, "Sorted/by hand.JPG", bytes);
+    rig.archive_changed();
+    let opened = rig.services.requests(&onedrive());
+    assert_eq!(rig.run(), Waiting::Nothing);
+    assert_eq!((rig.verified(b"moved about"), rig.drive().len()), (1, 1));
+    assert_eq!(rig.services.requests(&onedrive()), opened);
+}
+
 #[test]
 fn any_interruption_recovers_without_loss_or_repetition() {
     #[derive(Clone, Copy, Debug, PartialEq)]

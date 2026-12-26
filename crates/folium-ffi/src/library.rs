@@ -8,10 +8,14 @@ use folium_catalog::{
     Unit, Within,
 };
 use folium_domain::{MediaKind, VolumeId};
-use folium_engine::inventory::{DriveReader, Finding, Known, OpenScan, ScanEnd, ScanStore, scan};
-use folium_engine::ports::{ArchiveError, CatalogError};
+use folium_engine::EngineError;
+use folium_engine::inventory::{
+    DriveEntry, DriveReader, DriveStore, Finding, Question, ScanEnd, UnreadFile, Wanted, scan,
+};
+use folium_engine::ports::{ArchiveError, Asset, CatalogError};
 use folium_testkit::library::sample_library;
 use std::sync::PoisonError;
+use std::sync::atomic::Ordering;
 
 /// What to show. The default shows everything.
 #[derive(Clone, Debug, Default, uniffi::Record)]
@@ -235,8 +239,10 @@ pub enum PlaceState {
     InProgress,
     /// Stopped early or read back wrong. The file is kept.
     Unusable,
-    /// It was not there at the last complete scan.
+    /// It was not there when the drive was last looked at.
     Missing,
+    /// It has another size or date than before, and was not read since.
+    Unchecked,
     /// The source no longer has it.
     Gone,
 }
@@ -338,6 +344,8 @@ pub struct ScanAccount {
     pub finished: Option<i64>,
     /// Media files it examined.
     pub media: u64,
+    /// Those of them that nobody has read yet.
+    pub unread: u64,
     /// Files of other types, left unread.
     pub other: u64,
     /// What it could not examine.
@@ -427,6 +435,7 @@ fn file(evidence: FileEvidence) -> LibraryFile {
                 "verified" | "found-identical" => PlaceState::Verified,
                 "gone" => PlaceState::Gone,
                 "missing" | "replaced" => PlaceState::Missing,
+                "changed" => PlaceState::Unchecked,
                 "planned" | "copying" | "written" => PlaceState::InProgress,
                 _ => PlaceState::Unusable,
             },
@@ -474,21 +483,49 @@ impl SharedCatalog<'_> {
     }
 }
 
-impl ScanStore for SharedCatalog<'_> {
-    fn open_scan(&mut self, volume: &VolumeId) -> Result<OpenScan, CatalogError> {
-        self.with(|catalog| catalog.open_scan(volume))
+impl DriveStore for SharedCatalog<'_> {
+    fn open_look(&mut self, volume: &VolumeId) -> Result<i64, CatalogError> {
+        self.with(|catalog| catalog.open_look(volume))
     }
 
-    fn known(&self, volume: &VolumeId, path: &str) -> Result<Known, CatalogError> {
-        self.with(|catalog| catalog.known(volume, path))
+    fn record_listing(&mut self, look: i64, page: &[DriveEntry]) -> Result<(), CatalogError> {
+        self.with(|catalog| catalog.record_listing(look, page))
     }
 
-    fn record(&mut self, scan: i64, path: &str, finding: &Finding) -> Result<(), CatalogError> {
-        self.with(|catalog| catalog.record(scan, path, finding))
+    fn complete_look(&mut self, look: i64, believe_empty: bool) -> Result<bool, CatalogError> {
+        self.0.give_way();
+        let mut engine = self.0.engine.lock().unwrap_or_else(PoisonError::into_inner);
+        let ended = engine.catalog_mut().complete_look(look, believe_empty)?;
+        // Reading can take hours. Nothing may be written meanwhile if something is odd.
+        match engine.drive_was_scanned() {
+            Err(EngineError::Catalog(error)) => Err(error),
+            _ => Ok(ended),
+        }
     }
 
-    fn complete_scan(&mut self, scan: i64) -> Result<ScanEnd, CatalogError> {
-        self.with(|catalog| catalog.complete_scan(scan))
+    fn open_question(&self, look: i64) -> Result<Option<Question>, CatalogError> {
+        self.with(|catalog| catalog.open_question(look))
+    }
+
+    fn answer(&mut self, look: i64, question: Question) -> Result<(), CatalogError> {
+        self.with(|catalog| catalog.answer(look, question))
+    }
+
+    fn next_unread(&self, look: i64, wanted: &Wanted) -> Result<Option<UnreadFile>, CatalogError> {
+        self.with(|catalog| catalog.next_unread(look, wanted))
+    }
+
+    fn record_read(
+        &mut self,
+        look: i64,
+        file: &UnreadFile,
+        finding: &Finding,
+    ) -> Result<(), CatalogError> {
+        self.with(|catalog| catalog.record_read(look, file, finding))
+    }
+
+    fn has_proven_copy(&self, look: i64, asset: &Asset) -> Result<bool, CatalogError> {
+        self.with(|catalog| catalog.has_proven_copy(look, asset))
     }
 }
 
@@ -654,6 +691,7 @@ impl Folium {
         let scan = catalog.last_scan(&volume).map_err(refused)?.map(|report| ScanAccount {
             finished: report.ended,
             media: report.media,
+            unread: report.unread,
             other: report.other,
             unreadable: report
                 .unreadable
@@ -675,12 +713,18 @@ impl Folium {
     }
 
     /// Reads what the archive drive holds, without changing it. Call it away
-    /// from the main thread. A scan that was interrupted continues.
+    /// from the main thread. What an interrupted scan has read stays known.
     pub fn scan_archive(&self) -> Result<ScanOutcome, FoliumError> {
         let volume = VolumeId::new(ARCHIVE);
-        let end = scan(&mut self.mac.clone(), &mut SharedCatalog(self), &volume, false, || false);
+        let connections = || self.connections.load(Ordering::SeqCst);
+        let before = connections();
+        let end = scan(&mut self.mac.clone(), &mut SharedCatalog(self), &volume, || {
+            connections() != before
+        });
+        self.engine().drive_was_scanned().map_err(refused)?;
         Ok(match end.map_err(refused)? {
-            ScanEnd::Complete | ScanEnd::Stopped => ScanOutcome::Finished,
+            ScanEnd::Complete => ScanOutcome::Finished,
+            ScanEnd::Stopped => ScanOutcome::NoArchive,
             ScanEnd::LooksEmpty => ScanOutcome::LooksEmpty,
             ScanEnd::Drive(ArchiveError::Unavailable) => ScanOutcome::NoArchive,
             ScanEnd::Drive(ArchiveError::WrongVolume) => ScanOutcome::WrongDrive,
@@ -832,11 +876,13 @@ impl Folium {
         for (path, bytes) in sample_library() {
             self.mac.place_on_archive(ARCHIVE, &path, bytes);
         }
+        self.drive_replaced();
     }
 
     /// Synthetic: hides a file on the archive, as if someone had moved it.
     pub fn simulate_file_vanished(&self, path: String) {
         self.mac.hide_on_archive(ARCHIVE, &path);
+        self.drive_replaced();
     }
 }
 
