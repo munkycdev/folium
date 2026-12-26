@@ -5,6 +5,7 @@
 
 use folium_catalog::{KnownCopy, SqliteCatalog};
 use folium_domain::{ArchivePath, CardId, ItemId, MountId, Standing, VolumeId};
+use folium_engine::inventory::read_rest;
 use folium_engine::{Decision, Engine, Step};
 use folium_testkit::remote::{RemoteArchive, RemoteCards};
 use folium_testkit::wire::Wire;
@@ -18,6 +19,7 @@ type HeadlessEngine = Engine<RemoteCards, RemoteArchive, SqliteCatalog>;
 struct Session {
     engine: HeadlessEngine,
     card: Option<CardId>,
+    wire: Wire,
 }
 
 fn text<'a>(command: &'a Value, field: &str) -> Result<&'a str, String> {
@@ -34,7 +36,8 @@ fn start(wire: &Wire, command: &Value) -> Result<Session, Box<dyn Error>> {
     let chunk = usize::try_from(command["chunk"].as_u64().unwrap_or(1 << 20))?;
     let designated = VolumeId::new(text(command, "archive")?);
     let (cards, archive) = (RemoteCards(wire.clone()), RemoteArchive(wire.clone()));
-    Ok(Session { engine: Engine::new(cards, archive, catalog, designated, chunk), card: None })
+    let engine = Engine::new(cards, archive, catalog, designated, chunk);
+    Ok(Session { engine, card: None, wire: wire.clone() })
 }
 
 fn known_copies(command: &Value) -> Result<Vec<KnownCopy>, Box<dyn Error>> {
@@ -49,6 +52,55 @@ fn known_copies(command: &Value) -> Result<Vec<KnownCopy>, Box<dyn Error>> {
             })
         })
         .collect()
+}
+
+fn find_moves(engine: &HeadlessEngine, kind: &str) -> Reply {
+    let volume = engine.designated();
+    if kind == "dated" {
+        let undated = engine.catalog().undated(volume)?;
+        let found = undated.into_iter().filter_map(|photo| {
+            let (day, _) = photo.found?;
+            Some(json!({ "paths": photo.paths, "day": day.to_string() }))
+        });
+        return Ok(found.collect());
+    }
+    let groups = engine.catalog().duplicates(volume)?.groups;
+    let found = groups.into_iter().map(|group| {
+        let others: Vec<_> = group.others.into_iter().map(|file| file.path).collect();
+        json!({ "stays": group.stays.path, "paths": others })
+    });
+    Ok(found.collect())
+}
+
+fn approve_moves(engine: &mut HeadlessEngine, command: &Value) -> Result<(), Box<dyn Error>> {
+    let volume = engine.designated().clone();
+    let files = command["files"].as_array().ok_or("missing field: files")?;
+    let asked = |path: &str| files.iter().find(|file| file["path"] == path);
+    let units = if text(command, "kind")? == "aside" {
+        let groups = engine.catalog().duplicates(&volume)?.groups;
+        let offered = groups.into_iter().flat_map(|group| group.others);
+        let copies: Vec<_> = offered.filter(|f| asked(&f.path).is_some()).map(|f| f.copy).collect();
+        engine.catalog().aside_units(&volume, &copies)?
+    } else {
+        let undated = engine.catalog().undated(&volume)?;
+        if command["typed"] == true {
+            for photo in undated {
+                if let Some(file) = photo.paths.iter().find_map(|path| asked(path)) {
+                    let day = text(file, "day")?.parse()?;
+                    engine.catalog_mut().date_photos(&volume, &[photo.capture], day, None)?;
+                }
+            }
+            return Ok(());
+        }
+        let wanted: Vec<_> = undated
+            .into_iter()
+            .filter(|photo| photo.paths.iter().any(|path| asked(path).is_some()))
+            .filter_map(|photo| Some((photo.capture, photo.found?.0)))
+            .collect();
+        engine.catalog_mut().dated_units(&volume, &wanted)?
+    };
+    engine.approve_moves(units);
+    Ok(())
 }
 
 impl Session {
@@ -100,6 +152,36 @@ impl Session {
             "answer" => {
                 if let Some(question) = engine.question() {
                     engine.answer(question)?;
+                }
+            }
+            // Only what is offered: a file that is asked for and not offered stays, and says so.
+            "find-moves" => return find_moves(engine, text(command, "kind")?),
+            "move" => approve_moves(engine, command)?,
+            "put-back" => {
+                let volume = engine.designated().clone();
+                let files = command["files"].as_array().ok_or("missing field: files")?;
+                let mut made = engine.catalog().made_moves(&volume)?;
+                made.retain(|made| files.iter().any(|path| *path == *made.to));
+                let ids: Vec<_> = made.iter().map(|made| made.id).collect();
+                let units = engine.catalog().back_units(&volume, &ids)?;
+                engine.approve_moves(units);
+            }
+            "moves" => {
+                let (left, report) = engine.moves();
+                let stayed: Vec<_> =
+                    report.left.iter().map(|(p, why)| json!([p, format!("{why:?}")])).collect();
+                return Ok(json!({
+                    "waiting": left, "moved": report.moved, "left": stayed,
+                    "damaged": report.damaged
+                }));
+            }
+            // What the app does while nothing else is to be done.
+            "read-drive" => {
+                if let Some(look) = engine.look_to_read() {
+                    let (volume, wire) = (engine.designated().clone(), self.wire.clone());
+                    let mut drive = RemoteArchive(wire);
+                    read_rest(&mut drive, engine.catalog_mut(), &volume, look, || false)?;
+                    engine.drive_was_read()?;
                 }
             }
             "cancel" => engine.cancel(&mount()?)?,

@@ -960,7 +960,7 @@ impl SqliteCatalog {
                      UNION ALL
                      SELECT volume, path, CASE WHEN loss IN ('found', 'copied') THEN 'moved'
                          ELSE state END, verified_at, 1 FROM archive_copies
-                     WHERE asset_id = ?1 AND state NOT IN ('name-taken', 'never-created')",
+                     WHERE asset_id = ?1 AND state NOT IN ('name-taken', 'never-created', 'gone')",
                     [asset],
                     |r| {
                         Ok(Occurrence {

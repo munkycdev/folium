@@ -95,7 +95,7 @@ impl SqliteCatalog {
             "SELECT a.id, k.path, coalesce(a.embedded_at, 0), coalesce(a.embedded_size, a.size),
                     a.kind = 4
              FROM assets a JOIN archive_copies k ON k.asset_id = a.id AND k.volume = ?1
-                  AND k.state IN ('verified', 'found-identical')
+                  AND k.state IN ('verified', 'found-identical', 'aside')
              WHERE a.thumbnail IS NULL
                   AND a.id NOT IN (SELECT asset_id FROM temp.aside)";
         let mut first = self

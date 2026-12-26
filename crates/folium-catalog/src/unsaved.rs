@@ -25,7 +25,7 @@ pub struct Unsaved {
 /// lost its copy is another matter: its card was emptied with good reason.
 pub(crate) const NEVER_SAVED: &str = "a.archived_on IS NULL
      AND NOT EXISTS (SELECT 1 FROM archive_copies v
-         WHERE v.asset_id = a.id AND v.verified_at IS NOT NULL)
+         WHERE v.asset_id = a.id AND v.verified_at IS NOT NULL AND v.state NOT IN ('aside', 'gone'))
      AND NOT EXISTS (SELECT 1 FROM source_copies e JOIN feeds f ON f.source_id = e.source_id
          WHERE e.asset_id = a.id AND e.available AND f.connected)";
 

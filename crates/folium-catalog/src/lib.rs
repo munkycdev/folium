@@ -10,6 +10,7 @@ mod feeds;
 mod marks;
 #[cfg(test)]
 mod marks_tests;
+mod moves;
 mod pairing;
 mod previews;
 mod recovery;
@@ -29,6 +30,10 @@ pub use card_pictures::OnCard;
 pub use collections::{Choice, Collection, Discovery, Found, Theme};
 pub use feeds::{FeedReport, MissingParts, Provider};
 pub use marks::{Mark, Pin, Tally, Together, Verdict};
+pub use moves::{
+    AsideReport, DateOrigin, DuplicateGroup, Duplicates, Listed, MadeMove, NotOffered, OnlyAside,
+    Undated,
+};
 pub use pairing::{Pairing, Suggestion};
 pub use previews::NextPreview;
 pub use recovery::RecoveryPoint;
@@ -58,6 +63,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/010_ahead.sql"),
     include_str!("../migrations/011_background.sql"),
     include_str!("../migrations/012_types.sql"),
+    include_str!("../migrations/013_moves.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.
@@ -76,6 +82,12 @@ fn add_functions(db: &Connection) -> rusqlite::Result<()> {
             let path = call.get::<String>(0)?;
             Ok(folium_domain::stem(&path).to_owned())
         },
+    )?;
+    db.create_scalar_function(
+        "folium_aside",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |call| Ok(folium_domain::is_aside(&call.get::<String>(0)?)),
     )?;
     db.create_scalar_function(
         "folium_base",
@@ -201,9 +213,11 @@ impl SqliteCatalog {
             let asset = upsert_asset(&tx, copy.digest, copy.size, copy.path.as_str(), None)?;
             tx.execute(
                 "INSERT INTO archive_copies (volume, path, asset_id, state, created, verified_at)
-                 SELECT ?1, ?2, ?3, 'verified', 1, unixepoch()
+                 SELECT ?1, ?2, ?3, CASE WHEN folium_aside(?2) THEN 'aside' ELSE 'verified' END,
+                     1, unixepoch()
                  WHERE NOT EXISTS (SELECT 1 FROM archive_copies
-                     WHERE volume = ?1 AND path = ?2 AND asset_id = ?3 AND state = 'verified')",
+                     WHERE volume = ?1 AND path = ?2 AND asset_id = ?3
+                     AND state IN ('verified', 'aside'))",
                 params![volume.as_str(), copy.path.as_str(), asset],
             )
             .map_err(failed)?;
@@ -700,7 +714,7 @@ impl Catalog for SqliteCatalog {
         // Neither a file that never came to exist nor one that is gone occupies its name.
         self.exists(
             "SELECT 1 FROM archive_copies WHERE volume = ?1 AND path = ?2
-             AND state NOT IN ('never-created', 'name-taken', 'missing', 'replaced')
+             AND state NOT IN ('never-created', 'name-taken', 'missing', 'replaced', 'gone')
              UNION ALL SELECT 1 FROM drive_files WHERE volume = ?1 AND path = ?2
              AND look >= (SELECT max(id) FROM scans WHERE volume = ?1 AND ended IS NOT NULL)",
             params![volume.as_str(), path.as_str()],

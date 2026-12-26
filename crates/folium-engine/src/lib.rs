@@ -9,6 +9,7 @@ extern crate alloc;
 
 pub mod feeds;
 pub mod inventory;
+pub mod moves;
 pub mod ports;
 mod transfer;
 
@@ -21,6 +22,7 @@ use folium_domain::{
     VolumeId, count_shoot, read_facts,
 };
 use inventory::{DriveReader, DriveStore, FileRead, Finding, MANY, PAGE, Question, Wanted};
+use moves::{DriveMover, MoveStore, Moves};
 use ports::*;
 use transfer::{Opened, Transfer};
 
@@ -232,14 +234,15 @@ pub struct Engine<S: CardSource, A: ArchiveVolume, C, F: FeedSource = NoFeeds> {
     /// The archive refused work it should accept. Wait for it to change rather
     /// than ask again and again.
     lost: bool,
+    moves: Moves,
     buffer: Vec<u8>,
 }
 
 impl<S, A, C> Engine<S, A, C>
 where
     S: CardSource,
-    A: ArchiveVolume + DriveReader,
-    C: Catalog + FeedStore + DriveStore,
+    A: ArchiveVolume + DriveReader + DriveMover,
+    C: Catalog + FeedStore + DriveStore + MoveStore,
 {
     /// Starts with no permission to read anything. `chunk` bounds memory use.
     pub fn new(source: S, archive: A, catalog: C, designated: VolumeId, chunk: usize) -> Self {
@@ -250,8 +253,8 @@ where
 impl<S, A, C, F> Engine<S, A, C, F>
 where
     S: CardSource,
-    A: ArchiveVolume + DriveReader,
-    C: Catalog + FeedStore + DriveStore,
+    A: ArchiveVolume + DriveReader + DriveMover,
+    C: Catalog + FeedStore + DriveStore + MoveStore,
     F: FeedSource,
 {
     /// Like `new`, with sources that were connected earlier.
@@ -282,6 +285,7 @@ where
             reconcile: true,
             full: None,
             lost: false,
+            moves: Moves::default(),
             buffer: alloc::vec![0; chunk.max(1)],
         }
     }
@@ -325,6 +329,7 @@ where
     /// while it is away.
     fn drive_left(&mut self) {
         self.look_again();
+        self.moves_interrupted();
         self.accepted = 0;
         self.went = false;
     }
@@ -690,6 +695,7 @@ where
             // The record may lag behind the drive. Look at the drive again before
             // writing anything more.
             self.transfer = None;
+            self.moves_interrupted();
             self.reconcile = true;
             self.look_again();
         }
@@ -712,6 +718,9 @@ where
             return Ok(Step::Worked);
         }
         let ready = here && self.question.is_none();
+        if ready && let Some(step) = self.finish_moves()? {
+            return Ok(step);
+        }
         let blocked = match (mounted.is_some(), self.question) {
             _ if ready => Waiting::Space,
             (_, Some(question)) => Waiting::Answer(question),
@@ -777,6 +786,9 @@ where
                 return Ok(Step::Worked);
             }
             waiting = blocked;
+        }
+        if ready && let Some(step) = self.begin_moves()? {
+            return Ok(step);
         }
         if waiting == Waiting::Nothing
             && let Some(question) = self.question
@@ -985,6 +997,11 @@ where
     /// The catalog, for recording what an inventory of the archive found.
     pub fn catalog_mut(&mut self) -> &mut C {
         &mut self.catalog
+    }
+
+    /// The archive drive that this works with, whether it is here or not.
+    pub fn designated(&self) -> &VolumeId {
+        &self.designated
     }
 
     /// Read access to the catalog, for queries.

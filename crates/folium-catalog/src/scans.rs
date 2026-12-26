@@ -1,7 +1,7 @@
 //! What each look at a drive covered, and what it learned (ADR 018).
 
 use crate::{Result, SqliteCatalog, describe, failed, pairing, upsert_asset};
-use folium_domain::{MediaKind, VolumeId};
+use folium_domain::{MediaKind, VolumeId, is_aside};
 use folium_engine::inventory::{DriveEntry, DriveFile, DriveStore, Finding, Wanted};
 use folium_engine::ports::{Asset, CatalogError, Revision};
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -35,6 +35,11 @@ fn around<'a>(path: &'a str, kinds: &[&str]) -> Option<&'a str> {
 /// The date of a file whose date nobody has seen. No file has it, so the next look
 /// asks for another reading.
 const NO_DATE: i64 = i64::MIN;
+
+/// Whether a file is in the library of another photo program.
+pub(crate) fn in_library(path: &str) -> bool {
+    around(path, &LIBRARIES).is_some()
+}
 
 /// Whether a file belongs to the system: the Trash, the companions that macOS writes,
 /// and everything else that is hidden. None of these is ever a copy of a photo.
@@ -198,9 +203,9 @@ fn list(tx: &Transaction<'_>, look: i64, volume: &str, path: &str, now: Revision
     // Whether the last that was heard of a copy here is that it was whole.
     let whole: Option<bool> = tx
         .prepare_cached(
-            "SELECT state IN ('verified', 'found-identical', 'changed') FROM archive_copies
+            "SELECT state IN ('verified', 'found-identical', 'changed', 'aside') FROM archive_copies
              WHERE volume = ?1 AND path = ?2
-             AND state NOT IN ('never-created', 'name-taken', 'missing', 'replaced')
+             AND state NOT IN ('never-created', 'name-taken', 'missing', 'replaced', 'gone')
              ORDER BY id DESC LIMIT 1",
         )
         .and_then(|mut s| s.query_row([volume, path], |r| r.get(0)).optional())
@@ -278,8 +283,12 @@ impl DriveStore for SqliteCatalog {
         if empty {
             return Ok(false);
         }
-        let known =
-            "volume = ?2 AND state IN ('verified', 'found-identical', 'changed', 'missing')";
+        moved_back(&tx, look, &volume)?;
+        // Where a file is whose move was interrupted, only the drive can tell. The engine asks
+        // it right after this.
+        let known = "volume = ?2 AND state IN ('verified', 'found-identical', 'changed', 'missing')
+             AND NOT EXISTS (SELECT 1 FROM moves m
+                 WHERE m.copy_id = archive_copies.id AND m.state = 'planned')";
         const LOST: &str = "loss = coalesce(loss, 'open'), lost_in = coalesce(lost_in, ?1)";
         // A copy inside a folder that could not be opened is neither lost nor confirmed.
         // A library that was left out was open.
@@ -325,6 +334,22 @@ impl DriveStore for SqliteCatalog {
         ] {
             tx.execute(
                 &format!("UPDATE archive_copies SET {set} WHERE {known} AND ({when})"),
+                params![look, volume],
+            )
+            .map_err(failed)?;
+        }
+        // What is in the folder for duplicates, or is not any more, is no loss either way.
+        let same = format!("EXISTS (SELECT 1 FROM {MET} AND f.asset_id = archive_copies.asset_id)");
+        for (state, when) in [
+            ("aside", format!("state = 'gone' AND {same}")),
+            ("gone", format!("state = 'aside' AND NOT {same} AND NOT {closed}")),
+        ] {
+            tx.execute(
+                &format!(
+                    "UPDATE archive_copies SET state = '{state}' WHERE volume = ?2 AND {when}
+                     AND NOT EXISTS (SELECT 1 FROM moves m
+                         WHERE m.copy_id = archive_copies.id AND m.state = 'planned')"
+                ),
                 params![look, volume],
             )
             .map_err(failed)?;
@@ -400,12 +425,14 @@ impl DriveStore for SqliteCatalog {
             Wanted::Like(asset, size, head) => self.all(
                 &format!(
                     "SELECT * FROM ({FOUND} drive_files f WHERE f.asset_id = ?3
-                         AND f.volume = {VOLUME} AND f.look >= ?1 AND f.problem IS NULL
+                         AND NOT folium_aside(f.path) AND f.volume = {VOLUME} AND f.look >= ?1 AND f.problem IS NULL
                          AND NOT f.incomplete AND coalesce(f.proven, 0) < ?1 LIMIT 1)
                      UNION ALL SELECT * FROM ({FOUND} drive_files f WHERE f.volume = {VOLUME}
-                         AND f.size = ?2 AND f.head = ?4 AND {UNREAD} LIMIT 1)
+                         AND f.size = ?2 AND f.head = ?4 AND {UNREAD}
+                         AND NOT folium_aside(f.path) LIMIT 1)
                      UNION ALL SELECT * FROM ({FOUND} drive_files f WHERE f.volume = {VOLUME}
-                         AND f.size = ?2 AND f.head IS NULL AND {UNREAD} LIMIT 1)
+                         AND f.size = ?2 AND f.head IS NULL AND {UNREAD}
+                         AND NOT folium_aside(f.path) LIMIT 1)
                      LIMIT 1"
                 ),
                 params![look, size, asset.id, head.to_string()],
@@ -494,7 +521,7 @@ impl DriveStore for SqliteCatalog {
     fn proven_copy(&self, look: i64, asset: &Asset) -> Result<Option<DriveFile>> {
         let found = self.all(
             "SELECT path, size, modified FROM drive_files
-             WHERE asset_id = ?2 AND look >= ?1 AND proven >= ?1
+             WHERE asset_id = ?2 AND look >= ?1 AND proven >= ?1 AND NOT folium_aside(path)
              AND volume = (SELECT volume FROM scans WHERE id = ?1) LIMIT 1",
             params![look, asset.id],
             |r| {
@@ -548,6 +575,12 @@ fn doubt(tx: &Transaction<'_>, volume: &str, path: &str, lost: Option<i64>) -> R
         params![volume, path, lost],
     )
     .map_err(failed)?;
+    tx.execute(
+        "UPDATE archive_copies SET state = 'gone'
+         WHERE volume = ?1 AND path = ?2 AND state = 'aside'",
+        [volume, path],
+    )
+    .map_err(failed)?;
     settle_losses(tx, "volume = ?1 AND path = ?2", params![volume, path])
 }
 
@@ -564,6 +597,40 @@ fn settle_losses(tx: &Transaction<'_>, which: &str, values: &[&dyn rusqlite::ToS
     .map_err(failed)
 }
 
+/// A file that is where it was before a move, with the size and date it had then: the drive
+/// forgot a rename that was not written yet, or somebody moved it back by hand. It is read
+/// before it counts.
+fn moved_back(tx: &Transaction<'_>, look: i64, volume: &str) -> Result<()> {
+    const AT: &str = "SELECT 1 FROM drive_files f WHERE f.volume = m.volume AND f.look >= ?1";
+    let returned = format!(
+        "SELECT max(m.id) FROM moves m JOIN archive_copies c ON c.id = m.copy_id
+         WHERE m.volume = ?2 AND m.state = 'moved' AND c.path = m.to_path
+         AND NOT EXISTS ({AT} AND f.path = m.to_path)
+         AND EXISTS ({AT} AND f.path = m.from_path AND f.size = m.size
+             AND f.modified = m.modified)
+         GROUP BY m.copy_id"
+    );
+    tx.execute(
+        &format!(
+            "UPDATE archive_copies SET path = m.from_path,
+                 state = CASE WHEN folium_aside(m.from_path) THEN 'gone' ELSE 'changed' END
+             FROM moves m WHERE m.copy_id = archive_copies.id AND m.id IN ({returned})"
+        ),
+        params![look, volume],
+    )
+    .map_err(failed)?;
+    tx.execute(
+        &format!("UPDATE moves SET state = 'returned' WHERE id IN (
+             SELECT m.id FROM moves m JOIN archive_copies c ON c.id = m.copy_id
+             WHERE m.volume = ?2 AND m.state = 'moved' AND c.path = m.from_path
+             AND NOT EXISTS ({AT} AND f.path = m.to_path)
+             AND m.id = (SELECT max(id) FROM moves l WHERE l.copy_id = c.id AND l.state = 'moved'))"),
+        params![look, volume],
+    )
+    .map(drop)
+    .map_err(failed)
+}
+
 /// Records that a file on the drive holds this content.
 fn has_copy(
     tx: &Transaction<'_>,
@@ -573,6 +640,34 @@ fn has_copy(
     now: Revision,
     look: i64,
 ) -> Result<()> {
+    if is_aside(path) {
+        // It is known, and never counts as a copy.
+        tx.execute(
+            "UPDATE archive_copies SET state = 'gone' WHERE volume = ?1 AND path = ?2
+             AND asset_id <> ?3 AND state = 'aside'",
+            params![volume, path, asset],
+        )
+        .map_err(failed)?;
+        let known = tx
+            .execute(
+                "UPDATE archive_copies SET state = 'aside', verified_at = unixepoch(),
+                     modified = ?4, last_scan = ?5 WHERE id = (SELECT max(id) FROM archive_copies
+                     WHERE volume = ?1 AND path = ?2 AND asset_id = ?3
+                     AND state IN ('aside', 'gone'))",
+                params![volume, path, asset, now.modified, look],
+            )
+            .map_err(failed)?;
+        if known == 0 {
+            tx.execute(
+                "INSERT INTO archive_copies
+                     (volume, path, asset_id, state, verified_at, modified, last_scan)
+                 VALUES (?1, ?2, ?3, 'aside', unixepoch(), ?4, ?5)",
+                params![volume, path, asset, now.modified, look],
+            )
+            .map_err(failed)?;
+        }
+        return Ok(());
+    }
     // Other content was here before. That row remains as history.
     tx.execute(
         "UPDATE archive_copies SET state = 'replaced', loss = coalesce(loss, 'open'),

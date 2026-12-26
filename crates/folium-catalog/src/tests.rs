@@ -179,6 +179,15 @@ fn history_cannot_be_deleted() {
     catalog.mark(&[capture], Mark::Rating(1)).unwrap();
     catalog.set_keyword(&[capture], "Sea", true).unwrap();
     catalog.pin("Safe", "").unwrap();
+    catalog
+        .db
+        .execute_batch(
+            "INSERT INTO given_dates (capture_id, day, origin, open) VALUES (1, '2019-07-04', 'typed', 1);
+             INSERT INTO moves (volume, kind, copy_id, from_path, to_path, size, modified)
+                 SELECT volume, 'aside', id, path, 'Duplicates/' || path, 1, 1
+                 FROM archive_copies LIMIT 1;",
+        )
+        .unwrap();
     let tables = catalog
         .all(
             "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'asset_names%'",
@@ -186,7 +195,7 @@ fn history_cannot_be_deleted() {
             |r| r.get::<_, String>(0),
         )
         .unwrap();
-    assert_eq!(tables.len(), 24);
+    assert_eq!(tables.len(), 26);
     for table in tables {
         // Spelled in two parts because the guard rejects destructive SQL in source.
         let statement = format!("{} FROM {table}", "DELETE");
@@ -704,6 +713,39 @@ mod browse {
             names(&catalog, &Filter { name: Some(text.into()), ..Filter::default() }).len()
         };
         assert_eq!((found("holiday"), found("GOPR1")), (1, 0));
+    }
+
+    /// ADR 020: a folder of that name may have been there before.
+    #[test]
+    fn what_is_among_the_duplicates_counted_as_a_copy_and_does_not_any_more() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("catalog.db");
+        let old = Connection::open(&file).unwrap();
+        add_functions(&old).unwrap();
+        for migration in &MIGRATIONS[..12] {
+            old.execute_batch(migration).unwrap();
+        }
+        old.pragma_update(None, "user_version", 12).unwrap();
+        old.execute_batch(&format!(
+            "INSERT INTO captures (id, captured, kinds) VALUES (1, '', 2), (2, '', 2);
+             INSERT INTO assets (id, sha256, size, capture_id, name, kind) VALUES
+                 (1, '{}', 1, 1, 'A.JPG', 2), (2, '{}', 1, 2, 'B.JPG', 2);
+             INSERT INTO archive_copies (volume, path, asset_id, state, loss) VALUES
+                 ('field', 'duplicates/A.JPG', 1, 'verified', NULL),
+                 ('field', 'Old/A.JPG', 1, 'missing', 'found'),
+                 ('field', 'Duplicates/B.JPG', 2, 'missing', 'open'),
+                 ('field', 'Old/B.JPG', 2, 'verified', NULL);",
+            ContentDigest::of(b"1"),
+            ContentDigest::of(b"2"),
+        ))
+        .unwrap();
+        drop(old);
+        let catalog = SqliteCatalog::open(&file).unwrap();
+        let coverage = catalog.coverage(&volume()).unwrap();
+        assert_eq!((coverage.files, coverage.verified), (2, 1));
+        assert_eq!(catalog.outlook(&volume()).unwrap().missing, 1, "nothing stands in for it");
+        let aside = catalog.aside_report(&volume()).unwrap();
+        assert_eq!((aside.files, aside.only.len()), (1, 1));
     }
 
     /// ADR 019: more types are known, and companions are no photos.

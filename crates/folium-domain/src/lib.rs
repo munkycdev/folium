@@ -21,8 +21,9 @@ pub use consent::{
 pub use content::{ContentDigest, ContentHasher, ParseDigestError};
 pub use facts::{MediaFacts, Ratio, read_facts};
 pub use media::{
-    CaptureTime, MediaKind, ParseCaptureTimeError, ShootCount, archive_candidate, beside,
-    beside_none, count_shoot, is_beside, stem,
+    ASIDE, CaptureTime, Day, MediaKind, ParseCaptureTimeError, ShootCount, UNDATED,
+    archive_candidate, aside_place, beside, beside_none, count_shoot, date_in_name, dated_place,
+    is_aside, is_beside, is_undated, stem,
 };
 pub use path::{ArchivePath, ArchivePathError};
 pub use rules::{

@@ -155,6 +155,32 @@ impl fmt::Display for CaptureTime {
     }
 }
 
+/// A day on the calendar, for a photo whose time nobody knows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Day(CaptureTime);
+
+impl From<CaptureTime> for Day {
+    fn from(time: CaptureTime) -> Self {
+        Self(CaptureTime { hour: 0, minute: 0, second: 0, ..time })
+    }
+}
+
+impl FromStr for Day {
+    type Err = ParseCaptureTimeError;
+
+    /// Reads `YYYY-MM-DD`.
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        format!("{text}T00:00:00").parse().map(Self)
+    }
+}
+
+impl fmt::Display for Day {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let CaptureTime { year, month, day, .. } = self.0;
+        write!(f, "{year:04}-{month:02}-{day:02}")
+    }
+}
+
 /// The `attempt`-th place to try for a file, counting from zero.
 ///
 /// Files go under their capture date. An unknown date gets its own folder and is
@@ -165,12 +191,96 @@ pub fn archive_candidate(
     captured: Option<CaptureTime>,
     attempt: u32,
 ) -> Result<ArchivePath, crate::ArchivePathError> {
-    let name = name.rsplit('/').next().unwrap_or(name);
-    let folder = captured.map_or_else(
-        || String::from("Undated"),
-        |t| format!("{0:04}/{0:04}-{1:02}-{2:02}", t.year, t.month, t.day),
-    );
-    let name = match (attempt, name.rsplit_once('.')) {
+    let folder = captured.map_or_else(|| String::from(UNDATED), |t| folder_of(t.into()));
+    ArchivePath::new(format!("{folder}/{}", numbered(file_name(name), attempt)))
+}
+
+/// Where photos without a date are kept on the archive drive.
+pub const UNDATED: &str = "Undated";
+/// Where duplicates are moved to. Dave cleans it by hand, so nothing in it counts as a copy.
+pub const ASIDE: &str = "Duplicates";
+
+/// Whether a file lies in the folder for duplicates. Most drives do not tell capitals apart.
+pub fn is_aside(path: &str) -> bool {
+    path.split_once('/').is_some_and(|(top, _)| top.eq_ignore_ascii_case(ASIDE))
+}
+
+/// Whether a file lies in the folder for photos without a date.
+pub fn is_undated(path: &str) -> bool {
+    path.split_once('/').is_some_and(|(top, _)| top == UNDATED)
+}
+
+fn folder_of(day: Day) -> String {
+    let day = format!("{day}");
+    format!("{}/{day}", &day[..4])
+}
+
+/// The `attempt`-th place for a duplicate: its old path, below the folder for duplicates.
+pub fn aside_place(path: &str, attempt: u32) -> Result<ArchivePath, crate::ArchivePathError> {
+    let (folder, name) = path.rsplit_once('/').map_or(("", path), |(folder, name)| (folder, name));
+    let slash = if folder.is_empty() { "" } else { "/" };
+    ArchivePath::new(format!("{ASIDE}/{folder}{slash}{}", numbered(name, attempt)))
+}
+
+/// The `attempt`-th place for a photo or video once its day is known.
+pub fn dated_place(
+    path: &str,
+    day: Day,
+    attempt: u32,
+) -> Result<ArchivePath, crate::ArchivePathError> {
+    ArchivePath::new(format!("{}/{}", folder_of(day), numbered(file_name(path), attempt)))
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+/// The day, and the time if there is one, that a camera or a phone wrote into the name of a file:
+/// `IMG_20190704_153012`, `PXL_20190704_153012345`, `2019-07-04 15.30.12` or
+/// `IMG-20190704-WA0001`. Numbers that only look like a date are none, so the date has to stand
+/// alone, and before 1990 no camera wrote one.
+pub fn date_in_name(path: &str) -> Option<(Day, Option<CaptureTime>)> {
+    let name = stem(file_name(path)).as_bytes();
+    let digits = |from: usize, count: usize| -> Option<&str> {
+        let part = name.get(from..from + count)?;
+        part.iter().all(u8::is_ascii_digit).then(|| core::str::from_utf8(part).ok())?
+    };
+    let is_digit = |at: usize| name.get(at).is_some_and(u8::is_ascii_digit);
+    let between = |at: usize, marks: &[u8]| name.get(at).is_some_and(|b| marks.contains(b));
+    (0..name.len()).filter(|&at| at == 0 || !is_digit(at - 1)).find_map(|at| {
+        let year = digits(at, 4)?;
+        let (month, day, end) = if between(at + 4, b"-_.") && between(at + 7, b"-_.") {
+            (digits(at + 5, 2)?, digits(at + 8, 2)?, at + 10)
+        } else {
+            (digits(at + 4, 2)?, digits(at + 6, 2)?, at + 8)
+        };
+        if is_digit(end) || year < "1990" {
+            return None;
+        }
+        let date: Day = format!("{year}-{month}-{day}").parse().ok()?;
+        let time = || {
+            let from = end + 1;
+            if !between(end, b"-_. T") {
+                return None;
+            }
+            let (minute, second, end) = if between(from + 2, b"-.:") && between(from + 5, b"-.:") {
+                (from + 3, from + 6, from + 8)
+            } else {
+                (from + 2, from + 4, from + 6)
+            };
+            let (hour, minute, second) = (digits(from, 2)?, digits(minute, 2)?, digits(second, 2)?);
+            // A Pixel writes thousandths after the seconds.
+            let more = (end..).take_while(|&at| is_digit(at)).count();
+            (more == 0 || more == 3)
+                .then(|| format!("{date}T{hour}:{minute}:{second}").parse().ok())?
+        };
+        Some((date, time()))
+    })
+}
+
+/// A file name with a number for every attempt but the first.
+fn numbered(name: &str, attempt: u32) -> String {
+    match (attempt, name.rsplit_once('.')) {
         (0, _) => String::from(name),
         // With a dash it could get the name of another photo's companion.
         (n, Some((stem, extension))) if MediaKind::of(name) == MediaKind::Sidecar => {
@@ -178,8 +288,7 @@ pub fn archive_candidate(
         }
         (n, Some((stem, extension))) => format!("{stem}-{}.{extension}", n + 1),
         (n, None) => format!("{name}-{}", n + 1),
-    };
-    ArchivePath::new(format!("{folder}/{name}"))
+    }
 }
 
 /// The photo that a companion says it belongs to, by the name both have. `DSCF1.RAF.xmp` names the
@@ -333,6 +442,56 @@ mod tests {
         assert_eq!(beside_none("1/A.XMP"), "1/A (other photo).XMP");
         let path = archive_candidate("1/A.XMP", None, 1).unwrap();
         assert_eq!(path.as_str(), "Undated/A.2.XMP");
+    }
+
+    #[test]
+    fn a_duplicate_keeps_its_old_path_and_a_photo_gets_the_folder_of_its_day() {
+        let day: Day = "2019-07-04".parse().unwrap();
+        let aside = |path, n| aside_place(path, n).unwrap().to_string();
+        assert_eq!(aside("Trips/Rome/A.JPG", 0), "Duplicates/Trips/Rome/A.JPG");
+        assert_eq!(aside("A.JPG", 1), "Duplicates/A-2.JPG");
+        let dated = |path, n| dated_place(path, day, n).unwrap().to_string();
+        assert_eq!(dated("Undated/A.JPG", 0), "2019/2019-07-04/A.JPG");
+        assert_eq!(dated("Undated/Scans/A.JPG", 1), "2019/2019-07-04/A-2.JPG");
+        assert!(is_aside("duplicates/A.JPG") && is_aside("Duplicates/x/A.JPG"));
+        assert!(!is_aside("Duplicates") && !is_aside("Duplicates 2/A.JPG"));
+        assert!(!is_aside("2019/Duplicates/A.JPG"));
+        assert!(is_undated("Undated/A.JPG") && !is_undated("2019/Undated/A.JPG"));
+        for bad in ["2019-02-30", "2019-7-4", "2019-07-04T00:00:00", ""] {
+            assert!(bad.parse::<Day>().is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_date_in_a_name_counts_only_if_a_camera_would_write_it() {
+        let found = |name| {
+            date_in_name(name).map(|(day, time)| match time {
+                Some(time) => time.to_string(),
+                None => day.to_string(),
+            })
+        };
+        for (name, date) in [
+            ("Undated/IMG_20190704_153012.jpg", "2019-07-04T15:30:12"),
+            ("PXL_20190704_153012345.MP.jpg", "2019-07-04T15:30:12"),
+            ("2019-07-04 15.30.12.jpg", "2019-07-04T15:30:12"),
+            ("Screenshot 2019-07-04 at 15.30.12.png", "2019-07-04"),
+            ("IMG-20190704-WA0001.jpg", "2019-07-04"),
+            ("20190704.jpg", "2019-07-04"),
+        ] {
+            assert_eq!(found(name).as_deref(), Some(date), "{name}");
+        }
+        for name in [
+            "DSCF1234.JPG",
+            "IMG_20191504_153012.jpg",
+            "120190704.jpg",
+            "201907041.jpg",
+            "19890704_120000.jpg",
+            "FB_IMG_1562254212345.jpg",
+            "20190704/A.jpg",
+            "é2019.jpg",
+        ] {
+            assert_eq!(found(name), None, "{name}");
+        }
     }
 
     #[test]

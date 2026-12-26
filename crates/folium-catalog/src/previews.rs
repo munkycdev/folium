@@ -46,11 +46,11 @@ pub enum NextPreview {
 const READABLE: &str = "CROSS JOIN assets a ON a.id =
          (SELECT b.id FROM assets b
               CROSS JOIN archive_copies h ON h.asset_id = b.id AND h.volume = ?1
-                   AND h.state IN ('verified', 'found-identical')
+                   AND h.state IN ('verified', 'found-identical', 'aside')
           WHERE b.photo_id = c.id AND b.kind IN (1, 2)
           ORDER BY b.kind DESC LIMIT 1)
      CROSS JOIN archive_copies k ON k.asset_id = a.id AND k.volume = ?1
-          AND k.state IN ('verified', 'found-identical')";
+          AND k.state IN ('verified', 'found-identical', 'aside')";
 /// The same without those that have a preview already.
 const WITHOUT: &str = "WHERE NOT EXISTS (SELECT 1 FROM thumbnails.previews p
                        WHERE p.asset_id = a.id AND p.sha256 = a.sha256)

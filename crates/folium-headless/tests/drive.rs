@@ -8,6 +8,7 @@ use folium_engine::inventory::{
     Content, DriveEntry, DriveFile, DriveReader, DriveStore, Finding, Question, ScanEnd, Wanted,
     read_rest,
 };
+use folium_engine::moves::{DriveMover, Relocation};
 use folium_engine::ports::{ArchiveError, ArchiveVolume, Asset, CatalogError, Revision};
 use folium_engine::{Decision, Engine, Step, Summary, Waiting};
 use folium_testkit::providers::{RemoteFile, SyntheticServices};
@@ -77,6 +78,20 @@ impl ArchiveVolume for Drive {
         path: &ArchivePath,
     ) -> Result<ContentDigest, ArchiveError> {
         self.0.read_back(volume, path)
+    }
+}
+
+impl DriveMover for Drive {
+    fn can_move(&mut self, volume: &VolumeId) -> Result<bool, ArchiveError> {
+        self.0.can_move(volume)
+    }
+
+    fn relocate(
+        &mut self,
+        volume: &VolumeId,
+        to: Relocation<'_>,
+    ) -> Result<Revision, ArchiveError> {
+        self.0.relocate(volume, to)
     }
 }
 

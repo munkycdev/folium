@@ -4,6 +4,7 @@ use crate::feeds::{FeedId, FeedItem, FeedSource, FeedStore};
 use crate::inventory::{
     Content, ContentReader, DriveReader, DriveStore, FileRead, Finding, Wanted, is_there,
 };
+use crate::moves::{DriveMover, MoveStore};
 use crate::{Engine, EngineError, Look, Moving, Step, ports::*};
 use alloc::boxed::Box;
 use folium_domain::{
@@ -59,8 +60,8 @@ enum Phase<F> {
 impl<S, A, C, F> Engine<S, A, C, F>
 where
     S: CardSource,
-    A: ArchiveVolume + DriveReader,
-    C: Catalog + FeedStore + DriveStore,
+    A: ArchiveVolume + DriveReader + DriveMover,
+    C: Catalog + FeedStore + DriveStore + MoveStore,
     F: FeedSource,
 {
     pub(crate) fn begin(

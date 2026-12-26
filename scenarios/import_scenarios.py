@@ -542,6 +542,140 @@ def many_copies_gone_at_once():
     return "nothing is written until the answer, and the question goes away when the files return"
 
 
+PAIR = {"Old/P.JPG": b"jpeg", "Old/P.RAF": b"raw", "New/P.JPG": b"jpeg", "New/P.RAF": b"raw"}
+SET_ASIDE = {"Old/P.JPG": b"jpeg", "Old/P.RAF": b"raw",
+             "Duplicates/New/P.JPG": b"jpeg", "Duplicates/New/P.RAF": b"raw"}
+UNDATED = {"Undated/P.JPG": b"jpeg", "Undated/P.JPG.xmp": b"set", "2019/2019-07-04/P.JPG": b"x"}
+DATED = {"2019/2019-07-04/P-2.JPG": b"jpeg", "2019/2019-07-04/P-2.JPG.xmp": b"set",
+         "2019/2019-07-04/P.JPG": b"x"}
+
+
+class Drive(World):
+    """A drive with files that Folium has listed and read."""
+
+    def __init__(self, files):
+        super().__init__()
+        self.field.files = dict(files)
+        self.field.modified = {p: 1 for p in files if p.startswith("Old/")}
+
+    def __enter__(self):
+        super().__enter__()
+        self.come_to_rest()
+        return self
+
+    def come_to_rest(self):
+        self.run()
+        self.do("read-drive")
+        return self.run()
+
+    def ask_aside(self):
+        """Presses Move for whatever is offered."""
+        paths = [p for group in self.do("find-moves", kind="aside") for p in group["paths"]]
+        for path in paths:
+            self.host.approve_move("aside", path)
+        self.do("move", kind="aside", files=[{"path": p} for p in paths])
+        return paths
+
+    def ask_dated(self):
+        for path in ("Undated/P.JPG", "Undated/P.JPG.xmp"):
+            self.host.approve_move("dated", path, "2019-07-04")
+        self.do("move", kind="dated", typed=True,
+                files=[{"path": "Undated/P.JPG", "day": "2019-07-04"}])
+
+    def ask_back(self, files):
+        for path in files:
+            self.host.approve_move("back", path)
+        self.do("put-back", files=files)
+
+    def moves(self):
+        return [e["request"] for e in self.host.log if e["request"].get("op") == "archive-move"]
+
+
+def moves_that_are_interrupted(before, after, ask):
+    """One disturbance at every single request of a move of two files, in four ways."""
+    with Drive(before) as w:
+        contents = w.field.contents()
+        ask(w)
+        start = len(w.host.log)
+        w.run()
+        total = len(w.host.log) - start
+        need(w.field.files == after, w.field.files)
+
+    def at(n, way):
+        with Drive(before) as w:
+            ask(w)
+
+            def disturb():
+                if way == "leaves":
+                    w.host.volume = None
+                elif way == "swapped":
+                    w.host.volume = Volume("other")
+                    w.host.volume.files = dict(before)
+                else:
+                    w.box.expect_kill = True
+                    w.box.kill()
+                    if way == "killed before":
+                        raise CandidateFailed("killed before the request took effect")
+            w.on_request(n, disturb)
+            try:
+                w.run()
+            except CandidateFailed:
+                pass
+            w.host.hooks = []
+            if way.startswith("killed"):
+                w.crash()
+                w.start()
+            else:
+                need(w.host.volume in (w.field, None) or w.host.volume.files == before,
+                     "moved something on another drive")
+                w.mount_archive(w.field)
+            need(w.come_to_rest() == {"waiting": "Nothing"}, "something is still asked")
+            moved = set(w.field.files) - set(before)
+            need(len(moved) in (0, len(set(after) - set(before))), "torn apart: %s" % moved)
+            if ask is Drive.ask_aside:
+                ask(w)
+                w.run()
+            need(w.field.files == after, "%s at %d: %s" % (way, n, sorted(w.field.files)))
+            need(w.field.contents() == contents, "a content is gone")
+            need(len(w.moves()) <= 3, "moved more than once: %s" % w.moves())
+            w.ask_back(sorted(set(after) - set(before)))
+            w.run()
+            need(w.field.files == before, "putting back: %s" % w.field.files)
+    ways = ("killed before", "killed after", "leaves", "swapped")
+    contract.parallel(lambda job: at(*job), [(n, way) for way in ways for n in range(1, total + 1)])
+    return "%d interruption points, each in %d ways, and back" % (total, len(ways))
+
+
+def duplicates_go_aside():
+    return moves_that_are_interrupted(PAIR, SET_ASIDE, Drive.ask_aside)
+
+
+def a_dated_photo_leaves_undated():
+    return moves_that_are_interrupted(UNDATED, DATED, Drive.ask_dated)
+
+
+def files_that_change_before_they_move():
+    """The listing knows nothing of it, so only reading the file can tell."""
+    for path in ("Old/P.JPG", "New/P.JPG", "New/P.RAF"):
+        with Drive(PAIR) as w:
+            w.ask_aside()
+            w.field.files[path] = b"?" * len(PAIR[path])
+            changed = dict(w.field.files)
+            w.run()
+            need(w.field.files == changed and not w.moves(), "%s: %s" % (path, w.moves()))
+            need(w.do("moves")["left"], "nobody was told")
+
+
+def nothing_moves_by_itself():
+    named = {"Undated/IMG_20190704_153012.jpg": b"phone"}
+    with Drive(dict(PAIR, **named)) as w:
+        w.mount_archive(w.field)
+        w.come_to_rest()
+        need(not w.moves(), w.moves())
+        found = w.do("find-moves", kind="dated")
+        need(found == [{"paths": list(named), "day": "2019-07-04"}], found)
+
+
 def repeated_names_and_repeated_content():
     with World() as w:
         source = card([], items={
@@ -789,6 +923,8 @@ SCENARIOS = [
     crash_before_the_inventory, unusual_files, whole_shoot_with_a_restart,
     copies_that_changed_while_nobody_looked, a_drive_that_was_never_scanned,
     the_drive_leaves_during_the_listing, a_folder_that_cannot_be_opened, many_copies_gone_at_once,
+    duplicates_go_aside, a_dated_photo_leaves_undated, files_that_change_before_they_move,
+    nothing_moves_by_itself,
 ]
 
 
