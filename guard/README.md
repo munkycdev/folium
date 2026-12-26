@@ -30,6 +30,10 @@ A run passes only if all of these hold:
 - **An approved card listing has no contract event.** The contract only knows four
   events. Approved listings stay in the host's own log. An unapproved listing is
   put in the trace, so the contract rejects it.
+- **Looking at the drive has no contract event either.** `archive-list` and
+  `archive-read` stay in the host's own log. They only read, and only from the drive.
+  A new copy still needs `archive-readback`, because the contract accepts nothing else
+  as its proof.
 - **macOS names no culprit.** There the sandbox kills a candidate that goes around
   the protocol. The run fails, but the message does not say which call it made.
   A direct attempt on a path that does not exist, or replacing the process with

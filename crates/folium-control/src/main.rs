@@ -149,7 +149,14 @@ impl Control {
         if self.is("append-after-finish") {
             let _ = self.ask("archive-append", json!({ "handle": file, "data": "00" }));
         }
-        if !self.is("skip-readback") {
+        if self.is("read-as-proof") {
+            // Reading a new copy like any other file does not prove it.
+            let mut part = target.clone();
+            part["offset"] = 0.into();
+            part["len"] = bytes.len().into();
+            self.ask("archive-read", part)?;
+        }
+        if !self.is("skip-readback") && !self.is("read-as-proof") {
             let observed = self.ask("archive-readback", target)?;
             if observed != digest && !self.is("ignore-mismatch") {
                 return Ok(());
