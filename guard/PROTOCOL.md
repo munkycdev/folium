@@ -49,9 +49,10 @@ Replies are `{"ok": …}` or `{"err": code}`.
 `archive-finish` returns the `size` and `modified` of the new file.
 
 `archive-move` gives a file another name on the same drive. The host refuses it and fails the
-run unless a person approved this file for this kind of move and the file was read in full
-after that. `aside` leads to `Duplicates/` and the old path, and needs a file outside that
-folder that stays, was read as well, is identical and is not the same file under another name.
+run unless a person approved this file for this kind of move, it holds what it held then, on
+the same drive, and it was read in full after that. `aside` leads to `Duplicates/` and the old path, and needs a file outside that
+folder that stays, is not newer, was read again since the last move, is identical and is not the
+same file under another name. Only pictures can go there, and none with a video of its name beside it.
 `dated` leads from `Undated/` to the folder of the approved day. `back` leads only to where the
 file was. A name can get a number. If the new name is taken the answer is `exists` and nothing
 changes. Each approval is good for one move.

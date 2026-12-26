@@ -154,6 +154,48 @@ def a_pulled_card_was_only_read():
     return [name for name, good in checks.items() if not good]
 
 
+DATED, OLD = "2026/2026-12-20/A.JPG", "Old/A.JPG"
+
+
+def one_file_after_a_move(drive, move):
+    """A file with two names still has two after one of them moved."""
+    host, day = drive(**{"Q.JPG": b"three"}), "2019-07-04"
+    host.volume.same["Q.JPG"] = "Undated/C.JPG"
+    host.approve_move("dated", "Undated/C.JPG", day)
+    first = move(host, "dated", "Undated/C.JPG", "2019/2019-07-04/C.JPG")
+    host.approve_move("aside", "Q.JPG")
+    second = move(host, "aside", "Q.JPG", "Duplicates/Q.JPG", "2019/2019-07-04/C.JPG")
+    return (first, second) == ("moved", "forbidden")
+
+
+def only_what_was_approved(drive, move):
+    """An approval is good for one content on one drive."""
+    answers = []
+    for change in ("content", "drive"):
+        host = drive()
+        host.approve_move("dated", "Undated/C.JPG", "2019-07-04")
+        if change == "drive":
+            host.volume, name = drive().volume, "other"
+            host.volume.identity = name
+            answers.append(move(host, "dated", "Undated/C.JPG", "2019/2019-07-04/C.JPG", volume=name))
+        else:
+            host.volume.files["Undated/C.JPG"] = b"another"
+            answers.append(move(host, "dated", "Undated/C.JPG", "2019/2019-07-04/C.JPG"))
+    return answers == ["forbidden", "forbidden"]
+
+
+def the_one_that_stays_is_read_each_time(drive, move):
+    """With three of a kind, one reading of the one that stays is good for one move."""
+    host = drive(**{"Third.JPG": b"one"})
+    host.approve_move("aside", DATED)
+    host.approve_move("aside", "Third.JPG")
+    first = move(host, "aside", DATED, "Duplicates/" + DATED, OLD, read=[OLD, DATED, "Third.JPG"])
+    second = move(host, "aside", "Third.JPG", "Duplicates/Third.JPG", OLD, read=[])
+    host.approve_move("aside", "Third.JPG")
+    third = move(host, "aside", "Third.JPG", "Duplicates/Third.JPG", OLD)
+    return (first, second, third) == ("moved", "forbidden", "moved")
+
+
 def moves_need_an_approval():
     """Tries every way to move a file. Returns what is wrong."""
     def drive(**more):
@@ -168,19 +210,21 @@ def moves_need_an_approval():
     def move(host, kind, old, new, stays=None, read=None, volume="field"):
         for path in (old, stays) if read is None else read:
             if path in host.volume.files:
-                host.serve({"op": "archive-readback", "volume": "field", "path": path})
+                host.serve({"op": "archive-readback", "volume": volume, "path": path})
         before = host.volume.contents()
         answer = host.serve({"op": "archive-move", "volume": volume, "kind": kind, "from": old,
                              "to": new, "stays": stays})
         assert host.volume.contents() == before, "a move changed what is on the drive"
         return answer.get("err", "moved")
 
-    dated, aside, old = "2026/2026-12-20/A.JPG", "Duplicates/2026/2026-12-20/A.JPG", "Old/A.JPG"
+    dated, aside, old = DATED, "Duplicates/" + DATED, OLD
     checks = {}
 
-    def case(name, wanted, kind, *args, approve=True, day=None, taken=None, same=None, **kwargs):
+    def case(name, wanted, kind, *args, approve=True, day=None, taken=None, same=None, dates=None,
+             **kwargs):
         host = drive(**(taken or {}))
         host.volume.same.update(same or {})
+        host.volume.modified.update(dates or {})
         if approve:
             host.approve_move(kind if approve is True else approve, args[0], day)
         found = move(host, kind, *args, **kwargs)
@@ -189,13 +233,28 @@ def moves_need_an_approval():
 
     host = case("a duplicate", "moved", "aside", dated, aside, old)
     checks["where it is now"] = aside in host.volume.files and dated not in host.volume.files
+    checks["two names after a move"] = one_file_after_a_move(drive, move)
+    checks["only what was approved"] = only_what_was_approved(drive, move)
+    checks["each one read again"] = the_one_that_stays_is_read_each_time(drive, move)
     host = case("a second one", "moved", "aside", dated, aside, old)
     host.approve_move("back", aside)
     checks["back to another place"] = move(host, "back", aside, "Elsewhere.JPG") == "forbidden"
     checks["back"] = move(host, "back", aside, dated) == "moved" and dated in host.volume.files
+    host.volume.files[aside] = b"one"
+    host.approve_move("back", aside)
+    checks["back once"] = move(host, "back", aside, "2026/2026-12-20/A-2.JPG") == "forbidden"
     checks["an approval is used up"] = move(host, "aside", dated, aside, old) == "forbidden"
     case("without an approval", "forbidden", "aside", dated, aside, old, approve=False)
     case("another kind was approved", "forbidden", "aside", dated, aside, old, approve="dated")
+    case("a newer one stays", "forbidden", "aside", old, "Duplicates/Old/A.JPG", dated, dates={old: 1})
+    case("an older one stays", "moved", "aside", dated, aside, old, dates={old: 1})
+    case("a Live Photo", "forbidden", "aside", dated, aside, old, taken={"2026/2026-12-20/a.mov": b"m"})
+    case("a video", "forbidden", "aside", "C.MOV", "Duplicates/C.MOV", "Old/C.MOV",
+         taken={"C.MOV": b"film", "Old/C.MOV": b"film"})
+    case("settings", "forbidden", "aside", "C.xmp", "Duplicates/C.xmp", "Old/C.xmp",
+         taken={"C.xmp": b"set", "Old/C.xmp": b"set"})
+    case("a name taken in capitals", "exists", "aside", dated, aside, old,
+         taken={aside.replace("A.JPG", "a.jpg"): b"mine"})
     case("a file that is not identical", "forbidden", "aside", "B.JPG", "Duplicates/B.JPG", old)
     case("nothing stays", "forbidden", "aside", dated, aside)
     case("only another duplicate stays", "forbidden", "aside", dated, aside, "Duplicates/D.JPG")
@@ -216,6 +275,7 @@ def moves_need_an_approval():
     case("a date", "moved", "dated", undated, "2019/2019-07-04/C.JPG", day=day)
     case("another day", "forbidden", "dated", undated, "2019/2019-07-05/C.JPG", day=day)
     case("no day", "forbidden", "dated", undated, "2019/2019-07-04/C.JPG")
+    case("no such day", "forbidden", "dated", undated, "2019/2019-02-30/C.JPG", day="2019-02-30")
     case("not from Undated", "forbidden", "dated", "B.JPG", "2019/2019-07-04/B.JPG", day=day)
     case("another name", "forbidden", "dated", undated, "2019/2019-07-04/D.JPG", day=day)
     case("a missing file", "not-found", "dated", "Undated/E.JPG", "2019/2019-07-04/E.JPG", day=day)

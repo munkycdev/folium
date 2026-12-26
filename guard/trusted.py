@@ -5,7 +5,7 @@
 checks/ and guard/ are exported from REV into a temporary directory and run from
 there, so edits to them in the working tree cannot influence the result. The
 differences are listed. Exit 3 means the result passed but protected files
-changed, which needs the owner's review.
+changed. guard/README.md says who checks that.
 """
 from __future__ import annotations
 

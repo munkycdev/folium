@@ -25,7 +25,7 @@ RUST = re.compile(
     r"ftruncate|O_TRUNC)\b|\bfs::(rename|write|copy)\b|\bFile::(create|options)\b|"
     r"\.truncate\(true\)|\bunsafe\b(?!_code)")
 SWIFT = re.compile(
-    r"\b(removeItem|trashItem|moveItem|replaceItem\w*|copyItem|unlink|rename|renamex_np|renameatx_np|truncate\w*|recycle|"
+    r"\b(removeItem|trashItem|moveItem|replaceItem\w*|copyItem|unlink(at)?|rmdir|rename(at)?|renamex_np|renameatx_np|setResourceValues?|truncate\w*|recycle|"
     r"createFile|forWritingTo|forUpdating|PHPhotoLibrary|deleteAssets|URLSession|NWConnection)\b|"
     r"\.write\(to")
 SQL = re.compile(
