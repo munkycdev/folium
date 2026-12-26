@@ -1,6 +1,6 @@
 //! Albums, Smart Albums and Explore, against the acceptance checks of ADR 005.
 
-use crate::{Choice, Filter, Found, Set, SqliteCatalog, Theme, Within, rules};
+use crate::{Choice, Filter, Found, Mark, Set, SqliteCatalog, Theme, Within, rules};
 use folium_domain::{Answer, Bounds, Criterion, MediaKind, Rule, VolumeId, YearDay};
 use rusqlite::params;
 use std::path::Path;
@@ -98,7 +98,7 @@ fn add(catalog: &SqliteCatalog, captured: &str, files: &[File]) -> i64 {
 }
 
 fn members(catalog: &SqliteCatalog, set: &Set, undecided: bool) -> Vec<i64> {
-    let within = Some(Within { set: set.clone(), undecided, archive: archive() });
+    let within = vec![Within { set: set.clone(), undecided, archive: archive() }];
     let page = catalog.page(&Filter { within, ..Filter::default() }, None, 10_000).unwrap();
     let mut found: Vec<_> = page.into_iter().map(|entry| entry.capture).collect();
     found.sort();
@@ -115,6 +115,7 @@ fn camera(name: &str) -> Rule {
 
 const CAMERAS: [&str; 3] = ["FUJIFILM X-T5", "iPhone 17 Pro", "Canon EOS R5"];
 const LENSES: [&str; 2] = ["XF16-55mmF2.8", "XF90mmF2"];
+const KEYWORDS: [&str; 3] = ["Sea", "Fog", "never used"];
 const SOURCES: [&str; 2] = ["card-a", "onedrive"];
 const MOMENTS: [&str; 7] = [
     "",
@@ -153,7 +154,10 @@ fn random_criterion(chance: &mut Chance) -> Criterion {
         month: 1 + chance.below(12) as u8,
         day: 1 + chance.below(31) as u8,
     };
-    match chance.below(12) {
+    match chance.below(15) {
+        12 => Criterion::Rating(bounds(chance, &[0.0, 2.0, 5.0])),
+        13 => Criterion::Flagged(chance.below(2) == 0),
+        14 => Criterion::Keyword(chance.pick(&KEYWORDS).into()),
         0 => Criterion::Kind(chance.pick(&[MediaKind::Raw, MediaKind::Image, MediaKind::Video])),
         1 => Criterion::Name(chance.pick(&["trips", "F1", ".xmp", "100%_"]).into()),
         2 => Criterion::Camera(chance.pick(&CAMERAS).into()),
@@ -196,7 +200,7 @@ fn random_rule(chance: &mut Chance, levels: usize) -> Rule {
 #[test]
 fn the_catalog_and_the_rules_agree() {
     let mut chance = Chance(20_261_225);
-    let catalog = SqliteCatalog::in_memory().unwrap();
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
     let captures: Vec<_> = (0..150)
         .map(|number| {
             let files = 1 + chance.below(3);
@@ -204,6 +208,15 @@ fn the_catalog_and_the_rules_agree() {
             add(&catalog, chance.pick(&MOMENTS), &files)
         })
         .collect();
+    for &capture in &captures {
+        // Any of the files may be the one that was marked.
+        let file = (capture + chance.below(2) as i64).min(captures[captures.len() - 1]);
+        catalog.mark(&[file], Mark::Rating(chance.below(6) as u8)).unwrap();
+        catalog.mark(&[file], Mark::Flagged(chance.below(3) == 0)).unwrap();
+        if chance.below(2) == 0 {
+            catalog.set_keyword(&[file], chance.pick(&["SEA", "fog"]), true).unwrap();
+        }
+    }
     let facts: Vec<_> =
         captures.iter().map(|&c| (c, catalog.facts(c, &archive()).unwrap())).collect();
     let mut seen = [0; 3];
@@ -417,7 +430,7 @@ fn a_rule_from_a_newer_folium_is_refused_and_kept() {
     catalog.db.execute("UPDATE rule_parts SET part = 'person'", []).unwrap();
     assert!(catalog.rule(id).is_err());
     let within = Within { set: Set::Collection(id), undecided: false, archive: archive() };
-    let filter = Filter { within: Some(within), ..Filter::default() };
+    let filter = Filter { within: vec![within], ..Filter::default() };
     assert!(catalog.page(&filter, None, 9).is_err(), "it does not guess");
     // One condition of several is no better.
     let known = is(Criterion::Archived(true));

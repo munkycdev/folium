@@ -1,0 +1,52 @@
+# ADR 016 · Window, marks and filter defaults
+
+**25 December 2026** · Chosen while matching the mockup, under ADR 011
+**Status** · Working defaults. Dave has not reviewed them. None blocks further work.
+
+The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy.
+
+## Marks
+
+- **Stars, flags, keywords, the Lightbox and pinned views live in the catalog.** No file and no sidecar is written for them.
+- **A mark belongs to the photo, not to one of its files.** When a RAW and a JPEG are joined, the photo shows the highest rating and any flag that either had. Separating them gives each its own marks back.
+- **Unrated means zero stars.** There is no separate "rejected" mark yet.
+- **Pressing the same star again takes the rating off** when one photo is selected. With several selected, every photo gets that rating.
+- **Every mark can be undone once.** Only the last change is kept for that.
+- **A pinned view that is taken away stays in the catalog**, like an album that is put away.
+
+## Finding
+
+- **Search looks at names, folders and keywords.** Places are not known yet.
+- **Filters stay when you change module and go when you choose another place.** They are part of what a pinned view remembers.
+- **Each page of Explore adds one choice.** Choices from different pages add up, and the photos below narrow at once. A page counts its cards within the choices of the other pages. A card without a match stays, turns pale and cannot be chosen.
+- **Seasons have the names of the northern half of the world.** The months below each name say what it means.
+- **A chosen card gives way to its photos.** A line above them leads back to all cards.
+- **A rule opens as filters over all photos.** Each condition gets its own filter if there is one for all of them. Otherwise the rule stays whole as one filter, so that it finds the same photos.
+- **The Catalog and Explore each keep their own** layout, filter bar and inspector.
+
+## Words
+
+- **What the engine refuses is shown as a sentence**, without the name of the part that refused.
+- **Return never answers the question about a card.** In the rule editor Return in the name saves, because nothing is lost by it.
+
+## Different from the mockup
+
+| Mockup | Folium |
+| --- | --- |
+| Colour swatches among the filters | Left out. There are no colour labels, and a control that does nothing would mislead |
+| A map in the inspector and in Explore | A note that positions are not read yet |
+| Edit and Shared work | Each page says that it is not built |
+| The browser's own font | San Francisco, as PRODUCT.md asks for system typography. Widths of text differ by a few points |
+| The timeline of Explore has a tile for each day | A tile for each month, with a heading for each year. Once a month is chosen, only its year stays above the photos |
+| Night starts at 8 pm and ends at midnight | It ends at 5 am, so that no photo from two o'clock counts as morning |
+| On this day opens at the day of the selected photo | It opens at today, and the arrows lead to dates with photos |
+| A lens is the second line of its camera | Cameras and lenses are cards of their own |
+| The first suggestion is a trip | It is any suggestion. Its photos stay on "For you", because it has no page of its own |
+| No Import page | It opens in the place of the photos, from the sidebar, and looks like a dialog. It is a page because leaving it is not an answer and an import goes on without it. Choosing files is a dialog |
+| No rule editor | A dialog like the others, 640 points wide, because groups inside groups need the room |
+| Archive status counts "known files" | It counts files in the catalog, and says how many more wait at their sources. Otherwise "13 of 13" would look complete |
+| Archive status lists Queued, Needs access and Unverified | Verified, Not archived yet, Needs attention, Unfinished import and Only on the drive. The engine has no filter for the others yet |
+| Archive status can pretend that the drive was unplugged | It can scan the drive |
+| A Smart Album shows its rule | It also says when photos were kept in or out by hand |
+
+The [checks](../acceptance/README.md) hold the window to everything else.

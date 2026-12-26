@@ -1,0 +1,3 @@
+[bindings.swift]
+# The app keeps rules inside a pinned view.
+generate_codable_conformance = true

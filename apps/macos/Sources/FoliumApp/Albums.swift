@@ -1,91 +1,6 @@
 import FoliumKit
 import SwiftUI
 
-/// The photographer's albums in the sidebar.
-struct AlbumList: View {
-    let model: AlbumsModel
-    @Binding var place: Place
-    @State private var naming: Naming?
-    @State private var name = ""
-
-    /// What the name in the dialog is for.
-    enum Naming {
-        case new
-        case existing(AlbumInfo)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                SectionTitle("Albums")
-                Spacer()
-                Menu {
-                    Button("New Album…") { ask(.new, "") }
-                    Button("New Smart Album…") { model.startEditing() }
-                } label: {
-                    Image(systemName: "plus").accessibilityLabel("New album")
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-            }
-            .padding(.horizontal, 10)
-            ForEach(model.albums, id: \.id) { album in
-                SidebarRow(title: album.name, symbol: album.smart ? "gearshape" : "rectangle.stack",
-                           count: model.counts[album.id]?.photos, isSelected: isShown(album)) {
-                    place = .album(album.id)
-                }
-                .contextMenu {
-                    if album.smart { Button("Edit Rule…") { model.startEditing(album) } }
-                    Button("Rename…") { ask(.existing(album), album.name) }
-                    Button("Put Away") { Task { await model.putAway(album) } }
-                }
-            }
-            if !model.putAway.isEmpty {
-                DisclosureGroup("Put away") {
-                    ForEach(model.putAway, id: \.id) { album in
-                        Button("Bring Back “\(album.name)”") { Task { await model.bringBack(album) } }
-                            .buttonStyle(.link)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 10)
-            }
-        }
-        .alert(title, isPresented: Binding { naming != nil } set: { if !$0 { naming = nil } }, presenting: naming) {
-            naming in
-            TextField("Name", text: $name)
-            Button("Cancel", role: .cancel) {}
-            Button("Save") { save(naming) }
-        }
-    }
-
-    private var title: String {
-        if case .existing = naming { "Rename Album" } else { "New Album" }
-    }
-
-    private func isShown(_ album: AlbumInfo) -> Bool {
-        if case .album(let id, _) = place { id == album.id } else { false }
-    }
-
-    private func ask(_ naming: Naming, _ name: String) {
-        self.name = name
-        self.naming = naming
-    }
-
-    private func save(_ naming: Naming) {
-        let name = name
-        Task {
-            switch naming {
-            case .new: if let id = await model.createAlbum(name) { place = .album(id) }
-            case .existing(let album): await model.changeName(of: album, to: name)
-            }
-        }
-    }
-}
-
 /// What went wrong with an album last, and the way back from the last change.
 struct AlbumNotice: View {
     let model: AlbumsModel
@@ -100,7 +15,7 @@ struct AlbumNotice: View {
                     .buttonStyle(.link)
             }
         }
-        .font(.caption)
+        .font(.ui(11.5))
         .padding(.horizontal, 10)
     }
 }
@@ -126,15 +41,9 @@ struct AlbumMembership: View {
                 if album.smart { reasons(belonging) }
                 choices(album, belonging)
             }
-            Menu("Add to Album") {
-                ForEach(model.albums.filter { $0.id != album?.id }, id: \.id) { other in
-                    Button(other.name) { choose(.include, other) }
-                }
-            }
-            .fixedSize()
-            .disabled(model.albums.allSatisfy { $0.id == album?.id })
         }
-        .font(.callout)
+        .font(.ui(12))
+        .buttonStyle(.plain)
         .task(id: Question(album: album?.id, capture: capture, revision: model.revision)) {
             belonging = album.flatMap { model.belonging(of: capture, in: $0.id) }
         }
@@ -148,8 +57,8 @@ struct AlbumMembership: View {
         Text(belonging.headline)
         ForEach(Array(belonging.reasons.enumerated()), id: \.offset) { _, reason in
             Label(reason.account(model.choices), systemImage: symbol(reason))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.ui(11.5))
+                .foregroundStyle(Palette.quiet)
         }
     }
 
@@ -159,14 +68,17 @@ struct AlbumMembership: View {
     }
 
     @ViewBuilder private func choices(_ album: AlbumInfo, _ belonging: Belonging) -> some View {
-        if album.smart {
-            if belonging.choice != .include { Button("Always Include") { choose(.include, album) } }
-            if belonging.choice != .exclude { Button("Keep Out") { choose(.exclude, album) } }
-            if belonging.choice != .unsaid { Button("Follow the Rule") { choose(.unsaid, album) } }
-        } else {
-            Button("Take Out of Album") { choose(.unsaid, album) }
-                .help("Changes the album only. The photo stays in the library.")
+        Group {
+            if album.smart {
+                if belonging.choice != .include { Button("Always include") { choose(.include, album) } }
+                if belonging.choice != .exclude { Button("Keep out") { choose(.exclude, album) } }
+                if belonging.choice != .unsaid { Button("Follow the rule") { choose(.unsaid, album) } }
+            } else {
+                Button("Take out of the album") { choose(.unsaid, album) }
+                    .help("Changes the album only. The photo stays in the library.")
+            }
         }
+        .foregroundStyle(Palette.soft)
     }
 
     private func choose(_ choice: AlbumChoice, _ album: AlbumInfo) {

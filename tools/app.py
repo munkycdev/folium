@@ -3,6 +3,7 @@
   python3 -B tools/app.py            build, test, check the contract through Swift
   python3 -B tools/app.py --run      then open the app (macOS)
   python3 -B tools/app.py --shots D  then draw each screen into the new folder D (macOS)
+  python3 -B tools/app.py --look     then use the app and compare it with docs/acceptance (macOS)
 
 On Linux this covers everything except the SwiftUI views.
 """
@@ -20,8 +21,8 @@ PACKAGE = os.path.join(TREE, "apps", "macos")
 CONTRACT = [sys.executable, "-B", os.path.join(TREE, "checks", "import_contract.py")]
 
 
-SHOTS = ("library inspector paired search gap empty sources sources-filled explore smart-album "
-         "rule-editor asking importing picker wrong-drive "
+SHOTS = ("library files list adaptive quick-look paired search gap empty sources sources-filled "
+         "explore gear edit shared smart-album rule-editor asking importing picker wrong-drive "
          "needs-card resume problem finished").split()
 
 
@@ -30,8 +31,8 @@ def shoot(folder):
     os.makedirs(folder)
     app = os.path.join(PACKAGE, ".build", "debug", "FoliumApp")
     for state in SHOTS:
-        shown = run([app, "--show", state, "--snapshot"], cwd=PACKAGE, stdout=subprocess.PIPE,
-                    text=True, timeout=60).stdout.splitlines()
+        shown = run([app, "-AppleShowScrollBars", "WhenScrolling", "--show", state, "--snapshot"],
+                    cwd=PACKAGE, stdout=subprocess.PIPE, text=True, timeout=60).stdout.splitlines()
         images = [line.split(" ", 1)[1] for line in shown if line.startswith("FOLIUM-SNAPSHOT ")]
         if not images:
             sys.exit("FAILED: nothing was drawn for " + state)
@@ -52,6 +53,7 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--run", action="store_true")
     parser.add_argument("--shots", metavar="FOLDER")
+    parser.add_argument("--look", action="store_true")
     args = parser.parse_args()
     run(["cargo", "build", "--locked", "--quiet", "-p", "folium-ffi", "-p", "folium-bindgen"],
         cwd=TREE)
@@ -74,11 +76,16 @@ def main():
         run(["swift", "build", "--quiet"], cwd=PACKAGE)
         if args.shots:
             shoot(os.path.abspath(args.shots))
+        if args.look:
+            keep = ["--keep", os.path.join(os.path.abspath(args.shots), "checks")] if args.shots else []
+            run([sys.executable, "-B", os.path.join(TREE, "tools", "look.py")] + keep)
         if args.run:
             run(["swift", "run", "--quiet", "FoliumApp"], cwd=PACKAGE)
     else:
         print("SwiftUI views: NOT BUILT. They need macOS.")
-    print("APP CHECKS PASSED")
+    # A window that nobody looked at must not read as a pass.
+    print("APP CHECKS PASSED" if args.look and sys.platform == "darwin"
+          else "BUILD AND TESTS PASSED. UI NOT VERIFIED: nothing looked at the running app.")
 
 
 if __name__ == "__main__":

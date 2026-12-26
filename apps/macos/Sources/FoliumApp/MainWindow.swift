@@ -1,292 +1,732 @@
 import FoliumKit
-import ImageIO
 import SwiftUI
-import UniformTypeIdentifiers
 
-/// What the window shows.
-enum Place: Hashable {
-    case library(LibrarySection)
-    case explore
-    /// An album. `undecided` shows the photos its rule cannot judge.
-    case album(Int64, undecided: Bool = false)
-    /// What a suggestion finds, and its name.
-    case found(SmartRule, String)
-    case importing
-    case sources
-
-    /// What the grid shows, if this place has a grid.
-    var scope: LibraryScope? {
-        switch self {
-        case .library(let section): .section(section)
-        case .album(let id, let undecided): .album(id, undecided: undecided)
-        case .found(let rule, _): .rule(rule)
-        case .explore, .importing, .sources: nil
-        }
-    }
-}
-
-struct MainWindow: View {
-    @Bindable var library: LibraryModel
+/// Everything the window works with.
+struct Models {
+    let navigator: Navigator
     let importer: ImportModel
     let sources: SourcesModel
     let albums: AlbumsModel
-    @Binding var place: Place
-    @State private var showsInspector = true
+    @MainActor var library: LibraryModel { navigator.library }
+
+    /// What the header calls the present place.
+    @MainActor var title: String { navigator.title { albums.album($0)?.name } }
+
+    /// What the place is called that the photos are from.
+    @MainActor var placeName: String {
+        if case .album(let id, _) = library.scope { return albums.album(id)?.name ?? "Album" }
+        return library.scope.title ?? ""
+    }
+
+    /// A pinned view is called after its place and what narrows it.
+    @MainActor var pinName: String {
+        let narrowed = (library.search.isEmpty ? [] : ["“\(library.search)”"]) + library.view.filters.chips.map(\.name)
+        let place = library.scope == .section(.all) && !narrowed.isEmpty ? [] : [library.scope.title ?? title]
+        return (place + narrowed).joined(separator: " · ")
+    }
+
+    /// The latest of what was done.
+    @MainActor var notice: Notice? { isAboutAlbums ? albums.notice : library.notice }
+
+    @MainActor private var isAboutAlbums: Bool {
+        guard let album = albums.notice else { return false }
+        return library.notice.map { $0.at < album.at } ?? true
+    }
+
+    /// Takes back what was done last, to photos or to an album.
+    @MainActor func undoLast() async {
+        if isAboutAlbums && albums.undo != nil { await albums.undoLast() } else { await library.undoLast() }
+    }
+
+    /// Moves the selection, and brings it to the screen.
+    @MainActor func step(_ offset: Int) {
+        Task {
+            guard let index = await library.moveSelection(by: offset) else { return }
+            library.reveal(index)
+        }
+    }
+
+    /// Shows everything from the day of the selected photo, which stays selected.
+    @MainActor func showDay() {
+        guard let captured = library.details?.captured, let photo = library.selection else { return }
+        var view = LibraryView()
+        view.filters.period = String(captured.prefix(10))
+        navigator.close()
+        Task {
+            await navigator.show(view)
+            library.select(capture: photo)
+            if let index = library.selectedIndex { library.reveal(index) }
+        }
+    }
+}
+
+/// The frame around all modules: the header, the rail and the sidebar.
+struct MainWindow: View {
+    let models: Models
+    @State private var asking = Showcase.requested?.asks
+    @FocusState private var searching: Bool
+
+    private var navigator: Navigator { models.navigator }
+    private var library: LibraryModel { models.library }
+
+    var body: some View {
+        window
+            // What lies over the window has the clicks, the keys and VoiceOver to itself.
+            .blur(radius: isCovered ? 4 : 0)
+            .allowsHitTesting(!isCovered)
+            .accessibilityHidden(isCovered)
+            .overlay { Viewer(models: models) }
+            .overlay { Dialog(asking: $asking, models: models) }
+            .overlay(alignment: .bottom) { Toast(models: models) }
+            .background(Palette.canvas)
+            .foregroundStyle(Palette.ivory)
+            .font(.ui(13))
+            .tint(Palette.sage)
+            .ignoresSafeArea()
+            .background { WindowSetup(isFocused: navigator.isFocused || navigator.isDark, isAsking: hasDialog) }
+            .modifier(Keys(models: models, asking: $asking, searching: $searching))
+            .modifier(Upkeep(models: models))
+            .onChange(of: models.importer.card?.standing) { _, standing in
+                // A new card has a question for the photographer.
+                if standing == .asking { navigator.open(.importing) }
+            }
+    }
+
+    @State private var width = 1400.0
+
+    private var hasDialog: Bool { asking != nil || models.albums.editing != nil || models.importer.picker != nil }
+    private var isCovered: Bool { hasDialog || navigator.overlay != nil }
+
+    private var window: some View {
+        VStack(spacing: 0) {
+            if !navigator.isFocused { HeaderBar(models: models, asking: $asking, searching: $searching) }
+            HStack(spacing: 0) {
+                if !navigator.isFocused {
+                    Rail(navigator: navigator, asking: $asking)
+                    if navigator.showsSidebar && navigator.module != .edit {
+                        Sidebar(models: models, asking: $asking)
+                    }
+                }
+                module.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .overlay(alignment: .topTrailing) { if navigator.isFocused { leaveFocus } }
+        .environment(\.windowWidth, width)
+        .onGeometryChange(for: Double.self) { $0.size.width } action: { width = $0 }
+    }
+
+    private var leaveFocus: some View {
+        Button { navigator.toggleFocus() } label: {
+            HStack(spacing: 7) {
+                Icon(.focus)
+                Text("Exit focus").font(.ui(13, .semibold))
+            }
+            .foregroundStyle(Palette.ivory)
+            .frame(width: 113, height: 34)
+            .background(Color(0x171916).opacity(0.867), in: .capsule(style: .circular))
+            .overlay { Capsule(style: .circular).strokeBorder(.white.opacity(0.098)) }
+            .contentShape(.capsule(style: .circular))
+        }
+        .buttonStyle(.plain)
+        .part("exit-focus")
+        .padding(.top, 13)
+        .padding(.trailing, 17)
+    }
+
+    @ViewBuilder private var module: some View {
+        switch navigator.module {
+        case .catalog: CatalogScreen(models: models, asking: $asking)
+        case .explore: ExploreScreen(models: models, asking: $asking)
+        case .edit: EditScreen(models: models)
+        case .shared: SharedScreen(models: models)
+        }
+    }
+}
+
+/// Follows the catalog, the sources and the search field.
+private struct Upkeep: ViewModifier {
+    let models: Models
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: models.library.searchText) {
+                // Waits for a pause in typing.
+                try? await Task.sleep(for: .milliseconds(150))
+                if !Task.isCancelled { await models.library.find(models.library.searchText) }
+            }
+            // A scene says itself which photos have a large picture. Otherwise a slow Mac has more.
+            .task { await models.library.follow(makesPreviews: Showcase.requested == nil) }
+            .onChange(of: models.albums.notice) {
+                // What it says must be true of the photos on the screen, too.
+                Task { await models.library.refresh() }
+            }
+            .task {
+                while !Task.isCancelled {
+                    models.sources.refresh()
+                    await models.albums.refresh()
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
+            .task(id: models.importer.isWorking) {
+                // Progress is read from the engine, not pushed, so it cannot run ahead.
+                while models.importer.isWorking && !Task.isCancelled {
+                    models.importer.refresh()
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+            }
+    }
+}
+
+/// The window has no title bar of its own. Its buttons sit in the middle of the header.
+private struct WindowSetup: NSViewRepresentable {
+    /// Nothing but the photos is on the screen then.
+    let isFocused: Bool
+    let isAsking: Bool
+
+    final class Probe: NSView {
+        private var watch: (any NSObjectProtocol)?
+        private var firstKey: (any NSObjectProtocol)?
+        /// A dialog has the focus then, and keeps it.
+        var isAsking = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            place(in: window)
+            // AppKit gives the search field the focus, and then the keys of the Catalog are text.
+            // It does so when the window opens, which can be long before it is in front.
+            DispatchQueue.main.async { [weak window] in window?.makeFirstResponder(nil) }
+            firstKey = NotificationCenter.default.addObserver(
+                forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main
+            ) { [weak self, weak window] _ in
+                MainActor.assumeIsolated {
+                    if let seen = self?.firstKey { NotificationCenter.default.removeObserver(seen) }
+                    self?.firstKey = nil
+                    DispatchQueue.main.async { if self?.isAsking != true { window?.makeFirstResponder(nil) } }
+                }
+            }
+            watch = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResizeNotification, object: window, queue: .main
+            ) { [weak self, weak window] _ in
+                MainActor.assumeIsolated { if let window { self?.place(in: window) } }
+            }
+        }
+
+        private func buttons(of window: NSWindow) -> [NSButton] {
+            let kinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+            return kinds.compactMap { window.standardWindowButton($0) }
+        }
+
+        func hideButtons(_ areHidden: Bool) {
+            guard let window else { return }
+            for button in buttons(of: window) { button.isHidden = areHidden }
+        }
+
+        private func place(in window: NSWindow) {
+            let buttons = buttons(of: window)
+            guard !window.styleMask.contains(.fullScreen), let bar = buttons.first?.superview?.superview else { return }
+            bar.frame = NSRect(x: 0, y: window.frame.height - HeaderBar.height, width: window.frame.width,
+                               height: HeaderBar.height)
+            for (index, button) in buttons.enumerated() {
+                button.setFrameOrigin(NSPoint(x: 17 + CGFloat(index) * 20,
+                                              y: (HeaderBar.height - button.frame.height) / 2))
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) {
+        view.hideButtons(isFocused)
+        view.isAsking = isAsking
+    }
+}
+
+// MARK: Header
+
+struct HeaderBar: View {
+    let models: Models
+    @Binding var asking: Asking?
+    var searching: FocusState<Bool>.Binding
+    @AppStorage("sidebar width") private var sidebar = 216.0
+    @Environment(\.windowWidth) private var window
+
+    static let height: CGFloat = 60
+
+    private var navigator: Navigator { models.navigator }
+    private var library: LibraryModel { models.library }
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar
-                .frame(width: 216)
-                .background(Palette.sidebar)
-            VStack(spacing: 0) {
-                switch place {
-                case .library, .album, .found:
-                    header
-                    HStack(spacing: 0) {
-                        LibraryScreen(model: library)
-                        if showsInspector { Inspector(model: library, albums: albums) }
-                    }
-                case .explore:
-                    ExploreScreen(model: albums) { place = $0 }
-                case .importing:
-                    ImportScreen(model: importer).frame(maxWidth: .infinity, maxHeight: .infinity)
-                case .sources:
-                    SourcesScreen(model: sources)
+            brand
+            ways
+            title.padding(.leading, 12)
+            if navigator.showsPhotos {
+                Text(counted(library.total, "item"))
+                    .font(.ui(12))
+                    .foregroundStyle(Palette.quiet)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.leading, 10)
+            }
+            Spacer(minLength: 12)
+            search
+            if navigator.showsPhotos { tools.padding(.leading, 12) }
+            share.padding(.leading, 12).padding(.trailing, 16)
+        }
+        .frame(height: Self.height)
+        .background(Palette.header)
+        .overlay(alignment: .bottom) { Palette.line.frame(height: 1) }
+        .part("header")
+    }
+
+    /// What the present place is called. For an album, it opens the details.
+    @ViewBuilder private var title: some View {
+        let name = Text(models.title)
+            .font(.ui(17, .semibold))
+            .kerning(-0.25)
+            .lineLimit(1)
+            .frame(height: 23.8)
+            .accessibilityAddTraits(.isHeader)
+            .part("title")
+        if navigator.module == .catalog, navigator.desk == nil, case .album(let id, _) = library.scope {
+            Button { asking = .albumDetails(id) } label: {
+                HStack(spacing: 9) {
+                    name
+                    Icon(.open, 13).foregroundStyle(Palette.quiet)
                 }
+                .contentShape(.rect)
             }
-        }
-        .background(Palette.canvas)
-        .foregroundStyle(Palette.ivory)
-        .tint(Palette.copper)
-        .task(id: place) {
-            if let scope = place.scope { await library.show(scope) }
-        }
-        .task(id: library.searchText) {
-            // Waits for a pause in typing.
-            try? await Task.sleep(for: .milliseconds(150))
-            if !Task.isCancelled { await library.find(library.searchText) }
-        }
-        .task { await library.follow() }
-        .task {
-            while !Task.isCancelled {
-                sources.refresh()
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
-        .task {
-            while !Task.isCancelled {
-                await albums.refresh()
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
-        .sheet(isPresented: Binding { albums.editing != nil } set: { if !$0 { albums.editing = nil } }) {
-            if let editing = albums.editing {
-                RuleEditor(model: albums, last: editing) { place = .album($0) }
-            }
-        }
-        .onChange(of: importer.card?.standing) { _, standing in
-            // A new card has a question for the photographer.
-            if standing == .asking { place = .importing }
+            .buttonStyle(.plain)
+            .help("Album details")
+            .accessibilityLabel(models.title)
+            .accessibilityHint("Album details")
+            .part("album-details")
+        } else {
+            name
         }
     }
 
-    private var header: some View {
-        HStack(spacing: 12) {
-            Text(title).font(.title3).fontWeight(.semibold).lineLimit(1).accessibilityAddTraits(.isHeader)
-            Text(counted(library.total, "item")).foregroundStyle(.secondary).monospacedDigit()
-            aside
+    private var brand: some View {
+        HStack(spacing: 0) {
+            Text("Folium")
+                .font(.display(23))
+                .kerning(-0.5)
+                .accessibilityHidden(true)
+                .part("wordmark")
+                .padding(.leading, 89)
             Spacer()
-            TextField("Search file names", text: $library.searchText)
-                .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: 260)
-            Button("Inspector", systemImage: "sidebar.right") { showsInspector.toggle() }
-                .labelStyle(.iconOnly)
-                .help(showsInspector ? "Hide the inspector" : "Show the inspector")
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-        .overlay(alignment: .bottom) { Divider() }
-    }
-
-    private var title: String {
-        switch place {
-        case .library(let section): section.title
-        case .album(let id, _): albums.album(id)?.name ?? "Album"
-        case .found(_, let name): name
-        case .explore, .importing, .sources: ""
-        }
-    }
-
-    /// The way to related photos, or back.
-    @ViewBuilder private var aside: some View {
-        switch place {
-        case .album(let id, undecided: false):
-            if let undecided = albums.counts[id]?.undecided, undecided > 0 {
-                Button("\(undecided.formatted()) cannot be decided") { place = .album(id, undecided: true) }
-                    .buttonStyle(.link)
-                    .help("The files of these photos do not say enough for the rule.")
+            IconButton(name: navigator.showsSidebar ? "Hide sidebar" : "Show sidebar", sign: .sidebar, size: 18) {
+                navigator.showsSidebar.toggle()
             }
-        case .album(let id, undecided: true):
-            Text("cannot be decided").foregroundStyle(.secondary)
-            Button("Show Album") { place = .album(id) }.buttonStyle(.link)
-        case .found:
-            Button("Back to Explore") { place = .explore }.buttonStyle(.link)
-        default: EmptyView()
+            .part("sidebar-toggle")
+            .padding(.trailing, 11)
         }
+        // It ends where the sidebar does.
+        .frame(width: 55 + Navigator.width(sidebar, in: Navigator.sidebarWidths, window: window), height: Self.height)
+        .background(Palette.headerSide)
+        .overlay(alignment: .trailing) { Palette.line.frame(width: 1) }
     }
 
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ScrollView(showsIndicators: false) { places }
-            AlbumNotice(model: albums)
-            SyntheticMacPanel(library: library, importer: importer, sources: sources)
-            Divider()
-            ArchiveStatus(model: library).padding(10)
+    private var ways: some View {
+        HStack(spacing: 3) {
+            IconButton(name: "Back · ⌘[", sign: .back, width: 26) { Task { await navigator.goBack() } }
+                .disabled(!navigator.canGoBack)
+                .opacity(navigator.canGoBack ? 1 : 0.28)
+                .part("back")
+            IconButton(name: "Forward · ⌘]", sign: .forward, width: 26) {
+                Task { await navigator.goForward() }
+            }
+            .disabled(!navigator.canGoForward)
+            .opacity(navigator.canGoForward ? 1 : 0.28)
+            .part("forward")
         }
-        .padding(10)
+        .padding(.leading, 10)
     }
 
-    private var places: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            SectionTitle("Library").padding(.horizontal, 10).padding(.bottom, 4)
-            ForEach(LibrarySection.allCases) { section in
-                SidebarRow(title: section.title, symbol: section.symbol, isSelected: place == .library(section)) {
-                    place = .library(section)
+    private var search: some View {
+        @Bindable var library = library
+        return HStack(spacing: 9) {
+            Icon(.search).foregroundStyle(Palette.quiet)
+            TextField("Search photos and tags", text: $library.searchText, prompt: Text(verbatim: ""))
+                .textFieldStyle(.plain)
+                .font(.ui(13))
+                .hint("Search photos, tags", isShown: library.searchText.isEmpty, Color(0x929E95), 13)
+                .focused(searching)
+                .disabled(asking != nil)
+                .onSubmit {
+                    searching.wrappedValue = false
+                    Task { await navigator.show(library.view) }
+                }
+            if library.searchText.isEmpty {
+                Text("⌘ K").font(.ui(12)).foregroundStyle(Palette.quiet).accessibilityHidden(true)
+            } else {
+                IconButton(name: "Clear the search", sign: .close, width: 20, height: 20, size: 13) {
+                    library.searchText = ""
                 }
             }
-            SidebarRow(title: "Explore", symbol: "sparkles", isSelected: place == .explore) {
-                place = .explore
-            }
-            SidebarRow(title: "Import", symbol: "square.and.arrow.down", isSelected: place == .importing) {
-                place = .importing
-            }
-            .padding(.top, 10)
-            SidebarRow(title: "Sources", symbol: "tray.2", isSelected: place == .sources) {
-                place = .sources
-            }
-            AlbumList(model: albums, place: $place).padding(.top, 14)
         }
+        .padding(.horizontal, 11)
+        .frame(minWidth: 130, maxWidth: 364)
+        .frame(height: 35)
+        .background(.white.opacity(0.04), in: .capsule(style: .circular))
+        .overlay { Capsule(style: .circular).strokeBorder(.white.opacity(searching.wrappedValue ? 0.25 : 0.047)) }
+        .contentShape(.capsule(style: .circular))
+        .onTapGesture { searching.wrappedValue = true }
+        .part("search")
+    }
+
+    private var tools: some View {
+        @Bindable var navigator = navigator
+        return HStack(spacing: 5) {
+            HStack(spacing: 0) {
+                ForEach(PhotoLayout.allCases) { layout in
+                    IconButton(name: layout.title, sign: layout.sign, isOn: navigator.layout == layout,
+                               width: 34, height: 28) { navigator.layout = layout }
+                        .part("layout-\(layout.rawValue)")
+                }
+            }
+            .padding(3)
+            .background(.white.opacity(0.024), in: .capsule(style: .circular))
+            .overlay { Capsule(style: .circular).strokeBorder(.white.opacity(0.063)) }
+            .padding(.trailing, 6)
+            IconButton(name: "Filters · F", sign: .filter, isOn: navigator.showsFilters || library.view.isNarrowed,
+                       width: 31, size: 17) { navigator.showsFilters.toggle() }
+                .part("filters-toggle")
+            IconButton(name: "Compare two photos · C", sign: .compare,
+                       isOn: navigator.overlay == .compare, width: 31, size: 17) {
+                Task { await navigator.toggleCompare() }
+            }
+                .part("compare")
+            IconButton(name: "Focus mode · Shift F", sign: .focus, isOn: navigator.isFocused, width: 31, size: 17) {
+                navigator.toggleFocus()
+            }
+            .part("focus-mode")
+            IconButton(name: "Inspector · I", sign: .inspector, isOn: navigator.showsInspector, width: 31,
+                       size: 18) {
+                navigator.showsInspector.toggle()
+            }
+            .part("inspector-toggle")
+            Menu {
+                Toggle("Timeline", isOn: Binding { navigator.hasTimeline } set: { _ in
+                    Task { await navigator.toggleTimeline() }
+                })
+                Button("Go to a date  D") { asking = .date }.disabled(library.total == 0)
+                Button("Browse by date with the arrow keys  ⇧T") { Task { await navigator.steer() } }
+                    .disabled(library.total == 0)
+                Divider()
+                Toggle("Filters", isOn: $navigator.showsFilters)
+                Toggle("Inspector", isOn: $navigator.showsInspector)
+                Toggle("Sidebar", isOn: $navigator.showsSidebar)
+                if let undo = library.undo {
+                    Divider()
+                    Button("\(undo.title)  ⌘Z") { Task { await library.undoLast() } }
+                }
+            } label: {
+                Icon(.more, 17).foregroundStyle(Palette.quiet)
+                    .frame(width: 31, height: 32).contentShape(.rect)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .help("View options")
+            .accessibilityLabel("View options")
+            .part("view-options")
+        }
+    }
+
+    private var share: some View {
+        Button { navigator.open(.shared) } label: {
+            HStack(spacing: 8) {
+                Icon(.share)
+                Text("Share").font(.ui(13, .medium))
+            }
+                .foregroundStyle(Palette.ink)
+                .frame(width: 93, height: 33)
+                .background(Palette.sage, in: .capsule(style: .circular))
+                .overlay { Capsule(style: .circular).strokeBorder(Color(0xA1C3AB)) }
+                .contentShape(.capsule(style: .circular))
+        }
+        .buttonStyle(Undimmed())
+        .disabled(navigator.showsPhotos && library.total == 0)
+        .compositingGroup()
+        .opacity(navigator.showsPhotos && library.total == 0 ? 0.4 : 1)
+        .help("Shared albums")
+        .part("share")
     }
 }
 
-extension LibrarySection {
-    var symbol: String {
+extension PhotoLayout {
+    var sign: Glyph {
         switch self {
-        case .all: "photo.on.rectangle"
-        case .raw: "camera.aperture"
-        case .videos: "video"
-        case .notArchived: "externaldrive.badge.questionmark"
+        case .adaptive: .adaptive
+        case .uniform: .uniform
+        case .list: .list
         }
     }
 }
 
-struct SidebarRow: View {
-    let title: String
-    let symbol: String
-    var count: UInt32?
-    let isSelected: Bool
+// MARK: Rail
+
+struct Rail: View {
+    let navigator: Navigator
+    @Binding var asking: Asking?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ApertureMark(module: navigator.module)
+                .frame(width: 27, height: 27)
+                .frame(width: 37, height: 57)
+                .overlay(alignment: .bottom) { Palette.line.frame(height: 1).offset(y: 1) }
+                .padding(.bottom, 12)
+            VStack(spacing: 6) {
+                ForEach(Module.allCases) { module in
+                    RailButton(name: module.title, part: "rail-\(module.rawValue)",
+                               isOn: navigator.module == module) { navigator.open(module) } icon: { Icon(module.sign, 20) }
+                        .disabled(module == .edit && navigator.library.total == 0)
+                        .opacity(module == .edit && navigator.library.total == 0 ? 0.4 : 1)
+                }
+            }
+            Spacer()
+            VStack(spacing: 6) {
+                RailButton(name: "Lightbox · ⇧⌘B", part: "rail-lightbox", isOn: isInLightbox, hasBar: false) {
+                    Task { await navigator.show(.section(.lightbox)) }
+                } icon: { Icon(.lightbox, 19) }
+                .overlay(alignment: .topLeading) { collected }
+                RailButton(name: "Guide and shortcuts", part: "rail-help", isOn: false) { asking = .help } icon: {
+                    Icon(.help, 18)
+                }
+            }
+            .padding(.bottom, 13)
+        }
+        .frame(width: 55)
+        .background(Palette.rail)
+        .overlay(alignment: .trailing) { Palette.line.frame(width: 1) }
+        .part("rail")
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Modules")
+    }
+
+    private var isInLightbox: Bool {
+        navigator.module == .catalog && navigator.desk == nil && navigator.library.scope == .section(.lightbox)
+    }
+
+    /// How many photos the Lightbox holds.
+    @ViewBuilder private var collected: some View {
+        if let count = navigator.library.tally?.lightbox, count > 0 {
+            Text(count.formatted())
+                .font(.ui(10, .semibold))
+                .foregroundStyle(Color(0x191B19))
+                .padding(.horizontal, 4)
+                .frame(minWidth: 15, minHeight: 15)
+                .background(Palette.copper, in: .capsule)
+                .part("lightbox-count")
+                .offset(x: 32, y: 23)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+extension Module {
+    var sign: Glyph {
+        switch self {
+        case .catalog: .uniform
+        case .explore: .map
+        case .edit: .edit
+        case .shared: .people
+        }
+    }
+}
+
+struct RailButton<Sign: View>: View {
+    let name: String
+    let part: String
+    let isOn: Bool
+    var hasBar = true
     let action: () -> Void
+    @ViewBuilder let icon: Sign
 
     var body: some View {
         Button(action: action) {
-            // Symbols differ in width, and the titles should still line up.
-            HStack(spacing: 8) {
-                Image(systemName: symbol).frame(width: 22).accessibilityHidden(true)
-                Text(title).lineLimit(1)
-                if let count {
-                    Spacer(minLength: 4)
-                    Text(count.formatted()).font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(isSelected ? .white.opacity(0.1) : .clear, in: .rect(cornerRadius: 6))
-            .contentShape(.rect)
+            icon
+                .foregroundStyle(isOn ? Color(0xEDAA71) : Color(0xB1BCB4))
+                .frame(width: 38, height: 38)
+                .background(isOn ? Palette.copper.opacity(0.11) : .clear, in: .rect(cornerRadius: 11))
+                .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .part(part)
+        .padding(.leading, 8)
+        .frame(width: 55, alignment: .leading)
+        .overlay(alignment: .leading) {
+            if isOn && hasBar {
+                UnevenRoundedRectangle(bottomTrailingRadius: 3, topTrailingRadius: 3)
+                    .fill(Palette.copper)
+                    .frame(width: 3, height: 21)
+                    .accessibilityHidden(true)
+            }
+        }
+        .help(name)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
-/// Coverage of known files, kept apart from what the scans have not established.
-struct ArchiveStatus: View {
-    let model: LibraryModel
+// MARK: Keys
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Archive").fontWeight(.semibold)
-                Spacer()
-                Text(model.archive?.connected == true ? "Connected" : "Offline")
-                    .foregroundStyle(model.archive?.connected == true ? Palette.sage : Palette.copper)
-            }
-            if let archive = model.archive {
-                Text(archive.coverage).foregroundStyle(.secondary)
-                ForEach(archive.gaps, id: \.self) { Text($0).foregroundStyle(.secondary) }
-            }
-            if model.isScanning {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text("Scanning")
+/// The keys of the Catalog. They work wherever the focus is, except while text is
+/// being typed.
+private struct Keys: ViewModifier {
+    let models: Models
+    @Binding var asking: Asking?
+    var searching: FocusState<Bool>.Binding
+    @State private var monitor: Any?
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { event in
+                    MainActor.assumeIsolated { take(event) } ? nil : event
                 }
-            } else if model.archive?.connected == true {
-                Button("Scan Archive") { Task { await model.scanArchive() } }
-                    .help("Reads what the drive holds. Nothing on it is changed.")
             }
-        }
-        .font(.caption)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// Stands in for the real devices. A shipping build has nothing like it.
-struct SyntheticMacPanel: View {
-    let library: LibraryModel
-    let importer: ImportModel
-    let sources: SourcesModel
-
-    var body: some View {
-        DisclosureGroup("Synthetic Mac") {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("No real card, drive or photo is used.").foregroundStyle(.secondary)
-                Button("Insert Card") { importer.simulateCardInserted() }.disabled(importer.card != nil)
-                Button("Remove Card") { importer.simulateCardRemoved() }.disabled(importer.card == nil)
-                Button("Connect Archive") { connect("field") }
-                Button("Connect Another Drive") { connect("other") }
-                Button("Disconnect Drive") { connect(nil) }
-                Button("Connect Sources") { Task { await sources.simulateSources() } }
-                    .disabled(!sources.sources.isEmpty)
-                Button("Deliver Missing Files") { Task { await sources.simulateGapsFilled() } }
-                    .disabled(sources.sources.isEmpty)
+            .onDisappear {
+                if let monitor { NSEvent.removeMonitor(monitor) }
+                monitor = nil
             }
-            .buttonStyle(.link)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 6)
+    }
+
+    /// Whether the event ends here.
+    private func take(_ event: NSEvent) -> Bool {
+        if event.type == .keyDown { return handle(event) }
+        // A click beside a text field ends the typing. The keys then belong to the photos.
+        if let window = event.window, window.firstResponder is NSText {
+            let target = window.contentView?.hitTest(event.locationInWindow)
+            if !(target is NSText || target is NSTextField) { window.makeFirstResponder(nil) }
         }
-        .font(.caption)
-        .padding(10)
+        return false
     }
 
-    private func connect(_ volume: String?) {
-        importer.simulateArchive(volume)
-        Task { await library.reload() }
+    private func handle(_ event: NSEvent) -> Bool {
+        let library = models.library
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        let isEscape = key == "\u{1B}"
+        if models.importer.picker != nil {
+            if isEscape { models.importer.cancelPicker() }
+            return isEscape
+        }
+        if models.albums.editing != nil {
+            if isEscape { models.albums.editing = nil }
+            return isEscape
+        }
+        if asking != nil {
+            if isEscape { asking = nil }
+            return isEscape
+        }
+        let isTyping = event.window?.firstResponder is NSText
+        if navigator.overlay == nil, flags == .command, ["k", "[", "]"].contains(key) {
+            switch key {
+            case "k": find()
+            case "[": Task { await navigator.goBack() }
+            default: Task { await navigator.goForward() }
+            }
+            return true
+        }
+        if isTyping {
+            guard isEscape else { return false }
+            searching.wrappedValue = false
+            event.window?.makeFirstResponder(nil)
+            return true
+        }
+        if isEscape { return navigator.escape() }
+        if flags == .command, key == "z" {
+            Task { await models.undoLast() }
+            return true
+        }
+        if navigator.overlay != nil { return flags.isEmpty && handleLarge(key) }
+        if flags == [.command, .shift], key == "b" {
+            Task { await navigator.show(.section(.lightbox)) }
+            return true
+        }
+        guard navigator.showsPhotos else { return false }
+        switch flags {
+        case .command where key == "a": Task { await library.selectAll() }
+        case .shift where key == "f": navigator.toggleFocus()
+        case .shift where key == "t": Task { await navigator.steer() }
+        case []: return handlePlain(key)
+        default: return false
+        }
+        return true
     }
-}
 
-/// Makes a small JPEG with the system's decoders. Runs away from the main thread.
-@Sendable func shrink(_ image: Data) -> Data? {
-    let options: [CFString: Any] = [
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceCreateThumbnailWithTransform: true,
-        kCGImageSourceThumbnailMaxPixelSize: 480,
-    ]
-    guard let source = CGImageSourceCreateWithData(image as CFData, nil),
-          let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-    else { return nil }
-    let data = NSMutableData()
-    let type = UTType.jpeg.identifier as CFString
-    guard let output = CGImageDestinationCreateWithData(data, type, 1, nil) else { return nil }
-    CGImageDestinationAddImage(output, small, [kCGImageDestinationLossyCompressionQuality: 0.75] as CFDictionary)
-    return CGImageDestinationFinalize(output) ? data as Data : nil
+    private func find() {
+        if navigator.isFocused { navigator.toggleFocus() }
+        // The field has to be on the screen first.
+        DispatchQueue.main.async { searching.wrappedValue = true }
+    }
+
+    private var navigator: Navigator { models.navigator }
+
+    /// The keys of Quick Look and Compare. The photos behind them stay as they are.
+    private func handleLarge(_ key: String) -> Bool {
+        let isAlone = navigator.overlay == .quickLook
+        switch key {
+        case "c" where !isAlone: navigator.close()
+        case " " where isAlone, "l" where isAlone && navigator.isDark: navigator.close()
+        case "l" where isAlone: navigator.toggleDark()
+        case "\u{F702}" where isAlone: models.step(-1)
+        case "\u{F703}" where isAlone: models.step(1)
+        case "e" where isAlone: navigator.open(.edit)
+        case _ where isAlone: return handleMark(key)
+        default: return false
+        }
+        return true
+    }
+
+    private func handleMark(_ key: String) -> Bool {
+        switch key {
+        case "0", "1", "2", "3", "4", "5": Task { await models.library.rate(Int(key) ?? 0) }
+        case "p": Task { await models.library.toggleFlag() }
+        case "b": Task { await models.library.toggleLightbox() }
+        default: return false
+        }
+        return true
+    }
+
+    /// The keys that go along the timeline.
+    private func steer(_ key: String) -> Bool {
+        let steps = ["\u{F700}": -1, "\u{F702}": -1, "\u{F701}": 1, "\u{F703}": 1,
+                     "\u{F72C}": -3, "\u{F72D}": 3, "\u{F729}": -1_000_000, "\u{F72B}": 1_000_000]
+        guard let step = steps[key] else { return false }
+        models.library.step(dates: step)
+        return true
+    }
+
+    private func handlePlain(_ key: String) -> Bool {
+        let library = models.library
+        // These need the parts that Focus hides.
+        if navigator.isFocused, ["f", "i"].contains(key) { navigator.toggleFocus() }
+        if navigator.steersTimeline, navigator.hasTimeline, steer(key) { return true }
+        switch key {
+        case "/": find()
+        case "c": Task { await navigator.toggleCompare() }
+        case "d": if navigator.module == .catalog, library.total > 0 { asking = .date }
+        case "e": if library.selection != nil { navigator.open(.edit) }
+        case "f": navigator.showsFilters.toggle()
+        case "g": navigator.toggleGrid()
+        case "i": navigator.showsInspector.toggle()
+        case "l": navigator.toggleDark()
+        case "t": Task { await navigator.toggleTimeline() }
+        case " ": navigator.toggleQuickLook()
+        case "\u{F729}": library.go(to: 0)
+        case "\u{F72B}": library.go(to: library.total - 1)
+        case "\u{F702}": models.step(-1)
+        case "\u{F703}": models.step(1)
+        case "\u{F700}": models.step(navigator.offset(down: false))
+        case "\u{F701}": models.step(navigator.offset(down: true))
+        default: return handleMark(key)
+        }
+        return true
+    }
 }

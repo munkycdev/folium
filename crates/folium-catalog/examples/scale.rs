@@ -5,7 +5,7 @@
 //! The catalog holds a RAW and JPEG pair for most captures, spread over twenty
 //! years. No media files are involved. Results depend on the machine.
 
-use folium_catalog::{Cursor, Filter, Set, SqliteCatalog, Unit, Within};
+use folium_catalog::{Cursor, Filter, NextPreview, Set, SqliteCatalog, Unit, Within};
 use folium_domain::{Bounds, Criterion, MediaKind, Rule, VolumeId, YearDay};
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -46,6 +46,34 @@ fn main() -> Result<(), Box<dyn Error>> {
     })?;
     measure("archive coverage", || catalog.coverage(&field).map(|c| c.verified))?;
     measure("files with one location", || catalog.single_locations())?;
+    let room = 1 << 50;
+    let mut writer = catalog;
+    // Nothing can be read from this volume, so every capture is looked at.
+    let nowhere = VolumeId::new("nowhere");
+    let mut each = vec![];
+    for _ in 0..500 {
+        let step = Instant::now();
+        let next = writer.next_preview(&field, room)?;
+        each.push(step.elapsed());
+        match next {
+            NextPreview::Make(job) => writer.store_preview(job.asset, Some(b"picture"))?,
+            NextPreview::Look => {}
+            NextPreview::Nothing => break,
+        }
+    }
+    report("find a preview to make", &each);
+    let (mut steps, started) = (vec![], Instant::now());
+    loop {
+        let step = Instant::now();
+        let next = writer.next_preview(&nowhere, room)?;
+        steps.push(step.elapsed());
+        if next == NextPreview::Nothing {
+            break;
+        }
+    }
+    println!("look for previews to make: {:.1?} in all", started.elapsed());
+    report("  one step of it", &steps);
+    let catalog = writer;
     let is = Rule::Is;
     let camera = || is(Criterion::Camera("FUJIFILM X-T5".into()));
     let bright = Bounds { low: Some(3200.0), high: None };
@@ -65,7 +93,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     ] {
         let set = Set::Rule(rule);
         let within = Some(Within { set: set.clone(), undecided: false, archive: field.clone() });
-        let filter = Filter { within, ..all.clone() };
+        let filter = Filter { within: within.into_iter().collect(), ..all.clone() };
         measure(&format!("rule: {name}, first page"), || {
             catalog.page(&filter, None, 200).map(|p| p.len())
         })?;

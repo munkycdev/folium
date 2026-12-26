@@ -6,7 +6,11 @@ mod collections;
 #[cfg(test)]
 mod collections_tests;
 mod feeds;
+mod marks;
+#[cfg(test)]
+mod marks_tests;
 mod pairing;
+mod previews;
 mod recovery;
 mod rules;
 mod scans;
@@ -16,11 +20,13 @@ mod text;
 mod thumbnails;
 
 pub use browse::{
-    Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Set, Unit, Within,
+    Bucket, Coverage, Cursor, FileEvidence, Filter, GridEntry, Occurrence, Order, Set, Unit, Within,
 };
 pub use collections::{Choice, Collection, Discovery, Found, Theme};
 pub use feeds::{FeedReport, MissingParts, Provider};
+pub use marks::{Mark, Pin, Tally, Together};
 pub use pairing::{Pairing, Suggestion};
+pub use previews::NextPreview;
 pub use recovery::RecoveryPoint;
 pub use scans::ScanReport;
 pub use thumbnails::ThumbnailJob;
@@ -39,6 +45,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/002_browse.sql"),
     include_str!("../migrations/003_feeds.sql"),
     include_str!("../migrations/004_collections.sql"),
+    include_str!("../migrations/005_marks.sql"),
+    include_str!("../migrations/006_posters.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.
@@ -57,6 +65,15 @@ fn add_functions(db: &Connection) -> rusqlite::Result<()> {
             let path = call.get::<String>(0)?;
             Ok(path.rsplit_once('.').map_or(path.clone(), |(stem, _)| stem.to_owned()))
         },
+    )?;
+    db.create_scalar_function(
+        "folium_base",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |call| {
+            let path = call.get::<String>(0)?;
+            Ok(path.rsplit('/').next().unwrap_or(&path).to_ascii_uppercase())
+        },
     )
 }
 
@@ -68,6 +85,7 @@ pub struct SqliteCatalog {
     verified: Option<Notify>,
     join_exact_pairs: bool,
     thumbnail_changes: u64,
+    previews: previews::Progress,
 }
 
 /// A copy that was verified before this catalog existed or by another job.
@@ -132,7 +150,13 @@ impl SqliteCatalog {
             tx.pragma_update(None, "user_version", index + 1).map_err(failed)?;
             tx.commit().map_err(failed)?;
         }
-        Ok(Self { db, verified: None, join_exact_pairs: true, thumbnail_changes: 0 })
+        Ok(Self {
+            db,
+            verified: None,
+            join_exact_pairs: true,
+            thumbnail_changes: 0,
+            previews: previews::Progress::default(),
+        })
     }
 
     /// Changes whenever anything in this catalog does, except thumbnails. For
@@ -143,6 +167,7 @@ impl SqliteCatalog {
 
     /// Records copies that are already verified on a volume.
     pub fn record_verified(&mut self, volume: &VolumeId, copies: &[KnownCopy]) -> Result<()> {
+        self.previews.start_again();
         let tx = self.db.transaction().map_err(failed)?;
         for copy in copies {
             let asset = upsert_asset(&tx, copy.digest, copy.size, copy.path.as_str(), None)?;
@@ -262,7 +287,7 @@ fn describe(db: &Connection, asset: i64, facts: &MediaFacts) -> Result<()> {
              exposure = coalesce(exposure, ?6), aperture = coalesce(aperture, ?7),
              iso = coalesce(iso, ?8), focal_length = coalesce(focal_length, ?9),
              embedded_at = coalesce(embedded_at, ?10), embedded_size = coalesce(embedded_size, ?11),
-             live_photo = coalesce(live_photo, ?12)
+             live_photo = coalesce(live_photo, ?12), duration = coalesce(duration, ?13)
          WHERE id = ?1",
     )
     .and_then(|mut s| {
@@ -279,6 +304,7 @@ fn describe(db: &Connection, asset: i64, facts: &MediaFacts) -> Result<()> {
             embedded.map(|r| r.start),
             embedded.map(|r| r.end - r.start),
             facts.live_photo,
+            ratio(facts.duration),
         ])
     })
     .map_err(failed)?;
@@ -517,6 +543,7 @@ impl Catalog for SqliteCatalog {
                 | CopyState::FoundIdentical
                 | CopyState::NeverCreated
         );
+        self.previews.start_again();
         let tx = self.db.transaction().map_err(failed)?;
         tx.execute(
             "UPDATE archive_copies SET state = ?2, created = max(created, ?3),

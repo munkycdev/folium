@@ -61,6 +61,18 @@ extension Waiting {
     }
 }
 
+extension Error {
+    /// What went wrong, as a sentence for the photographer. The description that comes with
+    /// an error of the engine is code.
+    public var sentence: String {
+        guard case .Refused(let message)? = self as? FoliumError else { return localizedDescription }
+        // The engine says which part of it refused. That helps nobody here.
+        let text = message.hasPrefix("catalog: ") ? String(message.dropFirst(9)) : message
+        let ended = text.last.map { ".!?".contains($0) } ?? true ? text : text + "."
+        return ended.prefix(1).uppercased() + ended.dropFirst()
+    }
+}
+
 public func counted(_ count: Int, _ noun: String) -> String {
     "\(count) \(noun)\(count == 1 ? "" : "s")"
 }

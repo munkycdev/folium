@@ -1,0 +1,102 @@
+# What the window must look like and do
+
+Each screen has a file here that says where its parts belong, which colours they have and
+what clicks and keys must do. `tools/look.py` uses the running app and compares. It runs on
+GitHub's Mac for each pull request. Numbers come from the mockup at 1400 × 860.
+
+A screen is finished when its checks pass **and** every row below that belongs to it has a
+check. Without a run the result is `UI NOT VERIFIED`, never a pass. The same goes for a check
+that could not be done, because the screen was locked or another app was in front.
+
+A click on a row of a system list needs an unlocked screen. Such a check moves the pointer first,
+so that it counts as not verified behind a locked one.
+
+Numbers can all be right while a page looks wrong. `--shots` with `--look` therefore keeps a
+picture of what each check ends with, to be compared with the mockup before a screen is shown.
+These pictures leave out that the window is blurred behind a dialog. A picture of the whole
+screen on GitHub's Mac showed that it is.
+
+| Screen | Checks |
+| --- | --- |
+| Catalog | `catalog.json`: 65 positions, 18 colours, 74 checks of what clicks and keys do |
+| Explore | `explore.json`: 60 positions, 11 colours, 29 checks of what clicks and keys do |
+| Import | `import.json`: 5 positions, 2 colours, 8 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 13 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
+| Archive status | `archive.json`: 11 positions, 6 colours, 18 checks of what clicks and keys do |
+| Album details | `albums.json`: 9 checks, two of them with positions, one with colours |
+| Rule editor | `rules.json`: 8 positions, 3 colours, 12 checks of what clicks and keys do. The mockup has no such dialog, so the numbers come from its others |
+| Edit, Shared | Not built. Each page says so |
+
+## PRODUCT.md, line by line
+
+**Checked** names the check in `catalog.json` that proves it, or the engine's own test.
+**Built** means that it exists and nothing proves it in the running app. **Missing** means
+that it does not exist.
+
+### Window and Catalog
+
+| PRODUCT.md asks for | State |
+| --- | --- |
+| Rail for Catalog, Explore, Edit and Shared, with an indicator | Checked: `places`, `module` |
+| Aperture with one copper blade | Built. The blade follows the active module. Compared by eye, no check |
+| Sidebar beside the rail, which can be filtered, folded and hidden | Checked: `sidebar`, `sidebar-filter`, `section` |
+| Keeps selection, filters and position across navigation | Checked: `module`, `history` |
+| History | Checked: `history` |
+| Uniform grid, adaptive grid and list | Checked: `layouts` |
+| Size of the tiles | Checked: `size` |
+| One entry for each capture, files apart in the inspector | Checked: engine tests, `tabs` |
+| Inspector that can be hidden | Checked: `inspector` |
+| Inspector that can be resized | Checked: `resize-panels` |
+| Selecting several photos | Checked: `select`, `several-look`, `keep-first`, `select-all-key` |
+| Ratings and flags, by key and click | Checked: `rate-key`, `rate-click`, `flag-key`, `flag-click` |
+| Keywords | Checked: `tag`, `keywords-dialog`, `keywords-edit` |
+| Lightbox across screens | Checked: `lightbox`, `lightbox-look`, `lightbox-empty` |
+| Compare | Checked: `compare`, `compare-look`, `compare-many`. It shows the large previews |
+| Quick Look | Checked: `quick-look`, `quick-look-place`, `quick-look-keys`, `sharp`. It shows the large preview, not the original |
+| Pinned views | Checked: `pin` |
+| Search for names and keywords | Checked: `search`, `tag` |
+| Search for places | Missing. Folium reads no positions |
+| Filters for format, camera, rating and archive | Built |
+| Filters by colour label | Missing. The mockup's swatches are left out |
+| Keyboard for everything in the grid | Checked: `arrows`, and the keys above |
+| Names for VoiceOver | Checked: `names`. Nobody has listened to VoiceOver |
+| Reduced motion | Built. The window does not animate |
+
+### Capture timeline
+
+| PRODUCT.md asks for | State |
+| --- | --- |
+| Follows capture time, hides for other orders, comes back on request | Checked: `sort` |
+| Groups by day, month or year, and by hour for one day | Checked: Swift tests |
+| A preview with pictures, date, videos and flags | Checked in part: `timeline-hover` proves that it appears, `timeline-gone` that a search may take its photos away |
+| Dragging moves the grid and keeps the selection | Checked: `timeline-drag` |
+| Home and End | Checked: `timeline-keys` |
+| Arrow keys on the timeline | Checked: `timeline-steps` |
+| Escape cancels a drag | Checked: `timeline-escape` |
+| Marks the destination for a moment | Checked: `timeline-steps` |
+| Going to an exact date | Checked: `go-to-date`, and Swift tests for the nearest day. The mockup has no such dialog |
+| Expanding a period | Missing |
+| Fast at a million photos | Checked for the engine's queries only |
+
+### Explore
+
+| PRODUCT.md asks for | State |
+| --- | --- |
+| Suggestions that wait for a decision | Checked: `suggestion` |
+| Time, seasons, time of day, cameras, lenses, keywords | Checked: `timeline-look`, `timeline-choose`, `seasons`, `hours`, `gear`, `subjects` |
+| Photos of this day in other years | Checked: `anniversary` |
+| Places and the map, people and pets, trips, colours | Missing. Each page says why: `honest` |
+| A way to items without a position | Missing, with the map |
+| Combining filters, and saving them as a rule | Checked: `combine`, `smart-album` |
+| Keeping what was chosen on the way to the Catalog | Checked: `to-catalog` |
+
+### Other parts
+
+| PRODUCT.md asks for | State |
+| --- | --- |
+| A card always asks, and nothing is read before the answer | Checked: engine contract, `not-now`, `escape`, `return`, `elsewhere` |
+| Importing everything, or chosen items | Checked: `import/import-new`, `importing/select`, `importing/finished` |
+| An import that stops, waits or goes wrong says so | Checked: `importing/wrong-drive`, `needs-card`, `resume`, `problem` |
+| Archive coverage apart from source coverage | Checked: `archive/coverage`, `archive/waiting`, `archive/attention` |
+| Start a catalog, or restore one | Missing in the window |
+| Edit: RAW, masks, versions, exports | Missing |
+| Shared: editions, invitations, preview | Missing |

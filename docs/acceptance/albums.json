@@ -1,0 +1,22 @@
+{
+  "screen": "smart-album",
+  "window": [1400, 860],
+  "parts": {
+    "header": [0, 0, 1400, 60]
+  },
+  "text": [],
+  "colours": {
+    "header": [560, 8, "#202421"]
+  },
+  "checks": [
+    {"id": "smart", "says": "A Smart Album says that it follows its rule, and what the rule is", "screen": "gear", "do": [["click", "facet-0"], ["wait"], ["click", "save-smart-album"], ["wait"], ["type", "Harbour"], ["key", "return"], ["wait"], ["click", "rail-catalog"], ["wait"], ["click", "album-Harbour"], ["wait"], ["expect", {"at:album-details": [348, 17.6, null, 23.8]}], ["click", "album-details"], ["wait"]], "expect": {"at:dialog": [450, 309, 500, 241.9], "at:dialog-title": [475, 353.7, null, 32.9], "at:album-well": [475, 434.4, 450, 43.6], "at:album-rule": [475, 492, null, 34], "at:album-done": [864.2, 492, 60.8, 34], "text:Smart album": true, "text:updates automatically": true, "part:album-take-out": false}, "colours": {"well": [900, 440, "#161B18"], "open rule": [480, 497, "#2B302D"], "primary button": [868, 497, "#8FB49A"]}},
+    {"id": "smart-choices", "says": "It says when photos were kept in or out by hand", "do": [["click", "album-details"], ["wait"]], "expect": {"text:kept in or out by hand": true}},
+    {"id": "open-rule", "says": "The rule opens as filters over all photos, and can be taken off again", "do": [["click", "album-details"], ["wait"], ["click", "album-rule"], ["wait"], ["expect", {"part:dialog": false, "title": "All photos", "chosen": {"at-least": 1}, "total": {"at-least": 1}, "part:save-smart-album": true, "part:album-details": false}], ["click", "clear-filters"], ["wait"]], "expect": {"chosen": 0, "title": "All photos", "total": {"at-least": 1}, "part:chip-0": false}},
+    {"id": "handpicked", "says": "A handpicked album says how many photos it has", "screen": "library", "do": [["click", "cell-0"], ["click", "cell-1", "shift"], ["click", "action-album"], ["wait"], ["click", "album-tab-new"], ["wait"], ["type", "Harbour"], ["key", "return"], ["wait"], ["click", "album-Harbour"], ["wait"], ["click", "album-details"], ["wait"]], "expect": {"at:dialog": [450, 298.2, 500, 263.6], "at:dialog-title": [475, 342.9, null, 32.9], "at:album-well": [475, 445.2, 450, 43.6], "at:album-take-out": [475, 502.8, null, 34], "at:album-done": [864.2, 502.8, 60.8, 34], "text:Handpicked album": true, "text:2 items": true, "text:leaves every file intact": true, "part:album-rule": false}},
+    {"id": "take-out", "says": "Taking photos out changes the album only, and can be taken back", "screen": "library", "do": [["click", "cell-0"], ["click", "cell-1", "shift"], ["click", "action-album"], ["wait"], ["click", "album-tab-new"], ["wait"], ["type", "Harbour"], ["key", "return"], ["wait"], ["click", "album-Harbour"], ["wait"], ["expect", {"total": 2}], ["click", "cell-0"], ["click", "album-details"], ["wait"], ["click", "album-take-out"], ["wait"], ["expect", {"part:dialog": false, "total": 1, "text:The photos stay in the library.": true}], ["key", "z", "command"], ["wait"], ["expect", {"total": 2}], ["click", "sidebar-all"], ["wait"]], "expect": {"total": {"more-by": 0}, "title": "All photos"}},
+    {"id": "nothing-selected", "says": "Without a selection there is nothing to take out", "screen": "library", "do": [["click", "cell-0"], ["click", "cell-1", "shift"], ["click", "action-album"], ["wait"], ["click", "album-tab-new"], ["wait"], ["type", "Harbour"], ["key", "return"], ["wait"], ["click", "album-Harbour"], ["wait"], ["click", "cell-0"], ["click", "cell-0", "command"], ["click", "album-details"], ["wait"], ["expect", {"selected": 0}], ["click", "album-take-out"], ["wait"]], "expect": {"part:dialog": true, "total": 2}},
+    {"id": "no-album", "says": "The name of any other place is no button", "screen": "library", "do": [], "expect": {"part:title": true, "part:album-details": false}},
+    {"id": "close", "says": "Escape and Done close it and change nothing", "do": [["click", "album-details"], ["wait"], ["key", "escape"], ["wait"], ["expect", {"part:dialog": false}], ["click", "album-details"], ["wait"], ["click", "album-done"], ["wait"]], "expect": {"part:dialog": false, "total": {"more-by": 0}}},
+    {"id": "names", "says": "Every part that can be clicked has a name for VoiceOver", "do": [["click", "album-details"], ["wait"]], "expect": {"unnamed-buttons": 0, "named-buttons": {"at-least": 3}}}
+  ]
+}

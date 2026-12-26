@@ -102,6 +102,9 @@ impl ScanStore for SqliteCatalog {
     }
 
     fn record(&mut self, scan: i64, path: &str, finding: &Finding) -> Result<()> {
+        if matches!(finding, Finding::Read(..)) {
+            self.previews.start_again();
+        }
         let tx = self.db.transaction().map_err(failed)?;
         let counter = match finding {
             Finding::Unchanged | Finding::Read(..) => "media",

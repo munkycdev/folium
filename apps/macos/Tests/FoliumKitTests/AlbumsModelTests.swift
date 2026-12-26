@@ -1,4 +1,5 @@
 import Foundation
+import FoliumBindings
 import FoliumKit
 import Testing
 
@@ -26,6 +27,12 @@ struct AlbumsModelTests {
         return (0..<library.total).compactMap { library.item(at: $0)?.capture }
     }
 
+    @Test func aRefusalIsASentence() async throws {
+        #expect(FoliumError.Refused(message: "catalog: an album needs a name").sentence == "An album needs a name.")
+        #expect(FoliumError.Refused(message: "The card is gone.").sentence == "The card is gone.")
+        #expect(FoliumError.Refused(message: "").sentence.isEmpty)
+    }
+
     /// ADR 005: a suggestion becomes a Smart Album in one action, with its rule.
     @Test func aSuggestionIsSavedInOneAction() async throws {
         let model = try await albums()
@@ -35,7 +42,7 @@ struct AlbumsModelTests {
         #expect(found.map { $0.title(locale: english) }
             == ["Around December 20", "Jul 19, 2026", "Oct 10, 2025", "With the XF90mmF2 R LM WR", "Long exposures"])
         for discovery in found {
-            #expect(await photos(model, .rule(discovery.rule)).count == Int(discovery.photos))
+            #expect(await photos(model, .rule(discovery.rule, "x")).count == Int(discovery.photos))
             #expect(!(model.covers[discovery.key] ?? []).isEmpty)
             #expect(!discovery.reason.isEmpty)
         }
@@ -46,7 +53,7 @@ struct AlbumsModelTests {
         #expect(model.discoveries?.contains { $0.key == first.key } == false)
         #expect(try model.folium.albumRule(id: id) == first.rule)
         let kept = await photos(model, .album(id))
-        #expect(await photos(model, .rule(first.rule)) == kept)
+        #expect(await photos(model, .rule(first.rule, "x")) == kept)
     }
 
     /// Working suggestions out takes time, and an answer from before must not win.
@@ -187,7 +194,7 @@ struct AlbumsModelTests {
             .anyOf(rules: [.condition(criterion: .name(text: "b"))]),
         ]))
         for kind in CriterionKind.allCases {
-            let empty = RuleChoices(cameras: [], lenses: [], sources: [])
+            let empty = RuleChoices(cameras: [], lenses: [], keywords: [], sources: [])
             #expect(RuleCriterion.starting(kind, with: empty).kind == kind)
         }
     }

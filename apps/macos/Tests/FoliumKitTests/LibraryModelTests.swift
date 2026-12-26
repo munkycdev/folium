@@ -5,13 +5,14 @@ import Testing
 @MainActor
 struct LibraryModelTests {
     /// A scanned sample library. The drive is disconnected again unless asked.
-    func library(connected: Bool = false, shrink: @escaping @Sendable (Data) -> Data? = { $0 }) async throws
+    func library(connected: Bool = false, shrink: @escaping @Sendable (Data) -> Data? = { $0 },
+                 of folium: Folium? = nil, poster: @escaping Poster = { _, _ in nil }) async throws
         -> LibraryModel
     {
-        let folium = try Folium.synthetic(catalogPath: nil)
+        let folium = try folium ?? Folium.synthetic(catalogPath: nil)
         folium.simulateSampleLibrary()
         folium.simulateArchive(volume: "field")
-        let model = LibraryModel(folium: folium, shrink: shrink)
+        let model = LibraryModel(folium: folium, shrink: shrink, poster: poster)
         await model.scanArchive()
         if !connected { folium.simulateArchive(volume: nil) }
         await model.reload()
@@ -36,6 +37,45 @@ struct LibraryModelTests {
         // Every visible photo has its picture, made while the drive was here.
         let stills = (0..<model.total).compactMap { model.item(at: $0) }.filter { !$0.hasVideo }
         #expect(stills.allSatisfy { model.thumbnails[$0.capture] != nil })
+    }
+
+    @Test func aPhotoStaysSharpWithoutTheDrive() async throws {
+        let sharp: @Sendable (Data) -> Data? = { _ in Data("sharp".utf8) }
+        let folium = try Folium.synthetic(catalogPath: nil)
+        folium.simulateSampleLibrary()
+        folium.simulateArchive(volume: "field")
+        let model = LibraryModel(folium: folium, shrink: { _ in Data("small".utf8) }, enlarge: sharp)
+        await model.scanArchive()
+        await model.look(at: 0..<model.total)
+        let photos = (0..<model.total).compactMap { model.item(at: $0) }.filter { !$0.hasVideo }.map(\.capture)
+
+        // One that is opened is made at once and kept.
+        let first = try #require(await model.largePicture(photos[0]))
+        #expect(first.data == Data("sharp".utf8) && !first.isSmall)
+        folium.simulateArchive(volume: nil)
+        #expect(await model.largePicture(photos[0])?.isSmall == false)
+        let second = try #require(await model.largePicture(photos[1]))
+        #expect(second.data == Data("small".utf8) && second.isSmall)
+
+        // The rest follow while the drive is there.
+        await model.makePreviews()
+        #expect(await model.largePicture(photos[1])?.isSmall == true)
+        folium.simulateArchive(volume: "field")
+        await model.makePreviews()
+        folium.simulateArchive(volume: nil)
+        for photo in photos { #expect(await model.largePicture(photo)?.isSmall == false) }
+    }
+
+    @Test func aFullDiskKeepsNoPreviews() async throws {
+        let model = try await library(connected: true)
+        #expect(try model.folium.nextPreview(free: 0) == nil)
+        await model.look(at: 0..<model.total)
+        let photo = try #require((0..<model.total).compactMap { model.item(at: $0) }.first { !$0.hasVideo }).capture
+        let request = try #require(try model.folium.requestPreview(capture: photo))
+        try model.folium.storePreview(asset: request.asset, jpeg: request.image, free: 0)
+        #expect(try model.folium.preview(capture: photo) == nil)
+        try model.folium.storePreview(asset: request.asset, jpeg: request.image, free: 1 << 40)
+        #expect(try model.folium.preview(capture: photo) == request.image)
     }
 
     @Test func everyMarkLeadsToItsFirstPhoto() async throws {
@@ -138,6 +178,34 @@ struct LibraryModelTests {
         #expect(try model.folium.nextThumbnail(visible: []) == nil)
     }
 
+    @Test func aVideoGetsItsPictureFromPartsOfTheFile() async throws {
+        let model = try await library(connected: true, shrink: { _ in nil }) { movie, content in
+            #expect(movie.path.hasSuffix(".MOV"))
+            // The kind of the file stands at its start, and nothing follows its end.
+            #expect(content.read(at: 4, count: 4) == Data("ftyp".utf8))
+            #expect(content.read(at: movie.size - 3, count: 99)?.count == 3)
+            #expect(content.read(at: movie.size, count: 1) == nil && !content.hasFailed)
+            return Data("poster".utf8)
+        }
+        await model.show(.section(.videos))
+        await model.look(at: 0..<model.total)
+        await model.makeThumbnails()
+        #expect(model.total > 3 && model.thumbnails.count == model.total)
+        #expect(model.item(at: 0)?.badge == "0:12")
+    }
+
+    @Test func aVideoIsTriedAgainAfterTheDriveLeft() async throws {
+        let folium = try Folium.synthetic(catalogPath: nil)
+        let model = try await library(connected: true, of: folium) { _, content in
+            folium.simulateArchive(volume: nil)
+            #expect(content.read(at: 0, count: 9) == nil && content.hasFailed)
+            return nil
+        }
+        await model.makeThumbnails()
+        folium.simulateArchive(volume: "field")
+        #expect(try folium.nextThumbnail(visible: [])?.movie != nil)
+    }
+
     @Test func aSlowAnswerNeverMixesWithANewerOne() async throws {
         let folium = try await library(connected: true).folium
         let importer = ImportModel(folium: folium)
@@ -192,7 +260,7 @@ struct LibraryModelTests {
         importer.simulateCardInserted()
         importer.importNew()
         await importer.settle()
-        try await Task.sleep(for: .milliseconds(200))
+        for _ in 0..<500 where model.total == before { try await Task.sleep(for: .milliseconds(10)) }
         #expect(model.isMakingThumbnails, "there is still much to do")
         #expect(model.total > before)
         following.cancel()
@@ -225,6 +293,8 @@ struct LibraryModelTests {
 
     @Test func arrowKeysMoveAndStopAtTheEnds() async throws {
         let model = try await library()
+        #expect(model.selectedIndex == 0, "the first photo is selected from the start")
+        model.select(nil)
         #expect(await model.moveSelection(by: 1) == 0)
         #expect(await model.moveSelection(by: -5) == 0)
         #expect(await model.moveSelection(by: 1_000_000) == model.total - 1)

@@ -1,0 +1,46 @@
+{
+  "screen": "sources",
+  "window": [1400, 860],
+  "parts": {
+    "dialog": [450, 99.1, 500, 661.8],
+    "dialog-title": [475, 143.8, 120, 32.9],
+    "dialog-close": [893, 134.4, 32, 32],
+    "archive-well": [475, 246.1, 450, 63.3],
+    "archive-row-0": [475, 323.4, 450, 65],
+    "archive-row-1": [475, 388.4, 450, 65],
+    "archive-row-2": [475, 453.4, 450, 65],
+    "archive-row-3": [475, 518.3, 450, 65],
+    "archive-row-4": [475, 583.3, 450, 65],
+    "coverage-toggle": [475, 662.3, 450, 19.6],
+    "archive-done": [864.2, 701.9, 60.8, 34]
+  },
+  "text": ["dialog-title"],
+  "colours": {
+    "dialog": [700, 118, "#232925"],
+    "well": [900, 252, "#161B18"],
+    "between the rows": [800, 430, "#232925"],
+    "rule": [700, 387.6, "#373C39"],
+    "scan": [846, 706, "#2B302D"],
+    "primary button": [868, 707, "#8FB49A"]
+  },
+  "checks": [
+    {"id": "rows", "says": "Each state has its line with a way to its files", "do": [], "expect": {"at:archive-known": [487, 258.1, null, 19.5], "at:archive-verified": [null, 338.9, null, 33], "at:show-missing": [null, 403.9, null, 33], "at:archive-attention": [null, 468.8, null, 33], "at:archive-import": [null, 533.8, null, 33], "at:archive-only": [null, 598.8, null, 33], "at:archive-scan": [null, 701.9, null, 34], "part:check-now": false, "text:files in the catalog verified on the archive": true, "text:Connected": true}},
+    {"id": "ways", "says": "The drive, the sidebar and the inspector all lead to it, and the photos stay behind it", "screen": "library", "do": [["click", "drive"], ["wait"], ["expect", {"part:archive-page": true, "title": "All photos", "text:Offline": true}], ["key", "escape"], ["wait"], ["expect", {"part:archive-page": false, "title": "All photos"}], ["click", "sidebar-archive"], ["wait"], ["expect", {"part:archive-page": true}], ["click", "archive-done"], ["wait"], ["expect", {"part:archive-page": false}], ["click", "tab-files"], ["wait"], ["click", "files-archive"], ["wait"], ["expect", {"part:archive-page": true}], ["click", "dialog-close"], ["wait"]], "expect": {"part:archive-page": false, "title": "All photos", "total": {"more-by": 0}, "selected": 1}},
+    {"id": "from-empty", "says": "An empty library leads to it", "screen": "empty", "do": [["click", "empty-archive"], ["wait"]], "expect": {"part:archive-page": true, "text:No files in the catalog yet": true}},
+    {"id": "from-sources", "says": "The dialog of the sources leads to their coverage", "screen": "library", "do": [["click", "add-source"], ["wait"], ["click", "dialog-done"], ["wait"]], "expect": {"part:archive-page": true, "text:No source is connected yet": true}},
+    {"id": "offline", "says": "Without the drive it says what waits, and nothing can be scanned", "screen": "library", "do": [["click", "drive"], ["wait"], ["expect", {"text:Copying waits for this very drive": true}], ["click", "archive-scan"], ["wait"]], "expect": {"part:archive-page": true, "text:Scanning": false, "text:Copying waits for this very drive": true}},
+    {"id": "verified", "says": "The verified files open in the list, with their files beside them", "screen": "library", "do": [["click", "drive"], ["wait"], ["click", "archive-verified"], ["wait"]], "expect": {"part:archive-page": false, "title": "All photos", "layout": "list", "chosen": 1, "total": {"at-least": 1}, "part:file-0": true, "text:Take off the filter Verified": true}},
+    {"id": "missing", "says": "A copy that was not found is named, and its photo can be opened", "screen": "gap", "do": [["click", "sidebar-all"], ["wait"], ["click", "drive"], ["wait"], ["expect", {"text:1 known copy not found": true}], ["click", "show-missing"], ["wait"]], "expect": {"part:archive-page": false, "title": "Not archived", "layout": "list", "total": 1, "part:file-0": true}},
+    {"id": "only-here", "says": "Photos that are only on the drive can be opened", "screen": "library", "do": [["click", "drive"], ["wait"], ["expect", {"text:No other location known": true}], ["click", "archive-only"], ["wait"]], "expect": {"part:archive-page": false, "title": "All photos", "layout": "list", "chosen": 1, "total": {"at-least": 1}, "text:Take off the filter Only on the drive": true}},
+    {"id": "coverage", "says": "What each source covered is folded below, apart from what is verified", "do": [["expect", {"text:OneDrive": false}], ["click", "coverage-toggle"], ["wait"], ["expect", {"text:OneDrive": true, "text:Apple Photos": true, "text:Google Photos": true, "part:source-0": true, "text:does not prove that a library is complete": true}], ["click", "coverage-toggle"], ["wait"]], "expect": {"part:source-0": false, "at:dialog": [450, 99.1, 500, 661.8]}},
+    {"id": "attention", "says": "What a source could not give leads to the reason", "do": [["click", "archive-attention"], ["wait"]], "expect": {"part:archive-page": true, "part:source-0": true, "text:its motion is missing": true}},
+    {"id": "waiting", "says": "Files that wait at a source are not in the count, and it says so", "do": [["expect", {"text:8 files that wait at their sources": true, "text:8 wait at a source": true}], ["click", "show-missing"], ["wait"]], "expect": {"part:archive-page": true, "part:source-0": true, "text:8 files waiting to be copied.": true}},
+    {"id": "tall", "says": "A long account scrolls inside the window", "do": [["click", "coverage-toggle"], ["wait"]], "expect": {"at:dialog": [450, 38.7, 500, 782.6]}},
+    {"id": "scan", "says": "A scan reads the drive and says when it ended", "do": [["expect", {"text:has not been scanned": true}], ["click", "archive-scan"], ["wait"]], "expect": {"part:archive-page": true, "text:has not been scanned": false, "text:Last scan": true}},
+    {"id": "check-now", "says": "The sources can be asked for news", "do": [["click", "coverage-toggle"], ["wait"], ["click", "check-now"], ["wait"]], "expect": {"part:source-0": true, "text:Checked just now": true}},
+    {"id": "other-drive", "says": "Another drive is not taken for the archive", "screen": "wrong-drive", "do": [["click", "sidebar-archive"], ["wait"]], "expect": {"part:archive-page": true, "text:This is not your archive drive. Nothing will be written to it.": true}},
+    {"id": "unfinished", "says": "An import that did not finish leads to the card", "screen": "needs-card", "do": [["click", "sidebar-archive"], ["wait"], ["expect", {"part:archive-page": true}], ["click", "archive-import"], ["wait"]], "expect": {"part:archive-page": false, "title": "Import", "import": "needsCard"}},
+    {"id": "over-a-card", "says": "Escape closes the dialog and does not answer for the card", "screen": "asking", "do": [["click", "sidebar-archive"], ["wait"], ["expect", {"part:archive-page": true}], ["key", "escape"], ["wait"]], "expect": {"part:archive-page": false, "import": "asking", "imported": 0}},
+    {"id": "names", "says": "Every part that can be clicked has a name for VoiceOver", "do": [["click", "coverage-toggle"], ["wait"]], "expect": {"unnamed-buttons": 0, "named-buttons": {"at-least": 7}}}
+  ]
+}
