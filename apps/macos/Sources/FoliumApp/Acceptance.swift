@@ -121,7 +121,8 @@ struct Acceptance {
                 await drag(words[0], (0.5, 0.5), (0.5 + numbers[0] / width, 0.5))
             case "let-go": if let place = await point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
             case "hover": await hover(words[0], numbers[0])
-            case "choose": await choose(words[1], from: words[0])
+            case "choose": await choose(words[1], from: words[0], with: .rightMouseDown)
+            case "pick": await choose(words[1], from: words[0], with: .leftMouseDown)
             // No click asks for an album that is not there.
             case "album-error":
                 await models.albums.putAway(AlbumInfo(id: -1, name: "Nowhere", smart: false, putAway: false))
@@ -193,12 +194,12 @@ struct Acceptance {
         }
     }
 
-    /// Opens the menu of a part with a right click and does what one of its entries does. The
+    /// Opens the menu of a part, with a right click or as a button, and does what one of its entries does. The
     /// entry is not clicked, because a menu closes as soon as anything else happens on the Mac.
-    private func choose(_ title: String, from part: String) async {
+    private func choose(_ title: String, from part: String, with press: NSEvent.EventType) async {
         guard let place = await point(part, 0.5, 0.5) else { return }
         Self.menu = nil
-        await mouse(.rightMouseDown, place)
+        await mouse(press, place)
         for _ in 0..<30 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
         guard let menu = Self.menu else { return problem("\(part) has opened no menu") }
         menu.update()
