@@ -39,7 +39,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Tools for sorting**, on `claude/sorting-tools`, stacked on `claude/review-fixes`. Dave put
   them before new screens. A reject mark that hides nothing and touches no file, going on after
   a rating, a hundred steps back with an Undo button, Compare that picks winners, and zoom to
-  the pixels of the original (ADR 017). 122 Swift tests pass on Linux. **UI NOT VERIFIED**: 17 new
+  the pixels of the original (ADR 017). 122 Swift tests pass on Linux. **UI NOT VERIFIED**: 18 new
   window checks are written, and GitHub's Mac has not passed them yet.
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
   with a regression test except the scroll position. None could remove a file. M0's
