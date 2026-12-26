@@ -61,6 +61,13 @@ struct MovesModelTests {
         #expect(moves.movable.count == 5 && moves.inDuplicates == 1 && moves.finished.isEmpty)
     }
 
+    @Test func capitalsDoNotPartAPhotoInTheList() {
+        let moves = [("Undated/U.JPG", "2019/U.JPG"), ("Undated/u.jpg.xmp", "2019/U.JPG.xmp")].enumerated().map { at, way in
+            FinishedMove(id: Int64(at), request: 1, isAside: false, from: way.0, to: way.1, at: 0, damaged: false)
+        }
+        #expect(FinishedPhoto.photos(moves).map(\.moves.count) == [2])
+    }
+
     @Test func nothingMovesWithoutTheDriveOrOnTheWrongFormat() async throws {
         let (moves, importer) = try await untidy()
         importer.simulateArchive(nil)

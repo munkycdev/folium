@@ -66,5 +66,6 @@ UPDATE archive_copies SET loss = 'open' WHERE loss = 'found' AND NOT EXISTS
     (SELECT 1 FROM archive_copies v WHERE v.asset_id = archive_copies.asset_id
      AND v.volume = archive_copies.volume AND v.state IN ('verified', 'found-identical'));
 -- What lies beside a file, whatever the capitals in its name.
+CREATE INDEX archive_copies_by_name ON archive_copies (volume, lower(path));
 CREATE INDEX drive_files_by_name ON drive_files (volume, lower(path));
 CREATE INDEX archive_copies_aside ON archive_copies (volume, asset_id) WHERE state = 'aside';

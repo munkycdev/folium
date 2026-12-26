@@ -123,10 +123,10 @@ impl SqliteCatalog {
             [id],
             |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
         )? {
-            if why == LEFT_OUT {
-                report.libraries.push(path);
-            } else {
-                report.unreadable.push((path, why));
+            match why.as_str() {
+                LEFT_OUT => report.libraries.push(path),
+                NOT_KNOWN => {}
+                _ => report.unreadable.push((path, why)),
             }
         }
         Ok(Some(report))
@@ -166,12 +166,17 @@ fn count(tx: &Transaction<'_>, look: i64, counter: &str, by: i64) -> Result<()> 
 }
 
 fn problem(tx: &Transaction<'_>, look: i64, path: &str, why: &str, listed: bool) -> Result<()> {
+    note(tx, look, path, why, listed)?;
+    count(tx, look, "unreadable", 1)
+}
+
+fn note(tx: &Transaction<'_>, look: i64, path: &str, why: &str, listed: bool) -> Result<()> {
     tx.prepare_cached(
         "INSERT INTO scan_problems (scan_id, path, reason, listed) VALUES (?1, ?2, ?3, ?4)",
     )
     .and_then(|mut s| s.execute(params![look, path, why, listed]))
-    .map_err(failed)?;
-    count(tx, look, "unreadable", 1)
+    .map(drop)
+    .map_err(failed)
 }
 
 /// Says once that a library of another program was left out.
@@ -184,6 +189,9 @@ fn left_out(tx: &Transaction<'_>, look: i64, library: &str) -> Result<()> {
 }
 
 const LEFT_OUT: &str = "a library of another program, left out";
+/// Such a file is never read. In the folder for duplicates it is named, because that folder is
+/// there to be cleaned and nobody knows whether this one is anywhere else.
+const NOT_KNOWN: &str = "Folium does not know this type of file";
 
 fn volume_of(tx: &Transaction<'_>, look: i64) -> Result<String> {
     tx.query_row("SELECT volume FROM scans WHERE id = ?1", [look], |r| r.get(0)).map_err(failed)
@@ -222,6 +230,9 @@ fn list(tx: &Transaction<'_>, look: i64, volume: &str, path: &str, now: Revision
             || around(path, &PREVIEWS).is_some()
             || MediaKind::of(path) == MediaKind::Unrecognised)
     {
+        if is_aside(path) && !is_system(path) {
+            note(tx, look, path, NOT_KNOWN, false)?;
+        }
         return count(tx, look, "other", 1);
     }
     let incomplete = whole == Some(false);

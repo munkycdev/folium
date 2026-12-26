@@ -165,6 +165,11 @@ pub trait MoveStore {
     /// Days that were typed do not move anything by themselves any more. They stay known, and
     /// wait to be asked for like those that Folium found.
     fn hold_dated(&mut self) -> Result<(), CatalogError>;
+    /// Whether every photo of these files still has the day of the unit. Somebody may have
+    /// changed it, taken it back or refused it since the files were asked for.
+    fn has_that_day(&self, unit: &MoveUnit) -> Result<bool, CatalogError>;
+    /// Whether other files of the same photo have moved with the same request.
+    fn is_parted(&self, planned: &PlannedMove) -> Result<bool, CatalogError>;
     /// This file does not hold what is known about it, or cannot be read. It is no copy of
     /// anything until somebody has read it.
     fn file_differs(&mut self, volume: &VolumeId, path: &ArchivePath) -> Result<(), CatalogError>;
@@ -242,8 +247,29 @@ where
         }
     }
 
+    /// Somebody changed, took back or refused the date of photos. Files that wait to go to
+    /// another day do not go there.
+    pub fn dates_changed(&mut self) -> Result<(), EngineError> {
+        for unit in core::mem::take(&mut self.moves.waiting) {
+            if self.is_still_wanted(&unit)? {
+                self.moves.waiting.push_back(unit);
+            }
+        }
+        Ok(())
+    }
+
+    fn is_still_wanted(&self, unit: &MoveUnit) -> Result<bool, EngineError> {
+        Ok(unit.kind != MoveKind::Dated || self.catalog.has_that_day(unit)?)
+    }
+
     /// Stops after the files that are moving now. Nothing begins again by itself.
     pub fn stop_moves(&mut self) -> Result<(), EngineError> {
+        // Files that are only being read are not moving yet.
+        self.moves.active.take_if(|active| active.planned.is_empty());
+        self.stop_waiting()
+    }
+
+    fn stop_waiting(&mut self) -> Result<(), EngineError> {
         self.moves.waiting.clear();
         Ok(self.catalog.hold_dated()?)
     }
@@ -437,15 +463,29 @@ where
         for planned in active.planned.iter().skip(at) {
             self.catalog.settle_move(planned, MoveEnd::Left)?;
         }
-        let parted = at > 0 && !active.planned.is_empty();
         let path = Self::file_of(active, at).file.path.to_string();
-        self.moves.report.left.push((path, if parted { LeftBecause::Parted } else { why }));
+        self.say_left(active.planned.get(at), path, why)
+    }
+
+    fn say_left(
+        &mut self,
+        planned: Option<&PlannedMove>,
+        path: String,
+        why: LeftBecause,
+    ) -> Result<(), EngineError> {
+        let parted = planned.map(|planned| self.catalog.is_parted(planned)).transpose()?;
+        let why = if parted == Some(true) { LeftBecause::Parted } else { why };
+        self.moves.report.left.push((path, why));
         Ok(())
     }
 
     /// Finds the first number under which every file of a unit has a free name, and writes the
     /// names down. Returns nothing if there is none.
     fn plan(&mut self, unit: &MoveUnit) -> Result<Vec<PlannedMove>, EngineError> {
+        // It may be long ago that somebody asked for it.
+        if !self.is_still_wanted(unit)? {
+            return Ok(Vec::new());
+        }
         for attempt in 0..NAMES {
             let Some(places) = places(unit, attempt) else { break };
             match self.are_free(unit, &places)? {
@@ -512,8 +552,17 @@ where
             }
             Err(error) => {
                 // The drive may have failed after it gave the file its new name.
-                if let (Ok(None), Ok(Some(revision))) = self.where_is(planned) {
-                    return Ok(Some(Stage::ReadAgain(at, revision)));
+                match self.where_is(planned) {
+                    (Ok(None), Ok(Some(revision))) => {
+                        return Ok(Some(Stage::ReadAgain(at, revision)));
+                    }
+                    // Nobody knows where the file is until the drive answers again.
+                    (Err(error), _) | (_, Err(error)) => {
+                        self.lost |= away(&error);
+                        self.moves.settled = false;
+                        return Ok(None);
+                    }
+                    _ => {}
                 }
                 let why = match error {
                     ArchiveError::Exists if planned.kind == MoveKind::Back => {
@@ -551,7 +600,7 @@ where
                     self.catalog.settle_move(later, MoveEnd::Left)?;
                 }
                 self.moves.report.damaged = Some(planned.to.to_string());
-                self.moves.waiting.clear();
+                self.stop_waiting()?;
                 self.went();
                 return Ok(None);
             }
@@ -626,7 +675,7 @@ where
             _ => {
                 self.catalog.settle_move(planned, MoveEnd::Unclear)?;
                 let path = planned.file.file.path.to_string();
-                self.moves.report.left.push((path, LeftBecause::Changed));
+                self.say_left(Some(&*planned), path, LeftBecause::Changed)?;
                 self.went();
                 Ok(None)
             }

@@ -58,7 +58,7 @@ public struct FinishedPhoto: Identifiable, Equatable, Sendable {
     /// "2025/2025-08-17 to Duplicates/2025/2025-08-17".
     public var way: String { "\(folder(of: moves[0].from)) to \(folder(of: moves[0].to))" }
 
-    static func photos(_ moves: [FinishedMove]) -> [FinishedPhoto] {
+    public static func photos(_ moves: [FinishedMove]) -> [FinishedPhoto] {
         var (order, photos): ([String], [String: [FinishedMove]]) = ([], [:])
         for move in moves {
             let photo = stem(move.from) + "\n" + stem(move.to)
@@ -72,9 +72,9 @@ public struct FinishedPhoto: Identifiable, Equatable, Sendable {
 private func folder(of path: String) -> String { path.split(separator: "/").dropLast().joined(separator: "/") }
 private func file(_ path: String) -> String { path.split(separator: "/").last.map(String.init) ?? path }
 
-/// The folder and the name up to its first dot, so that settings go with their photo.
+/// The folder and the name up to its first dot, so that settings go with their photo. Capitals do not count.
 private func stem(_ path: String) -> String {
-    folder(of: path) + "/" + (file(path).split(separator: ".").first.map(String.init) ?? "")
+    (folder(of: path) + "/" + (file(path).split(separator: ".").first.map(String.init) ?? "")).lowercased()
 }
 
 private func names(_ paths: [String]) -> String {

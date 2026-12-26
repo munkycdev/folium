@@ -77,7 +77,8 @@ fn relate(db: &Connection, neighbours: &str, values: impl Params, join: bool) ->
              JOIN captures y ON y.id = b.capture_id
              WHERE folium_stem(n.theirs) = folium_stem(n.ours) AND a.kind + b.kind = 3
              AND x.captured = y.captured AND x.captured <> ''
-             AND NOT EXISTS (SELECT 1 FROM given_dates g WHERE g.capture_id IN (x.id, y.id))
+             AND NOT EXISTS (SELECT 1 FROM given_dates g
+                 WHERE g.capture_id IN (x.id, y.id) AND g.day IS NOT NULL)
              AND coalesce(a.camera, b.camera, '') = coalesce(b.camera, a.camera, '')
              ON CONFLICT DO NOTHING RETURNING id"
         ))

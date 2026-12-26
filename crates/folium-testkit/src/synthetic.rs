@@ -72,6 +72,10 @@ pub enum MoveFault {
     LeaveBefore,
     /// The drive leaves just after that.
     LeaveAfter,
+    /// The drive gives the file its new name, and then says that it could not.
+    FailAfter,
+    /// The same, and then it leaves.
+    FailAfterAndLeave,
     /// Another program writes something else into the file right after that.
     Overwritten,
 }
@@ -466,6 +470,12 @@ impl DriveMover for SyntheticMac {
             Some(MoveFault::LeaveAfter) => {
                 world.mounted = None;
                 return Err(ArchiveError::Unavailable);
+            }
+            Some(fault @ (MoveFault::FailAfter | MoveFault::FailAfterAndLeave)) => {
+                if fault == MoveFault::FailAfterAndLeave {
+                    world.mounted = None;
+                }
+                return Err(ArchiveError::Failed("the drive did not answer".into()));
             }
             Some(MoveFault::Overwritten) => {
                 let file = world.volumes.get_mut(&volume).and_then(|files| files.get_mut(to));

@@ -328,7 +328,9 @@ impl Folium {
 
     /// Says that the date Folium found for a photo is wrong, or takes that back.
     pub fn refuse_date(&self, capture: i64, refuse: bool) -> Result<(), FoliumError> {
-        self.engine().catalog_mut().keep_undated(capture, refuse).map_err(refused)
+        let mut engine = self.engine();
+        engine.catalog_mut().keep_undated(capture, refuse).map_err(refused)?;
+        engine.dates_changed().map_err(refused)
     }
 
     /// Says when photos were taken whose files do not. `day` is `YYYY-MM-DD` and `time` is
@@ -344,13 +346,16 @@ impl Folium {
         let mut engine = self.engine();
         let catalog = engine.catalog_mut();
         catalog.date_photos(&archive(), &captures, day_of(&day)?, time).map_err(refused)?;
+        engine.dates_changed().map_err(refused)?;
         engine.asked_for_moves();
         Ok(())
     }
 
     /// Takes back the dates that somebody gave these photos. Their files stay where they are.
     pub fn remove_date(&self, captures: Vec<i64>) -> Result<(), FoliumError> {
-        self.engine().catalog_mut().take_dates_back(&archive(), &captures).map_err(refused)
+        let mut engine = self.engine();
+        engine.catalog_mut().take_dates_back(&archive(), &captures).map_err(refused)?;
+        engine.dates_changed().map_err(refused)
     }
 
     /// Which of these photos have no date at all.

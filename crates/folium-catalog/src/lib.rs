@@ -439,6 +439,7 @@ fn item(row: &Row<'_>) -> rusqlite::Result<BatchItem> {
 impl SqliteCatalog {
     /// What a folder of a drive holds under names that begin like this one: the path, the kind
     /// and the photo it belongs to. A file that was listed and not read yet has no photo.
+    /// Capitals do not count.
     fn names_like(
         &self,
         volume: &VolumeId,
@@ -450,10 +451,10 @@ impl SqliteCatalog {
         self.all(
             "SELECT k.path, a.kind, a.photo_id
              FROM archive_copies k JOIN assets a ON a.id = k.asset_id
-             WHERE k.volume = ?1 AND k.path >= ?2 AND k.path < ?2 || '~'
+             WHERE k.volume = ?1 AND lower(k.path) >= lower(?2) AND lower(k.path) < lower(?2) || '~'
                  AND k.state IN ('verified', 'found-identical')
              UNION ALL SELECT f.path, folium_kind(f.path), NULL FROM drive_files f
-             WHERE f.volume = ?1 AND f.path >= ?2 AND f.path < ?2 || '~'
+             WHERE f.volume = ?1 AND lower(f.path) >= lower(?2) AND lower(f.path) < lower(?2) || '~'
                  AND f.asset_id IS NULL AND NOT f.incomplete AND folium_kind(f.path) < 16
                  AND f.look >= (SELECT max(id) FROM scans WHERE volume = ?1 AND ended IS NOT NULL)",
             params![volume.as_str(), root],
@@ -638,7 +639,9 @@ impl Catalog for SqliteCatalog {
             .any(|(name, kind, _)| *kind == 8 && folium_domain::is_beside(name, path.as_str()));
         // With a photo of that name they are its own.
         Ok(companions
-            && !there.iter().any(|(name, kind, _)| *kind != 8 && folium_domain::stem(name) == stem))
+            && !there.iter().any(|(name, kind, _)| {
+                *kind != 8 && folium_domain::stem(name).eq_ignore_ascii_case(stem)
+            }))
     }
 
     fn next_unseen(&self, batch: i64) -> Result<Option<BatchItem>> {

@@ -37,7 +37,7 @@ A challenge to the first version of this design found 13 weak points that had to
 
 **When.** Only after a look at the drive has ended and no question about it is open, never during a list, a background reading or an import. An import goes first. While the drive is listed for *Scan the archive*, no move begins, and while files move, *Scan* says so and does nothing.
 
-**How long a request lasts.** Until it is done or stopped, while Folium stays open: also if the drive leaves, or a question about it comes first. The page says what it waits for, *Stop* forgets it, and nothing else can be asked for meanwhile. *Stop* also holds typed dates: they stay known, and wait for *Move*.
+**How long a request lasts.** Until it is done or stopped, while Folium stays open: also if the drive leaves, or a question about it comes first. If its date is changed, taken back or refused meanwhile, a file does not go to the old day. The page says what it waits for, *Stop* forgets it, and nothing else can be asked for meanwhile. *Stop* also holds typed dates: they stay known, and wait for *Move*.
 
 **In this order:**
 
@@ -116,6 +116,8 @@ Google Photos has a date in its export, in UTC. It comes with the first real Goo
 
 ## Known limits
 
+- In names only the letters A to Z count as the same in capitals and small letters. `Ä.JPG` and `ä.xmp` are not seen as belonging together.
+- A file in `Duplicates` whose type Folium does not know, such as a `.pdf` or a `.bak`, is named as one that nobody has read. It is never read.
 - With very many duplicates the lists take a while: about 4 seconds for 90,000 pairs at one million files. The window can stand still for that long.
 - A photo whose only file was in `Duplicates`, and that Dave removed there, stays in the Catalog without a place. That belongs to the work on photos deleted at their source.
 - The adapter for a real Mac drive does not exist yet. How it renames, flushes and tells the format is untested.

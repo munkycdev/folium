@@ -476,7 +476,8 @@ impl SqliteCatalog {
             .replace(
                 "WHERE c.volume",
                 "JOIN captures k ON k.id = a.photo_id
-                 LEFT JOIN given_dates g ON g.capture_id = k.id WHERE c.volume",
+                 LEFT JOIN given_dates g ON g.capture_id = k.id AND g.day IS NOT NULL
+                 WHERE c.volume",
             ),
             [volume.as_str()],
             |r| {
@@ -532,9 +533,11 @@ impl SqliteCatalog {
     fn mates(&self, volume: &VolumeId, capture: i64) -> Result<Vec<i64>> {
         const BESIDE: &str = "t.path > folium_stem(s.path) AND t.path < folium_stem(s.path) || '~'
              AND folium_stem(t.path) = folium_stem(s.path)";
-        const THERE: &str = "JOIN captures k ON k.id = b.photo_id AND (k.captured = '' OR EXISTS
-                 (SELECT 1 FROM given_dates g WHERE g.capture_id = k.id))
-             JOIN archive_copies c ON c.asset_id = b.id AND c.volume = ?2
+        // CROSS JOIN keeps this order. Otherwise SQLite may compare a whole import with itself.
+        const THERE: &str =
+            "CROSS JOIN captures k ON k.id = b.photo_id AND (k.captured = '' OR EXISTS
+                 (SELECT 1 FROM given_dates g WHERE g.capture_id = k.id AND g.day IS NOT NULL))
+             CROSS JOIN archive_copies c ON c.asset_id = b.id AND c.volume = ?2
                  AND c.state IN ('verified', 'found-identical')
                  AND c.path > 'Undated/' AND c.path < 'Undated0'
              WHERE a.photo_id = ?1 AND a.kind IN (1, 2) AND a.kind <> b.kind
@@ -542,16 +545,17 @@ impl SqliteCatalog {
         let mut mates = self.all(
             &format!(
                 "SELECT b.photo_id FROM assets a
-                 JOIN batch_items s ON s.asset_id = a.id
-                 JOIN batches o ON o.id = s.batch_id
+                 CROSS JOIN batch_items s ON s.asset_id = a.id
+                 CROSS JOIN batches o ON o.id = s.batch_id
                      AND o.source_id NOT IN (SELECT source_id FROM feeds)
-                 JOIN batch_items t ON t.batch_id = s.batch_id AND {BESIDE}
-                 JOIN assets b ON b.id = t.asset_id {THERE}
+                 CROSS JOIN batch_items t ON t.batch_id = s.batch_id AND {BESIDE}
+                 CROSS JOIN assets b ON b.id = t.asset_id {THERE}
                  UNION SELECT b.photo_id FROM assets a
-                 JOIN source_copies s ON s.asset_id = a.id AND s.available
+                 CROSS JOIN source_copies s ON s.asset_id = a.id AND s.available
                      AND s.source_id IN (SELECT source_id FROM feeds)
-                 JOIN source_copies t ON t.source_id = s.source_id AND t.available AND {BESIDE}
-                 JOIN assets b ON b.id = t.asset_id {THERE}"
+                 CROSS JOIN source_copies t ON t.source_id = s.source_id AND t.available
+                     AND {BESIDE}
+                 CROSS JOIN assets b ON b.id = t.asset_id {THERE}"
             ),
             params![capture, volume.as_str()],
             |r| r.get(0),
@@ -664,7 +668,8 @@ impl SqliteCatalog {
         let mut units = Vec::new();
         for undated in self.undated(volume)? {
             let Some((day, origin)) = undated.found else { continue };
-            if !asked.contains(&(undated.capture, day)) || undated.shares_settings {
+            let wanted = asked.contains(&(undated.capture, day)) && !undated.left_out;
+            if !wanted || undated.shares_settings {
                 continue;
             }
             if origin == DateOrigin::Name {
@@ -691,7 +696,7 @@ impl SqliteCatalog {
         self.all(
             "SELECT id FROM captures WHERE id IN (SELECT value FROM json_each(?1))
              AND (captured = '' OR EXISTS (SELECT 1 FROM given_dates g
-                 WHERE g.capture_id = captures.id)) ORDER BY id",
+                 WHERE g.capture_id = captures.id AND g.day IS NOT NULL)) ORDER BY id",
             [format!("{captures:?}")],
             |r| r.get(0),
         )
@@ -735,7 +740,7 @@ impl SqliteCatalog {
             tx.execute(
                 "UPDATE captures SET captured = '' WHERE coalesce(lead_id, id) IN (
                      SELECT capture_id FROM given_dates
-                     WHERE capture_id IN (SELECT value FROM json_each(?1)))",
+                     WHERE capture_id IN (SELECT value FROM json_each(?1)) AND day IS NOT NULL)",
                 [&mates],
             )
             .map_err(failed)?;
@@ -785,8 +790,9 @@ impl SqliteCatalog {
             let given = tx
                 .execute(
                     "INSERT INTO given_dates (capture_id, day, time, origin, open, request_id)
-                     SELECT id, ?2, ?3, ?4, ?4 = 'typed', ?5 FROM captures WHERE id = ?1 AND (captured = ''
-                         OR EXISTS (SELECT 1 FROM given_dates g WHERE g.capture_id = captures.id))
+                     SELECT id, ?2, ?3, ?4, ?4 = 'typed', ?5 FROM captures WHERE id = ?1
+                         AND (captured = '' OR EXISTS (SELECT 1 FROM given_dates g
+                             WHERE g.capture_id = captures.id AND g.day IS NOT NULL))
                      ON CONFLICT DO UPDATE SET day = excluded.day, time = excluded.time,
                          origin = excluded.origin, open = excluded.open, tried_in = NULL,
                          request_id = excluded.request_id, given_at = unixepoch()",
@@ -896,11 +902,12 @@ fn new_request(db: &Connection, kind: MoveKind) -> Result<i64> {
     Ok(db.last_insert_rowid())
 }
 
-/// The folder and the name of a photo, also for the settings beside it: `A-2` for `A-2.RAF.xmp`.
+/// The folder and the name of a photo, also for the settings beside it: `a-2` for `A-2.RAF.xmp`.
+/// Capitals do not count.
 fn stem_of_photo(path: &str) -> String {
     let folder = path.rfind('/').map_or(0, |at| at + 1);
     let end = path[folder..].find('.').map_or(path.len(), |at| folder + at);
-    path[..end].to_owned()
+    path[..end].to_ascii_lowercase()
 }
 
 impl MoveStore for SqliteCatalog {
@@ -1048,6 +1055,30 @@ impl MoveStore for SqliteCatalog {
 
     fn hold_dated(&mut self) -> Result<()> {
         self.run("UPDATE given_dates SET open = 0 WHERE open", []).map(drop)
+    }
+
+    fn has_that_day(&self, unit: &MoveUnit) -> Result<bool> {
+        let copies: Vec<_> = unit.files.iter().map(|file| file.copy).collect();
+        let other = self.exists(
+            "SELECT 1 FROM archive_copies c JOIN assets a ON a.id = c.asset_id
+             JOIN captures k ON k.id = a.photo_id
+             WHERE c.id IN (SELECT value FROM json_each(?1)) AND a.kind IN (1, 2, 4)
+             AND (k.keep_undated OR substr(k.captured, 1, 10) IS NOT ?2)",
+            params![format!("{copies:?}"), unit.day.map(|day| day.to_string())],
+        )?;
+        Ok(!other)
+    }
+
+    fn is_parted(&self, planned: &PlannedMove) -> Result<bool> {
+        let photo = |from: &str, to: &str| (stem_of_photo(from), stem_of_photo(to));
+        let this = photo(planned.file.file.path.as_str(), planned.to.as_str());
+        let moved = self.all(
+            "SELECT m.from_path, m.to_path FROM moves m JOIN moves p ON p.request_id = m.request_id
+             WHERE p.id = ?1 AND m.state = 'moved'",
+            [planned.id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )?;
+        Ok(moved.iter().any(|(from, to)| photo(from, to) == this))
     }
 
     fn file_differs(&mut self, volume: &VolumeId, path: &ArchivePath) -> Result<()> {
