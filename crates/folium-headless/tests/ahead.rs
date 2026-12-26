@@ -86,10 +86,13 @@ impl Rig {
 
     /// "Card a: 3 there", or "gone" if the card was listed without them.
     fn unsaved(&self) -> Vec<String> {
-        let cards = self.engine.catalog().unsaved().unwrap();
+        let cards = self.engine.catalog().unsaved(self.engine.being_copied()).unwrap();
         cards
             .iter()
-            .map(|c| format!("{}: {} {}", c.card, c.files, if c.there { "there" } else { "gone" }))
+            .map(|c| {
+                let cards = c.cards.join(" or ");
+                format!("{cards}: {} {}", c.files, if c.there { "there" } else { "gone" })
+            })
             .collect()
     }
 }
@@ -283,10 +286,72 @@ fn a_photo_on_two_cards_names_both() {
     rig.import("b", files(&["A.RAF"]));
     rig.run();
     assert_eq!(rig.photos(), 1);
-    assert_eq!(rig.unsaved(), ["Card a: 1 there", "Card b: 1 there"]);
     // One of them is enough.
+    assert_eq!(rig.unsaved(), ["Card a or Card b: 1 there"]);
     rig.eject(&mount);
     rig.import("a", files(&["C.RAF"]));
     rig.run();
     assert_eq!(rig.unsaved(), ["Card a: 1 there", "Card b: 1 there"]);
+}
+
+/// Found by a review: only the files of the last evening were taken after the clock changed.
+#[test]
+fn dates_that_shift_after_several_evenings_stop_nothing() {
+    for changed in [false, true] {
+        let mut rig = Rig::new();
+        let mount = rig.import("a", files(&PAIR));
+        rig.run();
+        rig.eject(&mount);
+        let mount = rig.import("a", files(&THREE));
+        rig.run();
+        rig.eject(&mount);
+        rig.mac.shift_card_dates(3600);
+        let mut now = files(&THREE);
+        if changed {
+            now[0].bytes[0] ^= 1;
+        }
+        let mount = rig.insert("a", now);
+        rig.connect(Some(ARCHIVE));
+        rig.engine.decide(&mount, Decision::Resume).unwrap();
+        rig.run();
+        let summary = rig.summary("a");
+        assert_eq!(summary.complete(), !changed, "{summary:?}");
+        assert_eq!(rig.mac.files_on(ARCHIVE), if changed { 2 } else { 3 });
+        let stopped: Vec<_> = summary.attention.iter().map(|a| (a.0.as_str(), a.1)).collect();
+        let expected = [("A.RAF", Attention::SourceChanged)];
+        assert_eq!(stopped, expected[..usize::from(changed)], "only other content stops");
+    }
+}
+
+/// Found by a review: *Import new* does not take such a file, and dropped the earlier choice.
+#[test]
+fn a_file_chosen_by_name_is_not_forgotten() {
+    let mut rig = Rig::new();
+    let mount = rig.insert("a", files(&["SPOT.GPX", "A.RAF"]));
+    rig.engine.open_picker(&mount).unwrap();
+    let chosen = vec![folium_domain::ItemId::new("SPOT.GPX")];
+    rig.engine.decide(&mount, Decision::ImportSelected(chosen)).unwrap();
+    rig.run();
+    rig.engine.cancel(&mount).unwrap();
+    rig.engine.decide(&mount, Decision::ImportNew).unwrap();
+    rig.run();
+    rig.connect(Some(ARCHIVE));
+    assert_eq!(rig.unsaved(), ["Card a: 1 there"]);
+    assert_eq!(rig.engine.prompts().unwrap()[0].resumable, 1);
+    rig.engine.decide(&mount, Decision::Resume).unwrap();
+    rig.run();
+    assert_eq!((rig.mac.files_on(ARCHIVE), rig.unsaved().len()), (2, 0));
+}
+
+/// Found by a review: the sentence about the card came and went with every file.
+#[test]
+fn an_import_to_the_drive_never_asks_for_the_card() {
+    let mut rig = Rig::new();
+    rig.connect(Some(ARCHIVE));
+    rig.import("a", files(&THREE));
+    while rig.engine.step().unwrap() == Step::Worked {
+        assert!(rig.unsaved().is_empty(), "{:?}", rig.unsaved());
+        assert!(rig.summary("a").shown == 0);
+    }
+    assert!(rig.summary("a").complete());
 }

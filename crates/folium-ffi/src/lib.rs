@@ -282,7 +282,10 @@ impl Folium {
     /// The synthetic drive holds something else now, as if it had been away.
     pub(crate) fn drive_replaced(&self) {
         self.connections.fetch_add(1, Ordering::SeqCst);
-        self.engine().archive_changed();
+        let mut engine = self.engine();
+        engine.archive_changed();
+        // Nothing depends on it but pictures.
+        let _ = engine.catalog_mut().try_set_aside_again();
     }
 
     fn insert(
@@ -294,7 +297,9 @@ impl Folium {
         let mount = format!("m{}", self.mounts.fetch_add(1, Ordering::SeqCst) + 1);
         self.mac.insert_card(&mount, files);
         let (id, card) = (MountId::new(&*mount), CardId::new(card));
-        self.engine().card_mounted(id, card, label.to_owned()).map_err(refused)?;
+        let mut engine = self.engine();
+        engine.card_mounted(id, card, label.to_owned()).map_err(refused)?;
+        engine.catalog_mut().try_set_aside_again().map_err(refused)?;
         Ok(mount)
     }
 
@@ -544,6 +549,11 @@ impl Folium {
     pub fn simulate_mixed_card_inserted(&self) -> Result<String, FoliumError> {
         let file = |(name, bytes)| SyntheticFile { name, bytes, captured: None };
         self.insert("x-t5-d", "X-T5 card D", mixed_card().into_iter().map(file).collect())
+    }
+
+    /// Synthetic: each file takes this long to open for the picker.
+    pub fn simulate_slow_card(&self, milliseconds: u32) {
+        self.mac.slow_card_down(Duration::from_millis(milliseconds.into()));
     }
 
     /// Synthetic: the files that the picker has opened, in order.

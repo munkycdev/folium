@@ -101,7 +101,7 @@ struct ImportScreen: View {
         if let report = models.library.archive {
             Line(title: report.name,
                  detail: report.connected ? "The archive is connected. Every copy is read back from it."
-                     : "The archive is away. Approved files wait for this very drive.") {
+                     : "The archive is away. Folium reads approved files now, so that you can see them, and copies them to this very drive later.") {
                 Icon(.drive).foregroundStyle(report.connected ? Palette.sage : Palette.quiet)
             }
             .part("import-archive")

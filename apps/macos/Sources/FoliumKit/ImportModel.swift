@@ -47,6 +47,7 @@ public final class ImportModel {
     private let shrink: @Sendable (Data) -> Data?
     private let poster: Poster
     private var workAgain = false
+    private var askedForCards: ContinuousClock.Instant?
 
     /// `shrink` and `poster` make the pictures of the picker.
     public init(folium: Folium, paceMilliseconds: UInt32 = 0,
@@ -83,11 +84,9 @@ public final class ImportModel {
         (card == nil ? lastImport : card?.summary).flatMap { $0.shown > 0 ? $0 : nil }
     }
 
-    /// What the page says about photos that nothing but a card holds. While files are being
-    /// copied it would change with each of them.
+    /// What the page says about photos that nothing but a card holds.
     public var warnings: [String] {
-        guard phase != .importing || shown != nil else { return [] }
-        return neededCards.map(\.warning)
+        neededCards.map(\.warning)
             + (picturesLeft > 0 && card != nil ? ["Leave the card in. \(counted(Int(picturesLeft), "picture")) \(picturesLeft == 1 ? "is" : "are") still being made."] : [])
     }
 
@@ -185,7 +184,11 @@ public final class ImportModel {
             }
             lastImport = try folium.lastImport()
             inspection = folium.inspection()
-            neededCards = try folium.neededCards()
+            // This takes a while in a large catalog, and the page asks ten times a second.
+            if !isWorking || askedForCards.map({ .now - $0 > .seconds(1) }) ?? true {
+                neededCards = try folium.neededCards()
+                askedForCards = .now
+            }
             // Counting takes a while, and the number is of use only once the files are read.
             if !isWorking { picturesLeft = try folium.picturesFromCard(free: LibraryModel.freeSpace()) }
         } catch {

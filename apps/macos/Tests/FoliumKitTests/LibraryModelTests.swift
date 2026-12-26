@@ -397,7 +397,7 @@ struct LibraryModelTests {
         #expect(mark("").title(locale: english) == "No date")
         #expect(mark("").contents == "6 photos · 1 video")
         var file = LibraryFile(
-            name: "a", kind: .raw, size: 1, archived: false, onlyCopy: false, places: [], camera: nil, lens: nil,
+            name: "a", kind: .raw, size: 1, archived: false, onlyCopy: false, needsItsCard: false, places: [], camera: nil, lens: nil,
             width: nil, height: nil, exposure: 1 / 250, aperture: 2.8, iso: 400, focalLength: 23)
         #expect(file.settings == "23 mm · ƒ/2.8 · 1/250 s · ISO 400")
         (file.exposure, file.aperture, file.iso, file.focalLength) = (1.2, nil, nil, nil)

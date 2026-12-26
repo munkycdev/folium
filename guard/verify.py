@@ -117,12 +117,16 @@ def looking_needs_an_open_picker():
         "no contract event": quiet,
         "no import": ask("source-open", mount="m1", item="1.RAF") == {"err": "not-approved"},
     }
+    def late():
+        return ask("source-read", handle=opened.get("handle"), offset=0, len=1) == {"err": "malformed"}
     host.close_picker("m1")
-    late = ask("source-read", handle=opened.get("handle"), offset=0, len=1)
-    checks["after closing"] = late == {"err": "not-approved"} and len(host.violations) == 3
-    host.approve("m1")
-    late = ask("source-read", handle=opened.get("handle"), offset=0, len=1)
-    checks["an import does not open it again"] = late == {"err": "not-approved"}
+    checks["after closing"] = late() and len(host.violations) == 3
+    host.open_picker("m1")
+    checks["another opening does not go on with it"] = late()
+    opened = peek().get("ok", {})
+    host.approve("m1", ["2.RAF"])
+    checks["a choice ends the looking"] = late() and peek().get("err") == "not-approved"
+    host.revoke("m1")
     host.open_picker("m1")
     host.remove("m1")
     checks["a card that left"] = peek().get("err") == "not-approved"

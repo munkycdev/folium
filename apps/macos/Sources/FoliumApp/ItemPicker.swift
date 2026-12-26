@@ -56,6 +56,8 @@ struct ItemPicker: View {
                             HStack(spacing: Self.space) {
                                 ForEach(row, id: \.self) { place in
                                     PickerTile(picker: picker, tile: picker.tiles[place], place: place)
+                                        // Another photo can come to this place while the dates are read.
+                                        .id(picker.tiles[place].id)
                                 }
                                 ForEach(0..<Self.columns - row.count, id: \.self) { _ in Color.clear.frame(maxWidth: .infinity).frame(height: 0) }
                             }

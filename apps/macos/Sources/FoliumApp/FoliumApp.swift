@@ -137,6 +137,8 @@ enum Showcase: String {
             await playTrip(models)
         case .choosing:
             models.navigator.open(.importing)
+            // So slow that the days fill while they are looked at.
+            models.importer.folium.simulateSlowCard(milliseconds: 60)
             models.importer.simulateMixedCardInserted()
             await models.importer.settle()
             models.importer.chooseItems()

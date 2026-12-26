@@ -58,8 +58,11 @@ pub(crate) fn attach(db: &Connection, catalog: Option<&Path>) -> Result<()> {
         [],
     )
     .map_err(failed)?;
-    db.execute_batch("CREATE TEMP TABLE set_aside (asset_id INTEGER PRIMARY KEY) STRICT")
-        .map_err(failed)
+    db.execute_batch(
+        "CREATE TEMP TABLE set_aside (asset_id INTEGER PRIMARY KEY) STRICT;
+         CREATE TEMP TABLE set_aside_on_card (asset_id INTEGER PRIMARY KEY) STRICT;",
+    )
+    .map_err(failed)
 }
 
 impl SqliteCatalog {
@@ -119,13 +122,21 @@ impl SqliteCatalog {
         Ok(None)
     }
 
-    /// Passes over a file that could not be read. It is tried again when the
-    /// catalog is next opened.
-    pub fn set_thumbnail_aside(&mut self, asset: i64) -> Result<()> {
+    /// Passes over a file that could not be read on the drive, or on its card. The other place
+    /// may still give it. It is tried again after `try_set_aside_again`.
+    pub fn set_thumbnail_aside(&mut self, asset: i64, on_card: bool) -> Result<()> {
         let before = self.db.total_changes();
-        self.run("INSERT OR IGNORE INTO temp.set_aside (asset_id) VALUES (?1)", [asset])?;
+        let table = if on_card { "set_aside_on_card" } else { "set_aside" };
+        self.run(&format!("INSERT OR IGNORE INTO temp.{table} (asset_id) VALUES (?1)"), [asset])?;
         self.thumbnail_changes += self.db.total_changes() - before;
         Ok(())
+    }
+
+    /// A drive or a card has come. What could not be read before may be readable now.
+    pub fn try_set_aside_again(&mut self) -> Result<()> {
+        self.db
+            .execute_batch("DELETE FROM temp.set_aside; DELETE FROM temp.set_aside_on_card;")
+            .map_err(failed)
     }
 
     /// Stores a thumbnail, or records that the file cannot be shown.

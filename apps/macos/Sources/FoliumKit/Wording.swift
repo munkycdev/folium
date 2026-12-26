@@ -38,11 +38,20 @@ extension ImportSummary {
 }
 
 extension NeededCard {
-    /// Which card has to be kept, or that it is too late.
+    /// Which card has to be kept, or that it is too late. One of several is enough.
     public var warning: String {
-        let what = photos == 1 ? "1 photo" : "\(photos) photos and videos"
+        let (count, label) = (photos + videos + others, cards.joined(separator: " or "))
         return there ? "Not archived yet: \(what). Keep \(label)."
-            : "\(what) \(photos == 1 ? "is" : "are") not archived, and \(photos == 1 ? "was" : "were") not on \(label) when it was last read."
+            : "\(what) \(count == 1 ? "is" : "are") not archived, and \(count == 1 ? "was" : "were") not on \(label) when \(cards.count == 1 ? "it was" : "they were") last read."
+    }
+
+    /// "12 photos and videos", or "3 photos and 1 other file".
+    private var what: String {
+        let seen = photos + videos
+        let named = videos == 0 ? counted(Int(photos), "photo") : photos == 0 ? counted(Int(videos), "video")
+            : "\(seen) photos and videos"
+        guard others > 0 else { return named }
+        return seen == 0 ? counted(Int(others), "file") : "\(named) and \(counted(Int(others), "other file"))"
     }
 }
 

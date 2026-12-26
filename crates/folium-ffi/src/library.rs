@@ -5,7 +5,7 @@ use crate::collections::SmartRule;
 use crate::{ARCHIVE, ARCHIVE_NAME, Folium, FoliumError, count, refused};
 use folium_catalog::{
     Bucket, FileEvidence, GridEntry, NextPreview, Order, Pairing, Set, SqliteCatalog, ThumbnailJob,
-    Unit, Within,
+    Unit, Unsaved, Within,
 };
 use folium_domain::{ItemId, MediaKind, MountId, VolumeId};
 use folium_engine::inventory::{
@@ -261,6 +261,8 @@ pub struct LibraryFile {
     pub archived: bool,
     /// Whether the archive holds the only lasting copy that is known.
     pub only_copy: bool,
+    /// Whether only cards ever held it, so that one of them has to be kept.
+    pub needs_its_card: bool,
     /// Every known place.
     pub places: Vec<FilePlace>,
     /// Maker and model.
@@ -407,14 +409,18 @@ pub enum MovieCard {
     Picker { mount: String },
 }
 
-/// A card whose photos have no counted copy yet.
+/// Files without a counted copy, and the cards that hold them.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct NeededCard {
-    /// What the card is called.
-    pub label: String,
-    /// Photos and videos that only cards hold.
+    /// What the cards are called. Any one of them has all of the files.
+    pub cards: Vec<String>,
+    /// How many photos.
     pub photos: u64,
-    /// Whether they were on the card when it was last read. If not, no other card has them.
+    /// How many videos.
+    pub videos: u64,
+    /// How many files that are neither.
+    pub others: u64,
+    /// Whether they were on the cards when those were last read. If not, no other card has them.
     pub there: bool,
 }
 
@@ -480,6 +486,7 @@ fn file(evidence: FileEvidence) -> LibraryFile {
         size: evidence.size,
         archived,
         only_copy,
+        needs_its_card: evidence.never_saved,
         places,
         camera: evidence.shot.camera,
         lens: evidence.shot.lens,
@@ -808,7 +815,7 @@ impl Folium {
                 }
                 Image::TooLarge => self.store_thumbnail(job.asset, None)?,
                 Image::Away => return Ok(None),
-                Image::Unreadable => self.set_aside(job.asset)?,
+                Image::Unreadable => self.set_aside(job.asset, job.card.is_some())?,
             }
         }
     }
@@ -897,7 +904,7 @@ impl Folium {
                 }
                 Image::TooLarge => self.store_preview(job.asset, None, free)?,
                 Image::Away => return Ok(None),
-                Image::Unreadable => self.set_aside(job.asset)?,
+                Image::Unreadable => self.set_aside(job.asset, job.card.is_some())?,
             }
         }
     }
@@ -916,11 +923,16 @@ impl Folium {
 
     /// The cards that hold photos without a counted copy, from all imports.
     pub fn needed_cards(&self) -> Result<Vec<NeededCard>, FoliumError> {
-        let cards = self.engine().catalog().unsaved().map_err(refused)?;
-        Ok(cards
-            .into_iter()
-            .map(|card| NeededCard { label: card.card, photos: card.photos, there: card.there })
-            .collect())
+        let engine = self.engine();
+        let found = engine.catalog().unsaved(engine.being_copied()).map_err(refused)?;
+        let needed = |u: Unsaved| NeededCard {
+            cards: u.cards,
+            photos: u.photos,
+            videos: u.videos,
+            others: u.others,
+            there: u.there,
+        };
+        Ok(found.into_iter().map(needed).collect())
     }
 
     /// Keeps a preview made by the app if there is room, or notes that none can be made.
@@ -963,16 +975,16 @@ impl Folium {
         Ok(part)
     }
 
-    /// Passes over a video that could not be read. It is tried again when the catalog is
-    /// next opened, or when a drive or card that left has come back.
+    /// Passes over a video that could not be read. It is tried again when a drive or card comes.
     pub fn pass_over_thumbnail(&self, asset: i64, movie: Movie) -> Result<(), FoliumError> {
+        let on_card = movie.card.is_some();
         let is_here = match movie.card {
             Some(MovieCard::Import { batch, .. }) => self.engine().approved().contains(&batch),
             // It belongs to no photo of the catalog.
             Some(MovieCard::Picker { .. }) => false,
             None => self.mac.is_mounted(ARCHIVE),
         };
-        if is_here { self.set_aside(asset) } else { Ok(()) }
+        if is_here { self.set_aside(asset, on_card) } else { Ok(()) }
     }
 
     /// Keeps a picture made by the app, or notes that none can be made.
@@ -1025,8 +1037,8 @@ impl Folium {
         catalog.next_card_thumbnail(&cards, visible).map_err(refused)
     }
 
-    fn set_aside(&self, asset: i64) -> Result<(), FoliumError> {
-        self.engine().catalog_mut().set_thumbnail_aside(asset).map_err(refused)
+    fn set_aside(&self, asset: i64, on_card: bool) -> Result<(), FoliumError> {
+        self.engine().catalog_mut().set_thumbnail_aside(asset, on_card).map_err(refused)
     }
 
     /// Reads a drive without holding the catalog, and a card in parts.

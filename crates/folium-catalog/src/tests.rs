@@ -537,7 +537,7 @@ mod browse {
             let job = catalog.next_thumbnail(&volume(), &[]).unwrap().unwrap();
             catalog.store_thumbnail(job.asset, Some(b"second")).unwrap();
             let job = catalog.next_thumbnail(&volume(), &[]).unwrap().unwrap();
-            catalog.set_thumbnail_aside(job.asset).unwrap();
+            catalog.set_thumbnail_aside(job.asset, false).unwrap();
             assert_eq!(catalog.next_thumbnail(&volume(), &[]).unwrap(), None);
         }
         // The same catalog beside the older pictures, as after restoring a backup.

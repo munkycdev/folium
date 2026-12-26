@@ -85,6 +85,8 @@ class Host:
         self.revoke(mount)
 
     def approve(self, mount, items=None):
+        # The choice is made. From here on only what was chosen may be read.
+        self.close_picker(mount)
         self.approved[mount] = None if items is None else set(items)
         if items is None:
             self.listing.add(mount)
@@ -95,7 +97,9 @@ class Host:
         self.picking.add(mount)
 
     def close_picker(self, mount):
+        """What was open for looking stays closed, also when the picker opens again."""
         self.picking.discard(mount)
+        self.handles = {n: what for n, what in self.handles.items() if what[:2] != ("peek", mount)}
         self.listing.discard(mount)
 
     def revoke(self, mount):

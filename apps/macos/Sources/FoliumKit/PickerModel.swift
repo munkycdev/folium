@@ -60,7 +60,9 @@ public final class PickerModel {
     private let poster: Poster
     /// The last photo that was clicked, from where Shift goes on.
     private var anchor: String?
-    private var visible: Set<String> = []
+    /// How often each photo is on the screen. While the days fill, a photo can be at its new place
+    /// before it has left the old one.
+    private var visible: [String: Int] = [:]
     private var withoutPicture: Set<String> = []
     private var reading: Task<Void, Never>?
     private var picturing: Task<Void, Never>?
@@ -155,14 +157,17 @@ public final class PickerModel {
     // MARK: Pictures
 
     public func appear(_ id: String) {
-        visible.insert(id)
+        visible[id, default: 0] += 1
         makePictures()
     }
 
-    public func disappear(_ id: String) { visible.remove(id) }
+    public func disappear(_ id: String) { visible[id] = visible[id].flatMap { $0 > 1 ? $0 - 1 : nil } }
 
     /// How many photos on the screen still wait for their picture.
-    public var picturesMissing: Int { tiles.count { visible.contains($0.id) && isWaiting($0) } }
+    public var picturesMissing: Int { tiles.count { visible[$0.id] != nil && isWaiting($0) } }
+
+    /// Whether the photo at a place has no picture, although it could have one.
+    public func isWaiting(_ place: Int) -> Bool { tiles.indices.contains(place) && isWaiting(tiles[place]) }
 
     private func isWaiting(_ tile: Tile) -> Bool { pictures[tile.id] == nil && !withoutPicture.contains(tile.id) }
 
@@ -174,13 +179,13 @@ public final class PickerModel {
                 let made = await Task.detached { await Self.picture(of: tile, on: mount, folium, shrink, poster) }.value
                 guard let self, !Task.isCancelled else { return }
                 if let made { pictures[tile.id] = made } else { withoutPicture.insert(tile.id) }
-                if pictures.count > Self.picturesHeld { pictures = pictures.filter { visible.contains($0.key) } }
+                if pictures.count > Self.picturesHeld { pictures = pictures.filter { visible[$0.key] != nil } }
             }
             self?.picturing = nil
         }
     }
 
-    private var nextWithoutPicture: Tile? { tiles.first { visible.contains($0.id) && isWaiting($0) } }
+    private var nextWithoutPicture: Tile? { tiles.first { visible[$0.id] != nil && isWaiting($0) } }
 
     private nonisolated static func picture(of tile: Tile, on mount: String, _ folium: Folium,
                                             _ shrink: @Sendable (Data) -> Data?, _ poster: Poster) async -> Data? {

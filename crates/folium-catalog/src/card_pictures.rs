@@ -29,7 +29,7 @@ const PHOTO: &str = "FROM assets a CROSS JOIN batch_items i ON i.id IN
           UNION ALL SELECT id FROM batch_items WHERE known_id = a.id)
      WHERE a.photo_id = ?2 AND i.state = 'pending'
           AND i.batch_id IN (SELECT value FROM json_each(?1))";
-const NOT_ASIDE: &str = "a.id NOT IN (SELECT asset_id FROM temp.set_aside)";
+const NOT_ASIDE: &str = "a.id NOT IN (SELECT asset_id FROM temp.set_aside_on_card)";
 const NO_PREVIEW: &str = "NOT EXISTS (SELECT 1 FROM assets o CROSS JOIN thumbnails.previews p
          ON p.asset_id = o.id AND p.sha256 = o.sha256 WHERE o.photo_id = a.photo_id)";
 

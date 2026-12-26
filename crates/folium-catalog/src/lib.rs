@@ -340,12 +340,16 @@ fn archive_path(row: &Row<'_>, column: usize) -> rusqlite::Result<ArchivePath> {
 
 const ITEM: &str = "i.id, i.path, i.size, i.modified, i.captured, i.state,
      (SELECT sha256 FROM assets WHERE id = i.asset_id),
-     coalesce(i.asset_id, i.known_id) IS NOT NULL";
+     (SELECT sha256 FROM assets WHERE id = coalesce(i.asset_id, i.known_id))";
 
 fn item(row: &Row<'_>) -> rusqlite::Result<BatchItem> {
     let revision = match (row.get(2)?, row.get(3)?) {
         (Some(size), Some(modified)) => Some(Revision { size, modified }),
         _ => None,
+    };
+    let digest = |column| {
+        let text: Option<String> = row.get(column)?;
+        Ok::<_, rusqlite::Error>(text.and_then(|digest| digest.parse().ok()))
     };
     Ok(BatchItem {
         id: row.get(0)?,
@@ -353,8 +357,8 @@ fn item(row: &Row<'_>) -> rusqlite::Result<BatchItem> {
         revision,
         captured: row.get::<_, Option<String>>(4)?.and_then(|t| t.parse().ok()),
         state: parse_item_state(&row.get::<_, String>(5)?),
-        seen: row.get::<_, Option<String>>(6)?.and_then(|digest| digest.parse().ok()),
-        shown: row.get(7)?,
+        seen: digest(6)?,
+        known: digest(7)?,
     })
 }
 
@@ -411,7 +415,7 @@ impl Catalog for SqliteCatalog {
             "UPDATE batch_items SET state = 'superseded' WHERE state = 'pending'
              AND batch_id IN (SELECT old.id FROM batches old JOIN batches new
                  ON new.source_id = old.source_id WHERE new.id = ?1 AND old.id < ?1)
-             AND path IN (SELECT path FROM batch_items WHERE batch_id = ?1)",
+             AND path IN (SELECT path FROM batch_items WHERE batch_id = ?1 AND state = 'pending')",
             [batch],
         )
         .map_err(failed)?;
@@ -475,8 +479,12 @@ impl Catalog for SqliteCatalog {
 
     fn pin_revision(&mut self, item: i64, revision: Revision) -> Result<()> {
         self.run(
-            "UPDATE batch_items SET size = ?2, modified = ?3 WHERE id = ?1
-             AND (size IS NULL OR (size = ?2 AND asset_id IS NOT NULL))",
+            // With another date only the content can tell, so what was known has to be it.
+            "UPDATE batch_items SET size = ?2, modified = ?3,
+                 asset_id = CASE WHEN size IS NULL THEN asset_id
+                     ELSE coalesce(asset_id, known_id) END
+             WHERE id = ?1
+             AND (size IS NULL OR (size = ?2 AND coalesce(asset_id, known_id) IS NOT NULL))",
             params![item, revision.size, revision.modified],
         )
         .map(drop)

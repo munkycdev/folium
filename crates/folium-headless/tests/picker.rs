@@ -37,7 +37,7 @@ fn an_open_picker_reads_dates_and_leaves_nothing_behind() {
     let (mac, mut engine) = rig();
     let mount = insert(&mac, &mut engine, "a");
     assert_eq!(date(&mut engine, &mount, RAW), Err(SourceError::Gone), "it is not open");
-    assert_eq!(engine.open_picker(&mount).unwrap().len(), 25);
+    assert_eq!(engine.open_picker(&mount).unwrap().len(), 26);
     assert_eq!(date(&mut engine, &mount, RAW).unwrap().unwrap(), "2026-12-24T08:12:00");
     assert_eq!(date(&mut engine, &mount, "DCIM/100_FUJI/DSCF8020.JPG").unwrap(), None);
     assert_eq!(date(&mut engine, &mount, "not listed.JPG"), Err(SourceError::NotFound));

@@ -456,7 +456,8 @@ struct Acceptance {
         }
         if let picker = importer.picker {
             state["picker-order"] = picker.tiles.map(\.title)
-            state["picker-without-picture"] = picker.picturesMissing
+            // By what is on the screen, not by what the model believes to be there.
+            state["picker-without-picture"] = (0..<picker.tiles.count).count { shown["pick-\($0)"] != nil && picker.isWaiting($0) }
         }
         if let pair = navigator.comparison {
             func position(_ photo: Int64) -> Int? { (0..<library.total).first { library.item(at: $0)?.capture == photo } }

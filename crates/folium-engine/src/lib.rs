@@ -710,6 +710,8 @@ where
             let Some(item) = self.catalog.next_pending(*batch)? else {
                 // Items may still be waiting for the drive, but not for the card.
                 self.desk.close(mount);
+                // An open file would keep the card from being ejected.
+                self.glance = None;
                 return Ok(Step::Worked);
             };
             if ready && self.has_room() {
@@ -823,7 +825,9 @@ where
             }
         };
         let count = stream.read_at(offset, buffer)?;
-        self.glance = Some((file.clone(), stream));
+        if offset + (count as u64) < file.revision.size {
+            self.glance = Some((file.clone(), stream));
+        }
         Ok(count)
     }
 
@@ -920,7 +924,8 @@ where
             match item.state {
                 ItemState::Pending => {
                     summary.pending += 1;
-                    summary.shown += usize::from(item.shown);
+                    let is_here = item.known.is_some() && self.being_copied() != Some(item.id);
+                    summary.shown += usize::from(is_here);
                 }
                 ItemState::Copying | ItemState::AwaitingVerification => summary.unverified += 1,
                 ItemState::Verified => summary.copied += 1,

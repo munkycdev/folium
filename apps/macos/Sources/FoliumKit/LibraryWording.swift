@@ -95,14 +95,6 @@ extension LibraryFile {
 }
 
 extension LibraryFile {
-    /// Whether nothing but a card ever held this file. One whose copy went missing says that
-    /// instead, because its card was emptied with good reason.
-    public var needsItsCard: Bool {
-        !archived && !places.contains { place in
-            place.onArchive ? [.missing, .unchecked, .gone].contains(place.state) : place.lasting && place.state == .seen
-        } && places.contains { !$0.onArchive }
-    }
-
     /// Which card has to be kept for it, or that it is too late.
     public var warning: String? {
         guard needsItsCard else { return nil }

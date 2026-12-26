@@ -1,5 +1,6 @@
 //! Finding things without the drive. Every query here reads the catalog only.
 
+use crate::unsaved::NEVER_SAVED;
 use crate::{Result, SqliteCatalog, failed, rules};
 use folium_domain::{CaptureTime, Criterion, MediaKind, Rule, VolumeId, YearDay};
 use rusqlite::{Row, ToSql};
@@ -213,6 +214,8 @@ pub struct FileEvidence {
     pub sha256: String,
     /// What the camera recorded, as far as the file states it.
     pub shot: Shot,
+    /// Whether only cards ever held it, by the rule of `unsaved`.
+    pub never_saved: bool,
     /// Every known occurrence.
     pub copies: Vec<Occurrence>,
 }
@@ -895,10 +898,13 @@ impl SqliteCatalog {
     /// Every file of a capture with every place it is known to be.
     pub fn evidence(&self, capture: i64) -> Result<Vec<FileEvidence>> {
         let files = self.all(
-            "SELECT a.id, a.name, a.size, a.sha256, a.camera, a.lens, a.width, a.height,
-                 a.exposure, a.aperture, a.iso, a.focal_length FROM assets a
-             JOIN captures m ON m.id = a.capture_id
-             WHERE m.id = ?1 OR m.lead_id = ?1 ORDER BY a.id",
+            &format!(
+                "SELECT a.id, a.name, a.size, a.sha256, a.camera, a.lens, a.width, a.height,
+                     a.exposure, a.aperture, a.iso, a.focal_length,
+                     {NEVER_SAVED} AND EXISTS (SELECT 1 FROM source_copies s WHERE s.asset_id = a.id)
+                 FROM assets a JOIN captures m ON m.id = a.capture_id
+                 WHERE m.id = ?1 OR m.lead_id = ?1 ORDER BY a.id"
+            ),
             [capture],
             |r| {
                 let file = FileEvidence {
@@ -914,6 +920,7 @@ impl SqliteCatalog {
                         iso: r.get(10)?,
                         focal_length: r.get(11)?,
                     },
+                    never_saved: r.get(12)?,
                     copies: Vec::new(),
                 };
                 Ok((r.get::<_, i64>(0)?, file))

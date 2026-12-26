@@ -72,6 +72,10 @@ next three features.
 | Trusting the drive | One look at the repairs | 6, four of them ways past the question about a damaged drive | 1 | 15 minutes, 206,000 tokens |
 | Quieter Share and Edit | One review at the end | 0. It asked for one more check | 1 | Half a minute, 72,000 tokens |
 
+| Reading a card ahead, and pictures by day | Challenge to the design, before code | 14 weak points, settled in ADR 018 | 0 | not recorded |
+| Reading a card ahead, and pictures by day | Quality of the code | 6, among them photos of earlier evenings left out after a clock shift | 2 | 7 minutes, 209,000 tokens |
+| Reading a card ahead, and pictures by day | Unlogged choices | 15, among them a sentence before the import that no longer said what an approval does | 0 | 4 minutes, 193,000 tokens |
+
 Both found four of the same: what happens at the end of Compare, twice, a camera's JPEG that passed for
 the actual size, and a step back that did not return each file's own mark. All 18 window checks had
 passed before. Every finding of the first kind was proved with a test or by reading the lines, and none

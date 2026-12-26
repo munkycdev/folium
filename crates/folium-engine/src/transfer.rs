@@ -93,8 +93,8 @@ where
         ahead: bool,
     ) -> Result<(), EngineError> {
         // A date alone proves nothing once there is content to compare. A card that stores
-        // local times shifts them all on a journey.
-        let comparable = matches!(origin, Origin::Card(_)) && item.seen.is_some();
+        // local times shifts them all on a journey, also those that an earlier import read.
+        let comparable = matches!(origin, Origin::Card(_)) && item.known.is_some();
         let same = |approved: Revision| {
             approved == entry.revision || (comparable && approved.size == entry.revision.size)
         };
@@ -105,6 +105,10 @@ where
         let mut item = item;
         if item.revision != Some(entry.revision) {
             self.catalog.pin_revision(item.id, entry.revision)?;
+            if item.revision.is_some() {
+                // From now on only that content is the file that was approved.
+                item.seen = item.seen.or(item.known);
+            }
             item.revision = Some(entry.revision);
         }
         item.captured = item.captured.or(entry.captured);
@@ -400,6 +404,12 @@ where
             self.catalog.settle(copy, CopyState::Interrupted, &t.item, ItemState::Pending)?;
         }
         Ok(())
+    }
+
+    /// The item that is on its way to the archive. For a moment it was read and is not copied,
+    /// and that is nothing to tell anybody.
+    pub fn being_copied(&self) -> Option<i64> {
+        self.transfer.as_ref().filter(|t| !t.ahead).map(|t| t.item.id)
     }
 
     pub(crate) fn drop_transfer_without_permission(&mut self) -> Result<(), EngineError> {

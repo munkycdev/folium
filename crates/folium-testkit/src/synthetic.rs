@@ -54,6 +54,7 @@ struct World {
     card_clock: i64,
     events: Vec<Vec<String>>,
     looked_at: Vec<String>,
+    look_takes: Duration,
 }
 
 /// A shared handle to the synthetic Mac. It is every port at once.
@@ -149,6 +150,11 @@ impl SyntheticMac {
         self.world().events.push(event.iter().map(|&s| s.to_owned()).collect());
     }
 
+    /// Lets each file take this long to open for the picker.
+    pub fn slow_card_down(&self, look: Duration) {
+        self.world().look_takes = look;
+    }
+
     /// The files on cards that were opened for the picker, in order.
     pub fn looked_at(&self) -> Vec<String> {
         self.world().looked_at.clone()
@@ -198,6 +204,8 @@ impl CardSource for SyntheticMac {
         let (mount, item) = (pass.mount().as_str(), pass.item().as_str());
         // The guard's host keeps what a picker looks at apart from the contract too.
         if pass.is_for_picker() {
+            let takes = self.world().look_takes;
+            std::thread::sleep(takes);
             self.world().looked_at.push(item.to_owned());
         } else {
             self.record(&["source-read", item]);

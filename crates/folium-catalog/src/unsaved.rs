@@ -3,47 +3,63 @@
 use crate::{Result, SqliteCatalog, failed};
 use rusqlite::{Transaction, params};
 
-/// Files on one card that never had a counted copy on the archive.
+/// Files that never had a counted copy on the archive, by the cards that hold them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unsaved {
-    /// The card's friendly name.
-    pub card: String,
+    /// The friendly names of the cards. Any one of them has all of these files.
+    pub cards: Vec<String>,
     /// How many files.
     pub files: u64,
-    /// How many photos and videos they make.
+    /// How many photos they make.
     pub photos: u64,
-    /// Whether the card had them when it was last listed as a whole. If not, no other
+    /// How many videos. The motion of a Live Photo belongs to its photo.
+    pub videos: u64,
+    /// How many files that are neither.
+    pub others: u64,
+    /// Whether the cards had them when they were last listed as a whole. If not, no other
     /// card has them either.
     pub there: bool,
 }
 
 /// The file `a` never had a counted copy, and no source that Folium follows has it. One that
 /// lost its copy is another matter: its card was emptied with good reason.
-const NEVER_SAVED: &str = "a.archived_on IS NULL
+pub(crate) const NEVER_SAVED: &str = "a.archived_on IS NULL
      AND NOT EXISTS (SELECT 1 FROM archive_copies v
          WHERE v.asset_id = a.id AND v.verified_at IS NOT NULL)
      AND NOT EXISTS (SELECT 1 FROM source_copies e JOIN feeds f ON f.source_id = e.source_id
          WHERE e.asset_id = a.id AND e.available AND f.connected)";
 
 impl SqliteCatalog {
-    /// What only cards hold, for each card.
-    pub fn unsaved(&self) -> Result<Vec<Unsaved>> {
+    /// What only cards hold. `being_copied` is an item that is on its way.
+    pub fn unsaved(&self, being_copied: Option<i64>) -> Result<Vec<Unsaved>> {
         self.all(
             &format!(
-                "SELECT o.label, count(DISTINCT a.id), count(DISTINCT a.photo_id), s.available
-                 FROM assets a JOIN source_copies s ON s.asset_id = a.id
-                      JOIN sources o ON o.id = s.source_id
-                 WHERE {NEVER_SAVED} AND (s.available OR NOT EXISTS
-                     (SELECT 1 FROM source_copies t WHERE t.asset_id = a.id AND t.available))
-                 GROUP BY o.id, s.available ORDER BY o.id, s.available DESC"
+                "WITH held AS (SELECT DISTINCT a.id, a.photo_id, a.kind, s.source_id, s.available
+                     FROM assets a JOIN source_copies s ON s.asset_id = a.id
+                     WHERE {NEVER_SAVED} AND (s.available OR NOT EXISTS
+                         (SELECT 1 FROM source_copies t WHERE t.asset_id = a.id AND t.available))
+                     AND a.id IS NOT (SELECT asset_id FROM batch_items WHERE id = ?1)),
+                 files AS (SELECT id, photo_id, kind, available,
+                         json_group_array(source_id ORDER BY source_id) AS cards
+                     FROM held GROUP BY id)
+                 SELECT (SELECT group_concat(o.label, char(31) ORDER BY o.id) FROM sources o
+                         WHERE o.id IN (SELECT value FROM json_each(cards))),
+                     count(*), count(DISTINCT CASE WHEN kind IN (1, 2) THEN photo_id END),
+                     count(DISTINCT CASE WHEN kind IN (1, 2, 4) THEN photo_id END),
+                     count(CASE WHEN kind NOT IN (1, 2, 4) THEN 1 END), available
+                 FROM files GROUP BY cards, available ORDER BY cards, available DESC"
             ),
-            [],
+            [being_copied],
             |r| {
+                let (photos, both): (u64, u64) = (r.get(2)?, r.get(3)?);
+                let cards: String = r.get(0)?;
                 Ok(Unsaved {
-                    card: r.get(0)?,
+                    cards: cards.split('\u{1f}').map(str::to_owned).collect(),
                     files: r.get(1)?,
-                    photos: r.get(2)?,
-                    there: r.get(3)?,
+                    photos,
+                    videos: both - photos,
+                    others: r.get(4)?,
+                    there: r.get(5)?,
                 })
             },
         )

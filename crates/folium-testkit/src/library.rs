@@ -113,11 +113,13 @@ pub fn trip_card() -> Vec<DriveFile> {
     files
 }
 
-/// The card of the trip with a photo that has no date, and settings that belong to a photo.
+/// The card of the trip with a photo that has no date, one that was taken before those with a
+/// lower number, and settings that belong to a photo.
 pub fn mixed_card() -> Vec<DriveFile> {
     let mut files = trip_card();
     files.push(("DCIM/100_FUJI/DSCF8003.XMP".into(), b"<x:xmpmeta/>".to_vec()));
     files.push(("DCIM/100_FUJI/DSCF8020.JPG".into(), photo(8020, None)));
+    files.push(("DCIM/100_FUJI/DSCF8021.JPG".into(), photo(8021, Some("2026-12-25T06:12:00"))));
     files
 }
 
