@@ -67,6 +67,7 @@ struct Sidebar: View {
         .background(Palette.drive)
         .overlay(alignment: .top) { Palette.line.frame(height: 1).offset(y: -1) }
         .padding(.top, 1)
+        .modifier(PhotoTarget(models: models, place: .lightbox))
         .part("sidebar-lightbox-foot")
     }
 
@@ -167,6 +168,7 @@ struct Sidebar: View {
             ForEach(LibrarySection.listed.filter { fits($0.title) }) { section in
                 place(section.title, section.sign, .section(section),
                       library.tally.flatMap { section.count(in: $0) })
+                    .modifier(PhotoTarget(models: models, place: section == .lightbox ? .lightbox : nil))
                     .part("sidebar-\(section.rawValue)")
             }
         }
@@ -202,7 +204,7 @@ struct Sidebar: View {
             .part("add-album")
         }
         section("Archive") {
-            SidebarRow(title: "Archive status", sign: .shield, isSelected: false) { asking = .archive(coverage: false) }
+            SidebarRow(title: "Archive status", sign: .drive, isSelected: false) { asking = .archive(coverage: false) }
                 .part("sidebar-archive")
             SidebarRow(title: "Import", sign: .card, isSelected: navigator.desk == .importing) {
                 navigator.open(.importing)
@@ -234,15 +236,31 @@ struct Sidebar: View {
 
     /// The archive's folders are named after days, so a year opens its days.
     @State private var showsFolders = false
+    @State private var openYears: Set<String> = []
 
     @ViewBuilder private var folders: some View {
         if fits("Capture folders") && !library.years.isEmpty {
             SidebarRow(title: "Capture folders", sign: .folder, isSelected: false, opens: showsFolders) {
                 showsFolders.toggle()
             }
+            .part("folders")
             if showsFolders {
                 ForEach(library.years, id: \.day) { year in
-                    place(year.day, .calendar, .folder(year.day), year.captures).padding(.leading, 12)
+                    let isOpen = openYears.contains(year.day)
+                    let isShown = navigator.desk == nil && library.scope == .folder(year.day)
+                    SidebarRow(title: year.day, sign: .calendar, count: year.captures, isSelected: isShown, opens: isOpen) {
+                        // A second click folds it. The first one after a look at a day only comes back.
+                        if isOpen && isShown { openYears.remove(year.day) } else { openYears.insert(year.day) }
+                        Task { await navigator.show(.folder(year.day)) }
+                    }
+                    .part("folder-\(year.day)")
+                    .padding(.leading, 12)
+                    if isOpen { YearDays(year: year.day, library: library) { day in
+                        place(DateMark(period: day.day, index: 0, captures: 0, videos: 0).stamp(), .folder,
+                              .folder(day.day), day.captures)
+                            .part("folder-\(day.day)")
+                            .padding(.leading, 24)
+                    } }
                 }
             }
         }
@@ -286,6 +304,21 @@ struct Sidebar: View {
                 }
             }
         }
+    }
+}
+
+/// The days of a year that have photos. They are read when the year is opened.
+private struct YearDays<Row: View>: View {
+    let year: String
+    let library: LibraryModel
+    @ViewBuilder let row: (LibraryDay) -> Row
+    @State private var days: [LibraryDay] = []
+
+    var body: some View {
+        LazyVStack(spacing: 0) {
+            ForEach(days, id: \.day) { row($0) }
+        }
+        .task(id: library.revision) { days = await library.days(inYear: year) }
     }
 }
 
@@ -429,6 +462,7 @@ private struct AlbumRow: View {
                    isSelected: isShown, picture: album.smart ? nil : models.albums.albumCovers[album.id]) {
             Task { await models.navigator.show(.album(album.id)) }
         }
+        .modifier(PhotoTarget(models: models, place: album.smart ? nil : .album(album)))
         .part("album-\(album.name)")
         .contextMenu {
             if album.smart { Button("Edit Rule…") { models.albums.startEditing(album) } }

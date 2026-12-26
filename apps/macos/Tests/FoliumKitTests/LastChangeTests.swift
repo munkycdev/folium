@@ -63,6 +63,16 @@ struct LastChangeTests {
         #expect(albums.counts[album.id]?.photos == 0 && library.tally?.flagged == 1)
     }
 
+    @Test func whatIsInTheAlbumAlreadyIsNoChange() async throws {
+        let (library, albums, last) = try await models()
+        library.select(0)
+        let photo = try #require(library.selection)
+        let id = try #require(await albums.createAlbum("Harbour", with: [photo]))
+        await library.toggleFlag()
+        await albums.choose(.include, for: [photo], in: try #require(albums.album(id)))
+        #expect(albums.notice?.text == "Already in Harbour" && last.title == "Undo Flag")
+    }
+
     @Test func itCountsBeforeThePhotosHaveBeenReadAgain() async throws {
         let (library, albums, last) = try await models()
         let id = try #require(await albums.createAlbum("Harbour"))

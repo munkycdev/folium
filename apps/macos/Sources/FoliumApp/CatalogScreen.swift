@@ -63,6 +63,18 @@ struct PhotoDesk<Head: View>: View {
                 .padding(.horizontal, 18)
                 .padding(.top, 10)
         }
+        if let message = models.albums.message {
+            HStack(spacing: 6) {
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(Palette.copper)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                IconButton(name: "Close", sign: .close, width: 27, height: 20, size: 14) { models.albums.dismissMessage() }
+                    .part("trouble-close")
+            }
+            .part("trouble")
+            .padding(.horizontal, 18)
+            .padding(.top, 10)
+        }
     }
 }
 
@@ -469,7 +481,7 @@ struct PhotoGrid<Head: View>: View {
             LazyVStack(spacing: 0, pinnedViews: .sectionHeaders) {
                 Section {
                     ForEach(0..<library.total, id: \.self) { index in ListRow(models: models, asking: $asking, index: index) }
-                } header: { ListHeader() }
+                } header: { ListHeader(library: library) }
             }
             .scrollTargetLayout()
         }
@@ -624,6 +636,7 @@ struct PhotoTile: View {
                 .allowsHitTesting(false)
         }
         .onHover { isHovered = $0 }
+        .onDrag { models.drag(index) } preview: { DragPicture(models: models, index: index) }
         .part("cell-\(index)")
         .contextMenu { PhotoMenu(models: models, asking: $asking, index: index) }
     }
@@ -762,6 +775,13 @@ struct PhotoMenu: View {
             Task { await library.toggleLightbox() }
         }
         entry("Add to album…") { asking = .album(.existing) }
+        if case .album(let id, _) = library.scope, let album = models.albums.album(id) {
+            // The rule would bring the photo back, so a Smart Album is told to keep it out.
+            entry(album.smart ? "Keep out of this album" : "Take out of this album") {
+                let photos = library.selected.sorted()
+                Task { await models.albums.choose(album.smart ? .exclude : .unsaid, for: photos, in: album) }
+            }
+        }
         entry((isOneOfSeveral ? library.sum?.flagged == true : item?.flagged == true) ? "Unflag" : "Flag", "P") {
             Task { await library.toggleFlag() }
         }
@@ -790,12 +810,15 @@ struct PhotoMenu: View {
 private let listColumns: [(title: String, width: CGFloat)] =
     [("Format", 101.7), ("Captured", 119.6), ("Rating", 101.9), ("Source", 124.7), ("Archive", 135.8)]
 
+/// The headings of the list. The catalog can sort by some of them, and only those are buttons.
 struct ListHeader: View {
+    let library: LibraryModel
+
     var body: some View {
         HStack(spacing: 0) {
-            Text("Name").frame(maxWidth: .infinity, alignment: .leading)
+            heading("Name").frame(maxWidth: .infinity, alignment: .leading)
             ForEach(listColumns, id: \.title) {
-                Text($0.title).padding(.leading, 8).frame(width: $0.width, alignment: .leading)
+                heading($0.title).padding(.leading, 8).frame(width: $0.width, alignment: .leading)
             }
         }
         .font(.ui(11, .semibold))
@@ -805,7 +828,31 @@ struct ListHeader: View {
         .overlay(alignment: .bottom) { Palette.line.frame(height: 1) }
         .background(Palette.canvas)
         .part("list-header")
-        .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func heading(_ title: String) -> some View {
+        if let order = order(of: title) {
+            Button { Task { await library.sort(order) } } label: {
+                Text(title).frame(height: 36).contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .help("Sort: \(order.title)")
+            .accessibilityHint("Sorts by \(title.lowercased())")
+            .part("list-\(title.lowercased())")
+        } else {
+            Text(title).accessibilityHidden(true)
+        }
+    }
+
+    /// What a click on a heading sorts by.
+    private func order(of title: String) -> LibraryOrder? {
+        switch title {
+        case "Name": .name
+        case "Captured": library.view.order == .newest ? .oldest : .newest
+        case "Rating": .rating
+        case "Archive": .safety
+        default: nil
+        }
     }
 }
 
@@ -837,6 +884,7 @@ struct ListRow: View {
             .overlay(alignment: .leading) { if isSelected { Palette.copper.frame(width: 3) } }
             .overlay(alignment: .bottom) { Palette.line.frame(height: 1) }
             .onHover { isHovered = $0 }
+            .onDrag { models.drag(index) } preview: { DragPicture(models: models, index: index) }
             .contextMenu { PhotoMenu(models: models, asking: $asking, index: index) }
             .part("row-\(index)")
             .accessibilityElement(children: .contain)
@@ -902,8 +950,9 @@ struct ActionBar: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .help("Select all results")
-            .accessibilityLabel("Select all results")
+            .disabled(library.total == 0)
+            .help(isEverything ? "Keep first selected" : "Select all results")
+            .accessibilityLabel(isEverything ? "Keep first selected" : "Select all results")
             .part("select-all")
             Text("\(count.formatted()) selected").font(.ui(12, .medium)).monospacedDigit().frame(minWidth: 60, alignment: .leading)
             if count > 0 {
@@ -936,9 +985,11 @@ struct ActionBar: View {
         .part("actions")
     }
 
+    private var isEverything: Bool { library.total > 0 && library.selected.count == library.total }
+
     private func selectAll() {
-        if library.selected.count == library.total {
-            library.select(nil)
+        if isEverything {
+            library.keepFirst()
         } else {
             Task { await library.selectAll() }
         }

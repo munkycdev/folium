@@ -7,9 +7,6 @@ struct AlbumNotice: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let message = models.albums.message {
-                Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.copper)
-            }
             if models.lastChange.isAboutAlbums, let title = models.lastChange.title {
                 Button(title, systemImage: "arrow.uturn.backward") { Task { await models.lastChange.takeBack() } }
                     .buttonStyle(.link)

@@ -21,6 +21,8 @@ struct TimelineStrip: View {
     private var library: LibraryModel { models.library }
     private var isSteered: Bool { models.navigator.steersTimeline }
 
+    /// With the line on its side.
+    static let width: CGFloat = 54
     /// Above the track is the year.
     private static let head: CGFloat = 32
     private static let foot: CGFloat = 9
@@ -77,7 +79,7 @@ struct TimelineStrip: View {
                 library.marksShown = max(4, Int(timeline.height / 32))
             }
         }
-        .frame(width: 53)
+        .frame(width: Self.width - 1)
         .background(Palette.timeline, in: UnevenRoundedRectangle(topLeadingRadius: 9))
         // A line on the side of the photos only. It follows the round corner.
         .overlay {

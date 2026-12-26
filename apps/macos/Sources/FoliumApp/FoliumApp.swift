@@ -220,6 +220,9 @@ enum Showcase: String {
             model.chooseItems()
             model.selection = ["DSCF0007.RAF", "DSCF0007.JPG"]
             model.importSelected()
+            await model.settle()
+            // The drive answers well again, so that trying again can work.
+            model.folium.simulateCorruptReadBack(corrupt: false)
         case .needsCard, .resume:
             model.importNew()
             while (model.lastImport?.verified ?? 0) < 200 {

@@ -167,6 +167,9 @@ private struct Covers: View {
                     .frame(width: 62, height: 44)
                     .clipShape(.rect(cornerRadius: 4))
             }
+            if library.selected.count > 6 {
+                Text("+ \((library.selected.count - 6).formatted())").font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit()
+            }
         }
     }
 }
@@ -391,7 +394,7 @@ private struct AlbumDialog: View {
         guard !trimmed.isEmpty else { return }
         let (name, photos) = (trimmed, library.selected.sorted())
         Task {
-            if let id = await albums.createAlbum(name, with: photos), photos.isEmpty {
+            if let id = await albums.createAlbum(name, with: photos) {
                 await models.navigator.show(.album(id))
             }
         }
@@ -401,7 +404,9 @@ private struct AlbumDialog: View {
     private func save(_ rule: SmartRule) {
         guard !trimmed.isEmpty else { return }
         let name = trimmed
-        Task { await albums.createSmartAlbum(name, rule: rule) }
+        Task {
+            if let id = await albums.createSmartAlbum(name, rule: rule) { await models.navigator.show(.album(id)) }
+        }
         close()
     }
 }
@@ -469,6 +474,12 @@ private struct AlbumDetailsDialog: View {
                     Button { if let rule { open(rule) } } label: { Signed("Open rule as filters", .filter) }
                         .disabled(rule == nil)
                         .part("album-rule")
+                    Button {
+                        close()
+                        albums.startEditing(info)
+                    } label: { Signed("Edit rule…", .adjust) }
+                        .disabled(rule == nil)
+                        .part("album-edit-rule")
                 } else {
                     Button { takeOut(of: info) } label: { Signed("Take selection out of album", .album) }
                         .disabled(!isShown || library.selected.isEmpty)

@@ -142,7 +142,8 @@ struct MainWindow: View {
         .buttonStyle(.plain)
         .part("exit-focus")
         .padding(.top, 13)
-        .padding(.trailing, 17)
+        // Beside the timeline, whose year it would cover.
+        .padding(.trailing, navigator.hasTimeline ? 17 + TimelineStrip.width : 17)
     }
 
     @ViewBuilder private var module: some View {
@@ -420,16 +421,27 @@ struct HeaderBar: View {
             }
             .part("inspector-toggle")
             Menu {
-                Toggle("Timeline", isOn: Binding { navigator.hasTimeline } set: { _ in
+                ForEach(PhotoLayout.allCases) { layout in
+                    Toggle(layout.title, isOn: Binding { navigator.layout == layout } set: { _ in navigator.layout = layout })
+                }
+                Divider()
+                Toggle("Filters  F", isOn: $navigator.showsFilters)
+                Toggle("Inspector  I", isOn: $navigator.showsInspector)
+                Toggle("Sidebar", isOn: $navigator.showsSidebar)
+                Button("Compare photos  C") { Task { await navigator.toggleCompare() } }.disabled(library.total < 2)
+                Toggle("Focus mode  ⇧F", isOn: Binding { navigator.isFocused } set: { _ in navigator.toggleFocus() })
+                Divider()
+                Toggle("Timeline  T", isOn: Binding { navigator.hasTimeline } set: { _ in
                     Task { await navigator.toggleTimeline() }
                 })
                 Button("Go to a date  D") { asking = .date }.disabled(library.total == 0)
                 Button("Browse by date with the arrow keys  ⇧T") { Task { await navigator.steer() } }
                     .disabled(library.total == 0)
                 Divider()
-                Toggle("Filters", isOn: $navigator.showsFilters)
-                Toggle("Inspector", isOn: $navigator.showsInspector)
-                Toggle("Sidebar", isOn: $navigator.showsSidebar)
+                Button(library.pin == nil ? "Pin this view" : "Unpin this view") {
+                    Task { await library.togglePin(named: models.pinName) }
+                }
+                Button("Guide and shortcuts") { asking = .help }
                 Divider()
                 Button("\(models.lastChange.title ?? "Nothing to Take Back")  ⌘Z") { Task { await models.lastChange.takeBack() } }
                     .disabled(models.lastChange.title == nil)
@@ -508,6 +520,7 @@ struct Rail: View {
                     Task { await navigator.show(.section(.lightbox)) }
                 } icon: { Icon(.lightbox, 19) }
                 .overlay(alignment: .topLeading) { collected }
+                .modifier(PhotoTarget(models: models, place: .lightbox))
                 RailButton(name: "Guide and shortcuts", part: "rail-help", isOn: false) { asking = .help } icon: {
                     Icon(.help, 18)
                 }

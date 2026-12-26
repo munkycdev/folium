@@ -112,6 +112,12 @@ struct Acceptance {
                 await drag(words[0], (0.5, 0.5), (0.5 + numbers[0] / width, 0.5))
             case "let-go": if let place = await point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
             case "hover": await hover(words[0], numbers[0])
+            case "right-click":
+                if let place = await point(words[0], 0.5, 0.5) { await mouse(.rightMouseDown, place) }
+            // No click asks for an album that is not there.
+            case "album-error":
+                await models.albums.putAway(AlbumInfo(id: -1, name: "Nowhere", smart: false, putAway: false))
+            case "drag-to": await drag(words[0], to: words[1])
             // Nobody clicks for that. A card can come while anything is on the screen.
             case "card":
                 if words[0] == "in" { models.importer.simulateCardInserted() } else { models.importer.simulateCardRemoved() }
@@ -172,6 +178,53 @@ struct Acceptance {
                                                    y: start.y + (end.y - start.y) * share))
         }
         if letsGo { await mouse(.leftMouseUp, end) }
+    }
+
+    /// Drags one part onto another. macOS leads it from the first movement on, and gives the
+    /// drop to whatever window lies there on the screen. It must never be that of another app.
+    private func drag(_ part: String, to target: String) async {
+        guard let start = await point(part, 0.5, 0.4), let end = await point(target, 0.5, 0.5) else { return }
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        guard NSApp.isActive || session?["CGSSessionScreenIsLocked"] as? Bool == true else {
+            return problem("NOT VERIFIED: a drag would disturb whoever uses this Mac")
+        }
+        guard uncover([start, end]) else { return problem("NOT VERIFIED: other windows lie over the place of the drop") }
+        await mouse(.leftMouseDown, start)
+        for step in 1...20 {
+            let share = Double(step) / 20
+            await mouse(.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * share,
+                                                   y: start.y + (end.y - start.y) * share))
+        }
+        await mouse(.leftMouseUp, end)
+    }
+
+    /// Moves the window to where nothing lies over these points of it, if there is such a place.
+    private func uncover(_ points: [NSPoint]) -> Bool {
+        let above = CGWindowListCopyWindowInfo(.optionOnScreenAboveWindow, CGWindowID(window.windowNumber)) as? [[String: Any]] ?? []
+        let height = NSScreen.screens.first?.frame.height ?? 0
+        let others = above.compactMap { other -> CGRect? in
+            // Those of the system itself lie over everything and take no drops.
+            guard let layer = other[kCGWindowLayer as String] as? Int, layer < 1000,
+                  let bounds = other[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds) else { return nil }
+            return CGRect(x: frame.minX, y: height - frame.maxY, width: frame.width, height: frame.height)
+        }
+        func isFree(_ origin: NSPoint) -> Bool {
+            points.allSatisfy { point in
+                let place = CGPoint(x: origin.x + point.x, y: origin.y + point.y)
+                return NSScreen.screens.contains { $0.visibleFrame.contains(place) } && !others.contains { $0.contains(place) }
+            }
+        }
+        if isFree(window.frame.origin) { return true }
+        for screen in NSScreen.screens.map(\.visibleFrame) {
+            for x in stride(from: screen.minX, through: screen.maxX, by: 40) {
+                for y in stride(from: screen.minY, through: screen.maxY, by: 40) where isFree(NSPoint(x: x, y: y)) {
+                    window.setFrameOrigin(NSPoint(x: x, y: y))
+                    if isFree(window.frame.origin) { return true }
+                }
+            }
+        }
+        return false
     }
 
     /// macOS passes on that the pointer moved only while the real one is in the window,
@@ -255,7 +308,7 @@ struct Acceptance {
             "window": [width, height],
             "parts": shown.mapValues { [$0.minX, $0.minY, $0.width, $0.height].map { ($0 * 10).rounded() / 10 } },
             "module": navigator.module.rawValue,
-            "title": navigator.title { _ in nil },
+            "title": models.title,
             "layout": navigator.layout.rawValue,
             "import": String("\(importer.phase)".prefix { $0 != "(" }),
             "imported": Int(importer.lastImport?.verified ?? 0),
@@ -270,6 +323,7 @@ struct Acceptance {
             "date": library.currentMark?.period ?? "",
             "landed": library.landed != nil,
             "first-position": library.position,
+            "first-photo": library.item(at: 0)?.stem ?? "",
             "without-picture": library.visibleCaptures.count { library.thumbnails[$0] == nil },
             "notice": models.notice?.text ?? "",
             "focused": navigator.isFocused,

@@ -168,7 +168,7 @@ struct CompareView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            DialogHead(eyebrow: "Side by side · Previews", title: "Compare photos", close: models.navigator.close)
+            DialogHead(eyebrow: "Side by side · Previews", title: "Compare frames", close: models.navigator.close)
             HStack(alignment: .top, spacing: 6) {
                 ForEach(Array(models.navigator.compared.enumerated()), id: \.element) { index, capture in
                     photo(capture).part("compare-\(index)")

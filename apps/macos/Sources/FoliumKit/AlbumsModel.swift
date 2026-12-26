@@ -40,7 +40,10 @@ public final class AlbumsModel {
     public private(set) var firstCovers: [String: Int64] = [:]
     public private(set) var choices = RuleChoices(cameras: [], lenses: [], keywords: [], sources: [])
     public private(set) var undo: Undo?
-    public private(set) var message: String?
+    /// What went wrong last. It stays until something works, or until it was read.
+    public private(set) var message: String? {
+        didSet { if let message { notice = Notice(message, isTrouble: true) } }
+    }
     /// What was done last.
     public private(set) var notice: Notice?
     public var editing: Editing?
@@ -64,6 +67,8 @@ public final class AlbumsModel {
     public func album(_ id: Int64) -> AlbumInfo? {
         (albums + putAway).first { $0.id == id }
     }
+
+    public func dismissMessage() { message = nil }
 
     // MARK: Reading
 
@@ -193,6 +198,12 @@ public final class AlbumsModel {
         let choices = captures.map { PhotoChoice(capture: $0, choice: choice) }
         do {
             let before = try folium.chooseForAlbum(id: album.id, choices: choices)
+            if choice == .include, before.allSatisfy({ $0.choice == .include }) {
+                // Nothing has changed, so there is nothing to take back.
+                message = nil
+                notice = Notice("Already in \(album.name)")
+                return
+            }
             let title = switch (choice, album.smart) {
             case (.include, _): "Undo Add to “\(album.name)”"
             case (.unsaid, true): "Undo Follow Rule"
