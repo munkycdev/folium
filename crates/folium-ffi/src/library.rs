@@ -513,6 +513,18 @@ impl Folium {
         Ok(page.map_err(refused)?.into_iter().map(item).collect())
     }
 
+    /// Only which photos there are, from the `skip`-th on, so that many can be selected.
+    pub fn library_captures(
+        &self,
+        filter: LibraryFilter,
+        order: LibraryOrder,
+        skip: u32,
+        limit: u32,
+    ) -> Result<Vec<i64>, FoliumError> {
+        let found = self.engine().catalog().captures(&filter.into(), order.into(), skip, limit);
+        found.map_err(refused)
+    }
+
     /// Where a photo is in the grid, or where it would be. `None` if there is no such photo.
     pub fn library_place(
         &self,

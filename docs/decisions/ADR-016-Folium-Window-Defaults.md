@@ -13,6 +13,8 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 - **Pressing the same star again takes the rating off** when one photo is selected. With several selected, every photo gets that rating.
 - **Every mark can be undone once.** Command-Z takes back the last change only, to photos or to an album. If that one has no way back, Folium says so and does not reach for an older one.
 - **A photo that leaves the view gives its place to the next one.** Rating in Unrated and taking photos out of an album can go on with the arrow keys. A mark never reaches a photo that is no longer shown.
+- **A key that comes before the last one is done waits for it.** Two quick ratings in Unrated go to two photos. A click on a row that is about to go selects nothing.
+- **Stars on a tile are for that photo.** Other selected photos stay selected and get none.
 - **Dropping photos only ever adds.** What was in the album or the Lightbox before is said to be there already, and the last change stays the last change. A drag carries numbers from the catalog, and only inside Folium. It never carries a file.
 - **A Smart Album takes no dropped photos.** The menu of a photo keeps it out of a Smart Album, because the rule would bring it back otherwise. In a handpicked album the same place takes it out.
 - **A new album opens**, so that it is plain where the photos went.
@@ -26,6 +28,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 - **Review shoot shows one import**, together with the files that the drive already had.
 - **Headings of the list sort**, where the catalog has an order for them: Name, Captured, Rating and Archive. A second click on Captured turns the order round.
 - **A year of the capture folders opens its days.**
+- **Another order, filter or search keeps the selected photos that are still shown**, wherever they are. A search without matches does not forget them.
 - **Filters stay when you change module and go when you choose another place.** They are part of what a pinned view remembers.
 - **Each page of Explore adds one choice.** Choices from different pages add up, and the photos below narrow at once. A page counts its cards within the choices of the other pages. A card without a match stays, turns pale and cannot be chosen.
 - **Seasons have the names of the northern half of the world.** The months below each name say what it means.

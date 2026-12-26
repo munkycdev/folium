@@ -90,8 +90,14 @@ public final class LibraryModel {
     public private(set) var revision: UInt64?
     private var generation = 0
     /// What to select once the photos are known: what was selected before, as far as it is
-    /// still on the first pages, or else the first photo.
+    /// still shown, or else the first photo.
     private var wanted: (photos: Set<Int64>, lead: Int64?)? = ([], nil)
+    /// The view that the rows belong to. While another one is read, they are still on the screen.
+    private var answered: LibraryView?
+    /// The last thing that was asked for, for whatever has to wait for it.
+    private var turn: Task<Void, Never>?
+    /// Counts what somebody selects, so that a slow answer does not undo a later click.
+    private var choices = 0
 
     /// `shrink` turns an encoded image into a small JPEG, away from the main thread.
     /// `poster` does the same with a video, whose content it asks for in parts.
@@ -119,7 +125,10 @@ public final class LibraryModel {
         await show(next)
     }
 
-    public func find(_ text: String) async { await narrow { $0.search = text } }
+    public func find(_ text: String) async {
+        searchText = text
+        await narrow { $0.search = text }
+    }
 
     public func sort(_ order: LibraryOrder) async { await narrow { $0.order = order } }
 
@@ -127,7 +136,8 @@ public final class LibraryModel {
     public func narrow(_ change: (inout LibraryView) -> Void) async {
         var next = view
         change(&next)
-        await show(next)
+        // What is shown already stays where it is.
+        if next != view { await show(next) }
     }
 
     /// Shows a view, with the selection and the position it had if they are known.
@@ -135,7 +145,14 @@ public final class LibraryModel {
                      at position: Int = 0) async {
         if next != view {
             // Filters and orders keep what is selected. Another place starts anew.
-            wanted = !photos.isEmpty ? nil : next.scope == view.scope ? (selected, selection) : ([], nil)
+            if !photos.isEmpty {
+                wanted = nil
+            } else if next.scope != view.scope {
+                wanted = ([], nil)
+            } else if !selected.isEmpty || wanted == nil {
+                wanted = (selected, selection)
+            }
+            choices += 1
             (view, pageShapes) = (next, [:])
             searchText = next.search
             visible = position..<position + Self.pageSize
@@ -177,6 +194,43 @@ public final class LibraryModel {
     public func refresh() async {
         if revision != folium.libraryRevision() { await reload() }
     }
+
+    // MARK: One after another
+
+    /// Does what somebody asked for once everything before it is done and on the screen. A
+    /// second key can come before the catalog has answered the first, and means the next photo.
+    private func inTurn(_ work: @escaping @MainActor () async -> Void) async {
+        let before = turn
+        let mine = Task {
+            await before?.value
+            await answer()
+            await work()
+        }
+        turn = mine
+        await mine.value
+    }
+
+    /// Waits until everything that was asked for is done.
+    func finish() async {
+        await turn?.value
+        await answer()
+    }
+
+    /// Those who wait for an answer to be on the screen.
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    private func answer() async {
+        while isLoading { await withCheckedContinuation { waiting.append($0) } }
+    }
+
+    private func answerCame() {
+        (isLoading, answered) = (false, view)
+        for one in waiting { one.resume() }
+        waiting = []
+    }
+
+    /// Whether the rows on the screen belong to what was asked for last.
+    private var isCurrent: Bool { answered == view }
 
     private struct Snapshot: Sendable {
         var revision: UInt64
@@ -233,7 +287,9 @@ public final class LibraryModel {
     public func reload() async {
         generation += 1
         let (mine, folium, view, visible) = (generation, folium, view, visible)
-        let (photos, lead, last) = (selected, selection, selectedIndex)
+        // Nothing is selected while another view is read, but it may be again afterwards.
+        let waits = selected.isEmpty ? wanted : nil
+        let (photos, lead, last) = waits.map { ($0.photos, $0.lead, nil) } ?? (selected, selection, selectedIndex)
         isLoading = true
         let result = await Task.detached {
             Result {
@@ -267,7 +323,6 @@ public final class LibraryModel {
         guard mine == generation else { return }
         // Rows still on their way belong to the answer that this one replaces.
         generation += 1
-        isLoading = false
         switch result {
         case .success(let new):
             (revision, days, starts, pages) = (new.revision, new.days, new.starts, new.pages)
@@ -279,14 +334,16 @@ public final class LibraryModel {
             waitingPairs = new.waitingPairs
             archive = new.archive
             message = nil
-            if let wanted, total > 0 {
-                self.wanted = nil
-                if selected.isEmpty { begin(with: wanted.photos, wanted.lead) }
+            answerCame()
+            if wanted != nil, total > 0 { begin(new.places) } else if let places = new.places {
+                settle(places)
+            } else {
+                findSelectionAgain()
             }
-            if let places = new.places { settle(places) } else { findSelectionAgain() }
         case .failure(let error):
             // What was here belongs to another question.
             (days, starts, pages, marks, total) = ([], [], [:], [], 0)
+            answerCame()
             message = error.sentence
         }
         // The screen may have moved while this was read.
@@ -493,8 +550,11 @@ public final class LibraryModel {
 
     // MARK: Selection and inspector
 
-    /// Selects one photo, or none.
+    /// Selects one photo, or none. A click on a row of the last place, before the rows of this
+    /// one have come, selects nothing.
     public func select(_ index: Int?) {
+        guard isCurrent else { return }
+        choices += 1
         selectedIndex = index
         anchor = index
         selection = index.flatMap { item(at: $0)?.capture }
@@ -504,6 +564,7 @@ public final class LibraryModel {
 
     /// Selects one photo, wherever it is.
     public func select(capture: Int64) {
+        choices += 1
         (selected, selection) = ([capture], capture)
         findSelectionAgain()
     }
@@ -543,7 +604,8 @@ public final class LibraryModel {
 
     /// Adds a photo to the selection or takes it out, as a click with Command does.
     public func toggle(_ index: Int) {
-        guard let photo = item(at: index)?.capture else { return }
+        guard isCurrent, let photo = item(at: index)?.capture else { return }
+        choices += 1
         if selected.remove(photo) == nil {
             selected.insert(photo)
             (selection, selectedIndex, anchor) = (photo, index, index)
@@ -556,33 +618,42 @@ public final class LibraryModel {
 
     /// Selects everything from the last photo to this one, as a click with Shift does.
     public func extend(to index: Int) async {
-        guard let anchor else { return select(index) }
-        let range = min(anchor, index)..<max(anchor, index) + 1
-        guard let (found, isLatest) = await captures(in: range), let photo = item(at: index)?.capture else { return }
-        (selected, selection, selectedIndex) = (Set(found).union([photo]), photo, index)
-        readDetails()
-        if !isLatest { await findSelectionFarAway() }
+        guard isCurrent, let photo = item(at: index)?.capture else { return }
+        choices += 1
+        let mine = choices
+        await inTurn {
+            // A mark can have moved the photo since the click.
+            guard mine == self.choices, self.item(at: index)?.capture == photo else { return }
+            guard let anchor = self.anchor else { return self.select(index) }
+            let range = min(anchor, index)..<max(anchor, index) + 1
+            guard let (found, isLatest) = await self.captures(in: range), mine == self.choices else { return }
+            (self.selected, self.selection, self.selectedIndex) = (Set(found).union([photo]), photo, index)
+            self.readDetails()
+            if !isLatest { await self.findSelectionFarAway() }
+        }
     }
 
     public func selectAll() async {
-        guard let (found, isLatest) = await captures(in: 0..<total), !found.isEmpty else { return }
-        selected = Set(found)
-        if selection.map(selected.contains) != true { (selection, selectedIndex) = (found[0], 0) }
-        readDetails()
-        if !isLatest { await findSelectionFarAway() }
+        choices += 1
+        let mine = choices
+        await inTurn {
+            guard let (found, isLatest) = await self.captures(in: 0..<self.total), mine == self.choices,
+                  let first = found.first else { return }
+            self.selected = Set(found)
+            if self.selection.map(self.selected.contains) != true { (self.selection, self.selectedIndex) = (first, 0) }
+            self.readDetails()
+            if !isLatest { await self.findSelectionFarAway() }
+        }
     }
 
     /// The photos at these positions, and whether the grid still shows the same answer. There
     /// are none if it shows something else by now, so that nothing unseen gets selected.
     private func captures(in range: Range<Int>) async -> (photos: [Int64], isLatest: Bool)? {
         guard !range.isEmpty else { return ([], true) }
-        let (folium, view, days, starts, mine) = (folium, view, days, starts, generation)
+        let (folium, view, mine) = (folium, view, generation)
         let photos = await Task.detached {
-            Self.pages(covering: range).flatMap { page in
-                let first = page * Self.pageSize
-                let photos = (try? Self.fetch(page, folium, view, days, starts)) ?? []
-                return photos.enumerated().filter { range.contains(first + $0.offset) }.map(\.element.capture)
-            }
+            (try? folium.libraryCaptures(filter: view.filter, order: view.order, skip: UInt32(range.lowerBound),
+                                         limit: UInt32(range.count))) ?? []
         }.value
         return view == self.view ? (photos, mine == generation) : nil
     }
@@ -590,21 +661,27 @@ public final class LibraryModel {
     /// Moves by a number of photos, as the arrow keys do, and returns the new position.
     @discardableResult
     public func moveSelection(by offset: Int) async -> Int? {
-        guard total > 0 else { return nil }
-        if selection != nil && selectedIndex == nil { await findSelectionFarAway() }
-        let next = min(max((selectedIndex ?? (offset > 0 ? -1 : total)) + offset, 0), total - 1)
-        if item(at: next) == nil { await look(at: next..<next + 1) }
-        select(next)
-        return next
+        var place: Int?
+        await inTurn {
+            guard self.total > 0 else { return }
+            if self.selection != nil && self.selectedIndex == nil { await self.findSelectionFarAway() }
+            let next = min(max((self.selectedIndex ?? (offset > 0 ? -1 : self.total)) + offset, 0), self.total - 1)
+            if self.item(at: next) == nil { await self.look(at: next..<next + 1) }
+            self.select(next)
+            place = next
+        }
+        return place
     }
 
-    /// Selects what is still there, or the first photo. A photo that cannot be found is let
-    /// go, so that no mark is given to one that is not shown.
-    private func begin(with photos: Set<Int64>, _ lead: Int64?) {
-        let here = photos.intersection(pages.values.joined().map(\.capture))
-        guard !here.isEmpty else { return select(0) }
-        selected = here
-        selection = lead.flatMap { here.contains($0) ? $0 : nil } ?? firstSelected(1).first
+    /// Selects again what is still shown, or the first photo. A photo that cannot be found is
+    /// let go, so that no mark is given to one that is not shown.
+    private func begin(_ places: Places?) {
+        let before = wanted?.photos
+        wanted = nil
+        guard selected.isEmpty else { return places.map(settle) ?? findSelectionAgain() }
+        guard let places, places.photos == before, !places.shown.isEmpty else { return select(0) }
+        (selected, selection) = (places.photos, places.lead)
+        settle(places)
     }
 
     /// Takes over what was found, unless something else was selected in the meantime.
@@ -652,7 +729,8 @@ public final class LibraryModel {
     }
 
     private func readDetails() {
-        attempt { details = try selection.map { try folium.libraryDetails(capture: $0) } }
+        // Looking at another photo does not mend what went wrong before.
+        do { details = try selection.map { try folium.libraryDetails(capture: $0) } } catch { message = error.sentence }
         guard selected.count > 1 else { return sum = nil }
         let photos = selected
         Task {
@@ -674,28 +752,49 @@ public final class LibraryModel {
 
     /// Gives the selected photos stars. The same number again takes them off.
     public func rate(_ stars: Int) async {
-        guard let details else { return }
-        let stars = Int(details.rating) == stars && selected.count == 1 ? 0 : stars
-        let text = stars == 0 ? "Rating cleared" : "\(counted(selected.count, "item")) rated \(stars) / 5"
-        await mark(marked, .rating(stars: UInt8(stars)), "Undo Rating", text)
+        await inTurn {
+            guard let details = self.details else { return }
+            let isSame = Int(details.rating) == stars && self.selected.count == 1
+            await self.give(isSame ? 0 : stars, to: self.marked)
+        }
+    }
+
+    /// Gives stars to the photo at a position, as a click on them does. If it is one of
+    /// several selected photos, they stay selected and get none.
+    public func rate(_ stars: Int, only index: Int) async {
+        guard isCurrent, let photo = item(at: index) else { return }
+        if !selected.contains(photo.capture) { select(index) }
+        await inTurn {
+            let rating = (try? self.folium.libraryDetails(capture: photo.capture))?.rating ?? photo.rating
+            await self.give(Int(rating) == stars ? 0 : stars, to: [photo.capture])
+        }
+    }
+
+    private func give(_ stars: Int, to photos: [Int64]) async {
+        let text = stars == 0 ? "Rating cleared" : "\(counted(photos.count, "item")) rated \(stars) / 5"
+        await mark(photos, .rating(stars: UInt8(stars)), "Undo Rating", text)
     }
 
     /// Flags the selected photos, or takes the flag off if all have one.
     public func toggleFlag() async {
-        let photos = marked
-        guard let sum = await added(selected), sum.photos > 0 else { return }
-        await mark(photos, .flag(on: !sum.flagged), sum.flagged ? "Undo Unflag" : "Undo Flag",
-                   sum.flagged ? "Flag cleared" : "Flagged \(counted(photos.count, "item"))")
+        await inTurn {
+            let photos = self.marked
+            guard let sum = await self.added(Set(photos)), sum.photos > 0 else { return }
+            await self.mark(photos, .flag(on: !sum.flagged), sum.flagged ? "Undo Unflag" : "Undo Flag",
+                            sum.flagged ? "Flag cleared" : "Flagged \(counted(photos.count, "item"))")
+        }
     }
 
     /// Collects the selected photos in the Lightbox, or puts them back if all are there.
     public func toggleLightbox() async {
-        let photos = marked
-        guard let sum = await added(selected), sum.photos > 0 else { return }
-        let on = !sum.inLightbox
-        let text = on ? "Collected in Lightbox" : "Removed from Lightbox"
-        await mark(photos, .lightbox(on: on), on ? "Undo Add to Lightbox" : "Undo Take Out of Lightbox",
-                   "\(text) · \(counted(Int(tally?.lightbox ?? 0), "item"))")
+        await inTurn {
+            let photos = self.marked
+            guard let sum = await self.added(Set(photos)), sum.photos > 0 else { return }
+            let on = !sum.inLightbox
+            let text = on ? "Collected in Lightbox" : "Removed from Lightbox"
+            await self.mark(photos, .lightbox(on: on), on ? "Undo Add to Lightbox" : "Undo Take Out of Lightbox",
+                            "\(text) · \(counted(Int(self.tally?.lightbox ?? 0), "item"))")
+        }
     }
 
     /// Whether all selected photos are in the Lightbox.
@@ -748,15 +847,18 @@ public final class LibraryModel {
     }
 
     private func changeKeywords(_ changes: [(name: String, on: Bool)], _ title: String, _ text: String) async {
+        // They belong to the photos that the dialog was about.
         let photos = marked
         guard !photos.isEmpty, !changes.isEmpty else { return }
-        await change(text) { folium in
-            let done = try changes.map { change in
-                (change, try folium.setKeyword(captures: photos, name: change.name, on: change.on))
-            }
-            return Undo(title: title) { folium in
-                for (change, changed) in done where !changed.isEmpty {
-                    _ = try folium.setKeyword(captures: changed, name: change.name, on: !change.on)
+        await inTurn {
+            await self.change(text) { folium in
+                let done = try changes.map { change in
+                    (change, try folium.setKeyword(captures: photos, name: change.name, on: change.on))
+                }
+                return Undo(title: title) { folium in
+                    for (change, changed) in done where !changed.isEmpty {
+                        _ = try folium.setKeyword(captures: changed, name: change.name, on: !change.on)
+                    }
                 }
             }
         }
@@ -788,10 +890,12 @@ public final class LibraryModel {
     }
 
     public func undoLast() async {
-        guard let last = undo else { return }
-        await change("Taken back") { folium in
-            try last.run(folium)
-            return nil
+        await inTurn {
+            guard let last = self.undo else { return }
+            await self.change("Taken back") { folium in
+                try last.run(folium)
+                return nil
+            }
         }
     }
 
@@ -802,6 +906,8 @@ public final class LibraryModel {
             say(text())
         } catch {
             message = error.sentence
+            // Quick Look hides what stands above the photos.
+            notice = Notice(error.sentence, isTrouble: true)
         }
     }
 

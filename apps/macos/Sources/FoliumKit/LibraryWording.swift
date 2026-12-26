@@ -160,6 +160,17 @@ extension ArchiveReport {
         return queued == 0 ? "\(verified) verified" : "\(verified) verified · \(queued) queued"
     }
 
+    /// What to say where no photo lacks a copy. Files that have not come from their card or
+    /// source yet have no photo to show.
+    public var nothingListed: (title: String, detail: String) {
+        let waiting = queued + missing + attention
+        guard waiting > 0 else {
+            return ("Nothing is missing", "Every file Folium knows about has a verified copy on the archive.")
+        }
+        return ("Files are still waiting",
+                "\(counted(Int(waiting), "file")) \(waiting == 1 ? "has" : "have") no verified copy on the archive yet, and no photo to show here. Archive status says where they are.")
+    }
+
     /// All of it, for a tooltip and for VoiceOver.
     public var account: String {
         var parts = ["\(counted(Int(verified), "file")) verified"]

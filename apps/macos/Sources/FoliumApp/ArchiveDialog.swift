@@ -91,6 +91,8 @@ struct ArchiveDialog: View {
         // Files that stopped are in both accounts.
         let gaps = Int(report?.trouble ?? 0) + sources.sources.flatMap(\.gaps).filter { !$0.isStoppedFile }.count
         let unfinished = models.importer.lastImport.map { Int($0.pending + $0.unverified) + $0.problems.count } ?? 0
+        // Files that have not left their card or source are in no count of the catalog.
+        let queued = missing == 0 ? max(waiting, Int(report?.queued ?? 0)) : 0
         return VStack(spacing: 0) {
             row(0, "Verified", "Read back and matched", counted(Int(report?.verified ?? 0), "file"),
                 "archive-verified", isOff: report?.verified ?? 0 == 0) {
@@ -100,10 +102,17 @@ struct ArchiveDialog: View {
             }
             row(1, "Not archived yet",
                 "No verified copy on the archive" + (waiting > 0 ? ". \(waiting) \(waiting == 1 ? "waits" : "wait") at a source" : ""),
-                missing == 0 && waiting > 0 ? "\(waiting) waiting" : counted(missing, "file"),
+                queued > 0 ? "\(queued) waiting" : counted(missing, "file"),
                 "show-missing", isOff: false) {
                 // The place can always be opened. Files that only wait are not in it.
-                if missing == 0 && waiting > 0 { showCoverage(way) } else { show(LibraryView(.section(.notArchived))) }
+                if queued == 0 {
+                    show(LibraryView(.section(.notArchived)))
+                } else if waiting > 0 {
+                    showCoverage(way)
+                } else {
+                    close()
+                    models.navigator.open(.importing)
+                }
             }
             row(2, "Needs attention", "Missing originals, and copies that stopped", counted(gaps, "gap"),
                 "archive-attention", isOff: gaps == 0) { showCoverage(way) }

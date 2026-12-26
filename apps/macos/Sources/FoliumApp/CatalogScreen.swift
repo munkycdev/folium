@@ -544,7 +544,7 @@ struct PhotoGrid<Head: View>: View {
         if isNarrowed { return "No matches here" }
         return switch library.scope {
         case .section(.all): "No photos yet"
-        case .section(.notArchived): "Nothing is missing"
+        case .section(.notArchived): library.archive?.nothingListed.title ?? ""
         case .section(.lightbox): "Your Lightbox is empty"
         case .album(_, undecided: true): "Everything could be decided"
         default: "No photos here"
@@ -555,7 +555,7 @@ struct PhotoGrid<Head: View>: View {
         if isNarrowed { return "Try removing a filter or search across all sources." }
         return switch library.scope {
         case .section(.all): "Import a card, or scan an archive drive that already holds photos."
-        case .section(.notArchived): "Every file Folium knows about has a verified copy on the archive."
+        case .section(.notArchived): library.archive?.nothingListed.detail ?? ""
         case .section(.lightbox): "Press B on a photo or video to collect it here."
         case .section(.flagged): "Press P to flag the selected photos."
         case .album(_, undecided: true): "The files say enough for this rule."
@@ -719,9 +719,8 @@ struct PhotoTile: View {
         HStack(spacing: 4) {
             Text(item?.stem ?? " ").font(.ui(12)).foregroundStyle(isSelected ? Color(0xFFE5CE) : Palette.calm).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
-            Stars(rating: Int(item?.rating ?? 0)) { stars in
-                library.select(index)
-                Task { await library.rate(stars) }
+            Stars(rating: Int(item?.rating ?? 0), part: "tile-\(index)") { stars in
+                Task { await library.rate(stars, only: index) }
             }
         }
         .padding(.horizontal, 7)
@@ -873,8 +872,7 @@ struct ListRow: View {
             // The stars can be clicked by themselves.
             .overlay(alignment: .trailing) {
                 Stars(rating: Int(item?.rating ?? 0)) { stars in
-                    library.select(index)
-                    Task { await library.rate(stars) }
+                    Task { await library.rate(stars, only: index) }
                 }
                 .padding(.leading, 8)
                 .frame(width: listColumns[2].width, alignment: .leading)
