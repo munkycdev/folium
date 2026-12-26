@@ -99,7 +99,7 @@ Dave's list of 25 December: card items as pictures by day instead of file names.
 | The same photo comes from a source and from a card that is away | May go on counting the file of the card as waiting | Import then asks for a card that is not needed. *Not archived yet* is not said | Easy |
 | You choose items from a card | Takes the RAW and the JPEG of a photo together | You cannot import only one of them there any more | Easy |
 | You choose a photo that has a settings file, a voice note or a video of the same name | Takes only the RAW and the JPEG or HEIF, and offers the rest as *Add 1 matching file* | Without that click they stay on the card. *Import new* takes those that it knows. The two parts of a Live Photo are two pictures there | Easy |
-| You press *Import new* while a file of an unknown type, which you chose by name, still waits for the drive | Keeps your choice. *Resume import* fetches it | *Import new* itself never takes such a file | Easy |
+| You press *Import new* while a file of an unknown type, which you chose by name, still waits for the drive | Keeps your choice, and copies it with the rest | Otherwise *Import new* leaves such files on the card | Easy |
 | The clock of the card shifts after a trip | Compares by content what it has read before. New pictures of such files wait for the drive | Some photos can stay without a picture until the drive is back | Easy |
 | You used several cards on a trip and the drive is back | Names every card to keep. It explains *Resume import* only for the last one | You have to know that the others go in again, one by one | Easy |
 
@@ -115,7 +115,6 @@ Dave's list of 25 December: card items as pictures by day instead of file names.
 | *Archive status* says how many files on the drive nobody has read yet. *Scan* reads them | A list alone does not show what is in them | Easy |
 | The finished import in the list still says how many files were verified that day, although copies may have been lost since | It is a record of that day. The count under *Archive* is the current one | Easy |
 | A lost photo keeps its page. *File locations* there names the card it was read from | Folium does not ask for the card by itself | Easy |
-
 | In *Choose items* each click adds or takes back one photo. Shift takes everything in between. The arrows only move, and the space bar chooses. Command-A chooses all photos | Before, a click replaced the choice. With pictures that would lose a choice too easily | Easy |
 | Within a day the latest photo comes first, as in the Catalog | One order everywhere | Easy |
 | *Select all* waits until every date is read | Otherwise photos would be missing from it without a word | Easy |

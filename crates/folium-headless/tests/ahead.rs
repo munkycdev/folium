@@ -336,11 +336,14 @@ fn a_file_chosen_by_name_is_not_forgotten() {
     rig.engine.decide(&mount, Decision::ImportNew).unwrap();
     rig.run();
     rig.connect(Some(ARCHIVE));
-    assert_eq!(rig.unsaved(), ["Card a: 1 there"]);
-    assert_eq!(rig.engine.prompts().unwrap()[0].resumable, 1);
-    rig.engine.decide(&mount, Decision::Resume).unwrap();
-    rig.run();
+    let summary = rig.summary("a");
+    assert!(summary.complete() && summary.files == 2, "{summary:?}");
     assert_eq!((rig.mac.files_on(ARCHIVE), rig.unsaved().len()), (2, 0));
+    // One that was never chosen stays on the card, and what was copied is not chosen again.
+    rig.eject(&mount);
+    rig.import("a", files(&["SPOT.GPX", "A.RAF", "INDEX.DAT"]));
+    rig.run();
+    assert_eq!(rig.summary("a").unrecognised.len(), 2);
 }
 
 /// Found by a review: the sentence about the card came and went with every file.

@@ -411,11 +411,21 @@ impl Catalog for SqliteCatalog {
                     .map_err(failed)?;
             }
         }
+        // A file of an unknown type that the photographer chose by name earlier, and that is
+        // still waiting, stays chosen.
+        tx.execute(
+            "UPDATE batch_items SET state = 'pending' WHERE batch_id = ?1 AND state = 'unrecognised'
+             AND path IN (SELECT i.path FROM batch_items i JOIN batches old ON old.id = i.batch_id
+                 JOIN batches new ON new.source_id = old.source_id
+                 WHERE new.id = ?1 AND old.id < ?1 AND i.state = 'pending')",
+            [batch],
+        )
+        .map_err(failed)?;
         tx.execute(
             "UPDATE batch_items SET state = 'superseded' WHERE state = 'pending'
              AND batch_id IN (SELECT old.id FROM batches old JOIN batches new
                  ON new.source_id = old.source_id WHERE new.id = ?1 AND old.id < ?1)
-             AND path IN (SELECT path FROM batch_items WHERE batch_id = ?1 AND state = 'pending')",
+             AND path IN (SELECT path FROM batch_items WHERE batch_id = ?1)",
             [batch],
         )
         .map_err(failed)?;

@@ -710,8 +710,7 @@ where
             let Some(item) = self.catalog.next_pending(*batch)? else {
                 // Items may still be waiting for the drive, but not for the card.
                 self.desk.close(mount);
-                // An open file would keep the card from being ejected.
-                self.glance = None;
+                self.looked_at_card();
                 return Ok(Step::Worked);
             };
             if ready && self.has_room() {
@@ -825,10 +824,14 @@ where
             }
         };
         let count = stream.read_at(offset, buffer)?;
-        if offset + (count as u64) < file.revision.size {
-            self.glance = Some((file.clone(), stream));
-        }
+        self.glance = Some((file.clone(), stream));
         Ok(count)
+    }
+
+    /// Nobody is looking at a file on a card any more. An open one would keep the card from
+    /// being ejected.
+    pub fn looked_at_card(&mut self) {
+        self.glance = None;
     }
 
     /// Whether the archive may take another file, looking again if it was full.
@@ -880,10 +883,10 @@ where
             })
             .collect();
         self.catalog.set_inventory(batch, &items)?;
-        self.desk.inventoried(
-            mount,
-            items.into_iter().filter(|i| i.state == ItemState::Pending).map(|i| i.item),
-        )?;
+        // The catalog also knows what was chosen by name before.
+        let approved = self.catalog.items(batch)?.into_iter();
+        let approved = approved.filter(|i| i.state == ItemState::Pending).map(|i| i.item);
+        self.desk.inventoried(mount, approved)?;
         Ok(())
     }
 

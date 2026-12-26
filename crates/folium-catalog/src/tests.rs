@@ -69,6 +69,33 @@ fn a_newer_listing_takes_over_files_that_never_started() {
     assert_eq!(next.id, new);
 }
 
+/// Found by a review: "Keep card A or OneDrive", although nobody follows OneDrive any more.
+#[test]
+fn only_cards_are_to_be_kept() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    // Two cards can have one name.
+    for card in ["a", "b"] {
+        let id = batch(&mut catalog, card, &["1.RAF"]);
+        let item = catalog.next_pending(id).unwrap().unwrap();
+        catalog.observe(&item, ContentDigest::of(b"one"), &NO_FACTS).unwrap();
+    }
+    let feed = FeedId("drive".into());
+    catalog.connect_feed(&feed, "Drive", Provider::OneDrive, FeedScope::Whole).unwrap();
+    catalog
+        .db
+        .execute(
+            "INSERT INTO source_copies (source_id, path, size, modified, asset_id)
+             SELECT source_id, '1.RAF', 3, 1, (SELECT id FROM assets) FROM feeds",
+            [],
+        )
+        .unwrap();
+    assert!(catalog.unsaved(None).unwrap().is_empty(), "OneDrive has it");
+    catalog.disconnect_feed(&feed).unwrap();
+    let unsaved = catalog.unsaved(None).unwrap();
+    assert_eq!((unsaved.len(), &unsaved[0].cards[..]), (1, &["Card".to_owned()][..]));
+    assert_eq!((unsaved[0].photos, unsaved[0].videos, unsaved[0].others), (1, 0, 0));
+}
+
 #[test]
 fn an_open_attempt_survives_reopening_and_blocks_its_name() {
     let dir = tempfile::tempdir().unwrap();

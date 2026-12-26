@@ -36,8 +36,10 @@ impl SqliteCatalog {
             &format!(
                 "WITH held AS (SELECT DISTINCT a.id, a.photo_id, a.kind, s.source_id, s.available
                      FROM assets a JOIN source_copies s ON s.asset_id = a.id
-                     WHERE {NEVER_SAVED} AND (s.available OR NOT EXISTS
-                         (SELECT 1 FROM source_copies t WHERE t.asset_id = a.id AND t.available))
+                     WHERE {NEVER_SAVED} AND s.source_id NOT IN (SELECT source_id FROM feeds)
+                     AND (s.available OR NOT EXISTS (SELECT 1 FROM source_copies t
+                         WHERE t.asset_id = a.id AND t.available
+                         AND t.source_id NOT IN (SELECT source_id FROM feeds)))
                      AND a.id IS NOT (SELECT asset_id FROM batch_items WHERE id = ?1)),
                  files AS (SELECT id, photo_id, kind, available,
                          json_group_array(source_id ORDER BY source_id) AS cards
@@ -52,9 +54,16 @@ impl SqliteCatalog {
             [being_copied],
             |r| {
                 let (photos, both): (u64, u64) = (r.get(2)?, r.get(3)?);
-                let cards: String = r.get(0)?;
+                let names: String = r.get(0)?;
+                // Two cards can have one name.
+                let mut cards: Vec<String> = Vec::new();
+                for name in names.split('\u{1f}') {
+                    if !cards.iter().any(|card| card == name) {
+                        cards.push(name.to_owned());
+                    }
+                }
                 Ok(Unsaved {
-                    cards: cards.split('\u{1f}').map(str::to_owned).collect(),
+                    cards,
                     files: r.get(1)?,
                     photos,
                     videos: both - photos,

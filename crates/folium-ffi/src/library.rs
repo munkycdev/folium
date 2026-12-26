@@ -978,6 +978,7 @@ impl Folium {
     /// Passes over a video that could not be read. It is tried again when a drive or card comes.
     pub fn pass_over_thumbnail(&self, asset: i64, movie: Movie) -> Result<(), FoliumError> {
         let on_card = movie.card.is_some();
+        self.engine().looked_at_card();
         let is_here = match movie.card {
             Some(MovieCard::Import { batch, .. }) => self.engine().approved().contains(&batch),
             // It belongs to no photo of the catalog.
@@ -989,7 +990,9 @@ impl Folium {
 
     /// Keeps a picture made by the app, or notes that none can be made.
     pub fn store_thumbnail(&self, asset: i64, jpeg: Option<Vec<u8>>) -> Result<(), FoliumError> {
-        self.engine().catalog_mut().store_thumbnail(asset, jpeg.as_deref()).map_err(refused)
+        let mut engine = self.engine();
+        engine.looked_at_card();
+        engine.catalog_mut().store_thumbnail(asset, jpeg.as_deref()).map_err(refused)
     }
 
     /// Synthetic: puts a small photo library on the archive drive.
@@ -1063,6 +1066,9 @@ impl Folium {
                 read.map_err(|e| matches!(e, ArchiveError::Unavailable | ArchiveError::WrongVolume))
             }
         });
+        if card.is_some() {
+            self.engine().looked_at_card();
+        }
         match read {
             Ok(Some(image)) => Image::Read(image),
             Ok(None) | Err(false) => Image::Unreadable,

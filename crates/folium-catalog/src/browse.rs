@@ -901,7 +901,8 @@ impl SqliteCatalog {
             &format!(
                 "SELECT a.id, a.name, a.size, a.sha256, a.camera, a.lens, a.width, a.height,
                      a.exposure, a.aperture, a.iso, a.focal_length,
-                     {NEVER_SAVED} AND EXISTS (SELECT 1 FROM source_copies s WHERE s.asset_id = a.id)
+                     {NEVER_SAVED} AND EXISTS (SELECT 1 FROM source_copies s
+                         WHERE s.asset_id = a.id AND s.source_id NOT IN (SELECT source_id FROM feeds))
                  FROM assets a JOIN captures m ON m.id = a.capture_id
                  WHERE m.id = ?1 OR m.lead_id = ?1 ORDER BY a.id"
             ),
