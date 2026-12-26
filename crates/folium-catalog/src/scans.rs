@@ -10,6 +10,26 @@ use rusqlite::{OptionalExtension, Transaction, params};
 /// them, because a repair of the drive puts photos there.
 const SYSTEM: [&str; 2] = ["System Volume Information", "$RECYCLE.BIN"];
 
+/// Folders that macOS shows as one file, in which other photo programs keep a library. They
+/// hold small pictures and edited versions next to the originals. What is entered stays in the
+/// catalog for ever, so nothing in them is, until somebody decides about it (ADR 018).
+const LIBRARIES: [&str; 6] =
+    ["photoslibrary", "photolibrary", "migratedphotolibrary", "aplibrary", "lrdata", "lrcat-data"];
+
+/// The library of another program that a file is in.
+fn library_around(path: &str) -> Option<&str> {
+    let mut end = 0;
+    for part in path.split('/') {
+        end += part.len();
+        let kind = part.rsplit_once('.').map(|(_, kind)| kind.to_ascii_lowercase());
+        if end < path.len() && kind.is_some_and(|kind| LIBRARIES.contains(&kind.as_str())) {
+            return Some(&path[..end]);
+        }
+        end += 1;
+    }
+    None
+}
+
 /// The date of a file whose date nobody has seen. No file has it, so the next look
 /// asks for another reading.
 const NO_DATE: i64 = i64::MIN;
@@ -117,6 +137,17 @@ fn problem(tx: &Transaction<'_>, look: i64, path: &str, why: &str, listed: bool)
     count(tx, look, "unreadable", 1)
 }
 
+/// Says once that a library of another program was left out.
+fn left_out(tx: &Transaction<'_>, look: i64, library: &str) -> Result<()> {
+    let said = tx
+        .prepare_cached("SELECT 1 FROM scan_problems WHERE scan_id = ?1 AND path = ?2")
+        .and_then(|mut s| s.exists(params![look, library]))
+        .map_err(failed)?;
+    if said { Ok(()) } else { problem(tx, look, library, LEFT_OUT, false) }
+}
+
+const LEFT_OUT: &str = "a library of another program, left out";
+
 fn volume_of(tx: &Transaction<'_>, look: i64) -> Result<String> {
     tx.query_row("SELECT volume FROM scans WHERE id = ?1", [look], |r| r.get(0)).map_err(failed)
 }
@@ -134,6 +165,11 @@ fn list(tx: &Transaction<'_>, look: i64, volume: &str, path: &str, now: Revision
         .and_then(|mut s| s.query_row([volume, path], |r| r.get(0)).optional())
         .map_err(failed)?;
     // A known copy is followed whatever its name says.
+    if whole.is_none()
+        && let Some(library) = library_around(path)
+    {
+        return left_out(tx, look, library);
+    }
     if whole.is_none() && (is_system(path) || MediaKind::of(path) == MediaKind::Unrecognised) {
         return count(tx, look, "other", 1);
     }
@@ -287,14 +323,6 @@ impl DriveStore for SqliteCatalog {
             Ok(DriveFile { path: r.get(0)?, revision })
         };
         let found = match wanted {
-            Wanted::Unknown => self.all(
-                &format!(
-                    "{FOUND} drive_files f WHERE f.volume = {VOLUME} AND {UNREAD}
-                     ORDER BY f.path LIMIT 1"
-                ),
-                [look],
-                read,
-            ),
             // A lost copy that was made good again is not read a second time.
             Wanted::Doubtful => self.all(
                 &format!(
@@ -334,7 +362,30 @@ impl DriveStore for SqliteCatalog {
         Ok(found.into_iter().next())
     }
 
-    fn record_read(&mut self, look: i64, file: &DriveFile, finding: &Finding) -> Result<()> {
+    fn next_unknown(&self, look: i64, after: Option<&DriveFile>) -> Result<Option<DriveFile>> {
+        let (size, path) = after.map_or((-1, ""), |f| (f.revision.size.cast_signed(), &*f.path));
+        let found = self.all(
+            "SELECT path, size, modified FROM drive_files
+             WHERE volume = (SELECT volume FROM scans WHERE id = ?1)
+             AND asset_id IS NULL AND problem IS NULL AND NOT incomplete AND look >= ?1
+             AND size >= ?2 AND (size > ?2 OR path > ?3)
+             ORDER BY size, path LIMIT 1",
+            params![look, size, path],
+            |r| {
+                let revision = Revision { size: r.get(1)?, modified: r.get(2)? };
+                Ok(DriveFile { path: r.get(0)?, revision })
+            },
+        )?;
+        Ok(found.into_iter().next())
+    }
+
+    fn record_read(
+        &mut self,
+        look: i64,
+        file: &DriveFile,
+        finding: &Finding,
+        proves: bool,
+    ) -> Result<()> {
         if matches!(finding, Finding::Read(..)) {
             self.previews.start_again();
         }
@@ -356,9 +407,13 @@ impl DriveStore for SqliteCatalog {
                     doubt(&tx, &volume, path, None)?;
                 }
             }
-            Finding::Unreadable(why) => {
+            Finding::Unreadable(_) | Finding::Gone => {
+                let why = match finding {
+                    Finding::Unreadable(why) => why,
+                    _ => "it was moved or changed while Folium read the drive",
+                };
                 // Being listed again does not make it readable, so its content is not known.
-                if note("asset_id = NULL, problem = ?5", why)? == 1 {
+                if note("asset_id = NULL, problem = ?5", &why)? == 1 {
                     // What cannot be read cannot be a backup.
                     doubt(&tx, &volume, path, Some(look))?;
                     problem(&tx, look, path, why, false)?;
@@ -366,15 +421,18 @@ impl DriveStore for SqliteCatalog {
                 }
             }
             Finding::Read(content, facts) => {
+                if note("head = ?5", &content.head.to_string())? == 0 {
+                    // Listed again in the meantime, and not the same any more. Nothing in the
+                    // catalog is ever removed, so nothing without a place may enter it.
+                    return tx.commit().map_err(failed);
+                }
                 let captured = facts.captured.map(|t| t.to_string());
                 let asset = upsert_asset(&tx, content.digest, now.size, path, captured.as_deref())?;
                 describe(&tx, asset, facts)?;
-                if note("asset_id = ?5", &asset)? == 0 {
-                    // Listed again in the meantime, and not the same any more.
-                    return tx.commit().map_err(failed);
+                note("asset_id = ?5", &asset)?;
+                if proves {
+                    note("proven = ?5", &look)?;
                 }
-                note("head = ?5", &content.head.to_string())?;
-                note("proven = ?5", &look)?;
                 pairing::relate_on_volume(&tx, &volume, path, asset, self.join_exact_pairs)?;
                 has_copy(&tx, &volume, path, asset, now, look)?;
             }

@@ -4,7 +4,7 @@
 use folium_catalog::SqliteCatalog;
 use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MountId, VolumeId};
 use folium_engine::inventory::{DriveEntry, DriveReader};
-use folium_engine::ports::{ArchiveError, ArchiveVolume, Attention};
+use folium_engine::ports::{ArchiveError, ArchiveVolume, Attention, Revision};
 use folium_engine::{Decision, Engine, Step, Waiting};
 use folium_testkit::synthetic::{SyntheticFile, SyntheticMac, SyntheticNewFile};
 use std::sync::{Arc, Mutex};
@@ -65,6 +65,10 @@ impl DriveReader for Drive {
         limit: usize,
     ) -> Result<Vec<DriveEntry>, ArchiveError> {
         self.mac.clone().list(volume, after, limit)
+    }
+
+    fn revision(&mut self, volume: &VolumeId, path: &str) -> Result<Revision, ArchiveError> {
+        self.mac.revision(volume, path)
     }
 
     fn read_at(

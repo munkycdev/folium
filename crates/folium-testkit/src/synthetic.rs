@@ -351,6 +351,13 @@ impl DriveReader for SyntheticMac {
             .collect())
     }
 
+    fn revision(&mut self, volume: &VolumeId, path: &str) -> Result<Revision, ArchiveError> {
+        let world = self.world();
+        let files = world.volumes.get(world.designated(volume)?).ok_or(ArchiveError::NotFound)?;
+        let bytes = files.get(path).ok_or(ArchiveError::NotFound)?;
+        Ok(Revision { size: bytes.len() as u64, modified: MODIFIED })
+    }
+
     fn read_at(
         &mut self,
         volume: &VolumeId,

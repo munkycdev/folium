@@ -167,6 +167,22 @@ impl DriveReader for RemoteArchive {
         listed.as_array().and_then(|l| l.iter().map(entry).collect()).ok_or_else(unexpected)
     }
 
+    /// The guard has no request for a single file, so this looks it up in the list.
+    fn revision(&mut self, volume: &VolumeId, path: &str) -> Result<Revision, ArchiveError> {
+        let mut after: Option<String> = path.rsplit_once('/').map(|(folder, _)| folder.into());
+        loop {
+            let page = self.list(volume, after.as_deref(), 1000)?;
+            let last = page.last().ok_or(ArchiveError::NotFound)?.path.clone();
+            if let Some(file) = page.into_iter().find(|entry| entry.path == path) {
+                return file.found.map_err(ArchiveError::Failed);
+            }
+            if last.as_str() > path {
+                return Err(ArchiveError::NotFound);
+            }
+            after = Some(last);
+        }
+    }
+
     fn read_at(
         &mut self,
         volume: &VolumeId,

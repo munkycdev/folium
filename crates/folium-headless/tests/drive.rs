@@ -5,9 +5,10 @@ use folium_catalog::{Provider, SqliteCatalog};
 use folium_domain::{ArchivePath, CardId, ContentDigest, MountId, VolumeId};
 use folium_engine::feeds::{FeedId, FeedScope, FeedStore};
 use folium_engine::inventory::{
-    Content, DriveEntry, DriveReader, DriveStore, Finding, Question, Wanted,
+    Content, DriveEntry, DriveFile, DriveReader, DriveStore, Finding, Question, ScanEnd, Wanted,
+    read_rest,
 };
-use folium_engine::ports::{ArchiveError, ArchiveVolume, Revision};
+use folium_engine::ports::{ArchiveError, ArchiveVolume, Asset, CatalogError, Revision};
 use folium_engine::{Decision, Engine, Step, Summary, Waiting};
 use folium_testkit::providers::{RemoteFile, SyntheticServices};
 use folium_testkit::synthetic::{SyntheticFile, SyntheticMac, SyntheticNewFile};
@@ -102,6 +103,12 @@ impl DriveReader for Drive {
         }
         page.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(page)
+    }
+
+    fn revision(&mut self, volume: &VolumeId, path: &str) -> Result<Revision, ArchiveError> {
+        let mut now = self.0.revision(volume, path)?;
+        now.modified += self.faults().later;
+        Ok(now)
     }
 
     fn read_at(
@@ -532,12 +539,14 @@ fn what_a_scan_reads_can_raise_the_question() {
     }
     rig.drive.faults().later = 1;
     let look = rig.scan();
-    while let Some(file) = rig.engine.catalog().next_unread(look, &Wanted::Unknown).unwrap() {
+    let mut last = None;
+    while let Some(file) = rig.engine.catalog().next_unknown(look, last.as_ref()).unwrap() {
         let digest = ContentDigest::of(&rig.drive.0.contents_of(ARCHIVE)[&file.path]);
         let content = Content { digest, head: digest };
         let finding = Finding::Read(content, Box::default());
-        rig.engine.catalog_mut().record_read(look, &file, &finding).unwrap();
+        rig.engine.catalog_mut().record_read(look, &file, &finding, false).unwrap();
         rig.engine.drive_was_read().unwrap();
+        last = Some(file);
     }
     assert_eq!(rig.run(), Waiting::Answer(Question::ManyGone(30)));
     assert_eq!(rig.drive.paths().len(), 30);
@@ -557,4 +566,159 @@ fn a_move_long_ago_is_not_a_loss_today() {
     rig.reconnect();
     let outlook = rig.engine.catalog().outlook(&volume()).unwrap();
     assert_eq!((outlook.missing, outlook.unchecked), (0, 3));
+}
+
+impl Rig {
+    /// Reads the rest of the drive as the app does. `before` sees the path of each file
+    /// before anything of it is recorded.
+    fn read_rest(&mut self, mut before: impl FnMut(&Drive, usize)) -> bool {
+        let Some(look) = self.engine.look_to_read() else { return false };
+        let (mut drive, faults) = (self.drive.clone(), self.drive.clone());
+        let mut asked = 0;
+        let mut store = Reading { engine: &mut self.engine, has_read: false };
+        let end = read_rest(&mut drive, &mut store, &volume(), look, || {
+            before(&faults, asked);
+            asked += 1;
+            false
+        });
+        assert_eq!(end.unwrap(), ScanEnd::Complete);
+        store.has_read
+    }
+}
+
+/// The catalog as the reader sees it, without the locks of the app.
+struct Reading<'a> {
+    engine: &'a mut Engine<SyntheticMac, Drive, SqliteCatalog, SyntheticServices>,
+    has_read: bool,
+}
+
+type Kept<T> = Result<T, CatalogError>;
+
+impl DriveStore for Reading<'_> {
+    fn open_look(&mut self, _: &VolumeId) -> Kept<i64> {
+        unreachable!("it makes no list of its own")
+    }
+    fn record_listing(&mut self, _: i64, _: &[DriveEntry]) -> Kept<()> {
+        unreachable!()
+    }
+    fn complete_look(&mut self, _: i64) -> Kept<bool> {
+        unreachable!()
+    }
+    fn lost_at_once(&self, _: i64) -> Kept<u64> {
+        unreachable!()
+    }
+    fn let_go(&mut self, _: i64) -> Kept<()> {
+        unreachable!()
+    }
+    fn closed_places(&self, _: i64) -> Kept<u64> {
+        unreachable!()
+    }
+    fn next_unread(&self, _: i64, _: &Wanted) -> Kept<Option<DriveFile>> {
+        unreachable!()
+    }
+    fn next_unknown(&self, look: i64, after: Option<&DriveFile>) -> Kept<Option<DriveFile>> {
+        self.engine.catalog().next_unknown(look, after)
+    }
+    fn record_read(
+        &mut self,
+        look: i64,
+        file: &DriveFile,
+        finding: &Finding,
+        proves: bool,
+    ) -> Kept<()> {
+        self.has_read = true;
+        if *finding == Finding::Gone && self.engine.went() {
+            return Ok(());
+        }
+        self.engine.catalog_mut().record_read(look, file, finding, proves)?;
+        self.engine.drive_was_read().unwrap();
+        Ok(())
+    }
+    fn proven_copy(&self, _: i64, _: &Asset) -> Kept<Option<DriveFile>> {
+        unreachable!()
+    }
+}
+
+#[test]
+fn a_reading_of_hours_ago_does_not_prove_a_copy() {
+    let mut rig = Rig::new(64);
+    rig.drive.0.place_on_archive(ARCHIVE, "Old/00.JPG", b"bytes 00".to_vec());
+    rig.run();
+    assert!(rig.read_rest(|_, _| ()));
+    assert_eq!(rig.verified(), 1);
+    // Somebody writes into it, and neither its size nor its date shows it.
+    rig.drive.replace("Old/00.JPG", b"scribble".to_vec());
+    let (_, summary) = rig.import(numbered(1));
+    assert_eq!((summary.created, summary.already_archived), (1, 0), "the card may be erased now");
+}
+
+#[test]
+fn a_copy_that_is_edited_after_it_was_proven_is_no_copy() {
+    let mut rig = Rig::new(64);
+    rig.import(numbered(1));
+    rig.reconnect();
+    let (_, summary) = rig.import(numbered(1));
+    assert_eq!(summary.already_archived, 1);
+    let path = rig.drive.find("00.JPG");
+    rig.drive.replace(&path, b"scribble".to_vec());
+    rig.drive.faults().later = 1;
+    let (_, summary) = rig.import(numbered(1));
+    assert_eq!((summary.created, summary.already_archived), (1, 0));
+}
+
+#[test]
+fn a_file_that_is_edited_while_it_is_read_does_not_enter_the_catalog() {
+    let mut rig = Rig::new(64);
+    rig.drive.0.place_on_archive(ARCHIVE, "Old/long.JPG", vec![7; 3 << 20]);
+    rig.run();
+    assert!(rig.read_rest(|drive, asked| {
+        if asked == 2 {
+            drive.replace("Old/long.JPG", vec![8; 3 << 20]);
+            drive.faults().later = 1;
+        }
+    }));
+    assert_eq!(rig.engine.catalog().coverage(&volume()).unwrap().files, 0, "a mixture of two");
+    assert_eq!(rig.engine.look_to_read(), None, "the drive is listed again");
+    rig.run();
+    assert!(rig.read_rest(|_, _| ()));
+    let coverage = rig.engine.catalog().coverage(&volume()).unwrap();
+    assert_eq!((coverage.files, coverage.verified), (1, 1));
+    assert!(!rig.read_rest(|_, _| ()), "everything is known");
+}
+
+#[test]
+fn tidying_up_while_folium_reads_is_no_damage() {
+    let mut rig = Rig::new(64);
+    rig.put_all(&numbered(30));
+    rig.run();
+    let listed = rig.drive.paths();
+    // All dates are new, so every copy is read again, and meanwhile all are moved.
+    rig.drive.faults().later = 1;
+    rig.engine.archive_changed();
+    while rig.engine.look_to_read().is_none() {
+        rig.engine.step().unwrap();
+    }
+    for path in &listed {
+        let bytes = rig.drive.0.contents_of(ARCHIVE)[path].clone();
+        rig.drive.0.hide_on_archive(ARCHIVE, path);
+        rig.drive.0.place_on_archive(ARCHIVE, &format!("Sorted/{path}"), bytes);
+    }
+    assert_eq!(rig.run(), Waiting::Nothing, "no question");
+    assert_eq!((rig.verified(), rig.drive.paths().len()), (30, 30), "nothing is copied again");
+}
+
+#[test]
+fn a_drive_that_may_be_damaged_is_not_read_for_hours() {
+    let mut rig = Rig::new(64);
+    rig.put_all(&numbered(30));
+    rig.run();
+    rig.drive.0.place_on_archive(ARCHIVE, "Old/one.JPG", b"another photo".to_vec());
+    for path in rig.drive.paths().into_iter().filter(|p| !p.starts_with("Old")).take(25) {
+        rig.drive.0.hide_on_archive(ARCHIVE, &path);
+    }
+    assert_eq!(rig.reconnect(), Waiting::Answer(Question::ManyGone(25)));
+    assert_eq!(rig.engine.look_to_read(), None);
+    rig.engine.answer(Question::ManyGone(25)).unwrap();
+    rig.run();
+    assert!(rig.read_rest(|_, _| ()));
 }

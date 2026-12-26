@@ -258,6 +258,19 @@ pub struct Folium {
     connections: AtomicU32,
     /// Whether *Scan* runs.
     scanning: AtomicBool,
+    /// Whether the rest of the drive is being read.
+    reading: AtomicBool,
+    /// How many others read or write now. The reader of the rest waits for them.
+    busy: AtomicU32,
+}
+
+/// Holds back the reader of the rest of the drive as long as it lives.
+struct Busy<'a>(&'a AtomicU32);
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 fn count(n: usize) -> u32 {
@@ -270,6 +283,11 @@ impl Folium {
         let engine = self.engine.lock().unwrap_or_else(PoisonError::into_inner);
         self.callers.fetch_sub(1, Ordering::SeqCst);
         engine
+    }
+
+    fn busy(&self) -> Busy<'_> {
+        self.busy.fetch_add(1, Ordering::SeqCst);
+        Busy(&self.busy)
     }
 
     /// Lets waiting commands go first.
@@ -338,6 +356,8 @@ impl Folium {
             mounts: AtomicU32::new(0),
             connections: AtomicU32::new(0),
             scanning: AtomicBool::new(false),
+            reading: AtomicBool::new(false),
+            busy: AtomicU32::new(0),
         }))
     }
 
@@ -472,6 +492,7 @@ impl Folium {
     /// Works until nothing can move. Call it away from the main thread.
     /// `pace_ms` slows a synthetic import enough to watch.
     pub fn work(&self, pace_ms: u32) -> Result<Waiting, FoliumError> {
+        let _busy = self.busy();
         loop {
             self.give_way();
             let step = self.engine.lock().unwrap_or_else(PoisonError::into_inner).step();

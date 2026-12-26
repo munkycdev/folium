@@ -38,6 +38,8 @@ pub trait DriveReader {
         after: Option<&str>,
         limit: usize,
     ) -> Result<Vec<DriveEntry>, ArchiveError>;
+    /// The file as it is now. `NotFound` if there is none.
+    fn revision(&mut self, volume: &VolumeId, path: &str) -> Result<Revision, ArchiveError>;
     /// Fills as much of `buffer` as possible. Zero means the end of the file.
     fn read_at(
         &mut self,
@@ -100,8 +102,6 @@ pub struct DriveFile {
 /// Which files to read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wanted {
-    /// Every media file whose content is not known.
-    Unknown,
     /// Known copies that changed, and files that may be a lost copy under another
     /// name.
     Doubtful,
@@ -119,6 +119,8 @@ pub enum Finding {
     Different(ContentDigest),
     /// It could not be read, for this reason.
     Unreadable(String),
+    /// It is not there any more, or not the file that was listed.
+    Gone,
 }
 
 /// If one look loses more known copies than this, Folium asks before it writes.
@@ -160,23 +162,38 @@ pub trait DriveStore {
     fn closed_places(&self, look: i64) -> Result<u64, CatalogError>;
     /// The next file to read among those that the look showed.
     fn next_unread(&self, look: i64, wanted: &Wanted) -> Result<Option<DriveFile>, CatalogError>;
+    /// The next media file whose content is not known, after another one. The smallest come
+    /// first, so that a long video does not keep the photos waiting.
+    fn next_unknown(
+        &self,
+        look: i64,
+        after: Option<&DriveFile>,
+    ) -> Result<Option<DriveFile>, CatalogError>;
     /// Records what reading showed, if the file is still the one that was listed.
+    /// `proves` says that it was read for a photo that somebody may erase elsewhere.
     fn record_read(
         &mut self,
         look: i64,
         file: &DriveFile,
         finding: &Finding,
+        proves: bool,
     ) -> Result<(), CatalogError>;
-    /// A copy of an asset that was read since the look began, and was right.
+    /// A copy of an asset that was read for this since the look began, and was right.
     fn proven_copy(&self, look: i64, asset: &Asset) -> Result<Option<DriveFile>, CatalogError>;
 }
 
-/// Whether a file is still there and reaches as far as it did. Reads one byte.
+/// Whether a file is still there, with the size and date it had, and reaches as far as it did.
+/// Reads one byte.
 pub(crate) fn is_there(
     drive: &mut impl DriveReader,
     volume: &VolumeId,
     file: &DriveFile,
 ) -> Result<bool, ArchiveError> {
+    match drive.revision(volume, &file.path) {
+        Ok(now) if now == file.revision => {}
+        Err(gone @ (ArchiveError::Unavailable | ArchiveError::WrongVolume)) => return Err(gone),
+        _ => return Ok(false),
+    }
     let last = file.revision.size.saturating_sub(1);
     match drive.read_at(volume, &file.path, last, &mut [0]) {
         Ok(read) => Ok(read > 0 || file.revision.size == 0),
@@ -194,8 +211,8 @@ pub(crate) struct FileRead {
 }
 
 impl FileRead {
-    pub(crate) fn new(file: DriveFile, wanted: &Wanted) -> Self {
-        let head = if let Wanted::Like(_, _, head) = wanted { Some(*head) } else { None };
+    /// `head` is the digest of the first part that it has to have to be of interest.
+    pub(crate) fn new(file: DriveFile, head: Option<ContentDigest>) -> Self {
         Self { file, content: ContentReader::default(), head }
     }
 
@@ -211,6 +228,7 @@ impl FileRead {
         let failed = |error| match error {
             gone @ (ArchiveError::Unavailable | ArchiveError::WrongVolume) => Err(gone),
             ArchiveError::Failed(why) => Ok(Some(Finding::Unreadable(why))),
+            ArchiveError::NotFound => Ok(Some(Finding::Gone)),
             _ => Ok(Some(Finding::Unreadable("it could not be read".into()))),
         };
         let offset = self.content.offset();
@@ -223,15 +241,18 @@ impl FileRead {
                     _ => None,
                 });
             }
-            Ok(_) => return Ok(Some(Finding::Unreadable("it changed while read".into()))),
+            Ok(_) => return Ok(Some(Finding::Gone)),
             Err(error) => return failed(error),
         }
-        match read_facts(revision.size, |at, part| drive.read_at(volume, path, at, part)) {
-            Ok(facts) => {
+        let facts = read_facts(revision.size, |at, part| drive.read_at(volume, path, at, part));
+        match (facts, drive.revision(volume, path)) {
+            // Reading can take long. Somebody may have written into it meanwhile.
+            (_, Ok(now)) if now != *revision => Ok(Some(Finding::Gone)),
+            (Err(error), _) | (_, Err(error)) => failed(error),
+            (Ok(facts), _) => {
                 let content = core::mem::take(&mut self.content).finish();
                 Ok(Some(Finding::Read(content, Box::new(facts))))
             }
-            Err(error) => failed(error),
         }
     }
 }
@@ -281,20 +302,39 @@ pub fn scan(
     if !store.complete_look(look)? {
         return Ok(ScanEnd::LooksEmpty);
     }
+    read_rest(drive, store, volume, look, stop)
+}
+
+/// Reads every media file that a look has shown and that is not known. `stop` is asked before
+/// each piece and before anything is recorded. It may take its time to answer.
+pub fn read_rest(
+    drive: &mut impl DriveReader,
+    store: &mut impl DriveStore,
+    volume: &VolumeId,
+    look: i64,
+    mut stop: impl FnMut() -> bool,
+) -> Result<ScanEnd, CatalogError> {
     let mut buffer = vec![0; CHUNK];
-    while let Some(file) = store.next_unread(look, &Wanted::Unknown)? {
-        let mut read = FileRead::new(file, &Wanted::Unknown);
-        let finding = loop {
-            match read.step(drive, volume, &mut buffer) {
-                Ok(Some(finding)) => break finding,
-                Ok(None) => {}
-                Err(error) => return Ok(ScanEnd::Drive(error)),
-            }
+    let mut last = None;
+    while let Some(file) = store.next_unknown(look, last.as_ref())? {
+        let mut read = FileRead::new(file, None);
+        let mut finding = None;
+        while finding.is_none() {
             if stop() {
                 return Ok(ScanEnd::Stopped);
             }
-        };
-        store.record_read(look, &read.file, &finding)?;
+            finding = match read.step(drive, volume, &mut buffer) {
+                Ok(finding) => finding,
+                Err(error) => return Ok(ScanEnd::Drive(error)),
+            };
+        }
+        if stop() {
+            return Ok(ScanEnd::Stopped);
+        }
+        if let Some(finding) = finding {
+            store.record_read(look, &read.file, &finding, false)?;
+        }
+        last = Some(read.file);
     }
     Ok(ScanEnd::Complete)
 }

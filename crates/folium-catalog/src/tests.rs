@@ -830,6 +830,17 @@ mod scanning {
             Ok(entries)
         }
 
+        fn revision(
+            &mut self,
+            volume: &VolumeId,
+            path: &str,
+        ) -> std::result::Result<Revision, ArchiveError> {
+            self.request(volume)?;
+            let (content, modified) = self.files.get(path).ok_or(ArchiveError::NotFound)?;
+            let size = content.len() as u64 + u64::from(*modified < 0);
+            Ok(Revision { size, modified: *modified })
+        }
+
         fn read_at(
             &mut self,
             volume: &VolumeId,
