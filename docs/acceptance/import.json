@@ -11,7 +11,7 @@
   "text": [],
   "colours": {
     "canvas": [1000, 600, "#181A19"],
-    "primary button": [1300, 30, "#8FB49A"]
+    "share, not ready yet": [1300, 30, "#202421"]
   },
   "checks": [
     {"id": "not-now", "says": "Not Now leaves the card alone", "do": [["expect", {"import": "asking", "imported": 0, "title": "Import"}], ["click", "not-now"], ["wait"]], "expect": {"import": "leftAlone", "imported": 0}},
