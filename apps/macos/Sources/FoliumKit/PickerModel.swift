@@ -276,10 +276,9 @@ public final class PickerModel {
         }
     }
 
-    /// The first place in the row of another place.
-    public func row(of place: Int, columns: Int) -> Int {
-        guard let day = days.first(where: { $0.places.contains(place) }) else { return place }
-        return place - (place - day.places.lowerBound) % columns
+    /// The row of a photo or a video. Other files stand in none.
+    public func row(of place: Int, columns: Int) -> Range<Int>? {
+        days.first { $0.places.contains(place) }?.rows(columns).first { $0.contains(place) }
     }
 
     public func toggleLead() { if let lead { toggle(lead) } }

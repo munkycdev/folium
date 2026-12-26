@@ -457,7 +457,11 @@ struct Acceptance {
         if let picker = importer.picker {
             state["picker-order"] = picker.tiles.map(\.title)
             // By what is on the screen, not by what the model believes to be there.
-            state["picker-without-picture"] = (0..<picker.tiles.count).count { shown["pick-\($0)"] != nil && picker.isWaiting($0) }
+            // Pictures are made for what can be seen. The list prepares the row below its edge as well.
+            let list = shown["picker-photos"] ?? .zero
+            state["picker-without-picture"] = (0..<picker.tiles.count).count {
+                shown["pick-\($0)"]?.intersects(list) == true && picker.isWaiting($0)
+            }
         }
         if let pair = navigator.comparison {
             func position(_ photo: Int64) -> Int? { (0..<library.total).first { library.item(at: $0)?.capture == photo } }

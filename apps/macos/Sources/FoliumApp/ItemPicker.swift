@@ -52,12 +52,13 @@ struct ItemPicker: View {
                     ForEach(Array(picker.days.enumerated()), id: \.element.id) { index, day in
                         heading(day, index)
                         // One row at a time, so that a day with a thousand photos costs no more than what is seen of it.
-                        ForEach(day.rows(Self.columns), id: \.lowerBound) { row in
+                        // A row that grows while the dates come in is another row. Known by its start alone it
+                        // kept the photos that it began with.
+                        ForEach(day.rows(Self.columns), id: \.self) { row in
                             HStack(spacing: Self.space) {
-                                ForEach(row, id: \.self) { place in
-                                    PickerTile(picker: picker, tile: picker.tiles[place], place: place)
-                                        // Another photo can come to this place while the dates are read.
-                                        .id(picker.tiles[place].id)
+                                // By photo and not by place: another photo can come to a place meanwhile.
+                                ForEach(Array(zip(row, picker.tiles[row])), id: \.1.id) { place, tile in
+                                    PickerTile(picker: picker, tile: tile, place: place)
                                 }
                                 ForEach(0..<Self.columns - row.count, id: \.self) { _ in Color.clear.frame(maxWidth: .infinity).frame(height: 0) }
                             }
@@ -70,7 +71,8 @@ struct ItemPicker: View {
                 .padding(.bottom, 6)
             }
             .onChange(of: picker.lead) { _, lead in
-                if let lead { scroll.scrollTo(picker.row(of: lead, columns: Self.columns)) }
+                guard let lead else { return }
+                if let row = picker.row(of: lead, columns: Self.columns) { scroll.scrollTo(row) } else { scroll.scrollTo(lead) }
             }
         }
         .frame(maxHeight: .infinity)
