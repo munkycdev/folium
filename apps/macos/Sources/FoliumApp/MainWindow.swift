@@ -154,7 +154,8 @@ private struct Upkeep: ViewModifier {
                 try? await Task.sleep(for: .milliseconds(150))
                 if !Task.isCancelled { await models.library.find(models.library.searchText) }
             }
-            .task { await models.library.follow() }
+            // A scene says itself which photos have a large picture. Otherwise a slow Mac has more.
+            .task { await models.library.follow(makesPreviews: Showcase.requested == nil) }
             .onChange(of: models.albums.notice) {
                 // What it says must be true of the photos on the screen, too.
                 Task { await models.library.refresh() }
