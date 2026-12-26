@@ -5,6 +5,7 @@
 
 mod collections;
 mod library;
+mod marks;
 mod sources;
 
 use folium_catalog::{KnownCopy, SqliteCatalog};
@@ -21,6 +22,7 @@ use std::{thread, time::Duration};
 uniffi::setup_scaffolding!();
 
 const ARCHIVE: &str = "field";
+const ARCHIVE_NAME: &str = "Field SSD";
 const CARD: &str = "x-t5-a";
 const FOLDER: &str = "2026/2026-12-20/";
 

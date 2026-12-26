@@ -2,8 +2,11 @@
 //! thumbnails.
 
 use crate::collections::SmartRule;
-use crate::{ARCHIVE, Folium, FoliumError, count, refused};
-use folium_catalog::{Bucket, FileEvidence, GridEntry, Pairing, Set, SqliteCatalog, Unit, Within};
+use crate::{ARCHIVE, ARCHIVE_NAME, Folium, FoliumError, count, refused};
+use folium_catalog::{
+    Bucket, FileEvidence, GridEntry, NextPreview, Order, Pairing, Set, SqliteCatalog, ThumbnailJob,
+    Unit, Within,
+};
 use folium_domain::{MediaKind, VolumeId};
 use folium_engine::inventory::{DriveReader, Finding, Known, OpenScan, ScanEnd, ScanStore, scan};
 use folium_engine::ports::{ArchiveError, CatalogError};
@@ -32,6 +35,43 @@ pub struct LibraryFilter {
     /// those that belong.
     #[uniffi(default = false)]
     pub undecided: bool,
+    /// Photos that this rule finds as well. The filters above the grid use it.
+    #[uniffi(default = None)]
+    pub also: Option<SmartRule>,
+    /// Photos in the Lightbox.
+    #[uniffi(default = false)]
+    pub lightbox: bool,
+    /// Photos with a file that is on the archive and at no known source.
+    #[uniffi(default = false)]
+    pub only_on_archive: bool,
+}
+
+/// What comes first. Photos without a date come last when ordered by time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
+pub enum LibraryOrder {
+    /// The latest photo.
+    #[default]
+    Newest,
+    /// The earliest photo.
+    Oldest,
+    /// The latest to become known to Folium.
+    Added,
+    /// The most stars.
+    Rating,
+    /// The file name.
+    Name,
+}
+
+impl From<LibraryOrder> for Order {
+    fn from(order: LibraryOrder) -> Self {
+        match order {
+            LibraryOrder::Newest => Self::Newest,
+            LibraryOrder::Oldest => Self::Oldest,
+            LibraryOrder::Added => Self::Added,
+            LibraryOrder::Rating => Self::Rating,
+            LibraryOrder::Name => Self::Name,
+        }
+    }
 }
 
 /// What a file is, judged by its name.
@@ -61,12 +101,14 @@ impl From<MediaKind> for FileKind {
 impl From<LibraryFilter> for folium_catalog::Filter {
     fn from(filter: LibraryFilter) -> Self {
         let rule = filter.rule.map(|rule| Set::Rule(rule.into()));
+        let within = |set, undecided| Within { set, undecided, archive: VolumeId::new(ARCHIVE) };
+        let place = filter.album.map(Set::Collection).or(rule);
+        let place = place.map(|set| within(set, filter.undecided));
+        let also = filter.also.map(|rule| within(Set::Rule(rule.into()), false));
         Self {
-            within: filter.album.map(Set::Collection).or(rule).map(|set| Within {
-                set,
-                undecided: filter.undecided,
-                archive: VolumeId::new(ARCHIVE),
-            }),
+            within: place.into_iter().chain(also).collect(),
+            gathered: filter.lightbox,
+            only_on: filter.only_on_archive.then(|| VolumeId::new(ARCHIVE)),
             name: Some(filter.name.trim().to_owned()).filter(|name| !name.is_empty()),
             kind: filter.kind.map(|kind| match kind {
                 FileKind::Raw => MediaKind::Raw,
@@ -89,10 +131,12 @@ pub struct LibraryDay {
     pub captures: u32,
     /// How many contain a video.
     pub videos: u32,
+    /// How many have a flag.
+    pub flagged: u32,
 }
 
 /// One tile of the grid.
-#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct GridPhoto {
     /// Identifies the photo.
     pub capture: i64,
@@ -106,6 +150,20 @@ pub struct GridPhoto {
     pub has_image: bool,
     /// Whether it contains a video.
     pub has_video: bool,
+    /// `JPG`, `HEIC` and so on, if it contains a rendered still.
+    pub image_format: Option<String>,
+    /// Seconds of its video, if known.
+    pub duration: Option<f64>,
+    /// 0 to 5 stars.
+    pub rating: u8,
+    /// Whether it is a pick.
+    pub flagged: bool,
+    /// Whether it is in the Lightbox.
+    pub in_lightbox: bool,
+    /// Where it can be found: a source that has it, or the archive.
+    pub source: String,
+    /// Whether the archive holds a verified copy of every file.
+    pub archived: bool,
 }
 
 /// Somewhere a file is known to be, or to have been.
@@ -113,6 +171,8 @@ pub struct GridPhoto {
 pub struct FilePlace {
     /// The card or drive.
     pub storage: String,
+    /// Whether that is the archive.
+    pub on_archive: bool,
     /// Path there.
     pub path: String,
     /// What is known about the copy there.
@@ -195,6 +255,12 @@ pub struct LibraryDetails {
     pub pairs: Vec<PossiblePair>,
     /// Whether it is a Live Photo whose motion has not been found anywhere.
     pub lacks_motion: bool,
+    /// 0 to 5 stars.
+    pub rating: u8,
+    /// Whether it is a pick.
+    pub flagged: bool,
+    /// In alphabetical order.
+    pub keywords: Vec<String>,
 }
 
 /// The state of the archive, as far as Folium knows.
@@ -204,6 +270,8 @@ pub struct ArchiveReport {
     pub files: u64,
     /// Files with a verified copy on the archive.
     pub verified: u64,
+    /// What the drive is called.
+    pub name: String,
     /// Whether the archive drive is connected now.
     pub connected: bool,
     /// The latest scan, if there was one.
@@ -245,12 +313,28 @@ pub enum ScanOutcome {
 pub struct ThumbnailRequest {
     /// The file it stands for.
     pub asset: i64,
-    /// An encoded image.
+    /// An encoded image. Empty for a video, which is read in parts instead.
     pub image: Vec<u8>,
+    /// The video, if it is one.
+    pub movie: Option<Movie>,
+}
+
+/// A video on the archive. `read_movie` gives its content.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Movie {
+    /// Where it is on the archive.
+    pub path: String,
+    /// Its size in bytes.
+    pub size: u64,
 }
 
 pub(crate) fn file_name(path: &str) -> String {
     path.rsplit('/').next().unwrap_or(path).to_owned()
+}
+
+/// What a drive is called. A real one brings its own name.
+fn storage(name: String) -> String {
+    if name == ARCHIVE { ARCHIVE_NAME.into() } else { name }
 }
 
 fn item(entry: GridEntry) -> GridPhoto {
@@ -261,6 +345,16 @@ fn item(entry: GridEntry) -> GridPhoto {
         has_raw: entry.has_raw,
         has_image: entry.has_image,
         has_video: entry.has_video,
+        image_format: entry.image.map(|name| {
+            let ending = name.rsplit('.').next().unwrap_or_default().to_ascii_uppercase();
+            if ending == "JPEG" { "JPG".into() } else { ending }
+        }),
+        duration: entry.duration,
+        rating: entry.rating,
+        flagged: entry.flagged,
+        in_lightbox: entry.gathered,
+        archived: entry.archived_on.as_deref() == Some(ARCHIVE),
+        source: entry.source.or(entry.archived_on.map(storage)).unwrap_or_default(),
     }
 }
 
@@ -269,7 +363,8 @@ fn file(evidence: FileEvidence) -> LibraryFile {
         .copies
         .into_iter()
         .map(|copy| FilePlace {
-            storage: copy.storage,
+            on_archive: copy.storage == ARCHIVE,
+            storage: storage(copy.storage),
             path: copy.path,
             state: match copy.state.as_str() {
                 "seen" => PlaceState::Seen,
@@ -282,7 +377,7 @@ fn file(evidence: FileEvidence) -> LibraryFile {
             at: copy.at,
         })
         .collect();
-    let archived = places.iter().any(|p| p.storage == ARCHIVE && p.state == PlaceState::Verified);
+    let archived = places.iter().any(|p| p.on_archive && p.state == PlaceState::Verified);
     LibraryFile {
         kind: MediaKind::of(&evidence.name).into(),
         name: file_name(&evidence.name),
@@ -297,6 +392,15 @@ fn file(evidence: FileEvidence) -> LibraryFile {
         aperture: evidence.shot.aperture,
         iso: evidence.shot.iso,
         focal_length: evidence.shot.focal_length,
+    }
+}
+
+fn period(bucket: Bucket) -> LibraryDay {
+    LibraryDay {
+        day: bucket.period,
+        captures: count(bucket.captures as usize),
+        videos: count(bucket.videos as usize),
+        flagged: count(bucket.flagged as usize),
     }
 }
 
@@ -339,12 +443,13 @@ impl Folium {
     /// Every day that matches, newest first.
     pub fn library_days(&self, filter: LibraryFilter) -> Result<Vec<LibraryDay>, FoliumError> {
         let days = self.engine().catalog_mut().timeline(&filter.into(), Unit::Day);
-        let day = |b: Bucket| LibraryDay {
-            day: b.period,
-            captures: count(b.captures as usize),
-            videos: count(b.videos as usize),
-        };
-        Ok(days.map_err(refused)?.into_iter().map(day).collect())
+        Ok(days.map_err(refused)?.into_iter().map(period).collect())
+    }
+
+    /// How many files the photos that match have together.
+    pub fn library_file_count(&self, filter: LibraryFilter) -> Result<u32, FoliumError> {
+        let files = self.engine().catalog().count_files(&filter.into()).map_err(refused)?;
+        Ok(count(files as usize))
     }
 
     /// Photos from the `skip`-th of a day on, continuing into earlier days.
@@ -360,6 +465,26 @@ impl Folium {
         Ok(page.map_err(refused)?.into_iter().map(item).collect())
     }
 
+    /// Photos from the `skip`-th on, in any order. For time, `library_page` gets to a
+    /// distant day sooner.
+    pub fn library_page_in_order(
+        &self,
+        filter: LibraryFilter,
+        order: LibraryOrder,
+        skip: u32,
+        limit: u32,
+    ) -> Result<Vec<GridPhoto>, FoliumError> {
+        let mut engine = self.engine();
+        let page = engine.catalog_mut().page_in_order(&filter.into(), order.into(), skip, limit);
+        Ok(page.map_err(refused)?.into_iter().map(item).collect())
+    }
+
+    /// The hours with photos, latest first, as `YYYY-MM-DDTHH`. For one busy day.
+    pub fn library_hours(&self, filter: LibraryFilter) -> Result<Vec<LibraryDay>, FoliumError> {
+        let hours = self.engine().catalog_mut().timeline(&filter.into(), Unit::Hour);
+        Ok(hours.map_err(refused)?.into_iter().map(period).collect())
+    }
+
     /// The files of a photo, where they are, and what they might belong to.
     pub fn library_details(&self, capture: i64) -> Result<LibraryDetails, FoliumError> {
         let mut engine = self.engine();
@@ -373,10 +498,12 @@ impl Folium {
             pairs.push(PossiblePair { pairing: pair.id, other_name, together, automatic, basis });
         }
         let lacks_motion = catalog.lacks_motion(capture).map_err(refused)?;
-        let captured =
-            catalog.facts(capture, &crate::collections::archive()).map_err(refused)?.captured;
+        let facts = catalog.facts(capture, &crate::collections::archive()).map_err(refused)?;
         Ok(LibraryDetails {
-            captured: Some(captured).filter(|time| !time.is_empty()),
+            rating: facts.rating,
+            flagged: facts.flagged,
+            keywords: facts.keywords,
+            captured: Some(facts.captured).filter(|time| !time.is_empty()),
             files: files.into_iter().map(file).collect(),
             pairs,
             lacks_motion,
@@ -423,7 +550,13 @@ impl Folium {
                 .collect(),
             missing: report.missing,
         });
-        Ok(ArchiveReport { files: coverage.files, verified: coverage.verified, connected, scan })
+        Ok(ArchiveReport {
+            files: coverage.files,
+            verified: coverage.verified,
+            name: ARCHIVE_NAME.into(),
+            connected,
+            scan,
+        })
     }
 
     /// Reads what the archive drive holds, without changing it. Call it away
@@ -458,30 +591,104 @@ impl Folium {
         loop {
             let job = self.engine().catalog_mut().next_thumbnail(&volume, &visible);
             let Some(job) = job.map_err(refused)? else { return Ok(None) };
-            // The drive is read without holding the catalog.
-            let length = usize::try_from(job.part.end - job.part.start).unwrap_or(usize::MAX);
-            if length > MAX_IMAGE {
-                self.store_thumbnail(job.asset, None)?;
-                continue;
+            if job.is_video {
+                let movie = Movie { path: job.path, size: job.part.end };
+                return Ok(Some(ThumbnailRequest {
+                    asset: job.asset,
+                    image: vec![],
+                    movie: Some(movie),
+                }));
             }
-            let mut image = vec![0; length];
-            let mut filled = 0;
-            let mut drive = self.mac.clone();
-            let read = loop {
-                let at = job.part.start + filled as u64;
-                match drive.read_at(&volume, &job.path, at, &mut image[filled..]) {
-                    Ok(0) => break Ok(filled == length),
-                    Ok(more) => filled += more,
-                    Err(error) => break Err(error),
+            match self.read_image(&volume, &job) {
+                Image::Read(image) => {
+                    return Ok(Some(ThumbnailRequest { asset: job.asset, image, movie: None }));
                 }
-            };
-            match read {
-                Ok(true) => return Ok(Some(ThumbnailRequest { asset: job.asset, image })),
-                Err(ArchiveError::Unavailable | ArchiveError::WrongVolume) => return Ok(None),
-                // Moved, changed or unreadable now. That may not last.
-                _ => self.engine().catalog_mut().set_thumbnail_aside(job.asset).map_err(refused)?,
+                Image::TooLarge => self.store_thumbnail(job.asset, None)?,
+                Image::NoDrive => return Ok(None),
+                Image::Unreadable => self.pass_over_thumbnail(job.asset)?,
             }
         }
+    }
+
+    /// The picture of a photo that is large enough for a whole screen, as a JPEG. `None` until
+    /// one was made.
+    pub fn preview(&self, capture: i64) -> Result<Option<Vec<u8>>, FoliumError> {
+        self.engine().catalog_mut().preview(capture).map_err(refused)
+    }
+
+    /// The image to make the preview of one photo from. `None` if there is a preview already or
+    /// the image cannot be read now.
+    pub fn request_preview(&self, capture: i64) -> Result<Option<ThumbnailRequest>, FoliumError> {
+        let volume = VolumeId::new(ARCHIVE);
+        if !self.mac.is_mounted(ARCHIVE) {
+            return Ok(None);
+        }
+        let job = self.engine().catalog_mut().preview_job(&volume, capture).map_err(refused)?;
+        let Some(job) = job else { return Ok(None) };
+        Ok(match self.read_image(&volume, &job) {
+            Image::Read(image) => Some(ThumbnailRequest { asset: job.asset, image, movie: None }),
+            _ => None,
+        })
+    }
+
+    /// The next image to make a preview from while nobody waits for one. `None` once every photo
+    /// that can be read has one, or the room for them is used up. `free` is what the disk of the
+    /// catalog has left, in bytes.
+    pub fn next_preview(&self, free: u64) -> Result<Option<ThumbnailRequest>, FoliumError> {
+        let volume = VolumeId::new(ARCHIVE);
+        if !self.mac.is_mounted(ARCHIVE) {
+            return Ok(None);
+        }
+        loop {
+            let job = self.engine().catalog_mut().next_preview(&volume, free).map_err(refused)?;
+            let job = match job {
+                NextPreview::Make(job) => job,
+                NextPreview::Look => continue,
+                NextPreview::Nothing => return Ok(None),
+            };
+            match self.read_image(&volume, &job) {
+                Image::Read(image) => {
+                    return Ok(Some(ThumbnailRequest { asset: job.asset, image, movie: None }));
+                }
+                Image::TooLarge => self.store_preview(job.asset, None, free)?,
+                Image::NoDrive => return Ok(None),
+                Image::Unreadable => self.pass_over_thumbnail(job.asset)?,
+            }
+        }
+    }
+
+    /// Keeps a preview made by the app if there is room, or notes that none can be made.
+    pub fn store_preview(
+        &self,
+        asset: i64,
+        jpeg: Option<Vec<u8>>,
+        free: u64,
+    ) -> Result<(), FoliumError> {
+        let mut engine = self.engine();
+        let catalog = engine.catalog_mut();
+        if jpeg.is_some() && !catalog.has_room(free).map_err(refused)? {
+            return Ok(());
+        }
+        catalog.store_preview(asset, jpeg.as_deref()).map_err(refused)
+    }
+
+    /// Part of a video on the archive, at most 4 MB. A video can be larger than the memory.
+    pub fn read_movie(&self, movie: Movie, at: u64, length: u32) -> Result<Vec<u8>, FoliumError> {
+        let mut part = vec![0; usize::try_from(length).unwrap_or(MAX_PART).min(MAX_PART)];
+        // The drive is read without holding the catalog.
+        let mut drive = self.mac.clone();
+        let read = drive.read_at(&VolumeId::new(ARCHIVE), &movie.path, at, &mut part);
+        part.truncate(read.map_err(|error| refused(format!("{error:?}")))?);
+        Ok(part)
+    }
+
+    /// Passes over a file that could not be read. It is tried again when the catalog is
+    /// next opened, or when a drive that left has come back.
+    pub fn pass_over_thumbnail(&self, asset: i64) -> Result<(), FoliumError> {
+        if !self.mac.is_mounted(ARCHIVE) {
+            return Ok(());
+        }
+        self.engine().catalog_mut().set_thumbnail_aside(asset).map_err(refused)
     }
 
     /// Keeps a picture made by the app, or notes that none can be made.
@@ -504,3 +711,38 @@ impl Folium {
 
 /// Larger images are left without a thumbnail for now.
 const MAX_IMAGE: usize = 256 << 20;
+
+/// What came of reading an image from the archive.
+enum Image {
+    Read(Vec<u8>),
+    TooLarge,
+    NoDrive,
+    /// Moved, changed or unreadable now. That may not last.
+    Unreadable,
+}
+
+impl Folium {
+    /// Reads without holding the catalog.
+    fn read_image(&self, volume: &VolumeId, job: &ThumbnailJob) -> Image {
+        let length = usize::try_from(job.part.end - job.part.start).unwrap_or(usize::MAX);
+        if length > MAX_IMAGE {
+            return Image::TooLarge;
+        }
+        let mut image = vec![0; length];
+        let mut filled = 0;
+        let mut drive = self.mac.clone();
+        loop {
+            let at = job.part.start + filled as u64;
+            match drive.read_at(volume, &job.path, at, &mut image[filled..]) {
+                Ok(0) if filled == length => return Image::Read(image),
+                Ok(0) => return Image::Unreadable,
+                Ok(more) => filled += more,
+                Err(ArchiveError::Unavailable | ArchiveError::WrongVolume) => {
+                    return Image::NoDrive;
+                }
+                Err(_) => return Image::Unreadable,
+            }
+        }
+    }
+}
+const MAX_PART: usize = 4 << 20;

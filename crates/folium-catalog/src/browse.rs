@@ -18,8 +18,28 @@ pub struct Filter {
     /// Captures with a file that has no verified copy on this volume. Together
     /// with `kind`, one file must match both.
     pub unarchived_on: Option<VolumeId>,
-    /// Captures in a collection or found by a rule.
-    pub within: Option<Within>,
+    /// Captures in all of these. At most one may be a collection.
+    pub within: Vec<Within>,
+    /// Captures in the Lightbox.
+    pub gathered: bool,
+    /// Captures with a file that this volume holds and no known source does.
+    pub only_on: Option<VolumeId>,
+}
+
+/// What comes first. Undated captures come last when ordered by time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Order {
+    /// The latest capture.
+    #[default]
+    Newest,
+    /// The earliest capture.
+    Oldest,
+    /// The latest to become known.
+    Added,
+    /// The most stars, and then the latest.
+    Rating,
+    /// The file name, from A to Z.
+    Name,
 }
 
 /// A set of captures to stay within.
@@ -58,7 +78,7 @@ impl Cursor {
 }
 
 /// One capture in the grid.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct GridEntry {
     /// Stable capture identifier.
     pub capture: i64,
@@ -74,6 +94,20 @@ pub struct GridEntry {
     pub has_image: bool,
     /// Whether it needs a video badge.
     pub has_video: bool,
+    /// The name of its rendered still, whose ending says JPEG or HEIC.
+    pub image: Option<String>,
+    /// Seconds of its video, if known.
+    pub duration: Option<f64>,
+    /// 0 to 5 stars.
+    pub rating: u8,
+    /// Whether it is a pick.
+    pub flagged: bool,
+    /// Whether it is in the Lightbox.
+    pub gathered: bool,
+    /// The first source that has it now.
+    pub source: Option<String>,
+    /// A volume with verified copies, if every one of its files has one.
+    pub archived_on: Option<String>,
 }
 
 /// How finely the date strip divides time.
@@ -99,6 +133,8 @@ pub struct Bucket {
     pub captures: u64,
     /// How many of them contain a video.
     pub videos: u64,
+    /// How many of them have a flag.
+    pub flagged: u64,
 }
 
 /// What is known about the safety of the files in the catalog.
@@ -214,6 +250,7 @@ impl Conditions {
             let indexed = "a.id IN (SELECT rowid FROM asset_names WHERE asset_names MATCH :name)";
             let few = name.chars().count() >= 3
                 && catalog.few("SELECT 1 FROM asset_names WHERE asset_names MATCH ?1", &quoted)?;
+            let before = new.sql.len();
             if few {
                 new.files(indexed, true);
                 new.bind(":name", quoted);
@@ -221,6 +258,16 @@ impl Conditions {
                 new.files("instr(upper(a.name), upper(:name)) > 0", false);
                 new.bind(":name", name.clone());
             }
+            // A keyword is as good as a name.
+            let named = new.sql.split_off(before);
+            let named = named.trim_start().trim_start_matches("AND ");
+            new.sql.push_str(&format!(
+                " AND ({named} OR c.id IN (SELECT coalesce(m.lead_id, m.id) FROM keywords k
+                     JOIN capture_keywords h ON h.keyword_id = k.id AND h.present
+                     JOIN captures m ON m.id = h.capture_id
+                     WHERE instr(upper(k.name), upper(:keyword)) > 0))"
+            ));
+            new.bind(":keyword", name.clone());
         }
         if let Some(volume) = &filter.unarchived_on {
             let kind = filter.kind.map_or(15, kind_bit);
@@ -232,7 +279,23 @@ impl Conditions {
         if let Some(kind) = filter.kind {
             new.and("c.kinds & :kind", ":kind", kind_bit(kind));
         }
-        if let Some(within) = &filter.within {
+        if filter.gathered {
+            new.sql.push_str(" AND c.gathered");
+        }
+        if let Some(volume) = &filter.only_on {
+            new.files(
+                "EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = a.id
+                     AND v.volume = :only AND v.state IN ('verified', 'found-identical'))
+                 AND NOT EXISTS (SELECT 1 FROM source_copies s
+                     WHERE s.asset_id = a.id AND s.available)",
+                false,
+            );
+            new.bind(":only", volume.as_str().to_owned());
+        }
+        if filter.within.iter().filter(|w| matches!(w.set, Set::Collection(_))).count() > 1 {
+            return Err(failed("only one album can be looked at together"));
+        }
+        for within in &filter.within {
             new.within(catalog, within, everything)?;
         }
         Ok(new)
@@ -316,6 +379,16 @@ impl SqliteCatalog {
             .map_err(failed)
     }
 
+    /// How many files the matching captures have together.
+    pub fn count_files(&self, filter: &Filter) -> Result<u64> {
+        let conditions = Conditions::new(self, filter, true)?;
+        let sql = format!(
+            "SELECT count(*) FROM captures c JOIN assets f ON f.photo_id = c.id WHERE {}",
+            conditions.sql
+        );
+        Ok(conditions.fetch(self, &sql, |r| r.get(0))?.into_iter().next().unwrap_or_default())
+    }
+
     /// The next captures after a position, newest first, undated last.
     pub fn page(
         &self,
@@ -357,12 +430,52 @@ impl SqliteCatalog {
             );
             conditions.bind(":id", after.id);
         }
+        self.entries(conditions, "c.captured DESC, c.id DESC", skip, limit)
+    }
+
+    /// Entries from the `skip`-th one on, in any order. The further it is, the
+    /// longer it takes, so time has `page_from_day` as well.
+    pub fn page_in_order(
+        &self,
+        filter: &Filter,
+        order: Order,
+        skip: u32,
+        limit: u32,
+    ) -> Result<Vec<GridEntry>> {
+        let order = match order {
+            Order::Newest => "c.captured DESC, c.id DESC",
+            Order::Oldest => "c.captured = '', c.captured, c.id",
+            Order::Added => "c.id DESC",
+            Order::Rating => "c.rating DESC, c.captured DESC, c.id DESC",
+            Order::Name => {
+                "folium_base((SELECT name FROM assets WHERE capture_id = c.id ORDER BY id LIMIT 1)),
+                 c.id"
+            }
+        };
+        self.entries(Conditions::new(self, filter, true)?, order, skip, limit)
+    }
+
+    fn entries(
+        &self,
+        mut conditions: Conditions,
+        order: &str,
+        skip: u32,
+        limit: u32,
+    ) -> Result<Vec<GridEntry>> {
         conditions.bind(":limit", limit);
         conditions.bind(":skip", skip);
         let sql = format!(
             "SELECT c.id, c.captured, c.kinds,
-                 (SELECT name FROM assets WHERE capture_id = c.id ORDER BY id LIMIT 1)
-             FROM captures c WHERE {} ORDER BY c.captured DESC, c.id DESC LIMIT :limit OFFSET :skip",
+                 (SELECT name FROM assets WHERE capture_id = c.id ORDER BY id LIMIT 1),
+                 (SELECT name FROM assets WHERE photo_id = c.id AND kind = 2 ORDER BY id LIMIT 1),
+                 (SELECT max(duration) FROM assets WHERE photo_id = c.id AND kind = 4),
+                 c.rating, c.flagged, c.gathered,
+                 (SELECT o.label FROM assets a JOIN source_copies s ON s.asset_id = a.id
+                  JOIN sources o ON o.id = s.source_id
+                  WHERE a.photo_id = c.id AND s.available ORDER BY o.id LIMIT 1),
+                 (SELECT CASE count(*) WHEN count(archived_on) THEN min(archived_on) END
+                  FROM assets WHERE photo_id = c.id)
+             FROM captures c WHERE {} ORDER BY {order} LIMIT :limit OFFSET :skip",
             conditions.sql
         );
         conditions.fetch(self, &sql, |row| {
@@ -375,6 +488,13 @@ impl SqliteCatalog {
                 has_image: kinds & kind_bit(MediaKind::Image) != 0,
                 has_raw: kinds & kind_bit(MediaKind::Raw) != 0,
                 has_video: kinds & kind_bit(MediaKind::Video) != 0,
+                image: row.get(4)?,
+                duration: row.get(5)?,
+                rating: row.get(6)?,
+                flagged: row.get(7)?,
+                gathered: row.get(8)?,
+                source: row.get(9)?,
+                archived_on: row.get(10)?,
                 cursor: Cursor { captured, id: capture },
             })
         })
@@ -390,12 +510,18 @@ impl SqliteCatalog {
         };
         let conditions = Conditions::new(self, filter, true)?;
         let sql = format!(
-            "SELECT substr(c.captured, 1, {length}) AS period, count(*), sum(c.kinds & 4 <> 0)
+            "SELECT substr(c.captured, 1, {length}) AS period, count(*), sum(c.kinds & 4 <> 0),
+                 sum(c.flagged)
              FROM captures c WHERE {} GROUP BY period ORDER BY period DESC",
             conditions.sql
         );
         conditions.fetch(self, &sql, |row| {
-            Ok(Bucket { period: row.get(0)?, captures: row.get(1)?, videos: row.get(2)? })
+            Ok(Bucket {
+                period: row.get(0)?,
+                captures: row.get(1)?,
+                videos: row.get(2)?,
+                flagged: row.get(3)?,
+            })
         })
     }
 

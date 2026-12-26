@@ -1,0 +1,30 @@
+{
+  "screen": "asking",
+  "window": [1400, 860],
+  "parts": {
+    "import-page": [271, 60, 1129, 800],
+    "import-panel": [585.5, 115, 500, 268.3],
+    "import-archive": [610.5, 239.3, 450, 65]
+  },
+  "text": [],
+  "colours": {
+    "page": [400, 600, "#181A19"],
+    "panel": [900, 130, "#232925"],
+    "rule": [700, 303.5, "#373C39"]
+  },
+  "checks": [
+    {"id": "asking", "says": "The question names the card, and says whether the archive is there", "do": [], "expect": {"at:import-title": [610.5, 159.7, null, 32.9], "at:import-new": [null, 324.3, null, 34], "at:choose-items": [null, 324.3, null, 34], "at:not-now": [null, 324.3, null, 34], "text:Camera card": true, "text:is connected": true, "text:Nothing on it has been read": true, "text:The archive is connected": true, "imported": 0}},
+    {"id": "left-alone", "says": "After Not now it can still be asked for", "do": [["click", "not-now"], ["wait"]], "expect": {"import": "leftAlone", "part:not-now": false, "part:import-new": true, "text:leaving it alone": true, "imported": 0}},
+    {"id": "finished", "says": "One quiet summary, about this card alone, that leads to the photos", "do": [["click", "import-new"], ["wait"], ["expect", {"import": "finished", "text:already on the archive": true, "text:files verified": true, "part:import-review": true}], ["click", "import-review"], ["wait"]], "expect": {"title": "All photos", "total": {"at-least": 1}, "text:Date added": true}},
+    {"id": "wrong-drive", "says": "With another drive it waits, and says that nothing is written there", "screen": "wrong-drive", "do": [], "expect": {"part:import-panel": true, "part:import-stop": true, "text:Nothing will be written to it.": true}},
+    {"id": "needs-card", "says": "Without the card it says how many files still need it", "screen": "needs-card", "do": [], "expect": {"import": "needsCard", "text:still need the card": true, "part:import-new": false}},
+    {"id": "resume", "says": "A card that comes back is asked about again, and can go on", "screen": "resume", "do": [["expect", {"import": "asking", "at:import-resume": [937, null, 123.5, 34], "part:import-new": true, "part:not-now": true}], ["click", "import-resume"], ["wait"]], "expect": {"import": "finished", "imported": 271}},
+    {"id": "problem", "says": "Each file with a problem is named, with what can be done", "screen": "problem", "do": [], "expect": {"import": "problems", "text:DSCF0007.RAF": true, "text:The copy is kept and not counted.": true, "part:import-again": true}},
+    {"id": "picker", "says": "The card opens in a dialog of its own, and nothing is imported without a selection", "do": [["click", "choose-items"], ["wait"], ["expect", {"part:dialog": true, "part:picker": true, "text:Only what you select is read and copied.": true}], ["click", "picker-import"], ["wait"]], "expect": {"part:picker": true, "imported": 0, "import": "asking"}},
+    {"id": "select", "says": "Only what was selected is imported, with its companion if asked", "do": [["click", "choose-items"], ["wait"], ["hover", "picker-0", 0.5], ["click", "picker-0"], ["wait"], ["expect", {"part:picker-companions": true}], ["click", "picker-companions"], ["wait"], ["expect", {"text:Import 2 files": true}], ["click", "picker-import"], ["wait"]], "expect": {"part:picker": false, "import": "finished", "imported": 2}},
+    {"id": "select-keys", "says": "The arrow keys select in the list too", "do": [["click", "choose-items"], ["wait"], ["click", "picker-0"], ["key", "down"], ["wait"]], "expect": {"text:Import 1 file": true, "part:picker-companions": true, "imported": 0}},
+    {"id": "selected", "says": "A selected file has the colour of a selected photo in the list", "do": [["click", "choose-items"], ["wait"], ["hover", "picker-0", 0.5], ["click", "picker-0"], ["wait"]], "expect": {"text:Import 1 file": true}, "colours": {"selected": [800, 268, "#3B3229"]}},
+    {"id": "picker-cancel", "says": "Escape leaves the picker and not the question", "do": [["click", "choose-items"], ["wait"], ["click", "picker-0"], ["key", "escape"], ["wait"]], "expect": {"part:picker": false, "import": "asking", "imported": 0}},
+    {"id": "names", "says": "Every part that can be clicked has a name for VoiceOver", "do": [["click", "choose-items"], ["wait"]], "expect": {"unnamed-buttons": 0, "named-buttons": {"at-least": 3}}}
+  ]
+}

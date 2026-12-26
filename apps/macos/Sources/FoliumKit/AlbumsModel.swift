@@ -30,17 +30,23 @@ public final class AlbumsModel {
     public private(set) var albums: [AlbumInfo] = []
     public private(set) var putAway: [AlbumInfo] = []
     public private(set) var counts: [Int64: PhotoCount] = [:]
+    /// The latest picture of each album.
+    public private(set) var albumCovers: [Int64: Data] = [:]
     /// Nil until Explore was asked for the first time.
     public private(set) var discoveries: [DiscoveryInfo]?
     /// The first few pictures of each suggestion.
     public private(set) var covers: [String: [Data]] = [:]
-    public private(set) var choices = RuleChoices(cameras: [], lenses: [], sources: [])
+    /// The photo of the first cover, for showing it large.
+    public private(set) var firstCovers: [String: Int64] = [:]
+    public private(set) var choices = RuleChoices(cameras: [], lenses: [], keywords: [], sources: [])
     public private(set) var undo: Undo?
     public private(set) var message: String?
+    /// What was done last.
+    public private(set) var notice: Notice?
     public var editing: Editing?
 
     public let folium: Folium
-    private let today: () -> DayOfYear
+    let today: () -> DayOfYear
     /// The state of the catalog that the albums were read from.
     public private(set) var revision: UInt64?
     private var explored: UInt64?
@@ -73,17 +79,24 @@ public final class AlbumsModel {
                 let albums = try folium.albums()
                 var counts: [Int64: PhotoCount] = [:]
                 // An album whose rule cannot be read has no count, and says why when opened.
-                for album in albums where !album.putAway { counts[album.id] = try? folium.albumCount(id: album.id) }
-                return (albums, counts)
+                var covers: [Int64: Data] = [:]
+                for album in albums where !album.putAway {
+                    counts[album.id] = try? folium.albumCount(id: album.id)
+                    let first = try? folium.libraryPageInOrder(filter: LibraryFilter(album: album.id),
+                                                               order: .newest, skip: 0, limit: 1).first
+                    covers[album.id] = first.flatMap { try? folium.thumbnail(capture: $0.capture) }
+                }
+                return (albums, counts, covers)
             }
         }.value
         // A later question may have been answered first.
         guard now == revision else { return }
         switch result {
-        case .success((let all, let counts)):
+        case .success((let all, let counts, let covers)):
+            albumCovers = covers
             (albums, putAway) = (all.filter { !$0.putAway }, all.filter(\.putAway))
             self.counts = counts
-        case .failure(let error): message = error.localizedDescription
+        case .failure(let error): message = error.sentence
         }
     }
 
@@ -98,6 +111,7 @@ public final class AlbumsModel {
             Result {
                 let found = try folium.discoveries(today: day)
                 var covers: [String: [Data]] = [:]
+                var firsts: [String: Int64] = [:]
                 for discovery in found {
                     let filter = LibraryFilter(rule: discovery.rule)
                     guard let first = try folium.libraryDays(filter: filter).first else { continue }
@@ -105,23 +119,36 @@ public final class AlbumsModel {
                     // Spread over the photos, so that a series does not fill the cover.
                     let step = max(1, photos.count / 4)
                     let some = stride(from: 0, to: photos.count, by: step).prefix(4)
+                    firsts[discovery.key] = photos.first?.capture
                     covers[discovery.key] = try some.compactMap {
                         try folium.thumbnail(capture: photos[$0].capture)
                     }
                 }
-                return (found, covers)
+                return (found, covers, firsts)
             }
         }.value
         guard now == explored else { return }
         switch result {
-        case .success((let found, let covers)): (discoveries, self.covers) = (found, covers)
-        case .failure(let error): message = error.localizedDescription
+        case .success((let found, let covers, let firsts)):
+            (discoveries, self.covers, firstCovers) = (found, covers, firsts)
+        case .failure(let error): message = error.sentence
         }
     }
 
     /// Why a photo is in a Smart Album or not.
     public func belonging(of capture: Int64, in album: Int64) -> Belonging? {
         try? folium.belonging(id: album, capture: capture)
+    }
+
+    /// The rule of a Smart Album, and how many photos it finds without what was said by hand.
+    public func rule(of album: AlbumInfo) async -> (SmartRule?, Int?) {
+        guard album.smart else { return (nil, nil) }
+        readChoices()
+        let folium = folium
+        return await Task.detached {
+            guard let rule = try? folium.albumRule(id: album.id) else { return (nil, nil) }
+            return (rule, (try? folium.ruleCount(rule: rule)).map { Int($0.photos) })
+        }.value
     }
 
     // MARK: Albums
@@ -131,6 +158,16 @@ public final class AlbumsModel {
     public func createAlbum(_ name: String, with captures: [Int64] = []) async -> Int64? {
         var made: Int64?
         await change { made = try $0.createAlbum(name: name, captures: captures) }
+        if made != nil { notice = Notice("Album saved") }
+        return made
+    }
+
+    /// Makes a Smart Album that holds what a rule finds, and returns it.
+    @discardableResult
+    public func createSmartAlbum(_ name: String, rule: SmartRule) async -> Int64? {
+        var made: Int64?
+        await change { made = try $0.createSmartAlbum(name: name, rule: rule, discovery: nil) }
+        if made != nil { notice = Notice("Smart Album saved") }
         return made
     }
 
@@ -163,8 +200,9 @@ public final class AlbumsModel {
             }
             undo = Undo(title: title) { _ = try $0.chooseForAlbum(id: album.id, choices: before) }
             message = nil
+            notice = Notice(choice == .include ? "Added to \(album.name)" : "Changed “\(album.name)”. The photos stay in the library.")
         } catch {
-            message = error.localizedDescription
+            message = error.sentence
         }
         await refresh()
     }
@@ -173,6 +211,7 @@ public final class AlbumsModel {
     public func undoLast() async {
         guard let last = undo else { return }
         await change { try last.run($0) }
+        if message == nil { notice = Notice("Taken back") }
     }
 
     private func change(undo: Undo? = nil, _ command: (Folium) throws -> Void) async {
@@ -181,7 +220,7 @@ public final class AlbumsModel {
             self.undo = undo
             message = nil
         } catch {
-            message = error.localizedDescription
+            message = error.sentence
         }
         await refresh()
     }
@@ -216,6 +255,12 @@ public final class AlbumsModel {
         editing = Editing(album: nil, name: "", draft: .group(.allOf, [.condition(first)]))
     }
 
+    /// Opens the editor with a rule that was found another way, such as with filters.
+    public func startEditing(rule: SmartRule, name: String) {
+        readChoices()
+        editing = Editing(album: nil, name: name, draft: RuleDraft(editing: rule))
+    }
+
     /// Opens the editor for the rule of a Smart Album.
     public func startEditing(_ album: AlbumInfo) {
         readChoices()
@@ -223,7 +268,7 @@ public final class AlbumsModel {
             guard let rule = try folium.albumRule(id: album.id) else { return }
             editing = Editing(album: album.id, name: album.name, draft: RuleDraft(editing: rule))
         } catch {
-            message = error.localizedDescription
+            message = error.sentence
         }
     }
 
@@ -250,7 +295,7 @@ public final class AlbumsModel {
             editing?.problem = nil
         case .failure(let error):
             editing?.count = nil
-            editing?.problem = error.localizedDescription
+            editing?.problem = error.sentence
         }
     }
 
@@ -279,7 +324,7 @@ public final class AlbumsModel {
             await refresh()
             return album
         } catch {
-            editing?.problem = error.localizedDescription
+            editing?.problem = error.sentence
             return nil
         }
     }

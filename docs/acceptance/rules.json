@@ -1,0 +1,34 @@
+{
+  "screen": "rule-editor",
+  "window": [1400, 860],
+  "parts": {
+    "dialog": [380, 60.1, 640, 739.8],
+    "dialog-close": [963, 95.4, 32, 32],
+    "rule-name": [405, 179.3, 590, 41.6],
+    "rule": [405, 236.9, 590, 484],
+    "rule-0": [417, 290.9, 566, 34],
+    "rule-1": [417, 332.9, 566, 184],
+    "rule-1-0": [429, 386.9, 542, 34],
+    "rule-2": [417, 524.9, 566, 142]
+  },
+  "text": [],
+  "colours": {
+    "dialog": [700, 75, "#232925"],
+    "group": [975, 242, "#161B18"],
+    "name": [980, 185, "#151A17"]
+  },
+  "checks": [
+    {"id": "head", "says": "It is a dialog like the others, with the name first", "do": [], "expect": {"at:rule-add": [417, 674.9, null, 34], "at:rule-save": [null, 740.9, null, 34], "at:dialog-title": [405, 104.8, null, 32.9], "text:New smart album": true, "part:rule-cancel": true, "part:rule-count": true}},
+    {"id": "count", "says": "It says how many photos the rule finds, and counts again after a change", "do": [["wait"], ["expect", {"text:6 photos": true, "text:cannot be decided": false}], ["click", "rule-2-remove"], ["wait"], ["wait"], ["expect", {"part:rule-2": false, "text:6 photos. 2 more cannot be decided.": true}], ["click", "rule-1-none"], ["wait"], ["wait"]], "expect": {"text:65 photos": true}},
+    {"id": "groups", "says": "A group can hold for all, any or none of its parts", "do": [["click", "rule-1-none"], ["wait"]], "expect": {"text:No file of the photo may meet any of them.": true, "text:One is enough.": false}},
+    {"id": "add", "says": "Conditions and groups can be added and taken away again", "do": [["click", "rule-2-remove"], ["wait"], ["click", "rule-1-remove"], ["wait"], ["expect", {"part:rule-0": true, "part:rule-1": false}], ["click", "rule-add"], ["wait"], ["expect", {"part:rule-1": true, "part:rule-1-0": false}], ["click", "rule-add-group"], ["wait"], ["expect", {"part:rule-2-0": true}], ["click", "rule-1-remove"], ["wait"]], "expect": {"part:rule-1-0": true, "part:rule-2": false}},
+    {"id": "save", "says": "Saving makes the album and opens it", "do": [["click", "rule-name"], ["type", "Dusk"], ["click", "rule-save"], ["wait"]], "expect": {"part:dialog": false, "part:album-Dusk": true, "part:album-details": true, "text:Dusk": true}},
+    {"id": "return", "says": "Return in the name saves, because nothing is lost by it", "do": [["type", "Dusk"], ["key", "return"], ["wait"]], "expect": {"part:dialog": false, "part:album-Dusk": true}},
+    {"id": "no-name", "says": "Without a name it stays open and says why", "do": [["click", "rule-save"], ["wait"]], "expect": {"part:dialog": true, "part:rule-problem": true, "text:An album needs a name.": true, "text:FoliumError": false}},
+    {"id": "cancel", "says": "Escape keeps nothing", "do": [["type", "Dusk"], ["key", "escape"], ["wait"]], "expect": {"part:dialog": false, "part:album-Dusk": false, "total": {"more-by": 0}}},
+    {"id": "cancel-button", "says": "Cancel keeps nothing", "do": [["type", "Dusk"], ["click", "rule-cancel"], ["wait"]], "expect": {"part:dialog": false, "part:album-Dusk": false}},
+    {"id": "cross", "says": "The cross keeps nothing", "do": [["type", "Dusk"], ["click", "dialog-close"], ["wait"]], "expect": {"part:dialog": false, "part:album-Dusk": false}},
+    {"id": "tall", "says": "A long rule scrolls, and Save stays in reach", "do": [["click", "rule-add"], ["click", "rule-add"], ["click", "rule-add"], ["click", "rule-add"], ["wait"]], "expect": {"at:dialog": [380, 38.7, 640, 782.6], "at:rule-save": [null, 762.3, null, 34]}},
+    {"id": "names", "says": "Every part that can be clicked has a name for VoiceOver", "do": [], "expect": {"unnamed-buttons": 0, "named-buttons": {"at-least": 20}}}
+  ]
+}

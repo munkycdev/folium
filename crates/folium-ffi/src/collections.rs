@@ -108,6 +108,21 @@ pub enum RuleCriterion {
         /// 0 to 23. This hour is not included.
         to: u8,
     },
+    /// Stars. 0 means unrated.
+    Rating {
+        /// The numbers that match.
+        range: ValueRange,
+    },
+    /// Whether it is a pick.
+    Flagged {
+        /// Whether it should be.
+        wanted: bool,
+    },
+    /// A keyword that the photo has.
+    Keyword {
+        /// The keyword.
+        name: String,
+    },
 }
 
 /// What a Smart Album looks for, in nested groups.
@@ -205,6 +220,9 @@ impl From<RuleCriterion> for Criterion {
                 Self::TimeOfYear { from: from.into(), to: to.into() }
             }
             RuleCriterion::TimeOfDay { from, to } => Self::TimeOfDay { from, to },
+            RuleCriterion::Rating { range } => Self::Rating(range.into()),
+            RuleCriterion::Flagged { wanted } => Self::Flagged(wanted),
+            RuleCriterion::Keyword { name } => Self::Keyword(name),
         }
     }
 }
@@ -236,6 +254,9 @@ impl From<&Criterion> for RuleCriterion {
                 Self::TimeOfYear { from: (*from).into(), to: (*to).into() }
             }
             Criterion::TimeOfDay { from, to } => Self::TimeOfDay { from: *from, to: *to },
+            Criterion::Rating(bounds) => Self::Rating { range: bounds.into() },
+            Criterion::Flagged(wanted) => Self::Flagged { wanted: *wanted },
+            Criterion::Keyword(name) => Self::Keyword { name: name.clone() },
         }
     }
 }
@@ -393,6 +414,8 @@ pub struct RuleChoices {
     pub cameras: Vec<String>,
     /// Lenses that files name.
     pub lenses: Vec<String>,
+    /// Keywords in use.
+    pub keywords: Vec<String>,
     /// Cards and sources.
     pub sources: Vec<SourceName>,
 }
@@ -520,6 +543,7 @@ impl Folium {
         Ok(RuleChoices {
             cameras: catalog.cameras().map_err(refused)?,
             lenses: catalog.lenses().map_err(refused)?,
+            keywords: catalog.known_keywords().map_err(refused)?,
             sources: sources.into_iter().map(|(id, label)| SourceName { id, label }).collect(),
         })
     }

@@ -37,7 +37,10 @@ pub(crate) fn condition(
 
 fn dated(rule: &Rule) -> bool {
     match rule {
-        Rule::Is(criterion) => !criterion.about_file(),
+        Rule::Is(criterion) => matches!(
+            criterion,
+            Criterion::Taken { .. } | Criterion::TimeOfYear { .. } | Criterion::TimeOfDay { .. }
+        ),
         Rule::All(rules) | Rule::Any(rules) | Rule::None(rules) => rules.iter().any(dated),
     }
 }
@@ -88,7 +91,7 @@ impl Sql<'_> {
                 self.text.push_str(&text);
             }
             _ if rule.about_file() => self.any_file(&[rule]),
-            Rule::Is(criterion) => self.moment(criterion),
+            Rule::Is(criterion) => self.fact(criterion),
             Rule::All(rules) => {
                 let (files, others): (Vec<_>, Vec<_>) = rules.iter().partition(|r| r.about_file());
                 // The capture's own facts are quicker to check.
@@ -110,7 +113,7 @@ impl Sql<'_> {
         }
     }
 
-    fn moment(&mut self, criterion: &Criterion) {
+    fn fact(&mut self, criterion: &Criterion) {
         // An unknown time is NULL here, so that every comparison with it is too.
         let text = match criterion {
             Criterion::Taken { from, before } => {
@@ -135,6 +138,21 @@ impl Sql<'_> {
                 let (from, to) = (self.bind(hour(from)), self.bind(hour(to)));
                 let hour = "substr(nullif(c.captured, ''), 12, 2)";
                 format!("({hour} >= {from} {word} {hour} < {to})")
+            }
+            Criterion::Rating(bounds) => {
+                let low = self.bind(bounds.low.unwrap_or(0.0));
+                let high = self.bind(bounds.high.unwrap_or(5.0));
+                format!("(c.rating BETWEEN {low} AND {high})")
+            }
+            Criterion::Flagged(true) => "c.flagged".into(),
+            Criterion::Flagged(false) => "(NOT c.flagged)".into(),
+            Criterion::Keyword(name) => {
+                let name = self.bind(name.clone());
+                format!(
+                    "(c.id IN (SELECT coalesce(m.lead_id, m.id) FROM keywords k
+                     JOIN capture_keywords h ON h.keyword_id = k.id AND h.present
+                     JOIN captures m ON m.id = h.capture_id WHERE k.name = {name}))"
+                )
             }
             _ => unreachable!("asked of a file"),
         };
@@ -181,7 +199,10 @@ impl Sql<'_> {
             }
             Criterion::Taken { .. }
             | Criterion::TimeOfYear { .. }
-            | Criterion::TimeOfDay { .. } => unreachable!("asked of the capture"),
+            | Criterion::TimeOfDay { .. }
+            | Criterion::Rating(_)
+            | Criterion::Flagged(_)
+            | Criterion::Keyword(_) => unreachable!("asked of the capture"),
         };
         self.text.push_str(&text);
     }
@@ -252,6 +273,10 @@ fn part(rule: &Rule) -> Part {
             let hour = |h: &u8| Some(f64::from(*h));
             range("time-of-day", &Bounds { low: hour(from), high: hour(to) })
         }
+        Criterion::Rating(bounds) => range("rating", bounds),
+        Criterion::Flagged(true) => named("flagged"),
+        Criterion::Flagged(false) => named("not-flagged"),
+        Criterion::Keyword(name) => said("keyword", name),
     }
 }
 
@@ -281,6 +306,10 @@ fn criterion(name: &str, part: Part) -> Option<Criterion> {
         "taken" => Criterion::Taken { from: text?, before: until? },
         "time-of-year" => Criterion::TimeOfYear { from: day(bounds.low)?, to: day(bounds.high)? },
         "time-of-day" => Criterion::TimeOfDay { from: bounds.low? as u8, to: bounds.high? as u8 },
+        "rating" => Criterion::Rating(bounds),
+        "flagged" => Criterion::Flagged(true),
+        "not-flagged" => Criterion::Flagged(false),
+        "keyword" => Criterion::Keyword(text?),
         _ => return None,
     })
 }

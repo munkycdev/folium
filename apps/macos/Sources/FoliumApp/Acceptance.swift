@@ -1,0 +1,325 @@
+import AppKit
+import FoliumKit
+import SwiftUI
+
+/// Where the named parts of the window are. `tools/look.py` compares them with
+/// docs/acceptance. Without `--accept` nothing is collected.
+@MainActor
+enum Parts {
+    static let areWatched = CommandLine.arguments.contains("--accept")
+    /// While one screen replaces another, both may have a part of the same name.
+    private static var owners: [String: [(owner: UUID, frame: CGRect)]] = [:]
+
+    /// The part that came last is the one on the screen.
+    static var frames: [String: CGRect] { owners.compactMapValues(\.last?.frame) }
+
+    fileprivate static func place(_ name: String, _ owner: UUID, _ frame: CGRect) {
+        if let index = owners[name]?.firstIndex(where: { $0.owner == owner }) {
+            owners[name]?[index].frame = frame
+        } else {
+            owners[name, default: []].append((owner, frame))
+        }
+    }
+
+    fileprivate static func remove(_ name: String, _ owner: UUID) { owners[name]?.removeAll { $0.owner == owner } }
+}
+
+private struct Part: ViewModifier {
+    private struct Place: Equatable, Sendable {
+        let name: String
+        let frame: CGRect
+    }
+
+    let name: String
+    @State private var owner = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: Place.self) { [name] in
+                Place(name: name, frame: $0.frame(in: .global))
+            } action: { old, new in
+                // A part can take another name and stay where it is.
+                if old.name != new.name { Parts.remove(old.name, owner) }
+                Parts.place(new.name, owner, new.frame)
+            }
+            .onDisappear { Parts.remove(name, owner) }
+    }
+}
+
+extension View {
+    /// Names a part of the window for the acceptance checks.
+    @ViewBuilder func part(_ name: String?) -> some View {
+        if Parts.areWatched, let name { modifier(Part(name: name)) } else { self }
+    }
+}
+
+/// Carries out the steps of an acceptance check with events posted to the app and reports what
+/// is on the screen. It never says whether that is right.
+@MainActor
+struct Acceptance {
+    let models: Models
+    let window: NSWindow
+
+    static var requested: [[Any]]? {
+        let arguments = CommandLine.arguments
+        guard let flag = arguments.firstIndex(of: "--accept"), flag + 1 < arguments.count else { return nil }
+        return try? JSONSerialization.jsonObject(with: Data(arguments[flag + 1].utf8)) as? [[Any]]
+    }
+
+    /// Plays the steps in the main window, and quits.
+    static func play(_ steps: [[Any]], on models: Models) async {
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else {
+            print("FOLIUM-PROBLEM there is no window")
+            exit(1)
+        }
+        window.acceptsMouseMovedEvents = true
+        window.makeKeyAndOrderFront(nil)
+        // tools/look.py starts it as a bundle where it should come to the front.
+        for _ in 0..<50 where Bundle.main.bundleIdentifier != nil && !(NSApp.isActive && window.isKeyWindow) {
+            // An app that is in front can still have no window that takes the keys.
+            if NSApp.isActive { window.makeKeyAndOrderFront(nil) }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        // So that nothing that belongs to coming to the front happens during the first step.
+        try? await Task.sleep(for: .milliseconds(200))
+        await Acceptance(models: models, window: window).play(steps)
+        // Without this line the app stopped on the way.
+        print("FOLIUM-DONE all steps")
+        exit(0)
+    }
+
+    private func play(_ steps: [[Any]]) async {
+        await settle()
+        for step in steps {
+            guard let name = step.first as? String else { continue }
+            let words = step.dropFirst().compactMap { $0 as? String }
+            let numbers = step.compactMap { $0 is String ? nil : ($0 as? NSNumber)?.doubleValue }
+            switch name {
+            case "report": await settle(); report()
+            case "picture": Snapshot.draw(window)
+            case "wait": await settle()
+            case "click": await click(words[0], words.dropFirst().first)
+            case "double-click":
+                await click(words[0], nil)
+                await click(words[0], nil, count: 2)
+            case "key": await press(words[0], words.dropFirst().first)
+            case "type": for character in words[0] { await press(String(character), nil) }
+            case "drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]))
+            case "drag-across": await drag(words[0], (numbers[0], 0.5), (numbers[1], 0.5))
+            case "drag-hold": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]), letsGo: false)
+            case "drag-by":
+                let width = Parts.frames[words[0]]?.width ?? 1
+                await drag(words[0], (0.5, 0.5), (0.5 + numbers[0] / width, 0.5))
+            case "let-go": if let place = point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
+            case "hover": await hover(words[0], numbers[0])
+            default: problem("unknown step \(name)")
+            }
+        }
+    }
+
+    private func problem(_ text: String) { print("FOLIUM-PROBLEM " + text) }
+
+    /// Waits until the library has answered and the window has been drawn.
+    private func settle() async {
+        repeat { try? await Task.sleep(for: .milliseconds(300)) } while models.library.isLoading || models.importer.isWorking
+    }
+
+    // MARK: Events
+
+    private func point(_ part: String, _ x: Double, _ y: Double) -> NSPoint? {
+        guard let frame = Parts.frames[part], let view = window.contentView else {
+            problem("\(part) is not on the screen")
+            return nil
+        }
+        return NSPoint(x: frame.minX + frame.width * x, y: view.bounds.height - (frame.minY + frame.height * y))
+    }
+
+    private func mouse(_ kind: NSEvent.EventType, _ place: NSPoint, _ flags: NSEvent.ModifierFlags = [],
+                       count: Int = 1) async {
+        let event = NSEvent.mouseEvent(
+            with: kind, location: place, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: count, pressure: 1)
+        if let event { NSApp.postEvent(event, atStart: false) }
+        try? await Task.sleep(for: .milliseconds(30))
+    }
+
+    private func click(_ part: String, _ modifier: String?, count: Int = 1) async {
+        guard let place = point(part, 0.5, 0.5) else { return }
+        await mouse(.leftMouseDown, place, flags(modifier), count: count)
+        await mouse(.leftMouseUp, place, flags(modifier), count: count)
+        // The first of two clicks must not take longer than macOS allows.
+        try? await Task.sleep(for: .milliseconds(count == 1 ? 120 : 300))
+    }
+
+    private func drag(_ part: String, _ from: (Double, Double), _ to: (Double, Double), letsGo: Bool = true) async {
+        guard let start = point(part, from.0, from.1), let end = point(part, to.0, to.1) else { return }
+        await mouse(.leftMouseDown, start)
+        for step in 1...8 {
+            let share = Double(step) / 8
+            await mouse(.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * share,
+                                                   y: start.y + (end.y - start.y) * share))
+        }
+        if letsGo { await mouse(.leftMouseUp, end) }
+    }
+
+    /// macOS passes on that the pointer moved only while the real one is in the window,
+    /// so the window goes to where the pointer is.
+    private func bringUnderPointer() {
+        let (pointer, size) = (NSEvent.mouseLocation, window.frame.size)
+        guard !window.frame.contains(pointer),
+              let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) })?.frame else { return }
+        window.setFrameOrigin(NSPoint(x: max(screen.minX, min(pointer.x - size.width / 2, screen.maxX - size.width)),
+                                      y: max(screen.minY, min(pointer.y - size.height / 2, screen.maxY - size.height))))
+    }
+
+    /// Nobody uses the pointer of a test runner. On a photographer's Mac it stays where it is.
+    private func movePointer(to place: NSPoint) {
+        guard CommandLine.arguments.contains("--pointer"), let main = NSScreen.screens.first else { return }
+        let point = window.convertPoint(toScreen: place)
+        CGWarpMouseCursorPosition(CGPoint(x: point.x, y: main.frame.height - point.y))
+    }
+
+    private func hover(_ part: String, _ height: Double) async {
+        bringUnderPointer()
+        if let place = point(part, 0.5, height) { movePointer(to: place) }
+        for nudge in [0.0, 0.01, 0.0] {
+            if let place = point(part, 0.5, height + nudge) { await mouse(.mouseMoved, place) }
+        }
+    }
+
+    private func flags(_ modifier: String?) -> NSEvent.ModifierFlags {
+        switch modifier {
+        case "command": .command
+        case "shift": .shift
+        case "shift-command": [.shift, .command]
+        default: []
+        }
+    }
+
+    private static let named: [String: (String, UInt16)] = [
+        "return": ("\r", 36), "escape": ("\u{1B}", 53), "space": (" ", 49),
+        "left": ("\u{F702}", 123), "right": ("\u{F703}", 124), "down": ("\u{F701}", 125), "up": ("\u{F700}", 126),
+        "home": ("\u{F729}", 115), "end": ("\u{F72B}", 119),
+    ]
+    /// The keys of a US keyboard, because AppKit looks at them for some commands.
+    private static let codes: [Character: UInt16] = [
+        "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9, "b": 11, "q": 12, "w": 13,
+        "e": 14, "r": 15, "y": 16, "t": 17, "1": 18, "2": 19, "3": 20, "4": 21, "6": 22, "5": 23, "]": 30, "o": 31,
+        "u": 32, "[": 33, "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46, "0": 29, ",": 43, "/": 44,
+    ]
+
+    private func press(_ key: String, _ modifier: String?) async {
+        let (text, code) = Self.named[key] ?? (key, Self.codes[key.first ?? " "] ?? 0)
+        let typed = modifier?.contains("shift") == true ? text.uppercased() : text
+        for kind in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = NSEvent.keyEvent(
+                with: kind, location: .zero, modifierFlags: flags(modifier),
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: typed, charactersIgnoringModifiers: typed, isARepeat: false, keyCode: code)
+            if let event { NSApp.postEvent(event, atStart: false) }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        try? await Task.sleep(for: .milliseconds(60))
+    }
+
+    // MARK: Report
+
+    /// Whether typing goes to the main window, or to a sheet or a popover of it.
+    private var hasKeys: Bool {
+        ([window, window.attachedSheet] + (window.childWindows ?? [])).contains { $0?.isKeyWindow == true }
+    }
+
+    private func report() {
+        let (navigator, library, importer) = (models.navigator, models.library, models.importer)
+        let tally = library.tally
+        let height = window.contentView?.bounds.height ?? 0
+        let width = window.contentView?.bounds.width ?? 0
+        // A lazy grid keeps some tiles that have just left the screen.
+        let shown = Parts.frames.filter {
+            $0.value.intersects(CGRect(x: 0, y: 0, width: width, height: height)) && $0.value.width > 0
+        }
+        let buttons = Self.buttons(in: window)
+        var state: [String: Any] = [
+            "window": [width, height],
+            "parts": shown.mapValues { [$0.minX, $0.minY, $0.width, $0.height].map { ($0 * 10).rounded() / 10 } },
+            "module": navigator.module.rawValue,
+            "title": navigator.title { _ in nil },
+            "layout": navigator.layout.rawValue,
+            "import": String("\(importer.phase)".prefix { $0 != "(" }),
+            "imported": Int(importer.lastImport?.verified ?? 0),
+            "albums": models.albums.albums.count,
+            "order": "\(library.view.order)",
+            "total": library.total,
+            "chosen": library.view.filters.chips.count,
+            "selected": library.selected.count,
+            // Without both, macOS passes on no drags, no hovering and no typing.
+            "front": NSApp.isActive && hasKeys,
+            "in-front": "app \(NSApp.isActive), keys go to \(NSApp.keyWindow.map { "\(type(of: $0)) \($0.title)" } ?? "no window")",
+            "date": library.currentMark?.period ?? "",
+            "landed": library.landed != nil,
+            "first-position": library.position,
+            "without-picture": library.visibleCaptures.count { library.thumbnails[$0] == nil },
+            "notice": models.notice?.text ?? "",
+            "focused": navigator.isFocused,
+            "texts": buttons.texts.sorted(),
+            "named-buttons": buttons.named,
+            "unnamed-buttons": buttons.unnamed.count,
+        ]
+        if !buttons.unnamed.isEmpty { print("unnamed: \(buttons.unnamed)") }
+        state["lead-position"] = library.selectedIndex
+        state["lead-rating"] = library.details.map { Int($0.rating) }
+        state["lead-flagged"] = library.details?.flagged
+        if let tally {
+            state["count-raw"] = Int(tally.raw)
+            state["count-flagged"] = Int(tally.flagged)
+            state["count-unrated"] = Int(tally.unrated)
+            state["count-lightbox"] = Int(tally.lightbox)
+        }
+        guard let text = try? JSONSerialization.data(withJSONObject: state) else { return problem("no report") }
+        print("FOLIUM-REPORT " + String(decoding: text, as: UTF8.self))
+    }
+
+    /// SwiftUI describes its views only once macOS has asked for them, as VoiceOver does.
+    private static func wakeAccessibility() {
+        func ask(_ element: AXUIElement, _ attribute: String) -> [AXUIElement] {
+            var answer: CFTypeRef?
+            AXUIElementCopyAttributeValue(element, attribute as CFString, &answer)
+            return answer as? [AXUIElement] ?? []
+        }
+        for window in ask(AXUIElementCreateApplication(getpid()), kAXWindowsAttribute) {
+            for part in ask(window, kAXChildrenAttribute) { _ = ask(part, kAXChildrenAttribute) }
+        }
+    }
+
+    /// Counts the buttons that VoiceOver finds, lists those without a name, and collects what
+    /// everything on the screen says.
+    ///
+    /// The elements that SwiftUI makes answer the calls of NSAccessibility without
+    /// adopting the protocol, so they are asked by the names of the calls.
+    private static func buttons(in window: NSWindow) -> (named: Int, unnamed: [String], texts: Set<String>) {
+        func ask(_ element: NSObject, _ call: String) -> Any? {
+            let call = Selector(call)
+            return element.responds(to: call) ? element.perform(call)?.takeUnretainedValue() : nil
+        }
+        wakeAccessibility()
+        var (named, unnamed, texts): (Int, [String], Set<String>) = (0, [], [])
+        var waiting: [(element: NSObject, path: String)] = window.contentView.map { [($0, "window")] } ?? []
+        var kinds: [String: Int] = [:]
+        while let (element, path) = waiting.popLast(), kinds.values.reduce(0, +) < 20_000 {
+            let label = ask(element, "accessibilityLabel") as? String ?? ""
+            let role = ask(element, "accessibilityRole") as? String ?? "none"
+            if !label.isEmpty { texts.insert(label) }
+            if let value = ask(element, "accessibilityValue") as? String, !value.isEmpty { texts.insert(value) }
+            kinds["\(type(of: element)) \(role)", default: 0] += 1
+            // The parts of a scroll bar are macOS's own.
+            guard role != NSAccessibility.Role.scrollBar.rawValue else { continue }
+            let inner = label.isEmpty ? path : "\(path) > \(label)"
+            waiting += (ask(element, "accessibilityChildren") as? [NSObject] ?? []).map { ($0, inner) }
+            guard role == NSAccessibility.Role.button.rawValue else { continue }
+            let title = ask(element, "accessibilityTitle") as? String ?? ""
+            if label.isEmpty && title.isEmpty { unnamed.append(path) } else { named += 1 }
+        }
+        if named == 0 { print("elements: \(kinds)") }
+        return (named, unnamed, texts)
+    }
+}

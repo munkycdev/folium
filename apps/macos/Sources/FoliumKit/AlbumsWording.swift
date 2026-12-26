@@ -76,7 +76,7 @@ extension ValueRange {
 
 extension RuleCriterion {
     /// The condition in words, such as "ISO 1600 or more".
-    public func phrase(_ choices: RuleChoices = RuleChoices(cameras: [], lenses: [], sources: []),
+    public func phrase(_ choices: RuleChoices = RuleChoices(cameras: [], lenses: [], keywords: [], sources: []),
                        locale: Locale = .current) -> String {
         switch self {
         case .kind(let kind):
@@ -104,6 +104,10 @@ extension RuleCriterion {
             }
         case .timeOfYear(let from, let to): "Taken from \(from.title(locale: locale)) to \(to.title(locale: locale)), any year"
         case .timeOfDay(let from, let to): "Taken between \(hour(from)) and \(hour(to))"
+        case .rating(let range):
+            range.high == 0 ? "Unrated" : "Rated \(range.phrase { "\(number($0))★" })"
+        case .flagged(let wanted): wanted ? "Flagged" : "Not flagged"
+        case .keyword(let name): "Keyword is “\(name)”"
         }
     }
 }
@@ -114,6 +118,15 @@ extension RuleGroup {
         case .allOf: "All of these"
         case .anyOf: "Any of these"
         case .noneOf: "None of these"
+        }
+    }
+
+    /// The same in one word, where all three stand side by side.
+    public var short: String {
+        switch self {
+        case .allOf: "All"
+        case .anyOf: "Any"
+        case .noneOf: "None"
         }
     }
 
@@ -143,6 +156,9 @@ extension CriterionKind {
         case .name: "Name or folder"
         case .source: "Card or source"
         case .archived: "Archive"
+        case .rating: "Rating"
+        case .flagged: "Flag"
+        case .keyword: "Keyword"
         }
     }
 }

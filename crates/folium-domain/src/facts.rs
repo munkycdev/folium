@@ -36,6 +36,8 @@ pub struct MediaFacts {
     /// The identifier that Apple writes into both the still and the motion of a
     /// Live Photo.
     pub live_photo: Option<String>,
+    /// How long a video runs, in seconds.
+    pub duration: Option<Ratio>,
 }
 
 const BLOCK: u64 = 4096;
@@ -393,6 +395,8 @@ fn child(file: &mut File<'_>, within: Range<u64>, kind: &[u8; 4]) -> Option<Rang
 /// Only Apple's creation date carries the local time. The movie header is meant
 /// to be UTC, and many cameras write local time there, so it proves neither.
 fn quicktime(file: &mut File<'_>, movie: Range<u64>, facts: &mut MediaFacts) -> Option<()> {
+    facts.duration =
+        child(file, movie.clone(), b"mvhd").and_then(|header| running_time(file, header.start));
     let direct = child(file, movie.clone(), b"meta");
     let mut meta = match direct {
         Some(meta) => meta,
@@ -422,6 +426,17 @@ fn quicktime(file: &mut File<'_>, movie: Range<u64>, facts: &mut MediaFacts) -> 
         }
     }
     Some(())
+}
+
+/// Units and units per second, after a version and two dates.
+fn running_time(file: &mut File<'_>, at: u64) -> Option<Ratio> {
+    let (scale, length) = match file.byte(at)? {
+        0 => (file.u32(at + 12)?, file.u32(at + 16)?),
+        1 => (file.u32(at + 20)?, (file.u32(at + 24)? == 0).then_some(file.u32(at + 28)?)?),
+        _ => return None,
+    };
+    // All ones means that nobody measured it.
+    (scale > 0 && length > 0 && length < u32::MAX).then_some((length, scale))
 }
 
 /// Finds where a HEIC file keeps its Exif block.
@@ -529,9 +544,25 @@ mod tests {
             focal_length: Some((230, 10)),
             embedded_image: None,
             live_photo: None,
+            duration: None,
         };
         assert_eq!(facts(JPEG), expected);
         assert_eq!(facts(HEIC), expected);
+    }
+
+    #[test]
+    fn a_video_states_how_long_it_runs() {
+        let movie = |header: &[&[u8]]| {
+            let header = boxed(b"mvhd", header);
+            facts(&[boxed(b"ftyp", &[b"qt  "]), boxed(b"moov", &[&header])].concat()).duration
+        };
+        let n = u32::to_be_bytes;
+        assert_eq!(movie(&[&n(0), &n(9), &n(9), &n(600), &n(10_800)]), Some((10_800, 600)));
+        let long = [&n(1 << 24), &[0; 16][..], &n(600), &n(0), &n(1200)];
+        assert_eq!(movie(&long), Some((1200, 600)));
+        for (scale, length) in [(0, 5), (5, 0), (5, u32::MAX)] {
+            assert_eq!(movie(&[&n(0), &n(9), &n(9), &n(scale), &n(length)]), None);
+        }
     }
 
     #[test]
@@ -566,11 +597,13 @@ mod tests {
         bytes
     }
 
+    /// A box of a QuickTime or HEIF file.
+    fn boxed(kind: &[u8; 4], contents: &[&[u8]]) -> Vec<u8> {
+        let contents = contents.concat();
+        [&(contents.len() as u32 + 8).to_be_bytes(), &kind[..], &contents].concat()
+    }
+
     fn canon() -> Vec<u8> {
-        let sized = |kind: &[u8; 4], contents: &[&[u8]]| {
-            let contents = contents.concat();
-            [&(contents.len() as u32 + 8).to_be_bytes(), &kind[..], &contents].concat()
-        };
         let camera = exif_block();
         // The same block again, starting at its Exif directory.
         let mut exposure = camera.clone();
@@ -579,10 +612,10 @@ mod tests {
         let at = camera.windows(4).position(|w| w == tag).unwrap() + 8;
         exposure.copy_within(at..at + 4, 4);
         let id = 0x85c0_b687_820f_11e0_8111_f4ce_462b_6a48_u128.to_be_bytes();
-        let blocks = [sized(b"CMT1", &[&camera]), sized(b"CMT2", &[&exposure])].concat();
-        let other = sized(b"uuid", &[&[7; 16], b"something else"]);
-        let movie = sized(b"moov", &[&other, &sized(b"uuid", &[&id, &blocks])]);
-        [sized(b"ftyp", &[b"crx ", &[0; 4], b"crx isom"]), movie].concat()
+        let blocks = [boxed(b"CMT1", &[&camera]), boxed(b"CMT2", &[&exposure])].concat();
+        let other = boxed(b"uuid", &[&[7; 16], b"something else"]);
+        let movie = boxed(b"moov", &[&other, &boxed(b"uuid", &[&id, &blocks])]);
+        [boxed(b"ftyp", &[b"crx ", &[0; 4], b"crx isom"]), movie].concat()
     }
 
     #[test]
@@ -604,6 +637,7 @@ mod tests {
     fn only_a_local_capture_time_is_a_capture_time() {
         assert_eq!(captured(MOV).as_deref(), Some("2026-12-20T09:30:00"));
         assert_eq!(facts(MOV).camera.as_deref(), Some("iPhone 17 Pro"));
+        assert_eq!(facts(MOV).duration, Some((200, 1000)));
         // This one has a UTC header time only.
         assert_eq!(captured(ALL[5]), None);
         // A JPEG that was digitised and modified, but not captured.

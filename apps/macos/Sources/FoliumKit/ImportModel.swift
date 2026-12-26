@@ -131,7 +131,7 @@ public final class ImportModel {
             try command()
             message = nil
         } catch {
-            message = error.localizedDescription
+            message = error.sentence
         }
         refresh()
     }
@@ -144,7 +144,7 @@ public final class ImportModel {
             card = try folium.cards().first
             lastImport = try folium.lastImport()
         } catch {
-            message = error.localizedDescription
+            message = error.sentence
         }
     }
 
@@ -165,7 +165,7 @@ public final class ImportModel {
             let result = await Task.detached { Result { try folium.work(paceMs: pace) } }.value
             switch result {
             case .success(let idle): waiting = idle
-            case .failure(let error): message = error.localizedDescription
+            case .failure(let error): message = error.sentence
             }
         } while workAgain
         isWorking = false

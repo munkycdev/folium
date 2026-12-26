@@ -1,6 +1,6 @@
 # Folium · development state
 
-**Engine through M4, with a draft interface** · 25 December 2026
+**Engine through M4, interface being rebuilt after the mockup** · 25 December 2026
 
 Keep the full preservation rule in AGENTS.md loaded throughout every session.
 
@@ -13,10 +13,20 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   M4, without map or models: albums, Smart Albums with nested rules, Explore, and the
   reasons why a photo belongs. Summaries in `docs/reviews/`.
   An exact RAW and JPEG match counts as one photo (ADR 013, item 1).
-- **Not done: the interface.** It does not match the mockups and misses behaviours that
-  `docs/PRODUCT.md` asks for, such as the module rail, ratings, Lightbox and Compare. No
-  check covers its look, and nobody has clicked it. M1 to M4 are not finished until
-  that is fixed. Dave asked for both visual and functional correctness.
+- **In progress: the interface**, on `claude/match-mockup` (draft PR 7). `docs/acceptance/`
+  holds its finish line: positions, colours and behaviours, judged by `tools/look.py` in
+  the running app. `docs/acceptance/README.md` lists every line of PRODUCT.md as checked,
+  built or missing. **The Catalog matches**: all 95 checks passed in one run on Dave's Mac
+  (MacBook Air M5, macOS) and it was compared with the mockup side by side. **Explore
+  matches too**, written and checked on the Mac page by page: 115 checks and 78 tests in
+  one run. On this day works. **Archive status and album details** are dialogs like the
+  mockup's. **The rule editor and Import** follow its dialogs, because it shows neither.
+  With the large previews, 83 tests and 167 of 176 checks pass on the Mac and none fails.
+  The other 9 need an unlocked screen and pass on GitHub's Mac. There 174 of 176 passed,
+  one could not be done, and one found that Folium stopped when a search took away the
+  photos under the pointer on the timeline. Repaired, with a test. Places, People & pets, Events & trips, Colours and Recently
+  rediscovered are not built and say why, like Edit and Shared. The engine gained ratings, flags, keywords, the Lightbox and pinned views
+  (ADR 016).
 - **Reviewed.** An independent review of M0 to M3 found 18 defects. All are fixed, each
   with a regression test except the scroll position. None could remove a file. M0's
   guard became stricter: `guard/trusted.py`, `guard/isolation.py`, `guard/verify.py`.
@@ -24,8 +34,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   and 21 scenarios pass. `evidence/M2` has speed at one million photos,
   `evidence/M3` maps ADR 006's first tests to scenarios, and `evidence/M4` maps
   ADR 005's checks and lists 34 planted faults.
-- **Skipped.** Real clicks, key presses, scrolling and VoiceOver, because the Mac was
-  locked. GitHub's Mac draws the screens.
+- **Skipped.** Input by a person: clicks, keys, right clicks, scrolling and VoiceOver on a real Mac. The
+  checks create their events inside the app, which cannot show that macOS delivers them.
 - **Owner decisions.** Dave allowed pushing branches. Merging and deploying are not
   allowed. Exact RAW and JPEG pairs join without asking. The app must match the
   mockups. `design/` stays out of Git while the repository is public.
@@ -37,8 +47,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   photos, against a target of 200 ms (ADR 015). The Import menu may not refresh when a
   card arrives. The guard is enforced only by convention until a protected branch
   requires it. No adapter for real media exists, and none is authorised.
-- **Next.** Write acceptance checks for the Catalog screen from the mockup and
-  `docs/PRODUCT.md`, show that they fail, then rebuild the screen until they pass. No new
+  Large previews stop at 20 GB, about 25,000 photos. Photos beyond that show the small
+  picture and say so. "Review shoot" opens all photos by date added, because the engine
+  cannot filter for one import. In the rule editor a time of year inside five groups is
+  about 18 points too wide.
+- **Next.** One complete run on GitHub's Mac. Then propose the working method to Dave as a change to ADR 011. No new
   features before that. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source

@@ -6,6 +6,7 @@
 /// A file on the drive: its path and its bytes.
 pub type DriveFile = (String, Vec<u8>);
 
+/// Number 3 is upright and number 8 is wide.
 const SCENES: [&[u8]; 12] = [
     include_bytes!("scenes/00.jpg"),
     include_bytes!("scenes/01.jpg"),
@@ -20,7 +21,7 @@ const SCENES: [&[u8]; 12] = [
     include_bytes!("scenes/10.jpg"),
     include_bytes!("scenes/11.jpg"),
 ];
-const CLIP: &[u8] = include_bytes!("../../folium-domain/src/fixtures/phone.mov");
+const CLIP: &[u8] = include_bytes!("scenes/clip.mov");
 const CLIP_TIME: &[u8] = b"2026-12-20T09:30:00";
 
 /// Days with the number of captures on each.

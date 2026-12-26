@@ -1,0 +1,220 @@
+import FoliumBindings
+import Foundation
+
+/// The places under Library in the sidebar.
+public enum LibrarySection: String, CaseIterable, Identifiable, Codable, Sendable {
+    case all, flagged, unrated, videos, raw, lightbox, notArchived
+
+    public var id: Self { self }
+
+    /// Those with a row of their own. The archive status leads to the last one.
+    public static let listed = allCases.filter { $0 != .notArchived }
+
+    fileprivate func narrow(_ filter: inout LibraryFilter) -> RuleCriterion? {
+        switch self {
+        case .all: return nil
+        case .flagged: return .flagged(wanted: true)
+        case .unrated: return .rating(range: ValueRange(low: 0, high: 0))
+        case .videos: filter.kind = .video
+        case .raw: filter.kind = .raw
+        case .lightbox: filter.lightbox = true
+        case .notArchived: filter.notArchived = true
+        }
+        return nil
+    }
+
+    /// How many photos the sidebar promises.
+    public func count(in tally: LibraryTally) -> UInt32? {
+        switch self {
+        case .all: tally.photos
+        case .flagged: tally.flagged
+        case .unrated: tally.unrated
+        case .videos: tally.videos
+        case .raw: tally.raw
+        case .lightbox: tally.lightbox
+        case .notArchived: nil
+        }
+    }
+}
+
+/// What the grid is about: a part of the library, a source, an album, or what a rule finds.
+public enum LibraryScope: Hashable, Codable, Sendable {
+    case section(LibrarySection)
+    /// A card or source, by its identity and its label.
+    case source(String, String)
+    /// The archive drive, by its name.
+    case archive(String)
+    /// A folder of the archive that holds one year or day.
+    case folder(String)
+    /// An album. `undecided` shows the photos its rule cannot judge.
+    case album(Int64, undecided: Bool = false)
+    /// A suggestion, or a page of Explore, and its name.
+    case rule(SmartRule, String)
+}
+
+/// The formats that the filter offers.
+public enum PhotoFormat: String, CaseIterable, Identifiable, Codable, Sendable {
+    case raw = "RAW", jpeg = "JPEG", heic = "HEIC", video = "Video"
+    public var id: Self { self }
+
+    var rule: SmartRule {
+        func named(_ ending: String) -> SmartRule { .condition(criterion: .name(text: ending)) }
+        return switch self {
+        case .raw: .condition(criterion: .kind(kind: .raw))
+        case .video: .condition(criterion: .kind(kind: .video))
+        case .heic: named(".heic")
+        case .jpeg: .anyOf(rules: [named(".jpg"), named(".jpeg")])
+        }
+    }
+}
+
+/// What the archive filter offers.
+public enum ArchiveFilter: String, CaseIterable, Identifiable, Codable, Sendable {
+    case verified = "Verified"
+    case unverified = "Not archived yet"
+    case onlyOnDrive = "Only on the drive"
+    public var id: Self { self }
+}
+
+/// What was chosen on a page of Explore. Each page adds at most one.
+public struct Finding: Hashable, Codable, Sendable {
+    public let page: ExplorePage
+    public let title: String
+    public let rule: SmartRule
+
+    public init(page: ExplorePage, title: String, rule: SmartRule) {
+        (self.page, self.title, self.rule) = (page, title, rule)
+    }
+}
+
+/// The filters above the grid. They narrow whatever place is shown.
+public struct GridFilters: Hashable, Codable, Sendable {
+    public var format: PhotoFormat?
+    public var camera: String?
+    /// 1 to 5, meaning that many or more.
+    public var stars: Int?
+    public var archive: ArchiveFilter?
+    /// `2025-10-08`, `2025-10` or `2025`.
+    public var period: String?
+    public private(set) var findings: [Finding] = []
+
+    public init() {}
+
+    public func finding(on page: ExplorePage) -> Finding? { findings.first { $0.page == page } }
+
+    /// Takes the place of what was chosen on the same page.
+    public mutating func choose(_ finding: Finding?, on page: ExplorePage) {
+        findings.removeAll { $0.page == page }
+        if let finding { findings.append(finding) }
+    }
+
+    public var isEmpty: Bool { self == GridFilters() }
+
+    fileprivate func narrow(_ filter: inout LibraryFilter) -> [SmartRule] {
+        var rules: [SmartRule] = []
+        if let format { rules.append(format.rule) }
+        if let camera { rules.append(.condition(criterion: .camera(name: camera))) }
+        if let stars { rules.append(.condition(criterion: .rating(range: ValueRange(low: Double(stars), high: nil)))) }
+        switch archive {
+        case .verified: rules.append(.condition(criterion: .archived(wanted: true)))
+        case .unverified: filter.notArchived = true
+        case .onlyOnDrive: filter.onlyOnArchive = true
+        case nil: break
+        }
+        if let period { rules.append(SmartRule.taken(in: period)) }
+        rules += findings.map(\.rule)
+        return rules
+    }
+}
+
+extension SmartRule {
+    /// Everything taken in a year, a month or a day.
+    static func taken(in period: String) -> SmartRule {
+        .condition(criterion: .taken(from: period, before: periodAfter(period)))
+    }
+}
+
+/// The year, month or day that follows, in the same form.
+func periodAfter(_ period: String) -> String {
+    let parts = period.split(separator: "-").compactMap { Int($0) }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    let unit: Calendar.Component = [.year, .month, .day][min(max(parts.count, 1), 3) - 1]
+    let start = DateComponents(year: parts.first, month: parts.count > 1 ? parts[1] : 1,
+                               day: parts.count > 2 ? parts[2] : 1)
+    guard !parts.isEmpty, let date = calendar.date(from: start),
+          let next = calendar.date(byAdding: unit, value: 1, to: date) else { return "" }
+    let text = Date.ISO8601FormatStyle(timeZone: .gmt).year().month().day().format(next)
+    return String(text.prefix(period.count))
+}
+
+/// A view of the library: where, what of it, and in which order. It can be pinned.
+public struct LibraryView: Hashable, Codable, Sendable {
+    public var scope: LibraryScope
+    public var search = ""
+    public var filters = GridFilters()
+    public var order = LibraryOrder.newest
+
+    public init(_ scope: LibraryScope = .section(.all)) { self.scope = scope }
+
+    var filter: LibraryFilter {
+        var filter = LibraryFilter(name: search)
+        var rules: [SmartRule] = []
+        switch scope {
+        case .section(let section):
+            if let criterion = section.narrow(&filter) { rules.append(.condition(criterion: criterion)) }
+        case .source(let id, _): rules.append(.condition(criterion: .source(id: id)))
+        case .archive: rules.append(.condition(criterion: .archived(wanted: true)))
+        case .folder(let period): rules.append(.taken(in: period))
+        case .album(let id, let undecided): (filter.album, filter.undecided) = (id, undecided)
+        case .rule(let rule, _): filter.rule = rule
+        }
+        rules += filters.narrow(&filter)
+        if !rules.isEmpty { filter.also = rules.count == 1 ? rules[0] : .allOf(rules: rules) }
+        return filter
+    }
+
+    /// Whether a search or a filter leaves some photos of the place out.
+    public var isNarrowed: Bool { !search.isEmpty || !filters.isEmpty }
+
+    /// Whether every photo of the library is there, in whatever order.
+    public var isWhole: Bool { scope == .section(.all) && !isNarrowed }
+
+    /// The same order with nothing left out.
+    public var widened: LibraryView {
+        var view = LibraryView()
+        view.order = order
+        return view
+    }
+
+    /// Whether the timeline can run beside the grid.
+    public var followsTime: Bool { order == .newest || order == .oldest }
+
+    /// The rule that finds the same photos, if there is one, for saving it as a Smart Album.
+    public var rule: SmartRule? {
+        var rules: [SmartRule] = []
+        let filter = filter
+        if let rule = filter.rule { rules.append(rule) }
+        if let also = filter.also { rules.append(also) }
+        if !search.isEmpty {
+            rules.append(.anyOf(rules: [.condition(criterion: .name(text: search)),
+                                        .condition(criterion: .keyword(name: search))]))
+        }
+        switch filter.kind {
+        case .raw: rules.append(.condition(criterion: .kind(kind: .raw)))
+        case .video: rules.append(.condition(criterion: .kind(kind: .video)))
+        default: break
+        }
+        if filter.notArchived { rules.append(.condition(criterion: .archived(wanted: false))) }
+        // An album and the Lightbox are no rules, and neither is "only on the drive".
+        if filter.album != nil || filter.lightbox || filter.onlyOnArchive || rules.isEmpty { return nil }
+        return rules.count == 1 ? rules[0] : .allOf(rules: rules)
+    }
+
+    public var pinned: String? { (try? JSONEncoder().encode(self)).map { String(decoding: $0, as: UTF8.self) } }
+
+    public init?(pinned: String) {
+        guard let view = try? JSONDecoder().decode(Self.self, from: Data(pinned.utf8)) else { return nil }
+        self = view
+    }
+}
