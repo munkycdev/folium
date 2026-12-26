@@ -207,14 +207,23 @@ struct Acceptance {
     }
 
     private func click(_ part: String, _ modifier: String?, count: Int = 1) async {
-        guard let place = await point(part, 0.5, 0.5) else { return }
+        guard var place = await point(part, 0.5, 0.5) else { return }
         // SwiftUI can miss a click for which no pointer has moved, above all after a menu. Where a real
         // pointer is lent, it does every plain click and every double click, as a person would.
         let byHand = (Hand.isLent || Self.menu != nil) && modifier == nil
         if byHand {
             Self.menu = nil
             let rest = NSEvent.mouseLocation
-            if Hand.isLent { await Hand.go(to: window.convertPoint(toScreen: place)) }
+            if Hand.isLent {
+                await Hand.go(to: window.convertPoint(toScreen: place))
+                // The way there takes a moment. If the part has moved meanwhile, a person follows it.
+                for _ in 0..<5 {
+                    guard let now = await point(part, 0.5, 0.5) else { return }
+                    if now == place { break }
+                    place = now
+                    await Hand.go(to: window.convertPoint(toScreen: place))
+                }
+            }
             await mouse(.mouseMoved, place, byHand: true)
             for click in 1...count {
                 await mouse(.leftMouseDown, place, count: click, byHand: true)
