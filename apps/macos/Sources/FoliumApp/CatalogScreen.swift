@@ -94,8 +94,13 @@ struct FilterBar: View {
             pill("Camera", filters.camera, "filter-camera", "All cameras", models.albums.choices.cameras.map { ($0, $0) }) {
                 $0.camera = $1
             }
-            pill("Rating", filters.stars.map(Self.stars), "filter-rating", "Any rating", (1...5).map { (Self.stars($0), $0) }) {
+            pill("Rating", judged, "filter-rating", "Any rating", (1...5).map { (Self.stars($0), $0) }) {
                 $0.stars = $1
+            } also: {
+                Divider()
+                Toggle("Leave out rejected", isOn: Binding { filters.leavesRejectedOut } set: { isOn in
+                    Task { await library.narrow { $0.filters.leavesRejectedOut = isOn } }
+                })
             }
             pill("Archive", filters.archive?.rawValue, "filter-archive", "All states", ArchiveFilter.allCases.map { ($0.rawValue, $0) }) {
                 $0.archive = $1
@@ -111,17 +116,27 @@ struct FilterBar: View {
         .padding(.top, 12)
     }
 
+    /// What the filter Rating leaves, or nil if everything.
+    private var judged: String? {
+        let parts = [filters.stars.map(Self.stars), filters.leavesRejectedOut ? "Rejected left out" : nil]
+        let said = parts.compactMap { $0 }.joined(separator: ", ")
+        return said.isEmpty ? nil : said
+    }
+
     private static func stars(_ count: Int) -> String { count == 5 ? "5★" : "\(count)★ & up" }
 
     private func pill<Value>(_ name: String, _ chosen: String?, _ part: String, _ all: String,
                              _ options: [(String, Value)],
-                             _ set: @escaping (inout GridFilters, Value?) -> Void) -> some View {
-        Menu {
+                             _ set: @escaping (inout GridFilters, Value?) -> Void,
+                             @ViewBuilder also: () -> some View = { EmptyView() }) -> some View {
+        let more = also()
+        return Menu {
             Button(all) { Task { await library.narrow { set(&$0.filters, nil) } } }
             Divider()
             ForEach(options.indices, id: \.self) { index in
                 Button(options[index].0) { Task { await library.narrow { set(&$0.filters, options[index].1) } } }
             }
+            more
         } label: {
             HStack(spacing: 6) {
                 Text(name).font(.ui(12, .medium))
@@ -558,6 +573,7 @@ struct PhotoGrid<Head: View>: View {
         case .section(.notArchived): library.archive?.nothingListed.detail ?? ""
         case .section(.lightbox): "Press B on a photo or video to collect it here."
         case .section(.flagged): "Press P to flag the selected photos."
+        case .section(.rejected): "Press X to reject the selected photos. They stay in every view, and nothing happens to their files."
         case .album(_, undecided: true): "The files say enough for this rule."
         case .album: "A Smart Album fills itself. For any other album, select photos and choose Add to album."
         default: "Photos appear here as soon as some belong."
@@ -657,14 +673,17 @@ struct PhotoTile: View {
                 picture.aspectRatio(1 / 0.67, contentMode: .fit)
             }
         }
+        .opacity(item?.rejected == true ? 0.35 : 1)
         .overlay(alignment: .topLeading) { if showsMarks || item?.hasVideo == true { badge } }
         .overlay(alignment: .topTrailing) {
-            HStack(spacing: 4) {
-                if item?.flagged == true { Icon(.flag, isFilled: true) }
+            if item?.rejected == true {
+                RejectionMark(index: index).padding(8)
+            } else if item?.flagged == true {
+                Icon(.flag, isFilled: true)
+                    .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                    .padding(8)
+                    .opacity(showsMarks ? 1 : 0)
             }
-            .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
-            .padding(8)
-            .opacity(showsMarks ? 1 : 0)
         }
         .overlay(alignment: .bottomTrailing) {
             if item?.inLightbox == true {
@@ -732,8 +751,22 @@ struct PhotoTile: View {
         var words = [item.name, item.badge]
         if item.rating > 0 { words.append(counted(Int(item.rating), "star")) }
         if item.flagged { words.append("flagged") }
+        if item.rejected { words.append("rejected") }
         if item.inLightbox { words.append("in the Lightbox") }
         return words.joined(separator: ", ")
+    }
+}
+
+/// The cross on a photo that was rejected.
+struct RejectionMark: View {
+    let index: Int
+
+    var body: some View {
+        Icon(.close, 12)
+            .foregroundStyle(Palette.ivory)
+            .frame(width: 22, height: 22)
+            .background(Color(0x121815).opacity(0.86), in: .circle)
+            .part("rejected-\(index)")
     }
 }
 
@@ -783,6 +816,9 @@ struct PhotoMenu: View {
         }
         entry((isOneOfSeveral ? library.sum?.flagged == true : item?.flagged == true) ? "Unflag" : "Flag", "P") {
             Task { await library.toggleFlag() }
+        }
+        entry((isOneOfSeveral ? library.sum?.rejected == true : item?.rejected == true) ? "Take rejection back" : "Reject", "X") {
+            Task { await library.toggleRejection() }
         }
         entry("Add keywords…") { asking = .keywords }
         Divider()
@@ -867,7 +903,7 @@ struct ListRow: View {
         let isSelected = item.map { library.selected.contains($0.capture) } ?? false
         Button { models.click(index) } label: { columns(item) }
             .buttonStyle(.plain)
-            .accessibilityLabel(item.map { "\($0.name), \($0.isVideo ? "Video" : $0.badge), \($0.copies)" } ?? "Loading")
+            .accessibilityLabel(item.map { "\($0.name), \($0.isVideo ? "Video" : $0.badge), \($0.copies)\($0.rejected ? ", rejected" : "")" } ?? "Loading")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             // The stars can be clicked by themselves.
             .overlay(alignment: .trailing) {
@@ -894,8 +930,10 @@ struct ListRow: View {
                 Picture(data: item.flatMap { models.library.thumbnails[$0.capture] }, isVideo: item?.hasVideo == true)
                     .frame(width: 52, height: 39)
                     .clipShape(.rect(cornerRadius: 4))
+                    .opacity(item?.rejected == true ? 0.35 : 1)
                 Text(item?.stem ?? " ").lineLimit(1).truncationMode(.middle)
                 if item?.flagged == true { Icon(.flag, 12, isFilled: true) }
+                if item?.rejected == true { RejectionMark(index: index) }
             }
             .padding(.trailing, 8)
             .frame(maxWidth: .infinity, alignment: .leading)

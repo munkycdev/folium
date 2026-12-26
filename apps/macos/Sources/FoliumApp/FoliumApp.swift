@@ -18,7 +18,7 @@ struct FoliumApp: App {
                                        enlarge: { shrink($0, to: 2560) })
             // What today suggests must not change what a check finds.
             let albums = AlbumsModel(folium: importer.folium, today: Showcase.requested == nil ? AlbumsModel.thisDay
-                                        : { DayOfYear(month: 7, day: 19) })
+                                        : { DayOfYear(month: 7, day: 19) }, changes: library.changes)
             _models = State(initialValue: Models(navigator: Navigator(library: library), importer: importer,
                                                  sources: SourcesModel(folium: importer.folium), albums: albums,
                                                  lastChange: LastChange(library: library, albums: albums)))
@@ -173,7 +173,8 @@ enum Showcase: String {
         default: break
         }
         await library.look(at: 0..<min(library.total, 100))
-        library.select(self == .smartAlbum ? 1 : (0..<library.total).first { library.item(at: $0)?.hasRaw == true })
+        // An album opens with its first photo selected. Another one here would depend on which comes first.
+        library.select(self == .smartAlbum ? 0 : (0..<library.total).first { library.item(at: $0)?.hasRaw == true })
         if self == .edit { models.navigator.open(Module.edit) }
         if self == .files { models.navigator.tab = .files }
         if self == .quickLook { models.navigator.toggleQuickLook() }

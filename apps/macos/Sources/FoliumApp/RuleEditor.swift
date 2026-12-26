@@ -187,6 +187,8 @@ struct ConditionEditor: View {
             }
         case .flagged(let wanted):
             choice("Flag", wanted, [(true, "Flagged"), (false, "Not flagged")]) { .flagged(wanted: $0) }
+        case .rejected(let wanted):
+            choice("Rejection", wanted, [(true, "Rejected"), (false, "Not rejected")]) { .rejected(wanted: $0) }
         case .keyword(let name):
             choice("Keyword", name, known(choices.keywords, name)) { .keyword(name: $0) }
         case .source(let id):

@@ -41,6 +41,15 @@ struct Models {
         }
     }
 
+    /// Takes the last change back. An album that goes away with it is not left on the screen.
+    @MainActor func takeBack() async {
+        let shown = albums.albums
+        await lastChange.takeBack(in: navigator.comparison)
+        guard case .album(let id, _) = library.scope, shown.contains(where: { $0.id == id }),
+              albums.album(id)?.putAway == true else { return }
+        await navigator.show(.section(.all))
+    }
+
     /// Moves the selection, and brings it to the screen.
     @MainActor func step(_ offset: Int) {
         Task {
@@ -89,6 +98,7 @@ struct MainWindow: View {
             .background { WindowSetup(isFocused: navigator.isFocused || navigator.isDark, isAsking: hasDialog) }
             .modifier(Keys(models: models, asking: $asking, searching: $searching))
             .modifier(Upkeep(models: models))
+            .onChange(of: goesOn, initial: true) { library.goesOn = goesOn }
             .onChange(of: question, initial: true) { _, card in
                 // A new card has a question for the photographer.
                 if let card { navigator.ask(about: card) }
@@ -99,6 +109,8 @@ struct MainWindow: View {
     }
 
     @State private var width = 1400.0
+    fileprivate static let goesOnKey = "next photo after a rating"
+    @AppStorage(MainWindow.goesOnKey) private var goesOn = false
 
     private var hasDialog: Bool { asking != nil || models.albums.editing != nil || models.importer.picker != nil }
     private var isCovered: Bool { hasDialog || navigator.overlay != nil }
@@ -265,6 +277,7 @@ struct HeaderBar: View {
     @Binding var asking: Asking?
     var searching: FocusState<Bool>.Binding
     @AppStorage("sidebar width") private var sidebar = 216.0
+    @AppStorage(MainWindow.goesOnKey) private var goesOn = false
     @Environment(\.windowWidth) private var window
 
     static let height: CGFloat = 60
@@ -434,6 +447,7 @@ struct HeaderBar: View {
                 Toggle("Sidebar", isOn: $navigator.showsSidebar)
                 Button("Compare photos  C") { Task { await navigator.toggleCompare() } }.disabled(library.total < 2)
                 Toggle("Focus mode  ⇧F", isOn: Binding { navigator.isFocused } set: { _ in navigator.toggleFocus() })
+                Toggle("Next photo after a rating", isOn: $goesOn)
                 Divider()
                 Toggle("Timeline  T", isOn: Binding { navigator.hasTimeline } set: { _ in
                     Task { await navigator.toggleTimeline() }
@@ -447,7 +461,7 @@ struct HeaderBar: View {
                 }
                 Button("Guide and shortcuts") { asking = .help }
                 Divider()
-                Button("\(models.lastChange.title ?? "Nothing to Take Back")  ⌘Z") { Task { await models.lastChange.takeBack() } }
+                Button("\(models.lastChange.title ?? "Nothing to Take Back")  ⌘Z") { Task { await models.takeBack() } }
                     .disabled(models.lastChange.title == nil)
             } label: {
                 Icon(.more, 17).foregroundStyle(Palette.quiet)
@@ -675,12 +689,17 @@ private struct Keys: ViewModifier {
             event.window?.makeFirstResponder(nil)
             return true
         }
+        // A key that is held moves on, but it marks one photo and not all that follow.
+        if event.isARepeat, !Self.moves(key) { return true }
         if isEscape { return navigator.escape() }
         if flags == .command, key == "z" {
-            Task { await models.lastChange.takeBack() }
+            Task { await models.takeBack() }
             return true
         }
-        if navigator.overlay != nil { return flags.isEmpty && handleLarge(key) }
+        if navigator.overlay != nil {
+            if flags == .shift, navigator.zoom.isOn { return moveZoom(key) }
+            return flags.isEmpty && handleLarge(key)
+        }
         if flags == [.command, .shift], key == "b" {
             Task { await navigator.show(.section(.lightbox)) }
             return true
@@ -691,6 +710,21 @@ private struct Keys: ViewModifier {
         case .shift where key == "f": navigator.toggleFocus()
         case .shift where key == "t": Task { await navigator.steer() }
         case []: return handlePlain(key)
+        default: return false
+        }
+        return true
+    }
+
+    /// The arrow keys, and those that go by pages.
+    private static func moves(_ key: String) -> Bool { key.unicodeScalars.first.map { 0xF700...0xF72F ~= $0.value } ?? false }
+
+    /// Shows another part of a photo in its actual size.
+    private func moveZoom(_ key: String) -> Bool {
+        switch key {
+        case "\u{F700}": navigator.zoom.move(down: -1)
+        case "\u{F701}": navigator.zoom.move(down: 1)
+        case "\u{F702}": navigator.zoom.move(right: -1)
+        case "\u{F703}": navigator.zoom.move(right: 1)
         default: return false
         }
         return true
@@ -713,13 +747,32 @@ private struct Keys: ViewModifier {
     private func handleLarge(_ key: String) -> Bool {
         let isAlone = navigator.overlay == .quickLook
         switch key {
-        case "c" where !isAlone: navigator.close()
-        case " " where isAlone, "l" where isAlone && navigator.isDark: navigator.close()
-        case "l" where isAlone: navigator.toggleDark()
-        case "\u{F702}" where isAlone: models.step(-1)
-        case "\u{F703}" where isAlone: models.step(1)
-        case "e" where isAlone: models.edit()
-        case _ where isAlone: return handleMark(key)
+        case _ where !isAlone: return handleCompare(key)
+        case " ": navigator.close()
+        case "l" where navigator.isDark: navigator.close()
+        case "l": navigator.toggleDark()
+        case "z": navigator.zoom.toggle()
+        case "\u{F702}": models.step(-1)
+        case "\u{F703}": models.step(1)
+        case "e": models.edit()
+        default: return handleMark(key)
+        }
+        return true
+    }
+
+    private func handleCompare(_ key: String) -> Bool {
+        guard let pair = navigator.comparison else { return false }
+        switch key {
+        case "c": navigator.close()
+        case "z": navigator.zoom.toggle()
+        case "\u{F702}": pair.step(-1)
+        case "\u{F703}": pair.step(1)
+        case "\r": pair.pick()
+        case "\t": pair.side = pair.side.other
+        case "0", "1", "2", "3", "4", "5": pair.rate(Int(key) ?? 0)
+        case "p": pair.toggleFlag()
+        case "x": pair.toggleRejection()
+        case "b": pair.toggleLightbox()
         default: return false
         }
         return true
@@ -729,6 +782,7 @@ private struct Keys: ViewModifier {
         switch key {
         case "0", "1", "2", "3", "4", "5": Task { await models.library.rate(Int(key) ?? 0) }
         case "p": Task { await models.library.toggleFlag() }
+        case "x": Task { await models.library.toggleRejection() }
         case "b": Task { await models.library.toggleLightbox() }
         default: return false
         }

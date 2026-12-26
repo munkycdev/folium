@@ -1,6 +1,6 @@
 //! Albums, Smart Albums and Explore, against the acceptance checks of ADR 005.
 
-use crate::{Choice, Filter, Found, Mark, Set, SqliteCatalog, Theme, Within, rules};
+use crate::{Choice, Filter, Found, Mark, Set, SqliteCatalog, Theme, Verdict, Within, rules};
 use folium_domain::{Answer, Bounds, Criterion, MediaKind, Rule, VolumeId, YearDay};
 use rusqlite::params;
 use std::path::Path;
@@ -154,9 +154,10 @@ fn random_criterion(chance: &mut Chance) -> Criterion {
         month: 1 + chance.below(12) as u8,
         day: 1 + chance.below(31) as u8,
     };
-    match chance.below(15) {
+    match chance.below(16) {
         12 => Criterion::Rating(bounds(chance, &[0.0, 2.0, 5.0])),
         13 => Criterion::Flagged(chance.below(2) == 0),
+        15 => Criterion::Rejected(chance.below(2) == 0),
         14 => Criterion::Keyword(chance.pick(&KEYWORDS).into()),
         0 => Criterion::Kind(chance.pick(&[MediaKind::Raw, MediaKind::Image, MediaKind::Video])),
         1 => Criterion::Name(chance.pick(&["trips", "F1", ".xmp", "100%_"]).into()),
@@ -212,7 +213,8 @@ fn the_catalog_and_the_rules_agree() {
         // Any of the files may be the one that was marked.
         let file = (capture + chance.below(2) as i64).min(captures[captures.len() - 1]);
         catalog.mark(&[file], Mark::Rating(chance.below(6) as u8)).unwrap();
-        catalog.mark(&[file], Mark::Flagged(chance.below(3) == 0)).unwrap();
+        let verdict = chance.pick(&[Verdict::None, Verdict::Pick, Verdict::Reject]);
+        catalog.mark(&[file], Mark::Judged(verdict)).unwrap();
         if chance.below(2) == 0 {
             catalog.set_keyword(&[file], chance.pick(&["SEA", "fog"]), true).unwrap();
         }

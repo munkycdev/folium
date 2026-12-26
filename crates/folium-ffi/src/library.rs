@@ -166,6 +166,8 @@ pub struct GridPhoto {
     pub rating: u8,
     /// Whether it is a pick.
     pub flagged: bool,
+    /// Whether it was rejected.
+    pub rejected: bool,
     /// Whether it is in the Lightbox.
     pub in_lightbox: bool,
     /// Where it can be found: a source that has it, or the archive.
@@ -174,6 +176,26 @@ pub struct GridPhoto {
     pub archived: bool,
     /// Whether one of its files has no lasting place besides the archive.
     pub single: bool,
+}
+
+/// The picture of a photo in its actual size, or why there is none now.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum Original {
+    /// Here it is.
+    Read {
+        /// The file.
+        name: String,
+        /// Whether this is only the picture that the camera has put inside a RAW file.
+        is_inside: bool,
+        /// The picture, as it is in the file.
+        image: Vec<u8>,
+    },
+    /// The archive drive is away.
+    NoDrive,
+    /// The archive has no verified copy of a photo that can be shown.
+    NotArchived,
+    /// The file is too large to be shown, or could not be read just now.
+    Unreadable,
 }
 
 /// Where a photo is in the grid.
@@ -282,6 +304,8 @@ pub struct LibraryDetails {
     pub rating: u8,
     /// Whether it is a pick.
     pub flagged: bool,
+    /// Whether it was rejected.
+    pub rejected: bool,
     /// In alphabetical order.
     pub keywords: Vec<String>,
 }
@@ -381,6 +405,7 @@ fn item(entry: GridEntry) -> GridPhoto {
         duration: entry.duration,
         rating: entry.rating,
         flagged: entry.flagged,
+        rejected: entry.rejected,
         in_lightbox: entry.gathered,
         archived: entry.archived_on.as_deref() == Some(ARCHIVE),
         single: entry.single,
@@ -525,6 +550,16 @@ impl Folium {
         found.map_err(refused)
     }
 
+    /// Some photos in the order of the grid, without those that are not in this view.
+    pub fn library_arranged(
+        &self,
+        filter: LibraryFilter,
+        order: LibraryOrder,
+        captures: Vec<i64>,
+    ) -> Result<Vec<i64>, FoliumError> {
+        self.engine().catalog().arranged(&filter.into(), order.into(), &captures).map_err(refused)
+    }
+
     /// Where a photo is in the grid, or where it would be. `None` if there is no such photo.
     pub fn library_place(
         &self,
@@ -577,6 +612,7 @@ impl Folium {
         Ok(LibraryDetails {
             rating: facts.rating,
             flagged: facts.flagged,
+            rejected: facts.rejected,
             keywords: facts.keywords,
             captured: Some(facts.captured).filter(|time| !time.is_empty()),
             files: files.into_iter().map(file).collect(),
@@ -707,6 +743,22 @@ impl Folium {
         Ok(match self.read_image(&volume, &job) {
             Image::Read(image) => Some(ThumbnailRequest { asset: job.asset, image, movie: None }),
             _ => None,
+        })
+    }
+
+    /// The picture of a photo in its actual size, from the copy on the archive. The file is
+    /// only read, and nothing of it is kept.
+    pub fn read_original(&self, capture: i64) -> Result<Original, FoliumError> {
+        let volume = VolumeId::new(ARCHIVE);
+        let job = self.engine().catalog().original_job(&volume, capture).map_err(refused)?;
+        let Some((job, name, is_inside)) = job else { return Ok(Original::NotArchived) };
+        if !self.mac.is_mounted(ARCHIVE) {
+            return Ok(Original::NoDrive);
+        }
+        Ok(match self.read_image(&volume, &job) {
+            Image::Read(image) => Original::Read { name: file_name(&name), is_inside, image },
+            Image::NoDrive => Original::NoDrive,
+            Image::TooLarge | Image::Unreadable => Original::Unreadable,
         })
     }
 

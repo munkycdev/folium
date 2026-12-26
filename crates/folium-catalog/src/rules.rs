@@ -146,6 +146,8 @@ impl Sql<'_> {
             }
             Criterion::Flagged(true) => "c.flagged".into(),
             Criterion::Flagged(false) => "(NOT c.flagged)".into(),
+            Criterion::Rejected(true) => "c.rejected".into(),
+            Criterion::Rejected(false) => "(NOT c.rejected)".into(),
             Criterion::Keyword(name) => {
                 let name = self.bind(name.clone());
                 format!(
@@ -202,6 +204,7 @@ impl Sql<'_> {
             | Criterion::TimeOfDay { .. }
             | Criterion::Rating(_)
             | Criterion::Flagged(_)
+            | Criterion::Rejected(_)
             | Criterion::Keyword(_) => unreachable!("asked of the capture"),
         };
         self.text.push_str(&text);
@@ -276,6 +279,8 @@ fn part(rule: &Rule) -> Part {
         Criterion::Rating(bounds) => range("rating", bounds),
         Criterion::Flagged(true) => named("flagged"),
         Criterion::Flagged(false) => named("not-flagged"),
+        Criterion::Rejected(true) => named("rejected"),
+        Criterion::Rejected(false) => named("not-rejected"),
         Criterion::Keyword(name) => said("keyword", name),
     }
 }
@@ -309,6 +314,8 @@ fn criterion(name: &str, part: Part) -> Option<Criterion> {
         "rating" => Criterion::Rating(bounds),
         "flagged" => Criterion::Flagged(true),
         "not-flagged" => Criterion::Flagged(false),
+        "rejected" => Criterion::Rejected(true),
+        "not-rejected" => Criterion::Rejected(false),
         "keyword" => Criterion::Keyword(text?),
         _ => return None,
     })

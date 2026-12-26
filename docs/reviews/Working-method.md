@@ -50,6 +50,10 @@ second kind of Mac was worth as much as any rule: on Dave's nothing had failed.
 | A permission given in a conversation does not reach every session. A push was refused for that reason, or one like it | Standing permissions in `CLAUDE.md` | Approve the rule |
 | Only synthetic photos have been used | A first real source with a test account | Dave |
 
+In one full run 2 of 247 checks failed although Folium was right, and both had passed before. Repeating them with
+a record of every event took two hours and showed why, and a real pointer ended it. Running them again until they
+pass would have hidden the cause, and every full run costs more than an hour.
+
 Two barriers stay on purpose: access to real photos, and anything that could remove a file.
 
 ## What the reviews find
@@ -57,7 +61,13 @@ Two barriers stay on purpose: access to real photos, and anything that could rem
 Dave agreed on 25 December 2026 to keep each kind of review only as long as it pays. This records the
 next three features.
 
-| Feature | Review | Faults with a consequence | Only taste | Time |
+| Feature | Review | With a consequence | Only taste | Cost |
 | --- | --- | --- | --- | --- |
-| Tools for sorting | Quality of the code | Not done yet | | |
-| Tools for sorting | Unlogged choices and use | Not done yet | | |
+| Tools for sorting | Quality of the code | 11, among them a mark on the wrong photo during an import | 2 | 8 minutes, 177,000 tokens |
+| Tools for sorting | Unlogged choices and use | 20, among them a winner that is forgotten when Compare closes | 3 | 4 minutes, 176,000 tokens |
+| Tools for sorting | One look at the repairs | 11, most of them quick keys while an import moves the photos | 0 | 6 minutes, 136,000 tokens |
+
+Both found four of the same: what happens at the end of Compare, twice, a camera's JPEG that passed for
+the actual size, and a step back that did not return each file's own mark. All 18 window checks had
+passed before. Every finding of the first kind was proved with a test or by reading the lines, and none
+turned out to be wrong.

@@ -165,7 +165,7 @@ struct Sidebar: View {
     @ViewBuilder private var catalogPlaces: some View {
         pinned
         section("Library") {
-            ForEach(LibrarySection.listed.filter { fits($0.title) }) { section in
+            ForEach(LibrarySection.listed(in: library.tally, at: library.scope).filter { fits($0.title) }) { section in
                 place(section.title, section.sign, .section(section),
                       library.tally.flatMap { section.count(in: $0) })
                     .modifier(PhotoTarget(models: models, place: section == .lightbox ? .lightbox : nil))
@@ -188,7 +188,6 @@ struct Sidebar: View {
                 AlbumRow(album: album, models: models, asking: $asking)
             }
             if !albums.putAway.isEmpty && wanted.isEmpty { putAway }
-            AlbumNotice(models: models)
         } accessory: {
             Menu {
                 Button(library.selected.isEmpty ? "New Album…" : "Add to Album…") { asking = .album(library.selected.isEmpty ? .new : .existing) }
@@ -327,6 +326,7 @@ extension LibrarySection {
         switch self {
         case .all: .photo
         case .flagged: .flag
+        case .rejected: .close
         case .unrated: .star
         case .videos: .video
         case .raw: .camera
