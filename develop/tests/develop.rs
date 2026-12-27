@@ -1,0 +1,197 @@
+//! Synthetic photos with known values, developed on the processor.
+
+use folium_develop::{Adjustments, Developed, Failure, Photo, Ratio};
+use greycard_core::dng::{CfaMosaic, write_cfa_dng};
+use greycard_core::raw::*;
+use std::io::Cursor;
+
+/// How much the camera has to amplify each colour in this light. With the plain colour matrix below
+/// that is a warm light, a little on the green side.
+const WHITE: [f32; 3] = [1.05, 1.0, 1.2];
+
+/// A RAW file with a grey ramp from dark to bright, six stops wide, as a DNG with a Bayer pattern.
+fn raw(width: usize, height: usize) -> Vec<u8> {
+    let pattern = CfaPattern::rggb();
+    let light = |x: usize| (6.0 * x as f32 / width as f32 - 6.5).exp2();
+    let samples: Vec<f32> = (0..width * height)
+        .map(|at| {
+            let (x, y) = (at % width, at / width);
+            light(x)
+                * match pattern.color_at(y, x) {
+                    CfaColor::Red => 1.0 / WHITE[0],
+                    CfaColor::Blue => 1.0 / WHITE[2],
+                    _ => 1.0,
+                }
+        })
+        .collect();
+    let matrix = greycard_core::color::WORKING_SPACE.from_xyz_matrix().unwrap();
+    let frame = RawFrame {
+        make: "Synthetic".into(),
+        model: "Ramp".into(),
+        other_names: Vec::new(),
+        width,
+        height,
+        channels: 1,
+        layout: SensorLayout::Cfa(pattern.clone()),
+        samples: Samples::U16(Vec::new()),
+        levels: Levels {
+            black: LevelPattern::uniform(0.0, 1),
+            white: LevelPattern::uniform(65535.0, 1),
+            black_deltas: None,
+            saturation: None,
+        },
+        as_shot_coefficients: Some(WHITE.map(Into::into)),
+        calibrations: vec![Calibration {
+            illuminant: 21,
+            color_matrix: matrix.rows.iter().flatten().map(|v| *v as f32).collect(),
+            forward_matrix: None,
+        }],
+        crop: None,
+        orientation: Orientation::Normal,
+        shot: Default::default(),
+        dng: Default::default(),
+    };
+    let mut file = Cursor::new(Vec::new());
+    let mosaic = CfaMosaic { samples: &samples, width, height, pattern: &pattern };
+    write_cfa_dng(&mut file, &frame, &mosaic, WHITE, &Default::default()).unwrap();
+    file.into_inner()
+}
+
+/// A picture that is grey on the left and red on the right.
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let picture = image::RgbImage::from_fn(width, height, |x, _| {
+        image::Rgb(if x < width / 2 { [120, 120, 120] } else { [180, 60, 60] })
+    });
+    let mut file = Cursor::new(Vec::new());
+    picture.write_to(&mut file, image::ImageFormat::Png).unwrap();
+    file.into_inner()
+}
+
+fn develop(photo: &mut Photo, set: Adjustments) -> Developed {
+    let instructions = photo.instructions(set, None).unwrap();
+    photo.develop(&instructions, None).unwrap()
+}
+
+/// The mean of a colour over a part of the picture, from left to right in shares of its width.
+fn mean(picture: &Developed, from: f32, to: f32) -> [f32; 3] {
+    let at = |share: f32| (share * picture.width as f32) as usize;
+    let mut sum = [0.0; 3];
+    let mut count = 0.0;
+    for row in picture.rgb.chunks_exact(picture.width as usize * 3) {
+        for pixel in row[at(from) * 3..at(to) * 3].chunks_exact(3) {
+            (0..3).for_each(|c| sum[c] += f32::from(pixel[c]));
+            count += 1.0;
+        }
+    }
+    sum.map(|s| s / count)
+}
+
+#[test]
+fn a_picture_that_nobody_changed_keeps_its_pixels() {
+    let file = png(60, 40);
+    let same = develop(&mut Photo::open(&file, false).unwrap(), Adjustments::default());
+    assert_eq!((same.width, same.height), (60, 40));
+    for (share, colour) in [(0.25, [120.0, 120.0, 120.0]), (0.75, [180.0, 60.0, 60.0])] {
+        let found = mean(&same, share - 0.1, share + 0.1);
+        for c in 0..3 {
+            assert!((found[c] - colour[c]).abs() <= 1.0, "{found:?} for {colour:?}");
+        }
+    }
+}
+
+#[test]
+fn each_value_does_what_its_name_says() {
+    let none = Adjustments::default();
+    for (name, file, is_raw) in [("RAW", raw(600, 400), true), ("PNG", png(96, 64), false)] {
+        let mut photo = Photo::open(&file, is_raw).unwrap();
+        let plain = develop(&mut photo, none);
+        let mut to = |set| develop(&mut photo, set);
+        let grey = |p: &Developed| mean(p, 0.2, 0.45);
+        let before = grey(&plain);
+        assert!((before[0] - before[2]).abs() < 4.0, "{name}: grey is grey, {before:?}");
+        assert!(grey(&to(Adjustments { exposure: 100, ..none }))[1] > before[1] + 15.0, "{name}");
+        assert!(grey(&to(Adjustments { exposure: -100, ..none }))[1] < before[1] - 15.0, "{name}");
+        let warm = grey(&to(Adjustments { temperature: 60, ..none }));
+        assert!(warm[0] - warm[2] > 8.0, "{name}: warmer, {warm:?}");
+        let cold = grey(&to(Adjustments { temperature: -60, ..none }));
+        assert!(cold[2] - cold[0] > 8.0, "{name}: colder, {cold:?}");
+        let pink = grey(&to(Adjustments { tint: 60, ..none }));
+        assert!(pink[0] > pink[1] + 4.0 && pink[2] > pink[1] + 4.0, "{name}: pinker, {pink:?}");
+        let spread = |p: &Developed| mean(p, 0.8, 0.95)[1] - mean(p, 0.02, 0.1)[1];
+        if is_raw {
+            let flat = spread(&plain);
+            assert!(spread(&to(Adjustments { contrast: 80, ..none })) > flat + 5.0, "{name}");
+            assert!(spread(&to(Adjustments { contrast: -80, ..none })) < flat - 5.0, "{name}");
+            let dark = mean(&plain, 0.02, 0.1)[1];
+            assert!(mean(&to(Adjustments { shadows: 100, ..none }), 0.02, 0.1)[1] > dark + 5.0);
+            let bright = mean(&plain, 0.85, 0.98)[1];
+            let held = to(Adjustments { highlights: -100, ..none });
+            assert!(mean(&held, 0.85, 0.98)[1] < bright - 5.0);
+        } else {
+            let red = mean(&to(Adjustments { saturation: -100, ..none }), 0.6, 0.9);
+            assert!((red[0] - red[1]).abs() < 2.0, "{name}: no colour, {red:?}");
+        }
+        for (ratio, shape) in
+            [(Ratio::Square, 1.0), (Ratio::FiveFour, 1.25), (Ratio::Wide, 16.0 / 9.0)]
+        {
+            let cut = to(Adjustments { ratio, ..none });
+            let found = cut.width as f32 / cut.height as f32;
+            assert!((found - shape).abs() < 0.05, "{name} {ratio:?}: {found}");
+        }
+    }
+}
+
+/// A photo that stands gets the standing shape.
+#[test]
+fn a_photo_that_stands_stays_standing() {
+    let mut photo = Photo::open(&png(40, 60), false).unwrap();
+    let cut = develop(&mut photo, Adjustments { ratio: Ratio::FiveFour, ..Default::default() });
+    assert_eq!((cut.width, cut.height), (40, 50));
+}
+
+#[test]
+fn stored_instructions_develop_to_the_same_pixels_and_keep_what_is_unknown() {
+    let file = raw(96, 64);
+    let mut photo = Photo::open(&file, true).unwrap();
+    let set = Adjustments { exposure: 37, temperature: -23, saturation: 11, ..Default::default() };
+    let text = photo.instructions(set, None).unwrap();
+    let first = photo.develop(&text, None).unwrap();
+    assert!(first != develop(&mut photo, Adjustments::default()));
+    let mut again = Photo::open(&file, true).unwrap();
+    assert!(first == again.develop(&text, None).unwrap());
+    assert_eq!(again.instructions(set, Some(&text)).unwrap(), text, "no value moved");
+
+    let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    value["a newer tool"] = serde_json::json!({ "strength": 3 });
+    value["light"]["a newer slider"] = 7.into();
+    let later = photo.instructions(Adjustments { exposure: 50, ..set }, Some(&value.to_string()));
+    let later: serde_json::Value = serde_json::from_str(&later.unwrap()).unwrap();
+    assert_eq!(later["a newer tool"]["strength"], 3);
+    assert_eq!(later["light"]["a newer slider"], 7);
+    assert_eq!(later["light"]["exposure"], 0.5);
+}
+
+#[test]
+fn what_cannot_be_read_is_said_and_not_guessed() {
+    let whole = raw(96, 64);
+    for (bytes, is_raw) in
+        [(&whole[..whole.len() / 3], true), (b"no photo", true), (b"no photo", false)]
+    {
+        assert!(matches!(Photo::open(bytes, is_raw), Err(Failure::Unreadable(_))));
+    }
+    let mut photo = Photo::open(&whole, true).unwrap();
+    let newer = photo.instructions(Adjustments::default(), None).unwrap();
+    let mut value: serde_json::Value = serde_json::from_str(&newer).unwrap();
+    value["version"] = 999.into();
+    for text in [value.to_string(), "{".into()] {
+        assert!(matches!(photo.develop(&text, None), Err(Failure::UnknownInstructions(_))));
+    }
+}
+
+#[test]
+fn a_smaller_picture_has_its_long_side_as_asked() {
+    let mut photo = Photo::open(&raw(96, 64), true).unwrap();
+    let text = photo.instructions(Adjustments::default(), None).unwrap();
+    let small = photo.develop(&text, Some(48)).unwrap();
+    assert_eq!((small.width, small.height), (48, 32));
+}

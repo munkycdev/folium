@@ -29,7 +29,7 @@ Release 0.15.0 and the code of 26 December, with synthetic RAW files only.
 
 ## Taking over an update
 
-1. A new release is tried on a branch. It must build, and the guard's cases for the sandbox must pass.
+1. A new release is tried on a branch. Folium's helper takes over two more things from it: the line for its copy of the RAW decoder, and its lock file as a start. Without them it does not build. It must build, and the guard's cases for the sandbox must pass.
 2. A fixed set of synthetic files and edits is developed with both releases, and the pixels are compared.
 3. If they are the same, the update is taken. If not, Dave learns in one or two sentences what looks different. Finished versions stay as they are in both cases.
 
