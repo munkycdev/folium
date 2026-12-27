@@ -177,7 +177,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   repairs until the page checks have run again on a Mac.
 - **Dave accepted the change to the guard** on 26 December, 9:26 PM Pacific: "Yes, only this one, closed off". Folium may
   start one program of its own, which develops photos for Edit, and no other. The guard allows it in one file only.
-- **Faster checks**, on `claude/faster-checks`, decided by Dave on 26 December, 9:30 PM Pacific (ADR 011). A pull request
+- **Faster checks**, on the same branch, decided by Dave on 26 December, 9:30 PM Pacific (ADR 011). A pull request
   runs the window checks of the screens it can reach, shared by up to three Macs, and `main` gets a full run every night.
 - **Next.** The page checks again on a Mac, the full window run of the Edit page, and its merge. A first real source for M3 still needs Dave's choice.
 
