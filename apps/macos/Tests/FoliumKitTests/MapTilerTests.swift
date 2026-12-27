@@ -41,6 +41,13 @@ struct MapTilerTests {
         }
     #endif
 
+    /// macOS stops an app that asks a session which has ended, so this must not.
+    @Test func whatIsAskedAfterTheEndGoesNowhere() async throws {
+        let service = try #require(MapTiler(key: "not-a-real-key_1", answering: [Recorder.self]))
+        service.close()
+        await #expect(throws: MapTilerProblem.away) { try await service.picture(of: MapTile(zoom: 1, column: 0, row: 0)) }
+    }
+
     @Test func nothingIsKeptAndNothingElseIsTold() {
         let settings = MapTiler.settings()
         #expect(settings.urlCache == nil && settings.httpCookieStorage == nil && !settings.httpShouldSetCookies && settings.urlCredentialStorage == nil)

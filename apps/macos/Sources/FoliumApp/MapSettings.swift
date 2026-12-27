@@ -50,11 +50,13 @@ struct MapSettingsDialog: View {
                 .part("map-dialog-problem")
                 .padding(.top, 15)
         }
-        Field(name: "MapTiler API key", prompt: map.hasKey ? "Enter a replacement key" : "Paste a browser key",
+        Field(name: "MapTiler API key",
+              prompt: !map.hasKey ? "Paste a browser key" : map.isOn ? "Enter a replacement key" : "Leave this empty to use the kept key",
               text: $key, isSecret: true, done: use)
             .padding(.top, 15)
         HStack(spacing: 8) {
-            if map.hasKey {
+            // It may be there although macOS did not hand it out.
+            if map.hasKey || map.problem == .notRead {
                 Button("Remove key") { Task { await map.forget() } }.buttonStyle(.folium).part("map-forget")
             }
             Spacer()
@@ -66,14 +68,14 @@ struct MapSettingsDialog: View {
                 .buttonStyle(.folium)
                 .part("map-offline")
             }
-            Button(action: use) { Signed(map.isOn ? "Update key" : "Use Folium", .map) }
+            Button(action: use) { Signed(map.isTrying ? "Asking MapTiler…" : map.isOn ? "Update key" : "Use Folium", .map) }
                 .buttonStyle(.foliumPrimary)
                 .disabled(map.isTrying)
                 .part("dialog-done")
         }
         .padding(.top, 36)
         .task { await map.readKey() }
-        .onDisappear { map.forgetMistakes() }
+        .onDisappear { map.endTyping() }
     }
 
     private func use() {

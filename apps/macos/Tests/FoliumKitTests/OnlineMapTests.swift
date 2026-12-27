@@ -9,6 +9,8 @@ private final class Painter: MapPictures {
     let asked = Mutex<[MapTile]>([])
     let isClosed = Mutex(false)
     let answer: @Sendable (Int, MapTile) -> Result<Data, MapTilerProblem>
+    /// While it is closed, answers wait behind it.
+    let gate = Mutex(true)
 
     init(_ answer: @escaping @Sendable (Int, MapTile) -> Result<Data, MapTilerProblem> = { _, _ in .success(Data("a picture".utf8)) }) {
         self.answer = answer
@@ -19,6 +21,7 @@ private final class Painter: MapPictures {
             asked.append(tile)
             return asked.count
         }
+        while !gate.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(2)) }
         return try answer(number, tile).get()
     }
 
@@ -29,12 +32,20 @@ private final class Painter: MapPictures {
 private final class Pocket: MapKeyPlace {
     struct Closed: Error {}
     let key: Mutex<String?>
-    let isLocked: Bool
+    let locked: Mutex<Bool>
     let reads = Mutex(0)
+    /// How long the Keychain takes, in milliseconds.
+    let pause: Int
 
-    init(_ key: String? = nil, isLocked: Bool = false) {
+    init(_ key: String? = nil, isLocked: Bool = false, pause: Int = 0) {
         self.key = Mutex(key)
-        self.isLocked = isLocked
+        locked = Mutex(isLocked)
+        self.pause = pause
+    }
+
+    private var isLocked: Bool {
+        usleep(UInt32(pause * 1000))
+        return locked.withLock { $0 }
     }
 
     func read() throws -> String? {
@@ -46,7 +57,10 @@ private final class Pocket: MapKeyPlace {
         if isLocked { throw Closed() }
         self.key.withLock { $0 = key }
     }
-    func forget() throws { key.withLock { $0 = nil } }
+    func forget() throws {
+        if isLocked { throw Closed() }
+        key.withLock { $0 = nil }
+    }
     var kept: String? { key.withLock { $0 } }
 }
 
@@ -189,6 +203,116 @@ struct OnlineMapTests {
         #expect(map.problem == .notRead && !map.isOn)
         #expect(await map.use("goodkey1"))
         #expect(map.isOn && map.problem == .notKept)
+    }
+
+    // MARK: Found by the review
+
+    @Test func aRefusedReplacementDoesNotFreezeWhatIsOnItsWay() async {
+        let (good, bad) = (Painter(), Painter { _, _ in .failure(.refused) })
+        let map = OnlineMap<Data>(place: Pocket("goodkey1"), settings: settings, connect: { $0 == "goodkey1" ? good : bad }, decode: { $0 })
+        await map.show(frame, in: size)
+        good.gate.withLock { $0 = false }
+        await map.show(MapFrame(middle: Spot(10, 10), zoom: 9), in: size)
+        #expect(await !map.use("otherkey1"))
+        good.gate.withLock { $0 = true }
+        await settle(map) { map.missing == 0 && !map.isBusy }
+        #expect(map.isOn && map.missing == 0 && !map.isBusy)
+    }
+
+    @Test func aRemovedKeyIsNotUsedAgainEvenIfItIsStillThere() async {
+        let (pocket, painter) = (Pocket("goodkey1"), Painter())
+        let map = map(pocket, painter)
+        await map.show(frame, in: size)
+        await settle(map) { !map.isBusy }
+        pocket.locked.withLock { $0 = true }
+        await map.forget()
+        #expect(map.problem == .notForgotten && !map.hasKey)
+        pocket.locked.withLock { $0 = false }
+        let next = Painter()
+        let later = self.map(pocket, next)
+        await later.show(frame, in: size)
+        #expect(!later.isOn && next.count == 0)
+    }
+
+    @Test func aDeniedKeychainCanBeAskedAgain() async {
+        let pocket = Pocket("goodkey1", isLocked: true)
+        let map = map(pocket, Painter())
+        await map.show(frame, in: size)
+        await map.show(frame, in: size)
+        // Not with each movement of the map.
+        #expect(map.problem == .notRead && pocket.reads.withLock { $0 } == 1)
+        pocket.locked.withLock { $0 = false }
+        #expect(await map.use() && map.isOn && map.hasKey && map.problem == nil)
+    }
+
+    @Test func aMistypedKeyDoesNotChangeWhatWasSaidBefore() async {
+        let painter = Painter { _, _ in .failure(.away) }
+        let map = map(Pocket("goodkey1"), painter)
+        await map.show(frame, in: size)
+        #expect(map.problem == .service(.away))
+        #expect(await !map.use("abc"))
+        #expect(await !map.use("ab"))
+        map.endTyping()
+        #expect(map.problem == .service(.away))
+        // Without another key there is nothing to go back to.
+        let empty = self.map(Pocket(), Painter { _, _ in .failure(.refused) })
+        #expect(await !empty.use("refusedkey"))
+        empty.endTyping()
+        #expect(empty.problem == .service(.refused))
+    }
+
+    @Test func aClosedDialogDropsTheKeyThatIsBeingTried() async {
+        let (pocket, painter) = (Pocket(), Painter())
+        let map = map(pocket, painter)
+        await map.show(frame, in: size)
+        painter.gate.withLock { $0 = false }
+        let dialog = Task { await map.use("goodkey1") }
+        await settle(map) { painter.count == 1 }
+        map.endTyping()
+        painter.gate.withLock { $0 = true }
+        #expect(await !dialog.value)
+        #expect(!map.isOn && !map.isTrying && !map.hasKey && pocket.kept == nil && painter.count == 1)
+    }
+
+    @Test func nothingMoreIsAskedForOnceThePageIsGone() async {
+        let painter = Painter()
+        let map = map(Pocket("goodkey1"), painter)
+        painter.gate.withLock { $0 = false }
+        let page = Task { await map.show(frame, in: size) }
+        await settle(map) { painter.count == 1 }
+        map.hide()
+        painter.gate.withLock { $0 = true }
+        await page.value
+        await settle(map) { !map.isBusy }
+        #expect(map.isOn && painter.count == 1)
+        await map.show(frame, in: size)
+        await settle(map) { map.missing == 0 }
+        #expect(map.missing == 0 && painter.count == 12)
+    }
+
+    @Test func aRemovedKeyIsNotWrittenBack() async {
+        let pocket = Pocket(pause: 20)
+        let map = map(pocket, Painter())
+        await map.show(frame, in: size)
+        let typing = Task { await map.use("goodkey1") }
+        await settle(map) { map.hasKey }
+        await map.forget()
+        _ = await typing.value
+        #expect(pocket.kept == nil && !map.hasKey && !map.isOn)
+    }
+
+    @Test func aTypedKeyWinsOverTheKeychain() async {
+        let (old, new) = (Painter(), Painter())
+        let pocket = Pocket("goodkey1", pause: 40)
+        let map = OnlineMap<Data>(place: pocket, settings: settings, connect: { $0 == "goodkey1" ? old : new }, decode: { $0 })
+        let page = Task { await map.show(frame, in: size) }
+        await settle(map) { pocket.reads.withLock { $0 } == 1 }
+        new.gate.withLock { $0 = false }
+        let dialog = Task { await map.use("otherkey1") }
+        await page.value
+        new.gate.withLock { $0 = true }
+        #expect(await dialog.value)
+        #expect(map.isOn && old.count == 0 && pocket.kept == "otherkey1")
     }
 
     @Test func aMoveDuringTheFirstQuestionDoesNotEndIt() async {

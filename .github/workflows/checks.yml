@@ -161,11 +161,14 @@ jobs:
           product=()
           if [ -x target/debug/folium-headless ]; then product=(--product target/debug/folium-headless); fi
           git show "$BASE:guard/trusted.py" > guard/trusted.py
-          python3 -B guard/trusted.py "$BASE" ${product[@]+"${product[@]}"} && exit 0
-          # The guard of the base cannot agree with a change of the guard. A Claude that did not write it
-          # checks such a change, and what it newly allows is Dave's decision (guard/README.md).
-          if git diff --quiet "$BASE...HEAD" -- guard checks; then exit 1; fi
-          echo "::warning::The guard itself has changed. The guard of the base does not agree with this tree."
+          python3 -B guard/trusted.py "$BASE" ${product[@]+"${product[@]}"} && exit 0 || said=$?
+          # 3 means that the guard of the base agrees, and that its files have changed.
+          if [ "$said" = 3 ]; then echo "::notice::The guard has changed."; exit 0; fi
+          # It cannot agree with what a change of the guard newly allows. Here nobody can tell that from a
+          # fault, so such a change passes with a warning. The new guard has judged the tree in the step above, a
+          # Claude that did not write the change checks it, and what it allows is Dave's decision (guard/README.md).
+          if git diff --quiet "$BASE...HEAD" -- guard checks ':!*.md'; then exit 1; fi
+          echo "::warning::The guard has changed, and the guard of the base does not agree with this tree."
 
   helper:
     # The program that develops photos is a workspace of its own (ADR 021), and compiles Greycard first.
@@ -198,6 +201,8 @@ jobs:
   build:
     # The one check that the rule on main asks for. It is green only when no other job has failed, was
     # cancelled or ran out of time. A job that this change does not need is skipped, which is no failure.
+    # Only a pull request gets it: a run by hand leaves out what belongs to one, and must not stand for it.
+    name: ${{ github.event_name == 'pull_request' && 'build' || 'all jobs' }}
     if: always()
     needs: [night, plan, app, checks, helper]
     runs-on: ubuntu-24.04

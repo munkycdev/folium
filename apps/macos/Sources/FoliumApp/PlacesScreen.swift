@@ -32,6 +32,7 @@ struct PlacesPage: View {
                 Text(problem)
                     .font(.ui(12)).foregroundStyle(Palette.copper).lineLimit(1)
                     .frame(height: 16.8)
+                    .help(problem)
                     .part("map-problem")
                     .padding(.top, 7)
             }
@@ -246,15 +247,19 @@ private struct WorldMap: View {
             size = $0
             places.place(in: $0)
         }
-        .task(id: Area(frame: places.frame, size: size)) {
+        .task(id: Area(frame: shown, size: size)) {
             // Only what is looked at for a moment is asked for.
-            guard let frame = places.frame, size.width > 0, (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
+            guard let frame = shown, size.width > 0, (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
             await online.show(frame, in: size)
         }
+        .onDisappear { online.hide() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Map")
         .part("map")
     }
+
+    /// Without any place this is the world.
+    private var shown: MapFrame? { places.frame ?? (places.hasAnswer && places.pins.isEmpty ? .world : nil) }
 
     private struct Area: Equatable {
         let frame: MapFrame?

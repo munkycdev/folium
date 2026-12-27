@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 #if canImport(FoundationNetworking)
     import FoundationNetworking
 #endif
@@ -29,7 +30,7 @@ public enum MapTilerProblem: Error, Equatable {
 /// The only part of Folium that goes online, and only to MapTiler (ADR 025). It asks for squares of Dave's
 /// map and sends nothing but their numbers and the key. `guard/boundaries.py` knows this file by its
 /// content, so that every change to it is looked at again.
-public struct MapTiler: Sendable {
+public final class MapTiler: Sendable {
     private static let host = "api.maptiler.com"
     private static let map = "01a2ab11-449a-746f-833a-e27dcfb4ff0a"
     /// More than any picture of 512 by 512 needs.
@@ -51,6 +52,7 @@ public struct MapTiler: Sendable {
 
     private let key: String
     private let session: URLSession
+    private let isClosed = Mutex(false)
 
     /// Nil if this cannot be a key. `answering` stands in for the network in a test.
     public init?(key: String, answering: [AnyClass] = []) {
@@ -58,7 +60,7 @@ public struct MapTiler: Sendable {
         self.key = key
         let settings = Self.settings()
         if !answering.isEmpty { settings.protocolClasses = answering }
-        session = URLSession(configuration: settings, delegate: StaysThere(), delegateQueue: nil)
+        session = URLSession(configuration: settings)
     }
 
     /// Nothing is written to the disk: no pictures, no addresses, no cookies. The languages of the Mac stay here too.
@@ -89,7 +91,8 @@ public struct MapTiler: Sendable {
         (address.scheme, address.host) = ("https", Self.host)
         address.path = "/maps/\(Self.map)/256/\(tile.zoom)/\(tile.column)/\(tile.row)@2x.png"
         address.queryItems = [URLQueryItem(name: "key", value: key)]
-        guard let url = address.url, let (data, answer) = try? await session.data(for: URLRequest(url: url)),
+        guard !isClosed.withLock({ $0 }), let url = address.url,
+              let (data, answer) = try? await session.data(for: URLRequest(url: url), delegate: StaysThere()),
               let answer = answer as? HTTPURLResponse, answer.url?.host == Self.host else { throw .away }
         switch answer.statusCode {
         case 200 where data.count <= Self.largest && answer.mimeType == "image/png": return data
@@ -100,8 +103,12 @@ public struct MapTiler: Sendable {
         }
     }
 
-    /// Ends what is under way. Afterwards every question ends with `away`.
-    public func close() { session.invalidateAndCancel() }
+    /// Ends what is under way. Afterwards every question ends with `away`. The session itself is not ended, because
+    /// macOS stops an app that asks one that has ended.
+    public func close() {
+        isClosed.withLock { $0 = true }
+        session.getAllTasks { $0.forEach { $0.cancel() } }
+    }
 }
 
 /// The key is in no log and in no report of a crash, however somebody prints this.
