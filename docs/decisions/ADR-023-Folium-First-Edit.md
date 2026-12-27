@@ -47,6 +47,8 @@ Everything is in the catalog. Rows are only added, never changed or removed.
 
 ## For Dave
 
+**Decided by Dave on 26 December 2026, 9:26 PM Pacific: Folium may start one program of its own, which develops photos for Edit, and no other.** It stays closed off: no network, no other program, no writing, and it reads no file but itself and the system's libraries. The guard allows starting it in one source file only.
+
 **Decided by Dave on 26 December 2026, 8:03 PM Pacific: the picture that Folium keeps of a finished edit has the full size**, about 15 MB each for the X-T5. It was asked before the code, and the size of a large screen (about 4 MB) was recommended. So a version can be exported years later exactly as it looked, whatever the engine of that time does. Quick Look gets a smaller copy, which is kept with the small pictures of the grid and can be made again. Folium finishes no version while the Mac has less than 1 GB left, and says so.
 
 Chosen by Claude, and to be told to Dave in plain words:
