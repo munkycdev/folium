@@ -60,27 +60,41 @@ fn judge(db: &Connection, which: &str, values: impl Params) -> Result<()> {
 
 /// If this file is gone and its source has a newer version of it, that one takes over what was said
 /// about its photo (Dave, ADR 022). A file with another capture time is another photo that has the
-/// name now, and what came before it has nothing to do with what comes after it.
+/// name now, and what came before it has nothing to do with what comes after it. A photo that is
+/// still in view, such as the RAW beside an edited JPEG, goes its own way from then on.
 fn hand_on(db: &Connection, asset: i64) -> Result<()> {
-    let photos: Vec<(i64, i64)> = db
+    let photos: Vec<(i64, i64, Option<i64>)> = db
         .prepare_cached(
-            "SELECT DISTINCT a.photo_id, n.photo_id FROM assets a
-             JOIN batch_items i ON i.asset_id = a.id JOIN batches b ON b.id = i.batch_id
-             JOIN feed_files x ON x.source_id = b.source_id AND x.remote = i.remote AND x.available
-             JOIN assets n ON n.id = x.asset_id
-             JOIN captures o ON o.id = a.capture_id JOIN captures c ON c.id = n.capture_id
-             WHERE a.id = ?1 AND a.departed IS NOT NULL AND n.photo_id <> a.photo_id
-             AND (o.captured = c.captured AND o.captured <> '' OR '' IN (o.captured, c.captured)
-                 AND NOT EXISTS (SELECT 1 FROM batch_items l JOIN batches h ON h.id = l.batch_id
-                     JOIN assets v ON v.id = l.asset_id JOIN captures t ON t.id = v.capture_id
-                     WHERE l.remote = i.remote AND h.source_id = b.source_id AND l.id > i.id
-                     AND t.captured NOT IN ('', max(o.captured, c.captured))))",
+            "WITH versions AS MATERIALIZED (
+                 SELECT b.source_id, i.remote, i.id AS item, g.id AS asset, g.photo_id AS photo,
+                     CASE WHEN EXISTS (SELECT 1 FROM given_dates d
+                         WHERE d.capture_id = c.id AND d.day IS NOT NULL)
+                     THEN '' ELSE c.captured END AS taken
+                 FROM batch_items h JOIN batches k ON k.id = h.batch_id
+                 JOIN batch_items i ON i.remote = h.remote
+                 JOIN batches b ON b.id = i.batch_id AND b.source_id = k.source_id
+                 JOIN assets g ON g.id = i.asset_id JOIN captures c ON c.id = g.capture_id
+                 WHERE h.asset_id = ?1)
+             SELECT DISTINCT o.photo, n.photo,
+                 CASE WHEN p.departed IS NULL THEN a.departed END
+             FROM assets a JOIN captures p ON p.id = a.photo_id
+             JOIN versions o ON o.asset = a.id
+             JOIN feed_files x ON x.source_id = o.source_id AND x.remote = o.remote AND x.available
+             JOIN versions n ON n.source_id = o.source_id AND n.remote = o.remote
+                 AND n.asset = x.asset_id
+             WHERE a.id = ?1 AND a.departed IS NOT NULL AND n.photo <> o.photo
+             AND (o.taken = n.taken AND o.taken <> '' OR '' IN (o.taken, n.taken)
+                 AND NOT EXISTS (SELECT 1 FROM versions v WHERE v.source_id = o.source_id
+                     AND v.remote = o.remote AND v.item > o.item
+                     AND v.taken NOT IN ('', max(o.taken, n.taken))))",
         )
-        .and_then(|mut s| s.query_map([asset], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .and_then(|mut s| {
+            s.query_map([asset], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect()
+        })
         .map_err(failed)?;
-    for (from, to) in photos {
-        marks::hand_on(db, from, to)?;
-        collections::hand_on(db, from, to)?;
+    for (from, to, until) in photos {
+        marks::hand_on(db, from, to, until)?;
+        collections::hand_on(db, from, to, until)?;
     }
     Ok(())
 }

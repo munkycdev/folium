@@ -95,12 +95,13 @@ pub struct Discovery {
 /// Fewer photos than this are not worth a suggestion.
 const ENOUGH: u64 = 5;
 
-/// Gives a photo what was said about another one in each collection, unless something was said
-/// about it there since. The other keeps its own. Doing it again changes nothing.
-pub(crate) fn hand_on(db: &Connection, from: i64, to: i64) -> Result<()> {
+/// Gives a photo what was said about another one in each collection up to a time, if there is one, unless something
+/// was said about it there since. The other keeps its own. Doing it again changes nothing.
+pub(crate) fn hand_on(db: &Connection, from: i64, to: i64, until: Option<i64>) -> Result<()> {
     let since = choices(db, to)?;
     for (collection, choice, at) in choices(db, from)? {
-        if since.iter().all(|&(other, _, since)| other != collection || at > since) {
+        let is_later = since.iter().all(|&(other, _, since)| other != collection || at > since);
+        if is_later && until.is_none_or(|until| at <= until) {
             write_choice(db, collection, to, &choice, Some(at))?;
         }
     }
@@ -110,16 +111,20 @@ pub(crate) fn hand_on(db: &Connection, from: i64, to: i64) -> Result<()> {
 /// For each collection in which something was said about a photo: what counts, and when the last
 /// word was.
 fn choices(db: &Connection, photo: i64) -> Result<Vec<(i64, String, i64)>> {
-    db.prepare_cached(
-        "SELECT x.collection_id, coalesce((SELECT y.choice FROM collection_choices y
-                 JOIN captures o ON o.id = y.capture_id AND (o.id = ?1 OR o.lead_id = ?1)
-                 WHERE y.collection_id = x.collection_id AND y.choice <> 'none'
-                 ORDER BY y.changed_at DESC, y.choice DESC LIMIT 1), 'none'), max(x.changed_at)
-         FROM captures m JOIN collection_choices x ON x.capture_id = m.id
-         WHERE m.id = ?1 OR m.lead_id = ?1 GROUP BY x.collection_id",
-    )
-    .and_then(|mut s| s.query_map([photo], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect())
-    .map_err(failed)
+    let mut said: Vec<(i64, String, i64)> = db
+        .prepare_cached(
+            // What counts comes first, as in every view.
+            "SELECT x.collection_id, x.choice, max(x.changed_at) OVER (PARTITION BY x.collection_id)
+             FROM captures m CROSS JOIN collection_choices x ON x.capture_id = m.id
+             WHERE m.id = ?1 OR m.lead_id = ?1
+             ORDER BY x.collection_id, x.choice = 'none', x.changed_at DESC, x.choice DESC",
+        )
+        .and_then(|mut s| {
+            s.query_map([photo], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect()
+        })
+        .map_err(failed)?;
+    said.dedup_by_key(|(collection, ..)| *collection);
+    Ok(said)
 }
 
 /// Writes a word on a photo in a collection, as of a time or of now.

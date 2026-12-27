@@ -172,11 +172,11 @@ fn said(db: &Connection, photo: i64) -> Result<[(Mark, Option<i64>); 3]> {
     .map_err(failed)
 }
 
-/// Gives a photo what was said about another one, unless something was said about it since.
-/// The other keeps its own. Doing it again changes nothing.
-pub(crate) fn hand_on(db: &Connection, from: i64, to: i64) -> Result<()> {
+/// Gives a photo what was said about another one up to a time, if there is one, unless something was said about it
+/// since. The other keeps its own. Doing it again changes nothing.
+pub(crate) fn hand_on(db: &Connection, from: i64, to: i64, until: Option<i64>) -> Result<()> {
     for ((mark, at), (_, since)) in said(db, from)?.into_iter().zip(said(db, to)?) {
-        if at > since {
+        if at > since && (until.is_none() || at <= until) {
             for member in members(db, to)? {
                 write(db, member, mark, at)?;
             }
@@ -191,13 +191,13 @@ pub(crate) fn hand_on(db: &Connection, from: i64, to: i64) -> Result<()> {
          CROSS JOIN captures t
          WHERE (f.id = ?1 OR f.lead_id = ?1) AND (t.id = ?2 OR t.lead_id = ?2)
          GROUP BY t.id, h.keyword_id
-         HAVING max(h.changed_at) > coalesce((SELECT max(o.changed_at) FROM captures u
+         HAVING (?3 IS NULL OR max(h.changed_at) <= ?3) AND max(h.changed_at) > coalesce((SELECT max(o.changed_at) FROM captures u
              JOIN capture_keywords o ON o.capture_id = u.id AND o.keyword_id = h.keyword_id
              WHERE u.id = ?2 OR u.lead_id = ?2), 0)
          ON CONFLICT (capture_id, keyword_id) DO UPDATE
          SET present = excluded.present, changed_at = excluded.changed_at",
     )
-    .and_then(|mut s| s.execute([from, to]))
+    .and_then(|mut s| s.execute(params![from, to, until]))
     .map(drop)
     .map_err(failed)
 }

@@ -1,7 +1,7 @@
 # ADR 022 · Photos that were deleted at their source
 
 **26 December 2026** · Under ADR 011
-**Status** · Dave decided what happens. How it is done, and the defaults below, are Claude's. A separate Claude challenged the design before the code and found 14 weak points. Two more reviewed the result and found 27. All are settled here or listed at the end.
+**Status** · Dave decided what happens. How it is done, and the defaults below, are Claude's. A separate Claude challenged the design before the code and found 14 weak points. Two more reviewed the result and found 27. What an edited version takes over came later, with 10 weak points found before its code and 3 faults after. All are settled here or listed at the end.
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. Nothing in this record deletes, moves or writes a media file.
 
@@ -71,6 +71,7 @@ The first design made one photo of both versions. A separate Claude tried it bef
 - **When**: a file is gone, and the source that had it has another file now under the same identity, which was read. It is asked whenever a file is found to be gone, and again whenever the source says something about that file, so the order of events does not matter.
 - **The later word counts**, separately for stars, flag, each keyword and each album. What Dave said about the new version while both were there stays. If the earlier version is restored at the source, it takes over what was said since.
 - **Only if it can be the same picture**: their capture times are equal, or one has none. A file with another capture time that took over the name is another photo and starts fresh.
+- **Up to when**: from a photo that is still in view, such as the RAW beside an edited JPEG, only what was said before the old version was gone. After that each goes its own way.
 - **The RAW beside it**: an edited JPEG joins the RAW like the first one did (ADR 013), without a question because of the version that is gone. The photo shows the picture of the version that is left.
 - **Not covered**: a photo that is already in the archive and is edited after that. Both versions are photos then, and the new one starts fresh (ADR 014). A question for Dave later.
 
@@ -78,7 +79,9 @@ What follows from that and can surprise:
 
 - A program that saves by deleting and creating gives the file a new identity at OneDrive. Folium sees a deletion and a new photo, without stars.
 - A scan or a screenshot has no capture time. If another one is saved over it, that one gets its stars and albums.
-- An edit without a capture time is shown and archived as undated, like every such file.
+- An edit without a capture time is shown and archived as undated, like every such file. A date that somebody typed for the old version does not go over, because a typed date moves files (ADR 020).
+- An edited JPEG that does not join its RAW gets the stars and albums of the photo that both were, so both are in the album.
+- What is said about an old version later, in *Deleted at source*, counts for the new one from the next time that its source mentions the file, if nothing was said about the new one since.
 - If one photo lies in two folders at OneDrive and both are edited, both edits get the stars.
 
 ## Known and left

@@ -8,3 +8,6 @@ UPDATE marks SET
     rated_at = CASE WHEN rating > 0 THEN changed_at END,
     judged_at = CASE WHEN flagged OR rejected THEN changed_at END,
     gathered_at = CASE WHEN gathered THEN changed_at END;
+
+-- What was said about one photo in all collections.
+CREATE INDEX choices_by_capture ON collection_choices (capture_id);

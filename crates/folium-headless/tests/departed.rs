@@ -824,10 +824,12 @@ fn what_was_said_about_both_versions_stays_with_the_later_word() {
     // The new one is away when the card loses the old one.
     rig.withdraw("a.JPG");
     rig.import("one", &["b.JPG"]);
+    later();
+    rig.catalog().set_keyword(&[old], "gone", true).unwrap();
     rig.services.put(&onedrive(), file);
     rig.check();
     assert_eq!(rig.shown(), ["a.JPG", "b.JPG"]);
-    assert_eq!(words(&mut rig, new, album), "5 (false, true, true)  false");
+    assert_eq!(words(&mut rig, new, album), "5 (false, true, true) gone false");
 }
 
 #[test]
@@ -902,11 +904,46 @@ fn an_edited_jpeg_stays_with_its_raw() {
     rig.check();
     assert_eq!(rig.shown(), ["A.RAF", "B.RAF"]);
     assert_eq!(rig.catalog().waiting_suggestions().unwrap().0, 0);
+    // The two are photos of their own once they are parted. What is said about one of them then
+    // stays there, however often the source speaks about the other.
+    let photo = rig.capture("A.RAF");
+    let pairs = rig.catalog().pairings_of(photo).unwrap();
+    let edit = pairs.iter().map(|pairing| pairing.pair.id).max().unwrap();
+    rig.catalog().answer_pairing(edit, false).unwrap();
+    let parted = rig.capture("A.JPG");
+    later();
+    rig.catalog().mark(&[photo], Mark::Rating(1)).unwrap();
+    rig.catalog().set_keyword(&[photo], "lake", true).unwrap();
+    rig.catalog().choose(album, &[photo], Choice::None).unwrap();
+    rig.withdraw("A.JPG");
+    rig.services.put(&onedrive(), taken("A.JPG", "brighter", 2));
+    rig.check();
+    assert_eq!(words(&mut rig, parted, album), "4 (false, false, false)  true");
+
     // What the photographer parted, an edit does not join.
     let photo = rig.capture("B.RAF");
     let pairs = rig.catalog().pairings_of(photo).unwrap();
     rig.catalog().answer_pairing(pairs[0].pair.id, false).unwrap();
     rig.services.put(&onedrive(), taken("B.JPG", "three", 3));
     rig.check();
-    assert_eq!(rig.shown(), ["A.RAF", "B.JPG", "B.RAF"]);
+    assert_eq!(rig.shown(), ["A.JPG", "A.RAF", "B.JPG", "B.RAF"]);
+}
+
+/// The day that somebody typed is not what the file says.
+#[test]
+fn a_typed_date_makes_no_other_photo_of_a_newer_version() {
+    let mut rig = Rig::new();
+    let scan = |bytes: &str, modified, captured: Option<&str>| RemoteFile {
+        captured: captured.map(Into::into),
+        ..edited("scan.JPG", bytes, modified)
+    };
+    rig.services.put(&onedrive(), scan("one", 1, None));
+    rig.check();
+    let old = rig.capture("scan.JPG");
+    let album = rig.catalog().create_album("Best", &[old]).unwrap();
+    rig.catalog().date_photos(&volume(), &[old], "1995-06-01".parse().unwrap(), None).unwrap();
+    rig.services.put(&onedrive(), scan("two", 2, Some("1995-06-01T12:00:00")));
+    rig.check();
+    let new = rig.capture("scan.JPG");
+    assert_eq!(words(&mut rig, new, album), "0 (false, false, false)  true");
 }
