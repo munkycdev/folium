@@ -92,6 +92,36 @@ fn each_value_does_what_its_name_says() {
     }
 }
 
+/// What shows while a slider moves is close to what stays when it is let go.
+#[test]
+fn a_sketch_looks_like_the_finished_picture() {
+    let none = Adjustments::default();
+    for (name, file, is_raw) in [("RAW", raw(1200, 800), true), ("PNG", png(1200, 800), false)] {
+        let mut photo = Photo::open(&file, is_raw).unwrap();
+        // The first one comes twice, because the steps before are kept from one to the next.
+        for set in [
+            none,
+            Adjustments { exposure: 80, ..none },
+            Adjustments { contrast: 60, highlights: -60, shadows: 60, ..none },
+            Adjustments { temperature: 60, tint: -40, ..none },
+            Adjustments { temperature: -60, saturation: 50, exposure: -50, ..none },
+            Adjustments { ratio: Ratio::Square, ..none },
+            none,
+        ] {
+            let instructions = photo.instructions(set, None).unwrap();
+            let sketch = photo.sketch(&instructions, Some(200)).unwrap();
+            let good = photo.develop(&instructions, Some(200)).unwrap();
+            let shape = |p: &Developed| p.width as f32 / p.height as f32;
+            assert!((shape(&sketch) - shape(&good)).abs() < 0.02, "{name} {set:?}");
+            for from in [0.05, 0.3, 0.6, 0.85] {
+                let [a, b] = [&sketch, &good].map(|p| mean(p, from, from + 0.1));
+                let near = (0..3).all(|c| (a[c] - b[c]).abs() <= 3.0);
+                assert!(near, "{name} {set:?} at {from}: {a:?} for {b:?}");
+            }
+        }
+    }
+}
+
 /// Every value goes back to where it was, also after it was stored.
 #[test]
 fn a_value_that_is_taken_back_leaves_nothing_behind() {

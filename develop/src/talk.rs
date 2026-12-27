@@ -1,7 +1,7 @@
 //! How Folium and the helper talk: over two pipes, in messages of two parts. The first part is
 //! JSON and says how long the second one is, which holds a photo or pixels.
 
-use crate::{Adjustments, Failure, Photo};
+use crate::{Adjustments, Developed, Failure, Photo};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::io::{self, ErrorKind, Read, Write};
 use std::sync::mpsc::{Receiver, channel};
@@ -28,7 +28,8 @@ pub enum Want {
         /// Whether it is a RAW file, by the catalog's word.
         is_raw: bool,
     },
-    /// Show these values. If more of these wait, only the last one is answered with a picture.
+    /// Show these values quickly. If more of these wait, only the last one is answered with a
+    /// picture.
     Show(Look),
     /// Develop these values for good. This one is always answered.
     Finish(Look),
@@ -140,19 +141,28 @@ pub fn serve(mut from: impl Read + Send + 'static, mut to: impl Write) -> io::Re
                     Err(failure) => (Got::Failed(failure), Vec::new()),
                 }
             }
-            Want::Show(look) | Want::Finish(look) => {
-                picture(open.as_mut(), look).unwrap_or_else(|f| (Got::Failed(f), Vec::new()))
-            }
+            Want::Show(look) => picture(open.as_mut(), look, Photo::sketch),
+            Want::Finish(look) => picture(open.as_mut(), look, Photo::develop),
         };
         send(&mut to, &Answer { number: request.number, got }, &pixels)?;
     }
     Ok(())
 }
 
-fn picture(open: Option<&mut Photo>, look: Look) -> Result<(Got, Vec<u8>), Failure> {
+type Develop = fn(&mut Photo, &str, Option<u32>) -> Result<Developed, Failure>;
+
+fn picture(open: Option<&mut Photo>, look: Look, develop: Develop) -> (Got, Vec<u8>) {
+    try_picture(open, look, develop).unwrap_or_else(|f| (Got::Failed(f), Vec::new()))
+}
+
+fn try_picture(
+    open: Option<&mut Photo>,
+    look: Look,
+    develop: Develop,
+) -> Result<(Got, Vec<u8>), Failure> {
     let photo = open.ok_or_else(|| Failure::NotDeveloped("no photo is open".into()))?;
     let instructions = photo.instructions(look.adjustments, look.before.as_deref())?;
-    let picture = photo.develop(&instructions, look.long_side)?;
+    let picture = develop(photo, &instructions, look.long_side)?;
     let release = crate::RELEASE.into();
     let got = Got::Picture { width: picture.width, height: picture.height, instructions, release };
     Ok((got, picture.rgb))

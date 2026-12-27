@@ -1,16 +1,21 @@
 //! One open photo.
 
 use crate::Adjustments;
-use greycard_core::WorkingImage;
+use greycard_core::color::apply3;
 use greycard_core::decode::{Decoder, RawlerDecoder};
 use greycard_core::picture::decode_picture;
 use greycard_core::raw::RawFrame;
+use greycard_core::{TempTint, WorkingImage};
 use greycard_edit::Edit;
 use greycard_edit::baseline::FrameStart;
-use greycard_engine::finish;
+use greycard_edit::white::picture_light;
+use greycard_edit::{ForFrame, NoStores, WhiteBalance, WhiteShift};
+use greycard_engine::finish::{self, FinishInput};
 use greycard_engine::stages::{Facts, InputKind, Purpose, stages};
 use greycard_engine::walk::{Buf, Input, Kept, NoHold, NoModels, plan, walk};
-use greycard_render::export::{Metadata, Pixels, Settings, Sharpen, Space};
+use greycard_render::export::{self, Metadata, Pixels, Rendered, Settings, Sharpen, Space, fit};
+use greycard_render::geometry;
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
@@ -50,6 +55,17 @@ pub struct Photo {
     input: Input,
     facts: Facts,
     kept: Kept,
+    /// The same for sketches, which start from fewer pixels.
+    kept_small: Kept,
+    small: Option<Small>,
+}
+
+/// A photo at the size of its sketches, before any of the light and colour that a slider changes.
+struct Small {
+    /// What it was made from. The walk hands out the same one until a step before it changes.
+    from: Arc<WorkingImage>,
+    long_side: Option<u32>,
+    picture: WorkingImage,
 }
 
 impl Photo {
@@ -76,7 +92,14 @@ impl Photo {
 
     fn new(input: Input, start: Edit) -> Self {
         let facts = input.facts(0);
-        Self { start, input, facts, kept: Kept::default() }
+        Self {
+            start,
+            input,
+            facts,
+            kept: Kept::default(),
+            kept_small: Kept::default(),
+            small: None,
+        }
     }
 
     /// The instructions of the engine for these values, as text to store. `before` is what was
@@ -107,34 +130,114 @@ impl Photo {
         long_side: Option<u32>,
     ) -> Result<Developed, Failure> {
         let edit = read(instructions)?;
-        let settings = Settings {
-            long_edge: long_side,
-            metadata: Metadata::None,
-            sharpen: Sharpen::Off,
-            dither: false,
-            space: Space::DisplayP3.into(),
-            ..Settings::default()
-        };
+        let settings = settings(long_side);
         let purpose = Purpose::Export(Box::new(settings.clone()));
-        let steps = stages(&edit, &purpose, &self.facts, None);
-        let places = plan(&steps, &purpose, false);
-        let walked =
-            walk(&steps, &places, &self.input, &mut self.kept, &mut NoModels, &mut None, &NoHold)
-                .map_err(|e| Failure::NotDeveloped(format!("{e:?}")))?;
-        let mut input = walked.finish_input();
-        input.camera = self.facts.camera();
-        let Buf::Working(picture) = &walked.buf else {
-            return Err(Failure::NotDeveloped("the engine stopped before the picture".into()));
-        };
-        let finished = finish::render(picture, &edit, &input, &settings)
-            .map_err(|e| Failure::NotDeveloped(e.to_string()))?;
-        match finished.pixels {
-            Pixels::Eight(rgb) => {
-                Ok(Developed { width: finished.width, height: finished.height, rgb })
-            }
-            Pixels::Sixteen(_) => Err(Failure::NotDeveloped("the picture has 16 bits".into())),
-        }
+        let (picture, input) = walked(&self.input, &self.facts, &edit, &purpose, &mut self.kept)?;
+        made(
+            finish::render(&picture, &edit, &input, &settings)
+                .map_err(|e| Failure::NotDeveloped(e.to_string()))?,
+        )
     }
+
+    /// The same quickly, while a slider moves: from a quarter or a ninth of the pixels of a RAW
+    /// file, without the sharpening, and made small before the light and the colours instead of
+    /// after them.
+    pub fn sketch(
+        &mut self,
+        instructions: &str,
+        long_side: Option<u32>,
+    ) -> Result<Developed, Failure> {
+        let mut edit = read(instructions)?;
+        // The engine balances the colours early on. Doing that last keeps all steps before it.
+        let wanted = std::mem::replace(&mut edit.white_balance, WhiteBalance::AsShot);
+        let (from, input) =
+            walked(&self.input, &self.facts, &edit, &Purpose::Reduced, &mut self.kept_small)?;
+        let is_same = |s: &Small| Arc::ptr_eq(&s.from, &from) && s.long_side == long_side;
+        if !self.small.as_ref().is_some_and(is_same) {
+            let picture = fit(&from, long_side).unwrap_or_else(|| (*from).clone());
+            self.small = Some(Small { from, long_side, picture });
+        }
+        let small = &self.small.as_ref().expect("it was made just now").picture;
+        let balanced = balanced(small, input.white.as_ref(), &wanted);
+        // What was measured on the photo, such as where its shadows are, goes by the pixels it had.
+        let (width, height) = (input.source.0 as f32, input.source.1 as f32);
+        edit.geometry = edit.geometry.decided_at(width, height, input.camera);
+        let cut = geometry::apply(balanced.as_ref().unwrap_or(small), &edit.geometry)
+            .map_err(|e| Failure::NotDeveloped(e.to_string()))?;
+        let framed = edit.geometry.frame(width, height, None).size.0;
+        let loader = ForFrame { stores: &NoStores, own_curve: input.own_curve.clone() };
+        made(export::render_framed(
+            &cut,
+            framed,
+            framed,
+            &edit,
+            &loader,
+            input.source,
+            &settings(None),
+            &input.rasters,
+            input.clip_level,
+            input.guide.as_deref(),
+            input.kind,
+            input.white.as_ref(),
+            None,
+        ))
+    }
+}
+
+fn settings(long_side: Option<u32>) -> Settings {
+    Settings {
+        long_edge: long_side,
+        metadata: Metadata::None,
+        sharpen: Sharpen::Off,
+        dither: false,
+        space: Space::DisplayP3.into(),
+        ..Settings::default()
+    }
+}
+
+/// The photo after all steps before its light and colours, and what those have to know of it.
+fn walked(
+    photo: &Input,
+    facts: &Facts,
+    edit: &Edit,
+    purpose: &Purpose,
+    kept: &mut Kept,
+) -> Result<(Arc<WorkingImage>, FinishInput), Failure> {
+    let steps = stages(edit, purpose, facts, None);
+    let places = plan(&steps, purpose, false);
+    let walked = walk(&steps, &places, photo, kept, &mut NoModels, &mut None, &NoHold)
+        .map_err(|e| Failure::NotDeveloped(format!("{e:?}")))?;
+    let mut input = walked.finish_input();
+    input.camera = facts.camera();
+    match walked.buf {
+        Buf::Working(picture) => Ok((picture, input)),
+        _ => Err(Failure::NotDeveloped("the engine stopped before the picture".into())),
+    }
+}
+
+fn made(picture: Rendered) -> Result<Developed, Failure> {
+    let Rendered { width, height, pixels, .. } = picture;
+    match pixels {
+        Pixels::Eight(rgb) => Ok(Developed { width, height, rgb }),
+        Pixels::Sixteen(_) => Err(Failure::NotDeveloped("the picture has 16 bits".into())),
+    }
+}
+
+/// A picture in the light of its camera, balanced for another one. None if it is the same light.
+fn balanced(
+    picture: &WorkingImage,
+    shot: Option<&WhiteShift>,
+    wanted: &WhiteBalance,
+) -> Option<WorkingImage> {
+    let shot = shot?;
+    let light = match *wanted {
+        WhiteBalance::AsShot => return None,
+        WhiteBalance::Custom { temperature, tint } => TempTint { cct: temperature, duv: tint },
+        WhiteBalance::Offset { .. } => picture_light(wanted, shot.global)?,
+    };
+    let turned = shot.to_temp_tint(light)?;
+    let data = picture.data.as_chunks::<3>().0.par_iter().flat_map_iter(|&p| apply3(&turned, p));
+    Some(WorkingImage { data: data.collect(), ..*picture })
 }
 
 fn read(text: &str) -> Result<Edit, Failure> {

@@ -3,37 +3,50 @@
 //! `cargo run --release --example speed`
 
 use folium_develop::{Adjustments, Photo};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[path = "../tests/synthetic/mod.rs"]
 mod synthetic;
 
-/// The long side of the picture on the page.
-const SIDE: u32 = 1600;
+type Slider = fn(i32) -> Adjustments;
+
+const SLIDERS: [(&str, Slider); 4] = [
+    ("exposure", |v| Adjustments { exposure: v, ..Default::default() }),
+    ("shadows", |v| Adjustments { shadows: v, ..Default::default() }),
+    ("temperature", |v| Adjustments { temperature: v, ..Default::default() }),
+    ("saturation", |v| Adjustments { saturation: v, ..Default::default() }),
+];
 
 fn main() {
     let file = synthetic::raw(7728, 5152);
     let started = Instant::now();
     let mut photo = Photo::open(&file, true).expect("a RAW file");
-    println!("open                    {:>8.1?}", started.elapsed());
-    let mut step = |set: Adjustments, side| {
+    println!("open                      {:>8.1?}", started.elapsed());
+    let mut time = |set: Adjustments, side, is_sketch| -> Duration {
         let started = Instant::now();
         let instructions = photo.instructions(set, None).expect("instructions");
-        photo.develop(&instructions, side).expect("a picture");
+        let made = if is_sketch {
+            photo.sketch(&instructions, side)
+        } else {
+            photo.develop(&instructions, side)
+        };
+        made.expect("a picture");
         started.elapsed()
     };
     let none = Adjustments::default();
-    println!("the first picture       {:>8.1?}", step(none, Some(SIDE)));
-    let sliders: [(&str, fn(i32) -> Adjustments); 4] = [
-        ("exposure", |v| Adjustments { exposure: v, ..Default::default() }),
-        ("shadows", |v| Adjustments { shadows: v, ..Default::default() }),
-        ("temperature", |v| Adjustments { temperature: v, ..Default::default() }),
-        ("saturation", |v| Adjustments { saturation: v, ..Default::default() }),
-    ];
-    for (name, slider) in sliders {
-        let mut times: Vec<_> = (1..=20).map(|v| step(slider(v * 4), Some(SIDE))).collect();
-        times.sort();
-        println!("{name:16} median {:>8.1?}  95 of 100 {:>8.1?}", times[9], times[18]);
+    for side in [1600, 1200, 800] {
+        println!("\n{side} across: the first     {:>8.1?}", time(none, Some(side), true));
+        for (name, slider) in SLIDERS {
+            let mut times: Vec<_> =
+                (1..=20).map(|v| time(slider(v * 4), Some(side), true)).collect();
+            times.sort();
+            println!("  {name:12} median {:>8.1?}  95 of 100 {:>8.1?}", times[9], times[18]);
+        }
     }
-    println!("finished, 5120 wide     {:>8.1?}", step(none, Some(5120)));
+    println!();
+    let warm = Adjustments { temperature: 40, ..Default::default() };
+    for (name, set) in [("finished", none), ("again", SLIDERS[0].1(50)), ("warmer", warm)] {
+        println!("{name:10} 2560 across   {:>8.1?}", time(set, Some(2560), false));
+    }
+    println!("finished   in full size  {:>8.1?}", time(none, None, false));
 }
