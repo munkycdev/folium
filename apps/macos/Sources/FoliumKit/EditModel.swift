@@ -90,7 +90,7 @@ public final class EditModel {
     private var kept = Adjustments()
     /// What could not be stored, by file. It comes back when the file is opened again.
     private var unsaved: [Int64: Adjustments] = [:]
-    private var isMoving = false
+    public private(set) var isMoving = false
     /// Counts what is opened, so that nothing arrives at another photo.
     private var generation = 0
     /// Counts what was done, so that a slow answer does not undo something newer.

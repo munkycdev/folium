@@ -294,7 +294,8 @@ private struct EditStage: View {
     private var edit: EditModel { models.edit }
 
     var body: some View {
-        if let trouble = edit.trouble {
+        // The page is drawn a moment before its photo is opened.
+        if let trouble = edit.trouble, edit.state != .closed || models.library.selection == nil {
             Unopened(models: models, trouble: trouble)
         } else if let shown = edit.onStage ?? edit.after {
             GeometryReader { space in
@@ -639,7 +640,8 @@ private struct EditSettings: View {
     }
 
     /// While the next photo opens, nothing blinks.
-    private var isUsable: Bool { edit.isReady || edit.state == .opening }
+    /// A slider that the hand holds stays in it, also if the program behind the page has just stopped.
+    private var isUsable: Bool { edit.isReady || edit.state == .opening || edit.state == .stopped && edit.isMoving }
 
     private func group(_ title: String, _ part: String, _ isFolded: Binding<Bool>, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 0) {
