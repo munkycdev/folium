@@ -727,10 +727,10 @@ private struct Bars: View {
 private struct SliderRow: View {
     let edit: EditModel
     let slider: Setting
-    /// How far beside the knob it was taken, so that it does not jump under the pointer.
-    @State private var grip: CGFloat?
-    /// Which page the drag began on. It does nothing to a photo that was opened meanwhile.
-    @State private var page: Int?
+    /// The drag at work: where it began, how far beside the knob, so that it does not jump under the
+    /// pointer, and on which page. It does nothing to a photo that was opened meanwhile.
+    private struct Hold { let start: CGPoint, grip: CGFloat, page: Int }
+    @State private var hold: Hold?
 
     private static let knob: CGFloat = 11
     private var value: Int { edit.values[slider] }
@@ -763,17 +763,18 @@ private struct SliderRow: View {
                     }
                     .contentShape(.rect.inset(by: -4))
                     .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                        let page = page ?? edit.generation
-                        self.page = page
-                        let beside = drag.startLocation.x - Self.knob / 2 - place
-                        let grip = grip ?? (abs(beside) <= Self.knob ? beside : 0)
-                        self.grip = grip
-                        let share = (drag.location.x - Self.knob / 2 - grip) / way
-                        edit.move(slider, to: Int((share * CGFloat(slider.limit * 2)).rounded()) - slider.limit, on: page)
+                        // A drag that SwiftUI has ended by itself leaves its hold behind.
+                        if hold?.start != drag.startLocation {
+                            let beside = drag.startLocation.x - Self.knob / 2 - place
+                            hold = Hold(start: drag.startLocation, grip: abs(beside) <= Self.knob ? beside : 0, page: edit.generation)
+                        }
+                        guard let hold else { return }
+                        let share = (drag.location.x - Self.knob / 2 - hold.grip) / way
+                        edit.move(slider, to: Int((share * CGFloat(slider.limit * 2)).rounded()) - slider.limit, on: hold.page)
                     }.onEnded { _ in
-                        if NSApp.currentEvent?.clickCount == 2 { edit.move(slider, to: 0, on: page) }
-                        edit.letGo(on: page)
-                        (grip, page) = (nil, nil)
+                        if NSApp.currentEvent?.clickCount == 2 { edit.move(slider, to: 0, on: hold?.page) }
+                        edit.letGo(on: hold?.page)
+                        hold = nil
                     })
             }
             // There is more room for the pointer than the line needs.

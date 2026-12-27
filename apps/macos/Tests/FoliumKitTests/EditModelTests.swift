@@ -296,6 +296,18 @@ struct EditModelTests {
         try await open(pair)
         try await open()
         #expect(edit.values.exposure == 10)
+        // One that was left with Undo stays behind.
+        try folium.simulateFullDisk(isFull: true)
+        edit.change { $0.exposure = 93 }
+        try await settle()
+        try folium.simulateFullDisk(isFull: false)
+        edit.undo()
+        try await settle()
+        let shown = edit.values
+        edit.save()
+        try await settle()
+        #expect(edit.values == shown && shown.exposure == 10)
+        #expect(edit.versions.allSatisfy { !$0.state.adjustments.contains("\"exposure\":93") })
     }
 
     @Test func whatIsHeldIsStoredBeforeFoliumQuits() async throws {
@@ -303,6 +315,15 @@ struct EditModelTests {
         #expect(!edit.hasToStore)
         edit.move(.exposure, to: 90)
         #expect(edit.hasToStore)
+        await edit.storeBeforeQuit()
+        #expect(!edit.hasToStore)
+        #expect(try folium.editDraft(asset: edit.file!.asset).edit?.state.adjustments == edit.values.text)
+        // What failed before gets another try.
+        try folium.simulateFullDisk(isFull: true)
+        edit.change { $0.exposure = 40 }
+        try await settle()
+        #expect(edit.hasToStore)
+        try folium.simulateFullDisk(isFull: false)
         await edit.storeBeforeQuit()
         #expect(!edit.hasToStore)
         #expect(try folium.editDraft(asset: edit.file!.asset).edit?.state.adjustments == edit.values.text)
@@ -379,13 +400,26 @@ struct EditModelTests {
         await edit.goBack()
         try await settle()
         #expect(edit.state == .ready && (edit.values.exposure, edit.values.contrast) == (90, 0))
+        // The same while a slider is held.
+        await edit.simulate(.broken)
+        edit.move(.contrast, to: 20)
+        for _ in 0..<500 where edit.state != .stopped { try await Task.sleep(for: .milliseconds(10)) }
+        edit.move(.contrast, to: 30)
+        await edit.simulate(.repaired)
+        await edit.goBack()
+        try await settle()
+        #expect(edit.state == .ready && (edit.values.exposure, edit.values.contrast) == (90, 0))
+        #expect(try folium.editDraft(asset: edit.file!.asset).edit?.state.adjustments == edit.values.text)
     }
 
     @Test func withoutRoomAVersionWaitsAndThatIsSaid() async throws {
+        disk.room = 5_000_000
+        edit.finishVersions()
+        try await settle()
+        #expect(edit.notice == nil, "nothing waits for room")
         try await open()
         edit.change { $0.exposure = 90 }
         edit.save()
-        disk.room = 5_000_000
         edit.close()
         try await settle()
         #expect(edit.hasUnfinished && edit.notice?.text.contains("too little room") == true)

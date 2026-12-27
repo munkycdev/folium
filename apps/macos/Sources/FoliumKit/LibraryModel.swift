@@ -744,7 +744,7 @@ public final class LibraryModel {
     /// Takes over what was found, unless something else was selected in the meantime.
     private func settle(_ places: Places) {
         guard selected == places.photos, selection == places.lead else { return findSelectionAgain() }
-        if places.shown.isEmpty, holdsOn, selection != nil {
+        if holdsOn, !places.shown.contains(places.lead) {
             (leftAt, selectedIndex) = (places.index ?? leftAt ?? selectedIndex, nil)
             return readDetails()
         }

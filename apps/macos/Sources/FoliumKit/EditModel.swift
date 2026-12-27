@@ -153,19 +153,28 @@ public final class EditModel {
     /// Leaves out what may have stopped the helper: the last change, or one step if everything is stored.
     public func goBack() async {
         guard state == .stopped, let asset = file?.asset else { return }
+        // A slider that is still held is left out as well.
+        (held, values) = (nil, kept)
         if unsaved.removeValue(forKey: asset) == nil { _ = await attempt { try $0.undoEdit(asset: asset) } }
         await again()
     }
 
-    public var canGoBack: Bool { state == .stopped && (file.map { unsaved[$0.asset] != nil } == true || draft?.canUndo == true) }
+    public var canGoBack: Bool { state == .stopped && (unstored != nil || draft?.canUndo == true) }
 
     /// Whether something would be lost if Folium quit now.
-    public var hasToStore: Bool { inLine > 0 || state == .ready && values != kept }
+    public var hasToStore: Bool { inLine > 0 || state == .ready && (values != kept || unstored != nil) }
+
+    /// What could not be stored of the photo on the page.
+    private var unstored: Adjustments? { file.flatMap { unsaved[$0.asset] } }
 
     /// Stores what is on the page, also from under a slider that is still held. Nobody waits longer
     /// than this for a helper that does not answer.
     public func storeBeforeQuit(within limit: Duration = .seconds(10)) async {
         commit()
+        // What could not be stored before gets another try.
+        if state == .ready, let asset = file?.asset {
+            stand { [self] in if let set = unsaved[asset] { await store(set, asset) } }
+        }
         let end = ContinuousClock.now + limit
         while inLine > 0, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(20)) }
     }
@@ -259,7 +268,7 @@ public final class EditModel {
 
     // MARK: Values
 
-    public var canUndo: Bool { state == .ready && (values != kept || draft?.canUndo == true) }
+    public var canUndo: Bool { state == .ready && (values != kept || unstored != nil || draft?.canUndo == true) }
     public var canRedo: Bool { state == .ready && values == kept && draft?.canRedo == true }
     /// Whether anything can be set.
     public var isReady: Bool { state == .ready }
@@ -316,7 +325,7 @@ public final class EditModel {
     /// Whoever changes something wants to see it.
     private func seeChanges() { if stage == .before { stage = .after } }
 
-    public func undo() { go { try $0.undoEdit(asset: $1) } }
+    public func undo() { go(isUndo: true) { try $0.undoEdit(asset: $1) } }
 
     public func redo() { go { try $0.redoEdit(asset: $1) } }
 
@@ -327,15 +336,18 @@ public final class EditModel {
     }
 
     /// Goes to another state, unless this version is open already: a double click is one step.
-    private func go(unless version: Int64? = nil, _ step: @escaping @Sendable (Folium, Int64) throws -> PhotoDraft) {
+    private func go(unless version: Int64? = nil, isUndo: Bool = false, _ step: @escaping @Sendable (Folium, Int64) throws -> PhotoDraft) {
         guard state == .ready, !isMoving, let asset = file?.asset else { return }
         commit()
         steps += 1
         let mine = steps
         stand { [self] in
             let isOpen = version != nil && version == draft?.edit?.version && unsaved[asset] == nil
-            guard let new = isOpen ? draft : await attempt({ try step($0, asset) }) else { return }
-            draft = new
+            // What could not be stored is no step of the catalog. Undo leads to what is stored.
+            let isStep = !isOpen && !(isUndo && unsaved[asset] != nil)
+            guard let new = !isStep ? draft : await attempt({ try step($0, asset) }) else { return }
+            // What could not be stored is left behind like every other step.
+            (draft, unsaved[asset]) = (new, nil)
             // Something newer waits behind this one.
             guard mine == steps else { return }
             guard let set = Self.set(of: new.edit) else { return state = .newer }
@@ -609,16 +621,16 @@ public final class EditModel {
             while state == .closed, !Task.isCancelled {
                 let passed = given.union(away)
                 let next = await attempt { try $0.unfinishedEdits().first { !passed.contains($0.id) } }
-                if next != nil, room() < Self.reserve {
+                guard let next, let next else {
+                    finished = (folium.libraryRevision(), !away.isEmpty, .now)
+                    break
+                }
+                if room() < Self.reserve {
                     if !lacksRoom { say("There is too little room on this Mac to finish your versions. They are stored, and are finished once there is.", isTrouble: true) }
                     (lacksRoom, finished) = (true, (folium.libraryRevision(), true, .now))
                     break
                 }
                 lacksRoom = false
-                guard let next, let next else {
-                    finished = (folium.libraryRevision(), !away.isEmpty, .now)
-                    break
-                }
                 do {
                     if try await !finish(next, finisher) { away.insert(next.id) }
                 } catch {
