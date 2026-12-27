@@ -157,6 +157,21 @@ impl Sql<'_> {
                      JOIN captures m ON m.id = h.capture_id WHERE k.name = {name}))"
                 )
             }
+            // An unknown place is NULL, so every answer about it is too.
+            Criterion::Place(id) => format!("(c.place_id = {})", self.bind(*id)),
+            Criterion::PlaceNamed(text) => {
+                let mut words = String::new();
+                for word in text.split_whitespace() {
+                    let word = self.bind(word.to_lowercase());
+                    words.push_str(&format!(" AND instr(words, {word}) > 0"));
+                }
+                format!(
+                    "(CASE WHEN c.place_id IS NOT NULL THEN
+                     c.place_id IN (SELECT id FROM places WHERE 1{words}) END)"
+                )
+            }
+            Criterion::Position(true) => "(c.located = 2)".into(),
+            Criterion::Position(false) => "(c.located = 1)".into(),
             _ => unreachable!("asked of a file"),
         };
         self.text.push_str(&text);
@@ -211,7 +226,10 @@ impl Sql<'_> {
             | Criterion::Rating(_)
             | Criterion::Flagged(_)
             | Criterion::Rejected(_)
-            | Criterion::Keyword(_) => unreachable!("asked of the capture"),
+            | Criterion::Keyword(_)
+            | Criterion::Place(_)
+            | Criterion::PlaceNamed(_)
+            | Criterion::Position(_) => unreachable!("asked of the capture"),
         };
         self.text.push_str(&text);
     }
@@ -288,6 +306,10 @@ fn part(rule: &Rule) -> Part {
         Criterion::Rejected(true) => named("rejected"),
         Criterion::Rejected(false) => named("not-rejected"),
         Criterion::Keyword(name) => said("keyword", name),
+        Criterion::Place(id) => said("place", &id.to_string()),
+        Criterion::PlaceNamed(text) => said("place-named", text),
+        Criterion::Position(true) => named("position"),
+        Criterion::Position(false) => named("no-position"),
     }
 }
 
@@ -323,6 +345,10 @@ fn criterion(name: &str, part: Part) -> Option<Criterion> {
         "rejected" => Criterion::Rejected(true),
         "not-rejected" => Criterion::Rejected(false),
         "keyword" => Criterion::Keyword(text?),
+        "place" => Criterion::Place(text?.parse().ok()?),
+        "place-named" => Criterion::PlaceNamed(text?),
+        "position" => Criterion::Position(true),
+        "no-position" => Criterion::Position(false),
         _ => return None,
     })
 }

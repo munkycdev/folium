@@ -4,7 +4,7 @@
                                          countryInfo.txt of https://download.geonames.org/export/dump/
 
 GeoNames gives its data under CC BY 4.0, and the app names it in About. The result is
-crates/folium-catalog/src/places/list.bin, which places.rs describes and reads. A newer list
+crates/folium-catalog/src/atlas/names.bin, which names.rs describes and reads. A newer list
 changes names, so it is made only on purpose (ADR 025).
 """
 from __future__ import annotations
@@ -17,9 +17,9 @@ import zipfile
 from collections import defaultdict
 
 TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RESULT = os.path.join(TREE, "crates/folium-catalog/src/places/list.bin")
+RESULT = os.path.join(TREE, "crates/folium-catalog/src/atlas/names.bin")
 
-# The kinds that places.rs has a reach for, by their number there.
+# The kinds that names.rs has a reach for, by their number there.
 KINDS = {code: number for number, codes in {
     1: "BCH BCHS", 2: "FLLS OVF", 3: "LK", 4: "ISL", 5: "CAPE", 6: "BAY", 7: "FJD", 8: "MT PK VLC",
     9: "RDGE PASS", 10: "GLCR CNYN", 11: "DSRT", 12: "FRST", 13: "PRK RESN",

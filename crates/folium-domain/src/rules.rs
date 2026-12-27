@@ -131,6 +131,13 @@ pub enum Criterion {
     Rejected(bool),
     /// It has this keyword. Capitals of A to Z do not matter.
     Keyword(String),
+    /// Taken at this place of the catalog. Without a position nobody knows.
+    Place(i64),
+    /// Taken at a place with all of these words in its name, region or country, in any case.
+    /// Without a position nobody knows.
+    PlaceNamed(String),
+    /// Whether it says where it was taken. Not known until its files were read for this.
+    Position(bool),
 }
 
 impl Criterion {
@@ -145,6 +152,9 @@ impl Criterion {
                 | Self::Flagged(_)
                 | Self::Rejected(_)
                 | Self::Keyword(_)
+                | Self::Place(_)
+                | Self::PlaceNamed(_)
+                | Self::Position(_)
         )
     }
 
@@ -168,6 +178,7 @@ impl Criterion {
             | Self::Camera(text)
             | Self::Lens(text)
             | Self::Source(text)
+            | Self::PlaceNamed(text)
             | Self::Keyword(text) => !text.trim().is_empty(),
             Self::Iso(bounds)
             | Self::Aperture(bounds)
@@ -177,7 +188,11 @@ impl Criterion {
                 let most = bounds.high.or(bounds.low);
                 bounds.makes_sense() && most.is_some_and(|stars| stars <= 5.0)
             }
-            Self::Archived(_) | Self::Flagged(_) | Self::Rejected(_) => true,
+            Self::Archived(_)
+            | Self::Flagged(_)
+            | Self::Rejected(_)
+            | Self::Place(_)
+            | Self::Position(_) => true,
             Self::Taken { from, before } => {
                 !(from.is_empty() && before.is_empty())
                     && (from.is_empty() || moment(from))
@@ -216,7 +231,10 @@ impl Criterion {
             | Self::Rating(_)
             | Self::Flagged(_)
             | Self::Rejected(_)
-            | Self::Keyword(_) => unreachable!("asked of the capture"),
+            | Self::Keyword(_)
+            | Self::Place(_)
+            | Self::PlaceNamed(_)
+            | Self::Position(_) => unreachable!("asked of the capture"),
         }
     }
 
@@ -238,6 +256,24 @@ impl Criterion {
         };
         if let Some(marked) = marked {
             return Answer::known(marked);
+        }
+        let place = capture.place.as_ref();
+        match self {
+            Self::Position(wanted) => {
+                return capture
+                    .position
+                    .map_or(Answer::Unknown, |has| Answer::known(has == *wanted));
+            }
+            Self::Place(id) => {
+                return place.map_or(Answer::Unknown, |place| Answer::known(place.id == *id));
+            }
+            Self::PlaceNamed(text) => {
+                let text = text.to_lowercase();
+                return place.map_or(Answer::Unknown, |place| {
+                    Answer::known(text.split_whitespace().all(|word| place.words.contains(word)))
+                });
+            }
+            _ => {}
         }
         let captured = capture.captured.as_str();
         if captured.is_empty() {
@@ -485,6 +521,19 @@ pub struct CaptureFacts {
     pub rejected: bool,
     /// Its keywords.
     pub keywords: Vec<String>,
+    /// Whether it says where it was taken, if that is known.
+    pub position: Option<bool>,
+    /// The place of that position.
+    pub place: Option<PlaceFacts>,
+}
+
+/// What is known about a place, for judging a rule.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PlaceFacts {
+    /// Which place of the catalog.
+    pub id: i64,
+    /// Name, region and country in small letters.
+    pub words: String,
 }
 
 #[cfg(test)]

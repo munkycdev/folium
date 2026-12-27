@@ -27,7 +27,8 @@ pub use media::{
     is_aside, is_beside, is_undated, stem,
 };
 pub use path::{ArchivePath, ArchivePathError};
-pub use position::{Located, Position};
+pub use position::{Located, POSITION_READER, Position};
 pub use rules::{
-    Answer, Bounds, CaptureFacts, Criterion, FileFacts, Reason, Rule, RuleError, YearDay,
+    Answer, Bounds, CaptureFacts, Criterion, FileFacts, PlaceFacts, Reason, Rule, RuleError,
+    YearDay,
 };

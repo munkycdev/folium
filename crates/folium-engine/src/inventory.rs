@@ -7,7 +7,7 @@
 
 use crate::ports::{ArchiveError, Asset, CatalogError, Revision};
 use alloc::{boxed::Box, string::String, vec, vec::Vec};
-use folium_domain::{ContentDigest, ContentHasher, MediaFacts, VolumeId, read_facts};
+use folium_domain::{ContentDigest, ContentHasher, Located, MediaFacts, VolumeId, read_facts};
 
 pub(crate) const PAGE: usize = 1000;
 const CHUNK: usize = 1 << 20;
@@ -182,6 +182,30 @@ pub trait DriveStore {
     fn proven_copy(&self, look: i64, asset: &Asset) -> Result<Option<DriveFile>, CatalogError>;
 }
 
+/// The part of the catalog that knows where files were taken (ADR 025).
+pub trait PositionStore {
+    /// Some files on the drive that were never read for where they were taken, or only by an
+    /// older Folium, after another one.
+    fn next_unplaced(
+        &self,
+        look: i64,
+        after: Option<&UnplacedFile>,
+    ) -> Result<Vec<UnplacedFile>, CatalogError>;
+    /// Records where these files say that they were taken, and nothing else about them.
+    fn record_located(&mut self, files: &[(UnplacedFile, Located)]) -> Result<(), CatalogError>;
+}
+
+/// A file with a place in the catalog that has yet to be read for where it was taken.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnplacedFile {
+    /// Which asset of the catalog it is.
+    pub asset: i64,
+    /// The version of the reader that tried last, or 0.
+    pub reader: u32,
+    /// A copy of it.
+    pub file: DriveFile,
+}
+
 /// Whether a file is still there, with the size and date it had, and reaches as far as it did.
 /// Reads one byte.
 pub(crate) fn is_there(
@@ -340,6 +364,68 @@ pub fn read_again<S: DriveStore>(
 ) -> Result<ScanEnd, CatalogError> {
     let mut files = files.into_iter();
     read_each(drive, store, volume, (look, true), |_, _| Ok(files.next()), stop)
+}
+
+/// Reads from known files where they were taken, for a catalog from before Folium asked. It
+/// concludes nothing else, whatever it meets: not even that a copy cannot be read. A file that
+/// changed is left to the next look.
+pub fn read_positions(
+    drive: &mut impl DriveReader,
+    store: &mut impl PositionStore,
+    volume: &VolumeId,
+    look: i64,
+    mut stop: impl FnMut() -> bool,
+) -> Result<ScanEnd, CatalogError> {
+    let mut last = None;
+    loop {
+        let files = store.next_unplaced(look, last.as_ref())?;
+        let Some(end) = files.last() else { return Ok(ScanEnd::Complete) };
+        last = Some(end.clone());
+        let mut found = Vec::new();
+        let mut early = None;
+        for file in files {
+            if stop() {
+                early = Some(ScanEnd::Stopped);
+                break;
+            }
+            match read_position(drive, volume, &file.file) {
+                Ok(Some(located)) => found.push((file, located)),
+                Ok(None) => {}
+                Err(gone) => {
+                    early = Some(ScanEnd::Drive(gone));
+                    break;
+                }
+            }
+        }
+        // They were right when they were read, also if the drive has left since.
+        store.record_located(&found)?;
+        if let Some(end) = early {
+            return Ok(end);
+        }
+    }
+}
+
+/// `None` if the file is not the one that was listed. An error means that the drive went away.
+fn read_position(
+    drive: &mut impl DriveReader,
+    volume: &VolumeId,
+    DriveFile { path, revision }: &DriveFile,
+) -> Result<Option<Located>, ArchiveError> {
+    let is_same = |drive: &mut _| match DriveReader::revision(drive, volume, path) {
+        Ok(now) => Ok(now == *revision),
+        Err(gone @ (ArchiveError::Unavailable | ArchiveError::WrongVolume)) => Err(gone),
+        Err(_) => Ok(false),
+    };
+    if !is_same(drive)? {
+        return Ok(None);
+    }
+    let located = match read_facts(revision.size, |at, part| drive.read_at(volume, path, at, part))
+    {
+        Ok(facts) => facts.located,
+        Err(gone @ (ArchiveError::Unavailable | ArchiveError::WrongVolume)) => return Err(gone),
+        Err(_) => Located::Unclear,
+    };
+    Ok(is_same(drive)?.then_some(located))
 }
 
 fn read_each<S: DriveStore>(

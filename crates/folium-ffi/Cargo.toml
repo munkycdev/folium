@@ -18,6 +18,9 @@ folium-engine.workspace = true
 folium-testkit.workspace = true
 uniffi = "0.33"
 
+[dev-dependencies]
+folium-catalog = { workspace = true, features = ["synthetic"] }
+
 # UniFFI generates the C boundary, so `unsafe_code` cannot be forbidden here.
 # guard/boundaries.py still rejects any `unsafe` written by hand.
 [lints.clippy]

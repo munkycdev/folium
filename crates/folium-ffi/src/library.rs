@@ -7,10 +7,10 @@ use folium_catalog::{
     Bucket, FileEvidence, GridEntry, Left, Loss, NextPreview, Order, Pairing, Set, SqliteCatalog,
     ThumbnailJob, Unit, Unsaved, Within,
 };
-use folium_domain::{ItemId, MediaKind, MountId, VolumeId};
+use folium_domain::{ItemId, Located, MediaKind, MountId, VolumeId};
 use folium_engine::inventory::{
-    DriveEntry, DriveFile, DriveReader, DriveStore, Finding, ScanEnd, Wanted, read_again,
-    read_rest, scan,
+    DriveEntry, DriveFile, DriveReader, DriveStore, Finding, PositionStore, ScanEnd, UnplacedFile,
+    Wanted, read_again, read_positions, read_rest, scan,
 };
 use folium_engine::ports::{ArchiveError, Asset, CatalogError, Revision, SourceError};
 use folium_engine::{CardFile, EngineError};
@@ -60,6 +60,10 @@ pub struct LibraryFilter {
     /// others.
     #[uniffi(default = false)]
     pub departed: bool,
+    /// Photos at this place, and those without a position that were taken within an hour of one
+    /// there. A rule asks for a place alone.
+    #[uniffi(default = None)]
+    pub place_or_time: Option<i64>,
 }
 
 /// What comes first. Photos without a date come last when ordered by time.
@@ -121,11 +125,12 @@ impl From<LibraryFilter> for folium_catalog::Filter {
     fn from(filter: LibraryFilter) -> Self {
         let rule = filter.rule.map(|rule| Set::Rule(rule.into()));
         let within = |set, undecided| Within { set, undecided, archive: VolumeId::new(ARCHIVE) };
-        let place = filter.album.map(Set::Collection).or(rule);
-        let place = place.map(|set| within(set, filter.undecided));
+        let set = filter.album.map(Set::Collection).or(rule);
+        let set = set.map(|set| within(set, filter.undecided));
         let also = filter.also.map(|rule| within(Set::Rule(rule.into()), false));
         Self {
-            within: place.into_iter().chain(also).collect(),
+            within: set.into_iter().chain(also).collect(),
+            place_or_time: filter.place_or_time,
             batch: filter.import,
             departed: filter.departed,
             gathered: filter.lightbox,
@@ -604,6 +609,37 @@ impl<'a> SharedCatalog<'a> {
         self.folium.give_way();
         work(self.folium.engine.lock().unwrap_or_else(PoisonError::into_inner).catalog_mut())
     }
+
+    /// Lets the window hear of what was read, if it is time.
+    fn tell(&mut self, catalog: &mut SqliteCatalog) {
+        if Instant::now() > self.tell {
+            catalog.release();
+            self.pause = (self.pause * 2).min(Duration::from_secs(60));
+            self.tell = Instant::now() + self.pause;
+        }
+    }
+}
+
+impl PositionStore for SharedCatalog<'_> {
+    fn next_unplaced(
+        &self,
+        look: i64,
+        after: Option<&UnplacedFile>,
+    ) -> Result<Vec<UnplacedFile>, CatalogError> {
+        self.with(|catalog| catalog.next_unplaced(look, after))
+    }
+
+    fn record_located(&mut self, files: &[(UnplacedFile, Located)]) -> Result<(), CatalogError> {
+        if files.is_empty() {
+            return Ok(());
+        }
+        self.folium.give_way();
+        let mut engine = self.folium.engine.lock().unwrap_or_else(PoisonError::into_inner);
+        self.has_read = true;
+        engine.catalog_mut().hold(|catalog| catalog.record_located(files))?;
+        self.tell(engine.catalog_mut());
+        Ok(())
+    }
 }
 
 impl DriveStore for SharedCatalog<'_> {
@@ -664,11 +700,7 @@ impl DriveStore for SharedCatalog<'_> {
             return Ok(());
         }
         engine.catalog_mut().hold(|catalog| catalog.record_read(look, file, finding, proves))?;
-        if Instant::now() > self.tell {
-            engine.catalog_mut().release();
-            self.pause = (self.pause * 2).min(Duration::from_secs(60));
-            self.tell = Instant::now() + self.pause;
-        }
+        self.tell(engine.catalog_mut());
         match engine.drive_was_read() {
             Err(EngineError::Catalog(error)) => Err(error),
             _ => Ok(()),
@@ -945,6 +977,10 @@ impl Folium {
             if matches!(end, Ok(ScanEnd::Complete)) {
                 self.checks_identical.store(false, Ordering::SeqCst);
             }
+        }
+        // Last, because nothing is at risk while Folium does not know where a photo was taken.
+        if matches!(end, Ok(ScanEnd::Complete)) {
+            end = read_positions(&mut drive, &mut shared, &volume, look, stop);
         }
         let has_read = shared.has_read;
         self.engine().catalog_mut().release();

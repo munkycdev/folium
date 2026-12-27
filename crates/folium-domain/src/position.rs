@@ -71,6 +71,10 @@ fn sixtieth(value: f64) -> Option<f64> {
     (value < 60.0).then_some(value / 60.0)
 }
 
+/// Changes when a newer Folium can read positions that this one cannot, or reads them better.
+/// Files that an older one has read are then read once more.
+pub const POSITION_READER: u32 = 1;
+
 /// What a file says about where it was taken.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Located {

@@ -1,35 +1,34 @@
 //! Names for places, from a list inside the app (ADR 025).
 //!
-//! No position leaves the Mac to get a name. `list.bin` is made by `tools/places.py` from
-//! GeoNames: a header, the regions with their countries, where each square degree starts, and
+//! No position leaves the Mac to get a name. `names.bin` has a header, the regions with their countries, where each square degree starts, and
 //! then the places of each. A place is two parts of a degree, its region, its kind, the length
 //! of its name and the name.
 
 use folium_domain::Position;
 
-static LIST: &[u8] = include_bytes!("places/list.bin");
+static LIST: &[u8] = include_bytes!("names.bin");
 
 /// Changes with the list or the rule, because either can change a name.
-pub(crate) const VERSION: i64 = 1;
+pub const LIST_VERSION: i64 = 1;
 
 /// Kilometres within which a thing gives its name to a photo, by its number in the list.
 const REACH: [f64; 16] = [
-    0.0, // none
-    1.5, // beach
-    1.0, // falls
-    2.5, // lake
-    1.5, // island
-    1.0, // cape
-    2.0, // bay
-    3.0, // fjord
-    1.5, // mountain
-    1.5, // ridge and pass
-    2.0, // glacier and canyon
+    0.0,  // none
+    1.5,  // beach
+    1.0,  // falls
+    2.5,  // lake
+    1.5,  // island
+    1.0,  // cape
+    2.0,  // bay
+    3.0,  // fjord
+    1.5,  // mountain
+    1.5,  // ridge and pass
+    2.0,  // glacier and canyon
     10.0, // desert
-    3.0, // forest
-    2.0, // park and reservation
-    0.6, // castle, ruin and monument
-    0.8, // zoo and garden
+    3.0,  // forest
+    2.0,  // park and reservation
+    0.6,  // castle, ruin and monument
+    0.8,  // zoo and garden
 ];
 /// The same for settlements, from an unknown number of inhabitants to more than a million.
 const TOWN_REACH: [f64; 7] = [1.2, 2.0, 3.0, 5.0, 7.0, 9.0, 13.0];
@@ -43,7 +42,7 @@ const KM_PER_DEGREE: f64 = 111.2;
 
 /// A place with a name.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Named {
+pub struct Named {
     /// What it is called.
     pub name: &'static str,
     /// State or province.
@@ -57,7 +56,7 @@ pub(crate) struct Named {
 }
 
 /// What to call the place at this position. `None` where nothing on the list is near.
-pub(crate) fn name(at: Position) -> Option<Named> {
+pub fn name(at: Position) -> Option<Named> {
     let mut large = None;
     let mut within = None;
     let mut near = None;
@@ -125,33 +124,75 @@ fn around(at: Position) -> impl Iterator<Item = Entry> {
         ..=((latitude + tall + 90.0).floor().min(179.0) as usize);
     let columns =
         ((longitude - wide + 180.0).floor() as i32)..=((longitude + wide + 180.0).floor() as i32);
+    rows.flat_map(move |row| columns.clone().map(move |column| (row, column.rem_euclid(360))))
+        .flat_map(|(row, column)| square(row, column))
+        .map(move |entry| {
+            let across = (entry.longitude - longitude + 540.0).rem_euclid(360.0) - 180.0;
+            let distance = KM_PER_DEGREE * (entry.latitude - latitude).hypot(across * narrowing);
+            Entry { distance, ..entry }
+        })
+}
+
+/// The places of a square degree, counted from the south pole and the date line. Their distance
+/// is not known yet.
+fn square(row: usize, column: i32) -> impl Iterator<Item = Entry> {
     let start = squares();
     let body = start + (180 * 360 + 1) * 4;
-    rows.flat_map(move |row| columns.clone().map(move |column| (row, column.rem_euclid(360))))
-        .flat_map(move |(row, column)| {
-            let square = start + (row * 360 + column as usize) * 4;
-            let (mut next, end) = (body + number(square), body + number(square + 4));
-            std::iter::from_fn(move || {
-                let record = LIST.get(next..end).filter(|rest| rest.len() >= 8)?;
-                let short = |at: usize| u16::from_le_bytes([record[at], record[at + 1]]);
-                let length = usize::from(record[7]);
-                next += 8 + length;
-                let latitude = row as f64 - 90.0 + f64::from(short(0)) / 65536.0;
-                let longitude = f64::from(column) - 180.0 + f64::from(short(2)) / 65536.0;
-                Some((latitude, longitude, short(4), record[6], &record[8..8 + length]))
-            })
+    let square = start + (row * 360 + column as usize) * 4;
+    let (mut next, end) = (body + number(square), body + number(square + 4));
+    std::iter::from_fn(move || {
+        let record = LIST.get(next..end).filter(|rest| rest.len() >= 8)?;
+        let short = |at: usize| u16::from_le_bytes([record[at], record[at + 1]]);
+        let length = usize::from(record[7]);
+        next += 8 + length;
+        Some(Entry {
+            latitude: row as f64 - 90.0 + f64::from(short(0)) / 65536.0,
+            longitude: f64::from(column) - 180.0 + f64::from(short(2)) / 65536.0,
+            distance: 0.0,
+            kind: record[6],
+            area: short(4),
+            name: std::str::from_utf8(&record[8..8 + length]).unwrap_or_default(),
         })
-        .map(move |(north, east, area, kind, name)| {
-            let across = (east - longitude + 540.0).rem_euclid(360.0) - 180.0;
-            Entry {
-                latitude: north,
-                longitude: east,
-                distance: KM_PER_DEGREE * (north - latitude).hypot(across * narrowing),
-                kind,
-                area,
-                name: std::str::from_utf8(name).unwrap_or_default(),
+    })
+}
+
+/// A settlement to write on the map.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Town {
+    /// What it is called.
+    pub name: &'static str,
+    /// Where it is.
+    pub position: Position,
+    /// 1 for few inhabitants up to 6 for more than a million.
+    pub size: u8,
+}
+
+/// The largest settlements between two latitudes and two longitudes, the largest first. The west
+/// may be greater than the east, across the date line.
+pub fn towns(south: f64, west: f64, north: f64, east: f64, limit: usize) -> Vec<Town> {
+    let row = |latitude: f64| (latitude + 90.0).floor().clamp(0.0, 179.0) as usize;
+    let column = |longitude: f64| (longitude + 180.0).floor() as i32;
+    let last = column(if west > east { east + 360.0 } else { east }).min(column(west) + 359);
+    let mut found: Vec<Vec<Town>> = vec![Vec::new(); 7];
+    for row in row(south)..=row(north) {
+        for column in column(west)..=last {
+            for entry in square(row, column.rem_euclid(360)) {
+                let size = entry.kind.saturating_sub(SETTLEMENT);
+                let is_across = if west > east {
+                    entry.longitude >= west || entry.longitude <= east
+                } else {
+                    (west..=east).contains(&entry.longitude)
+                };
+                if size == 0 || !is_across || !(south..=north).contains(&entry.latitude) {
+                    continue;
+                }
+                if let Some(position) = Position::new(entry.latitude, entry.longitude) {
+                    found[usize::from(size).min(6)].push(Town { name: entry.name, position, size });
+                }
             }
-        })
+        }
+    }
+    found.into_iter().rev().flatten().take(limit).collect()
 }
 
 /// Region and country by their number.
@@ -176,7 +217,7 @@ mod tests {
     #[test]
     fn known_places_get_the_names_that_were_written_down_first() {
         let mut wrong = Vec::new();
-        for line in include_str!("places/known.tsv").lines().filter(|l| !l.starts_with('#')) {
+        for line in include_str!("known.tsv").lines().filter(|l| !l.starts_with('#')) {
             let parts: Vec<_> = line.split('\t').collect();
             let at = Position::new(parts[0].parse().unwrap(), parts[1].parse().unwrap()).unwrap();
             let found = name(at);
@@ -187,6 +228,24 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn the_largest_towns_come_first_and_only_from_the_area() {
+        let names = |towns: Vec<Town>| towns.into_iter().map(|t| t.name).collect::<Vec<_>>();
+        let all = towns(47.0, -125.0, 48.5, -122.0, 1000);
+        assert_eq!(all[0].name, "Seattle");
+        assert!(all.is_sorted_by(|a, b| a.size >= b.size));
+        for town in &all {
+            let (latitude, longitude) = town.position.degrees();
+            assert!((47.0..=48.5).contains(&latitude) && (-125.0..=-122.0).contains(&longitude));
+        }
+        assert!(names(all).contains(&"Forks"));
+        assert_eq!(towns(47.0, -125.0, 48.5, -122.0, 3).len(), 3);
+        // Fiji has towns on both sides of the date line.
+        let fiji = names(towns(-19.0, 177.0, -16.0, -179.0, 1000));
+        assert!(fiji.contains(&"Suva"), "{fiji:?}");
+        assert_eq!(towns(-90.0, -180.0, 90.0, 180.0, 5).len(), 5);
     }
 
     #[test]

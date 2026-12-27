@@ -46,6 +46,14 @@ impl SqliteCatalog {
                  SELECT 'field', a.name, a.size, 1, 1, a.id FROM assets a
                  WHERE a.id % 1000 <> 0 AND a.id % 100 <> 7;
              UPDATE assets SET departed = 1 WHERE id % 100 = 7;
+             -- Of ten photos seven say where they were taken, at 3000 places, and one was not read.
+             INSERT INTO places (id, name, region, country, latitude, longitude, near, version, words)
+                 SELECT i, 'Place ' || i, 'Region ' || (i % 50), 'Country ' || (i % 9), i * 100000,
+                     i * 200000, 0, 1, printf('place %d region %d country %d', i, i % 50, i % 9)
+                 FROM n WHERE i <= 3000;
+             UPDATE assets SET located_by = 1, located = 1 WHERE id % 10 BETWEEN 7 AND 8;
+             UPDATE assets SET located_by = 1, located = 2, place_id = 1 + id % 2999,
+                 latitude = id, longitude = id WHERE id % 10 < 7;
              -- The latest photos are edited in six steps. The Catalog shows the third of them.
              CREATE TEMP TABLE e AS SELECT id AS asset FROM captures
                  WHERE lead_id IS NULL AND kinds = 3 ORDER BY captured DESC LIMIT {captures} / 100;
@@ -66,5 +74,19 @@ impl SqliteCatalog {
         .map_err(failed)?;
         tx.commit().map_err(failed)?;
         self.db.execute_batch("PRAGMA optimize = 0x10002").map_err(failed)
+    }
+}
+
+impl SqliteCatalog {
+    /// Makes it a catalog from before Folium asked files where they were taken.
+    pub fn forget_positions(&mut self) -> Result<()> {
+        self.db
+            .execute(
+                "UPDATE assets SET located = NULL, located_by = 0, latitude = NULL,
+                     longitude = NULL, place_id = NULL",
+                [],
+            )
+            .map(drop)
+            .map_err(failed)
     }
 }
