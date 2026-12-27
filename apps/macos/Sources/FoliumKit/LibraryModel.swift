@@ -40,6 +40,8 @@ public final class LibraryModel {
     public private(set) var thumbnails: [Int64: Data] = [:]
     /// The edit that each of them shows, or would show if its picture were finished.
     private var picturedEdits: [Int64: Int64] = [:]
+    /// The state of the catalog in which every finished edit had its small picture.
+    private var smallEditsMade: UInt64?
     /// How many small pictures were made since the start, for those who wait for one.
     public private(set) var picturesMade = 0
     /// Width divided by height of each of them.
@@ -1163,6 +1165,9 @@ public final class LibraryModel {
     /// Makes the small pictures of finished edits. They need no drive and no card, and go before
     /// everything else, because somebody has just chosen them.
     public func makeSmallEdits() async {
+        // Nothing can be new as long as the catalog is as it was, and asking takes a moment.
+        let revision = folium.libraryRevision()
+        guard smallEditsMade != revision else { return }
         let (folium, shrink) = (folium, shrink)
         while !Task.isCancelled {
             let made: Int64? = await Task.detached {
@@ -1170,7 +1175,7 @@ public final class LibraryModel {
                       (try? folium.storeSmallEdit(edit: edit.edit, jpeg: shrink(edit.jpeg))) != nil else { return nil }
                 return edit.edit
             }.value
-            guard let made else { return }
+            guard let made else { return smallEditsMade = revision }
             picturedEdits = picturedEdits.filter { $0.value != made }
             picturesMade += 1
             await showThumbnails()

@@ -95,9 +95,15 @@ fn step(db: &Connection, asset: i64, to: Option<i64>, tip: i64) -> Result<()> {
     .map_err(failed)
 }
 
-/// Steps to a state with the values of another one. `is_same` says that it is that version.
-fn repeat(db: &Connection, asset: i64, edit: i64, is_same: bool) -> Result<i64> {
-    let parent = stands(db, asset)?.and_then(|(at, _)| at);
+/// Adds a state with the values of another one and what came before it. `is_same` says that
+/// it is that version.
+fn repeat(
+    db: &Connection,
+    asset: i64,
+    edit: i64,
+    parent: Option<i64>,
+    is_same: bool,
+) -> Result<i64> {
     let added = db
         .execute(
             "INSERT INTO edits (asset_id, parent_id, format, adjustments, instructions, release,
@@ -111,9 +117,7 @@ fn repeat(db: &Connection, asset: i64, edit: i64, is_same: bool) -> Result<i64> 
     if added == 0 {
         return Err(CatalogError("there is no such edit of this file".into()));
     }
-    let id = db.last_insert_rowid();
-    step(db, asset, Some(id), id)?;
-    Ok(id)
+    Ok(db.last_insert_rowid())
 }
 
 fn named(name: &str) -> Result<&str> {
@@ -241,18 +245,23 @@ impl SqliteCatalog {
     /// Opens a stored state, such as a version. That is a step of its own, so *Undo* leads back to
     /// the work that was on the page before.
     pub fn open_edit(&mut self, asset: i64, edit: i64) -> Result<Draft> {
-        self.work_on(asset, |tx| repeat(tx, asset, edit, true).map(drop))?;
+        self.work_on(asset, |tx| {
+            let at = stands(tx, asset)?.and_then(|(at, _)| at);
+            let id = repeat(tx, asset, edit, at, true)?;
+            step(tx, asset, Some(id), id)
+        })?;
         self.draft(asset)
     }
 
-    /// Makes the state on the page a version. If it is one already, there are two of them then.
+    /// Makes the state on the page a version. If it is one already, there are two of them then. The
+    /// work stays where it is, with *Undo* and *Redo*.
     pub fn save_version(&mut self, asset: i64, name: &str) -> Result<i64> {
         let Some(now) = self.draft(asset)?.edit else {
             return Err(CatalogError("there is no edit to save".into()));
         };
         let name = named(name)?;
         let edit = if now.name.is_some() {
-            self.work_on(asset, |tx| repeat(tx, asset, now.id, false))?
+            self.work_on(asset, |tx| repeat(tx, asset, now.id, Some(now.id), false))?
         } else {
             now.version
         };
@@ -272,7 +281,12 @@ impl SqliteCatalog {
 
     /// Takes a version off the list. The state stays, and can get a name again.
     pub fn put_version_away(&mut self, edit: i64) -> Result<()> {
-        self.run("INSERT INTO versions (edit_id) VALUES (?1)", [edit]).map(drop)
+        self.run(
+            "INSERT INTO versions (edit_id)
+             VALUES (coalesce((SELECT same_as FROM edits WHERE id = ?1), ?1))",
+            [edit],
+        )
+        .map(drop)
     }
 
     /// The versions of a file, the oldest first.

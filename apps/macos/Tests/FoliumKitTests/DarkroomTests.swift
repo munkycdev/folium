@@ -75,7 +75,7 @@ struct DarkroomTests {
         async let first = darkroom.finish(exposure(100))
         while await !darkroom.isAsked { await Task.yield() }
         await darkroom.stopHelper()
-        #expect(try await first.width == 1500, "with the same photo and the same values")
+        #expect(try await first.height == 1500, "with the same photo and the same values")
         #expect(await darkroom.starts == 2)
         let second = Task { try await darkroom.finish(exposure(50)) }
         while await !darkroom.isAsked { await Task.yield() }
@@ -103,6 +103,26 @@ struct DarkroomTests {
         #expect(!hanging.isRunning && !last.isRunning)
     }
 
+    @Test func whatIsBeingFinishedGetsThereBeforeTheNextPhoto() async throws {
+        let darkroom = Darkroom(try #require(helper))
+        try await darkroom.open(grey(1500), isRaw: false)
+        let finished = Task { try await darkroom.finish(exposure(100)) }
+        while await !darkroom.isAsked { await Task.yield() }
+        try await darkroom.open(grey(8), isRaw: false)
+        #expect(try await finished.value.width == 1200)
+        #expect(await darkroom.starts == 1)
+        // It does not wait for ever.
+        let impatient = Darkroom(try #require(helper), patience: .milliseconds(100))
+        try await impatient.open(grey(8), isRaw: false)
+        await impatient.stopHelper(SIGSTOP)
+        let hanging = Task { try await impatient.finish(exposure(100)) }
+        while await !impatient.isAsked { await Task.yield() }
+        try await impatient.open(grey(12), isRaw: false)
+        await #expect(throws: DarkroomError.interrupted) { try await hanging.value }
+        await darkroom.close()
+        await impatient.close()
+    }
+
     @Test func aDarkroomThatNobodyClosesLeavesNoHelperBehind() async throws {
         var darkroom: Darkroom? = Darkroom(try #require(helper))
         try await darkroom?.open(grey(8), isRaw: false)
@@ -118,7 +138,7 @@ struct DarkroomTests {
             let helper = try #require(helper)
             let process = helper.process()
             #expect(process.executableURL?.path == "/usr/bin/sandbox-exec")
-            let program = helper.program.resolvingSymlinksInPath().path
+            let program = Darkroom.Helper.real(helper.program)
             #expect(process.arguments == ["-D", "HELPER=" + program, "-f", helper.sandbox.path, program])
             #expect(helper.sandbox.lastPathComponent == "helper.sb" && process.environment == [:])
         }

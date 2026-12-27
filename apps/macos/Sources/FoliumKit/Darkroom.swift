@@ -41,6 +41,8 @@ public struct Developed: Equatable, Sendable {
 public enum DarkroomError: Error, Equatable {
     /// The helper could not be started, or stopped twice with the same photo.
     case stopped
+    /// Another photo was opened in the meantime.
+    case interrupted
     case unreadable(String)
     case unknownInstructions(String)
     case notDeveloped(String)
@@ -56,11 +58,18 @@ public actor Darkroom {
 
         public init(program: URL, sandbox: URL) { (self.program, self.sandbox) = (program, sandbox) }
 
+        /// The path as the sandbox sees it. `resolvingSymlinksInPath` leaves out `/private`.
+        static func real(_ url: URL) -> String {
+            guard let path = realpath(url.path, nil) else { return url.path }
+            defer { free(path) }
+            return String(cString: path)
+        }
+
         /// The sandbox exists on a Mac only. Elsewhere Folium has tests and no window.
         func process() -> Process {
             let process = Process()
             #if os(macOS)
-                let program = program.resolvingSymlinksInPath().path
+                let program = Self.real(program)
                 process.executableURL = URL(filePath: "/usr/bin/sandbox-exec")
                 process.arguments = ["-D", "HELPER=" + program, "-f", sandbox.path, program]
             #else
@@ -77,6 +86,7 @@ public actor Darkroom {
         let want: Want
         let photo: Data?
         let answered: CheckedContinuation<(Got, Data), any Error>
+        var isFinish: Bool { if case .finish = want { true } else { false } }
     }
 
     private let helper: Helper
@@ -86,21 +96,28 @@ public actor Darkroom {
     /// What is open, for a helper that has to start again.
     private var open: (photo: Data, isRaw: Bool)?
     private var mayStartAgain = true
+    private let patience: Duration
 
-    public init(_ helper: Helper) { self.helper = helper }
+    public init(_ helper: Helper, patience: Duration = .seconds(10)) {
+        (self.helper, self.patience) = (helper, patience)
+    }
 
     deinit { line?.end() }
 
-    /// Opens a photo in place of the one before. A helper that still works on that one, or hangs at
-    /// it, makes way for another.
+    /// Opens a photo in place of the one before. What is being finished has some seconds to get
+    /// there. A helper that is still busy then, or only shows something, makes way for another.
     public func open(_ photo: Data, isRaw: Bool) async throws {
+        let latest = ContinuousClock.now + patience
+        while waiting.values.contains(where: \.isFinish), ContinuousClock.now < latest {
+            try await Task.sleep(for: .milliseconds(20))
+        }
         if !waiting.isEmpty {
             line?.end()
             line = nil
             for one in letGo() { one.answered.resume(returning: (.passedOver, Data())) }
         }
         (open, mayStartAgain) = ((photo, isRaw), true)
-        guard case .opened = try await ask(.open(isRaw: isRaw), photo).0 else { throw CancellationError() }
+        guard case .opened = try await ask(.open(isRaw: isRaw), photo).0 else { throw DarkroomError.interrupted }
     }
 
     /// Shows these values, or returns nil if newer ones came before they could be seen.
@@ -112,7 +129,7 @@ public actor Darkroom {
     /// Develops these values for good.
     public func finish(_ set: Adjustments, over before: String? = nil, longSide: Int? = nil) async throws -> Developed {
         let (got, pixels) = try await ask(.finish(Look(adjustments: set, before: before, longSide: longSide)))
-        guard let picture = Self.picture(got, pixels) else { throw DarkroomError.notDeveloped("It was passed over.") }
+        guard let picture = Self.picture(got, pixels) else { throw DarkroomError.interrupted }
         return picture
     }
 

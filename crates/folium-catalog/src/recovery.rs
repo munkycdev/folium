@@ -25,8 +25,8 @@ pub struct RecoveryPoint {
     pub schema: usize,
     /// Files it knows about.
     pub files: u64,
-    /// Finished pictures of edits that it needs and that are not in the folder beside it. It does
-    /// not contain them, because every recovery point would be gigabytes large.
+    /// Finished pictures of edits that it needs and that are not in the folder beside it, or not in
+    /// their full size. Their content is not read. The recovery point does not contain them, because every recovery point would be gigabytes large.
     pub pictures_missing: u64,
 }
 

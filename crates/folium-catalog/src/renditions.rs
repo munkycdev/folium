@@ -116,9 +116,9 @@ impl SqliteCatalog {
         (width, height): (u32, u32),
         picture: &[u8],
     ) -> Result<()> {
-        if self.edit(edit)?.is_none() {
+        let Some(edit) = self.edit(edit)?.map(|edit| edit.version) else {
             return Err(CatalogError("there is no such edit".into()));
-        }
+        };
         let digest = ContentDigest::of(picture);
         let file = self.renditions.keep(digest, picture)?;
         self.run(
@@ -136,7 +136,9 @@ impl SqliteCatalog {
         let kept: Vec<(String, String)> = self
             .db
             .prepare_cached(
-                "SELECT file, sha256 FROM renditions WHERE edit_id = ?1 ORDER BY id DESC",
+                "SELECT file, sha256 FROM renditions
+                 WHERE edit_id = coalesce((SELECT same_as FROM edits WHERE id = ?1), ?1)
+                 ORDER BY id DESC",
             )
             .and_then(|mut s| s.query_map([edit], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
             .map_err(failed)?;
@@ -200,6 +202,9 @@ impl SqliteCatalog {
             .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
             .map_err(failed)?;
         for edit in without {
+            if self.damaged.borrow().contains(&edit) {
+                continue;
+            }
             if let Some(picture) = self.rendition(edit)? {
                 return Ok(Some((edit, picture)));
             }

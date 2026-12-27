@@ -15,7 +15,7 @@ Everything is in the catalog. Rows are only added, never changed or removed.
 | Table | One row is | Notes |
 | --- | --- | --- |
 | `edits` | A state of the adjustments of one file | Its main file, the state it came from, Folium's own values with the version of their format, the engine's instructions word for word, the engine's release, the time |
-| `drafts` | A step of the work on a file | Where it stands, and the tip of the branch. The latest row counts. *Undo* goes to the state before, *Redo* follows the tip. A change after an undo starts a new branch with a new tip. Opening a version is a step like any other: it stores a state that is the *same as* the version, so *Undo* leads back to the work that was there |
+| `drafts` | A step of the work on a file | Where it stands, and the tip of the branch. The latest row counts. *Undo* goes to the state before, *Redo* follows the tip. A change after an undo starts a new branch with a new tip. Opening a version is a step like any other: it stores a state that is the *same as* the version, so *Undo* leads back to the work that was there. As after every change, *Redo* is empty then. Saving a version is no step |
 | `versions` | A name for a state | A version can get another name or be put away. That is a new row |
 | `renditions` | A finished picture of a state | State, release, size, checksum, time. One state can have several |
 | `preferences` | What the Catalog shows | A state, or the original, for **one file**. A name is not needed |
@@ -25,7 +25,7 @@ Everything is in the catalog. Rows are only added, never changed or removed.
 3. **Folium's own values are what counts for its sliders.** They are never read back from the engine's text, where a rounded number would move a slider that nobody touched. What the text has besides them survives every edit.
 4. **The Catalog changes only when Dave chooses.** Until then the grid shows what it shows now, with a sign that there is an edit. In the mockup the grid follows every edit at once. ADR 003 says otherwise and counts.
 5. **One function answers which picture shows a photo**, for the grid, the large view, album covers and zoom. The picture has an identity, so that the window notices another choice without a restart. Zoom develops the chosen version, or says that it cannot.
-6. **Finished pictures are files of their own**, named by their checksum, in a folder beside the catalog that is no cache. The picture is written first and its row after it. A version without one, or whose file is gone, is finished again as soon as the original can be read, and says until then that it is not finished. A recovery point says how many of the pictures it needs are missing. It does not contain them, because every recovery point would then be gigabytes large (ADR 009).
+6. **Finished pictures are files of their own**, named by their checksum, in a folder beside the catalog that is no cache. The picture is written first and its row after it. A version without one, or whose file is gone, is finished again as soon as the original can be read, and says until then that it is not finished. A recovery point says how many of the pictures it needs are missing or too short. It does not read them, because together they can be many gigabytes, so one that is damaged inside is noticed when it is looked at. It does not contain them, because every recovery point would then be gigabytes large (ADR 009).
 7. **States and steps do not count as a change of the library**, so that no slider makes the whole window ask again. A preference and the first edit of a photo do.
 
 ## The helper
@@ -56,7 +56,7 @@ Chosen by Claude, and to be told to Dave in plain words:
 - The file that is edited opens first, and otherwise the RAW. All types of pictures are offered, and Folium says after a try which it cannot develop.
 - A photo on a card can be edited while its import runs, until it is copied. After that it needs the drive.
 
-**Has to come with the page**, and its checks say so first: the page and the large view say when a chosen version has no finished picture yet instead of showing the original without a word, a large view that is open follows another choice, and zoom develops the version or says that it shows the original.
+**Has to come with the page**, and its checks say so first: the page and the large view say when a chosen version has no finished picture yet instead of showing the original without a word, a large view that is open follows another choice, and zoom develops the version or says that it shows the original. The last values are stored before the page leaves a photo, and the JPEG says that its colours are Display P3.
 
 ## What the challenge changed
 

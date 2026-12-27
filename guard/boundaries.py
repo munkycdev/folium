@@ -31,8 +31,8 @@ SWIFT = re.compile(
 # The one place that may start a program, and only in its sandbox (ADR 021). `guard/helper.py` tries it.
 STARTER = "apps/macos/Sources/FoliumKit/Darkroom.swift"
 STARTS = re.compile(
-    r"\b(Process|posix_spawnp?|NSTask|NSUser\w*Task|NSAppleScript|NSWorkspace|NSRunningApplication|execv\w*|"
-    r"fork)\b|(?<![.\w])(system|popen|dlopen)\s*\(")
+    r"\b(Process|posix_spawnp?|NSTask|NSUser\w*Task|NSAppleScript|NSWorkspace|NSRunningApplication|exec[lv]\w*|"
+    r"fork)\b|((?<![.\w])|(Darwin|Glibc)\.)(system|popen|dlopen)\s*\(")
 SQL = re.compile(
     r"\bDELETE\s+FROM\b|\bDROP\s+(TABLE|COLUMN)\b|\b(INSERT\s+OR\s+)?REPLACE\s+INTO\b|"
     r"\bINSERT\s+OR\s+REPLACE\b|\bON\s+DELETE\s+(CASCADE|SET)\b", re.I)

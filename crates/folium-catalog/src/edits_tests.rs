@@ -118,11 +118,23 @@ fn opening_a_version_is_a_step_that_can_be_taken_back() {
     let second = catalog.save_version(a, "Web").unwrap();
     let names: Vec<_> = catalog.versions(a).unwrap().into_iter().map(|e| (e.id, e.name)).collect();
     assert_eq!(names, [(first, Some("Large print".into())), (second, Some("Web".into()))]);
-    for value in ["1", "4", "3", "2", "1", "original"] {
+    // The version is one, whichever of its states is named.
+    catalog.keep_rendition(opened.id, "greycard 0", (6, 4), b"print").unwrap();
+    assert_eq!(catalog.rendition(first).unwrap(), catalog.rendition(opened.id).unwrap());
+    catalog.put_version_away(opened.id).unwrap();
+    assert_eq!(catalog.versions(a).unwrap().len(), 1);
+    for value in ["4", "3", "2", "1", "original"] {
         catalog.undo_edit(a).unwrap();
         assert_eq!(at(&catalog, a).0, value);
     }
     assert!(catalog.save_version(a, "Nothing").is_err());
+    // A name takes away no step, neither back nor forward.
+    catalog.redo_edit(a).unwrap();
+    assert_eq!(at(&catalog, a), is("1", true, true));
+    catalog.name_version(first, "Print").unwrap();
+    catalog.save_version(a, "Third").unwrap();
+    assert_eq!(at(&catalog, a), is("1", true, true));
+    assert_eq!(catalog.versions(a).unwrap().len(), 3);
 }
 
 #[test]
