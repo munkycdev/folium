@@ -20,7 +20,8 @@ concurrency:
 jobs:
   night:
     # While the last full run of main has failed, only its repair may merge (ADR 011). Its branch is
-    # called claude/repair-*, and afterwards a full run of main is started by hand.
+    # called claude/repair-*, and afterwards a full run of main is started by hand. GitHub calls a
+    # run that reached its time limit cancelled, so a cancelled run counts as failed too.
     if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'claude/repair-')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -33,7 +34,7 @@ jobs:
           RUNS: repos/${{ github.repository }}/actions/workflows/checks.yml/runs
         run: |
           last=$(gh api "$RUNS?branch=main&status=completed&per_page=100" --jq '[.workflow_runs[]
-            | select((.event == "schedule" or .event == "workflow_dispatch") and .conclusion != "cancelled")]
+            | select(.event == "schedule" or .event == "workflow_dispatch")]
             | first | if . == null then "none" else .conclusion + " " + .html_url end')
           echo "$last"
           case "$last" in none|success*) ;; *) echo "Repair main first."; exit 1 ;; esac

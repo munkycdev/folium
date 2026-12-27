@@ -8,11 +8,40 @@ from __future__ import annotations
 
 import argparse
 import os
+import signal
 import subprocess
 import sys
 import time
 
 TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The slowest step takes about five minutes on GitHub's slowest Mac. A step that hangs is ended
+# and named, because a job that reaches its own limit leaves no log.
+LIMIT = 15 * 60
+
+
+def run(command, limit=LIMIT):
+    """The exit code of a command, or None if it was still running at the limit."""
+    process = subprocess.Popen(command, cwd=TREE, start_new_session=True)
+    try:
+        return process.wait(timeout=limit)
+    except subprocess.TimeoutExpired:
+        listing = subprocess.run(["ps", "-axo", "pid,pgid,etime,time,state,command"],
+                                 capture_output=True, text=True).stdout.splitlines()
+        members = [line.split(None, 5) for line in listing[1:]]
+        for pid, group, *_rest in members:
+            if group != str(process.pid):
+                continue
+            print("   still running: " + " ".join(_rest)[:200], flush=True)
+            if sys.platform == "darwin":
+                subprocess.run(["sample", pid, "2"], timeout=60)
+        return None
+    finally:
+        # Also when somebody presses Ctrl+C: the step is in a group of its own.
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        process.wait()
 
 
 def main():
@@ -44,10 +73,10 @@ def main():
     for name, command in steps:
         print("== %s: %s" % (name, " ".join(command).replace(sys.executable, "python3")), flush=True)
         started = time.time()
-        code = subprocess.run(command, cwd=TREE).returncode
-        print("   %s in %.1fs" % ("ok" if code == 0 else "FAILED (exit %d)" % code,
-                                  time.time() - started), flush=True)
-        if code:
+        code = run(command)
+        said = {0: "ok", None: "FAILED (still running, ended)"}.get(code, "FAILED (exit %s)" % code)
+        print("   %s in %.1fs" % (said, time.time() - started), flush=True)
+        if code != 0:
             failed.append(name)
     print("ALL CHECKS PASSED" if not failed else "FAILED: " + ", ".join(failed))
     sys.exit(1 if failed else 0)
