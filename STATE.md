@@ -1,6 +1,6 @@
 # Folium · development state
 
-**Engine through M4, interface rebuilt after the mockup** · 25 December 2026
+**Engine through M4, window after the mockup, first edit of M5** · 27 December 2026
 
 Keep the full preservation rule in AGENTS.md loaded throughout every session.
 
@@ -185,7 +185,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **The first full run shared by three Macs** passed 371 of 372. `catalog/timeline-renewed` had passed before only because
   the check before it left the pointer on the timeline. It points there itself now, and each check starts with the
   pointer in the menu bar. Each Mac compiled Greycard for 25 minutes first, so that is kept from now on.
-- **Next.** One full run for both, shared by three Macs, and the merge of PR 21 and PR 22. A first real source for M3 still needs Dave's choice.
+- **Merged on 27 December, 12:25 AM Pacific**, pull requests 21 and 22, after a second full run in which all 372 window
+  checks passed. With Greycard kept, a part takes 34 to 40 minutes.
+- **Not proven:** RAW files of a real camera, a real source, a real drive, VoiceOver and real scrolling.
+- **Next.** Dave chooses what comes next: a first look at a few copies of real photos, export of edited versions, or the map.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,
