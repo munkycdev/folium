@@ -161,8 +161,13 @@ impl SqliteCatalog {
         Ok(())
     }
 
-    /// The preview that is kept for a photo.
+    /// The preview that is kept for a photo. For a chosen edit that is its finished picture.
     pub fn preview(&self, capture: i64) -> Result<Option<Vec<u8>>> {
+        if let Some(edit) = self.preferred(capture)?
+            && let Some(picture) = self.rendition(edit.id)?
+        {
+            return Ok(Some(picture));
+        }
         self.db
             .prepare_cached(
                 "SELECT p.jpeg FROM assets a CROSS JOIN thumbnails.previews p

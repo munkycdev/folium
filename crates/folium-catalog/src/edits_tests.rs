@@ -225,7 +225,25 @@ fn finished_pictures_are_kept_beside_the_catalog_and_missed_by_name() {
     assert_eq!(catalog.rendition(two).unwrap(), None, "said, and not made up");
     assert_eq!(catalog.save_recovery_point(&elsewhere).unwrap().pictures_missing, 2);
     drop(catalog);
-    let catalog = SqliteCatalog::open(&path).unwrap();
+    let mut catalog = SqliteCatalog::open(&path).unwrap();
+    // The grid shows the small picture of the choice, and the large view the finished one.
+    catalog.store_thumbnail(a, Some(b"small original")).unwrap();
+    assert_eq!(catalog.thumbnail(a).unwrap().unwrap(), b"small original", "until there is one");
+    let before = catalog.revision();
+    while let Some((edit, picture)) = catalog.next_edit_thumbnail().unwrap() {
+        catalog.store_edit_thumbnail(edit, &[b"small ", &*picture].concat()).unwrap();
+    }
+    assert_eq!(catalog.revision(), before);
+    let shown = |catalog: &SqliteCatalog| {
+        let entry = catalog.page(&Filter::default(), None, 9).unwrap().remove(0);
+        (entry.shows, catalog.thumbnail(a).unwrap().unwrap(), catalog.preview(a).unwrap())
+    };
+    let choice = |edit, name: &[u8]| (Some(edit), [b"small ", name].concat(), Some(name.to_vec()));
+    assert_eq!(shown(&catalog), choice(two, b"second"));
+    catalog.prefer(a, Some(one)).unwrap();
+    assert_eq!(shown(&catalog), choice(one, b"first"));
+    catalog.prefer(a, None).unwrap();
+    assert_eq!(shown(&catalog), (None, b"small original".to_vec(), None));
     assert_eq!(catalog.rendition(two).unwrap().unwrap(), b"second");
     assert_eq!(catalog.rendition(one).unwrap().unwrap(), b"first");
 }

@@ -153,4 +153,49 @@ impl SqliteCatalog {
             .flatten();
         next.map(|id| self.edit(id)).transpose().map(Option::flatten)
     }
+
+    /// Keeps the small picture of a finished one, for the grid. It can be made again.
+    pub fn store_edit_thumbnail(&mut self, edit: i64, jpeg: &[u8]) -> Result<()> {
+        let before = self.db.total_changes();
+        self.run(
+            "INSERT INTO thumbnails.edits (edit_id, sha256, jpeg)
+             SELECT edit_id, sha256, ?2 FROM renditions WHERE edit_id = ?1 ORDER BY id DESC LIMIT 1
+             ON CONFLICT DO UPDATE SET sha256 = excluded.sha256, jpeg = excluded.jpeg",
+            params![edit, jpeg],
+        )?;
+        self.thumbnail_changes += self.db.total_changes() - before;
+        Ok(())
+    }
+
+    /// The small picture of a state. The checksum keeps a restored catalog from showing the
+    /// picture of another one.
+    pub(crate) fn edit_thumbnail(&self, edit: i64) -> Result<Option<Vec<u8>>> {
+        self.db
+            .prepare_cached(
+                "SELECT t.jpeg FROM thumbnails.edits t WHERE t.edit_id = ?1
+                 AND t.sha256 IN (SELECT sha256 FROM renditions WHERE edit_id = ?1)",
+            )
+            .and_then(|mut s| s.query_row([edit], |r| r.get(0)).optional())
+            .map_err(failed)
+    }
+
+    /// A finished picture that has no small one, such as after the file of the small ones was lost.
+    pub fn next_edit_thumbnail(&self) -> Result<Option<(i64, Vec<u8>)>> {
+        let without: Vec<i64> = self
+            .db
+            .prepare_cached(&format!(
+                "SELECT n.id FROM ({NEEDED}) n WHERE EXISTS (SELECT 1 FROM renditions r
+                     WHERE r.edit_id = n.id) AND NOT EXISTS (SELECT 1 FROM thumbnails.edits t
+                     JOIN renditions r ON r.edit_id = t.edit_id AND r.sha256 = t.sha256
+                     WHERE t.edit_id = n.id) ORDER BY n.id DESC"
+            ))
+            .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+            .map_err(failed)?;
+        for edit in without {
+            if let Some(picture) = self.rendition(edit)? {
+                return Ok(Some((edit, picture)));
+            }
+        }
+        Ok(None)
+    }
 }

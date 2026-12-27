@@ -92,6 +92,19 @@ pub(crate) const EDITED: &str = "EXISTS (SELECT 1 FROM assets a WHERE a.photo_id
      AND (SELECT d.edit_id FROM drafts d WHERE d.asset_id = a.id ORDER BY d.id DESC LIMIT 1)
          IS NOT NULL)";
 
+/// The one answer to which picture shows the photo `c`: the number of a state, or nothing for the
+/// original. The latest choice among its files counts. One for a file that was deleted still does,
+/// because the finished picture is there, but not one for a file that its source has replaced by
+/// a newer version, unless nothing else is left of the photo.
+pub(crate) fn shows() -> String {
+    format!(
+        "(SELECT p.edit_id FROM assets a JOIN preferences p ON p.asset_id = a.id
+          WHERE a.photo_id = c.id AND (a.departed IS NULL OR c.departed IS NOT NULL OR NOT {})
+          ORDER BY p.id DESC LIMIT 1)",
+        departed::older("a.id")
+    )
+}
+
 impl SqliteCatalog {
     /// Adds rows that no view shows, so that no slider makes the window ask again. Only the first
     /// and the last step of an edit are news, because the grid marks photos that are edited.
@@ -224,19 +237,14 @@ impl SqliteCatalog {
         .map(drop)
     }
 
-    /// The state that the Catalog shows for a photo, or nothing for the original. The latest choice
-    /// among its files counts. One for a file that was deleted still does, because the finished
-    /// picture is there, but not one for a file that its source has replaced by a newer version.
+    /// The state that the Catalog shows for a photo, or nothing for the original.
     pub fn preferred(&self, capture: i64) -> Result<Option<Edit>> {
         let chosen: Option<Option<i64>> = self
             .db
             .prepare_cached(&format!(
-                "SELECT p.edit_id FROM assets a JOIN preferences p ON p.asset_id = a.id
-                 WHERE a.photo_id = (SELECT coalesce(lead_id, id) FROM captures WHERE id = ?1)
-                     AND (a.departed IS NULL OR NOT {}
-                         OR (SELECT departed FROM captures WHERE id = a.photo_id) IS NOT NULL)
-                 ORDER BY p.id DESC LIMIT 1",
-                departed::older("a.id")
+                "SELECT {} FROM captures c
+                 WHERE c.id = (SELECT coalesce(lead_id, id) FROM captures WHERE id = ?1)",
+                shows()
             ))
             .and_then(|mut s| s.query_row([capture], |r| r.get(0)).optional())
             .map_err(failed)?;
