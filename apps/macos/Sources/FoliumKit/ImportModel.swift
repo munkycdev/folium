@@ -294,9 +294,17 @@ public final class ImportModel {
         startWork()
     }
 
-    public func simulateCardRemoved() {
+    /// - Parameter betweenFiles: Lets the file at hand be copied first. Without that, a part of
+    ///   it may stay on the drive, or not.
+    public func simulateCardRemoved(betweenFiles: Bool = false) {
         guard let mount = card?.mount else { return }
-        attempt { try folium.simulateCardRemoved(mount: mount) }
+        attempt {
+            if betweenFiles {
+                try folium.simulateCardRemovedBetweenFiles(mount: mount)
+            } else {
+                try folium.simulateCardRemoved(mount: mount)
+            }
+        }
     }
 
     public func simulateArchive(_ volume: String?) {

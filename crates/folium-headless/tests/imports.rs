@@ -1,5 +1,5 @@
 //! Defects that an independent review found in the import engine. Each test failed
-//! before its fix.
+//! before its fix. The last one closes a gap in the tests, not in the engine.
 
 use folium_catalog::SqliteCatalog;
 use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MountId, VolumeId};
@@ -299,4 +299,46 @@ fn an_archive_that_left_before_the_last_check_is_asked_for() {
     assert_eq!(rig.run(), Waiting::Nothing);
     assert!(rig.summary().complete());
     assert_eq!(rig.mac.files_on(ARCHIVE), 1);
+}
+
+/// Takes the card out at every possible point, also in the middle of a file.
+#[test]
+fn a_card_that_leaves_at_any_moment_loses_and_repeats_nothing() {
+    let names = ["A.RAF", "B.RAF", "C.RAF"];
+    let mut parts = 0;
+    for at in 0.. {
+        let mut rig = Rig::new();
+        let mount = rig.insert(&names);
+        rig.engine.decide(&mount, Decision::ImportNew).unwrap();
+        let mut finished = false;
+        for _ in 0..at {
+            finished = matches!(rig.engine.step().unwrap(), Step::Idle(_));
+        }
+        rig.mac.eject_card(mount.as_str());
+        rig.engine.card_removed(&mount).unwrap();
+        rig.run();
+        let held = rig.mac.contents_of(ARCHIVE);
+        let whole = held.values().filter(|bytes| bytes.len() == "bytes of A.RAF".len()).count();
+        parts += held.len() - whole;
+        // A part of a file is kept, and never counts as a copy.
+        assert!(rig.summary().verified() <= whole, "at {at}");
+
+        let mount = rig.insert(&names);
+        // A card that left before it was listed has nothing to resume, and is asked about anew.
+        let answer = if rig.resumable() > 0 { Decision::Resume } else { Decision::ImportNew };
+        rig.engine.decide(&mount, answer).unwrap();
+        assert_eq!(rig.run(), Waiting::Nothing, "at {at}");
+        assert!(rig.summary().complete(), "at {at}");
+        let drive = rig.mac.contents_of(ARCHIVE);
+        assert!(held.iter().all(|(path, bytes)| drive[path] == *bytes), "at {at}");
+        for name in names {
+            let bytes = format!("bytes of {name}").into_bytes();
+            assert_eq!(drive.values().filter(|held| **held == bytes).count(), 1, "{name} at {at}");
+        }
+        assert_eq!(drive.len(), names.len() + held.len() - whole, "at {at}");
+        if finished {
+            break;
+        }
+    }
+    assert!(parts > 0, "the sweep met a file halfway");
 }

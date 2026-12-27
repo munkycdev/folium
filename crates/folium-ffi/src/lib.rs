@@ -602,6 +602,17 @@ impl Folium {
         self.engine().card_removed(&MountId::new(mount)).map_err(refused)
     }
 
+    /// Synthetic: takes a card out as soon as the file at hand is copied, so that a screen
+    /// looks the same each time. A card that goes in the middle of a file leaves a part of it.
+    pub fn simulate_card_removed_between_files(&self, mount: String) -> Result<(), FoliumError> {
+        let mut engine = self.engine();
+        while engine.is_copying() {
+            engine.step().map_err(refused)?;
+        }
+        self.mac.eject_card(&mount);
+        engine.card_removed(&MountId::new(mount)).map_err(refused)
+    }
+
     /// Synthetic: connects a drive by identity, or disconnects with `None`.
     pub fn simulate_archive(&self, volume: Option<String>) {
         self.mac.attach_archive(volume.as_deref());
