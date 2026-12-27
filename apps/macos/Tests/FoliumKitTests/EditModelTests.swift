@@ -8,6 +8,7 @@ import Testing
 struct EditModelTests {
     let library: LibraryModel
     let edit: EditModel
+    let disk = Disk()
     var folium: Folium { library.folium }
     /// A photo that is only a JPEG, and one with a RAW file that nobody can develop.
     let photo: Int64
@@ -24,9 +25,12 @@ struct EditModelTests {
         let photos = (0..<library.total).compactMap { library.item(at: $0) }
         photo = try #require(photos.first { $0.name == "DSCF6070.JPG" }).capture
         pair = try #require(photos.first { $0.hasRaw && $0.hasImage }).capture
-        edit = EditModel(folium: folium, helper: helper) { Data("\($0.width)x\($0.height)".utf8) }
+        edit = EditModel(folium: folium, helper: helper, changes: library.changes, room: { [disk] in disk.room }) { Data("\($0.width)x\($0.height)".utf8) }
         edit.side = 200
     }
+
+    /// The disk of the catalog.
+    final class Disk: @unchecked Sendable { var room: UInt64 = .max }
 
     private func settle() async throws {
         for _ in 0..<3000 {
@@ -209,13 +213,13 @@ struct EditModelTests {
 
     @Test func withoutItsDriveAPhotoWaitsAndOpensByItself() async throws {
         folium.simulateArchive(volume: nil)
-        let opening = Task { await edit.open(photo) }
+        await edit.open(photo)
         for _ in 0..<200 where edit.state != .away { try await Task.sleep(for: .milliseconds(10)) }
         #expect(edit.state == .away && edit.file?.name == "DSCF6070.JPG" && !edit.isBusy)
         edit.move(.exposure, to: 50)
         #expect(edit.values.isPlain)
         folium.simulateArchive(volume: "field")
-        await opening.value
+        for _ in 0..<200 where edit.state == .away { try await Task.sleep(for: .milliseconds(10)) }
         try await settle()
         #expect(edit.state == .ready)
         // Once it is open it needs the drive no more.
@@ -255,6 +259,158 @@ struct EditModelTests {
         #expect(edit.state == .ready && edit.values.contrast == 25 && edit.values.exposure == 90)
         let stored = try #require(try folium.editDraft(asset: edit.file!.asset).edit)
         #expect(stored.state.adjustments == edit.values.text)
+    }
+
+    @Test func aSliderThatIsStillHeldDoesNothingToTheNextPhoto() async throws {
+        try await open()
+        let page = edit.generation
+        edit.move(.exposure, to: 90, on: page)
+        let first = try #require(edit.file).asset
+        try await open(pair, file: folium.filesToEdit(capture: pair)[1].asset)
+        #expect(edit.state == .ready)
+        edit.move(.exposure, to: 95, on: page)
+        edit.letGo(on: page)
+        try await settle()
+        #expect(edit.values.isPlain && !edit.isMoving)
+        #expect(try folium.editDraft(asset: edit.file!.asset).edit == nil)
+        #expect(try folium.editDraft(asset: first).edit?.state.adjustments.contains("\"exposure\":90") == true)
+    }
+
+    @Test func aChangeThatCouldNotBeStoredNeverComesBackOverANewerOne() async throws {
+        try await open()
+        try folium.simulateFullDisk(isFull: true)
+        edit.change { $0.exposure = 91 }
+        try await settle()
+        #expect(edit.notice?.isTrouble == true && edit.values.exposure == 91)
+        try folium.simulateFullDisk(isFull: false)
+        // Saving a version stores it now.
+        edit.save()
+        try await settle()
+        #expect(edit.versions.count == 1 && edit.versions.first?.state.adjustments == edit.values.text)
+        try folium.simulateFullDisk(isFull: true)
+        edit.change { $0.exposure = 92 }
+        try await settle()
+        try folium.simulateFullDisk(isFull: false)
+        edit.change { $0.exposure = 10 }
+        try await settle()
+        try await open(pair)
+        try await open()
+        #expect(edit.values.exposure == 10)
+    }
+
+    @Test func whatIsHeldIsStoredBeforeFoliumQuits() async throws {
+        try await open()
+        #expect(!edit.hasToStore)
+        edit.move(.exposure, to: 90)
+        #expect(edit.hasToStore)
+        await edit.storeBeforeQuit()
+        #expect(!edit.hasToStore)
+        #expect(try folium.editDraft(asset: edit.file!.asset).edit?.state.adjustments == edit.values.text)
+    }
+
+    @Test func undoGoesRoundWhatTheHandHoldsAndAVersionOpensOnce() async throws {
+        try await open()
+        edit.change { $0.exposure = 90 }
+        edit.save()
+        try await settle()
+        edit.undo()
+        edit.move(.contrast, to: 20)
+        try await settle()
+        #expect((edit.values.exposure, edit.values.contrast) == (0, 20))
+        edit.letGo()
+        try await settle()
+        for _ in 0..<2 { edit.open(edit.versions[0]) }
+        try await settle()
+        #expect(edit.values.exposure == 90 && edit.version == edit.versions[0].id)
+        edit.undo()
+        try await settle()
+        #expect((edit.values.exposure, edit.values.contrast) == (0, 20), "one step for a double click")
+    }
+
+    @Test func aChoiceAndWhatWasPutAwayCanBeTakenBack() async throws {
+        try await open()
+        let last = LastChange(library: library, albums: AlbumsModel(folium: folium, changes: library.changes))
+        edit.change { $0.exposure = 90 }
+        edit.save()
+        try await settle()
+        edit.choose(edit.versions[0], for: photo)
+        try await settle()
+        #expect(edit.chosen == edit.versions[0].id && library.changes.last?.id == edit.notice?.change)
+        await last.takeBack()
+        edit.readAgain()
+        try await settle()
+        #expect(edit.chosen == nil)
+        #expect(try folium.preferredEdit(capture: photo) == nil)
+        edit.putAway(edit.versions[0])
+        try await settle()
+        #expect(edit.versions.isEmpty)
+        await last.takeBack()
+        edit.readAgain()
+        try await settle()
+        #expect(edit.versions.map(\.name) == ["Version 1"])
+    }
+
+    @Test func beforeAndAfterLieOverEachOtherOnlyInTheSameShape() async throws {
+        try await open()
+        edit.stage = .split
+        try await settle()
+        #expect(edit.halves != nil)
+        edit.change { $0.ratio = .square }
+        for _ in 0..<2000 where edit.isBusy {
+            if let halves = edit.halves {
+                #expect(halves.before.picture.width == halves.after.picture.width
+                    && halves.before.picture.height == halves.after.picture.height)
+            }
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        #expect(edit.halves?.before.set.ratio == .square)
+    }
+
+    @Test func aStepThatStopsTheHelperCanBeLeftOut() async throws {
+        try await open()
+        edit.change { $0.exposure = 90 }
+        try await settle()
+        await edit.simulate(.broken)
+        edit.change { $0.contrast = 20 }
+        for _ in 0..<500 where edit.state != .stopped { try await Task.sleep(for: .milliseconds(10)) }
+        try await settle()
+        #expect(edit.canGoBack)
+        await edit.simulate(.repaired)
+        await edit.goBack()
+        try await settle()
+        #expect(edit.state == .ready && (edit.values.exposure, edit.values.contrast) == (90, 0))
+    }
+
+    @Test func withoutRoomAVersionWaitsAndThatIsSaid() async throws {
+        try await open()
+        edit.change { $0.exposure = 90 }
+        edit.save()
+        disk.room = 5_000_000
+        edit.close()
+        try await settle()
+        #expect(edit.hasUnfinished && edit.notice?.text.contains("too little room") == true)
+        disk.room = .max
+        try await Task.sleep(for: .seconds(2.1))
+        edit.finishVersions()
+        try await settle()
+        #expect(!edit.hasUnfinished)
+    }
+
+    @Test func aPhotoThatLeavesTheViewStaysSelectedWhileItIsEdited() async throws {
+        let index = try #require((0..<library.total).first { library.item(at: $0)?.capture == photo })
+        library.select(index)
+        await library.holdOn(true)
+        await library.show(.unrated)
+        library.select(capture: photo)
+        await library.reload()
+        let place = try #require(library.selectedIndex)
+        let next = try #require(library.item(at: place + 1)).capture
+        await library.rate(5)
+        #expect(library.selection == photo && library.selectedIndex == nil && library.leftAt == place)
+        await library.reload()
+        #expect(library.selection == photo && library.leftAt == place)
+        await library.holdOn(false)
+        #expect(library.selection == next && library.selectedIndex == place)
     }
 
     @Test func aStateOfANewerFoliumIsLeftAlone() async throws {

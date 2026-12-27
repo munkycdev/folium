@@ -38,7 +38,7 @@ screen on GitHub's Mac showed that it is.
 | Photos deleted at their source | `departed.json`: 17 checks of the line in Archive status, the view behind it, and what the Catalog leaves out. The mockup has none of this |
 | Album details | `albums.json`: 18 checks, two of them with positions, one with colours |
 | Rule editor | `rules.json`: 8 positions, 3 colours, 12 checks of what clicks and keys do. The mockup has no such dialog, so the numbers come from its others |
-| Edit | `edit.json`: 45 positions, 16 colours, 35 checks of what clicks and keys do, from opening a photo to the version that the Catalog shows |
+| Edit | `edit.json`: 45 positions, 16 colours, 37 checks of what clicks and keys do, from opening a photo to the version that the Catalog shows |
 | Shared | Not built. The page says so |
 
 ## PRODUCT.md, line by line

@@ -312,33 +312,37 @@ fn finished_pictures_are_kept_beside_the_catalog_and_missed_by_name() {
     catalog.store_thumbnail(a, Some(b"small original")).unwrap();
     assert_eq!(catalog.thumbnail(a).unwrap().unwrap(), b"small original", "until there is one");
     let before = catalog.revision();
-    while let Some((edit, picture)) = catalog.next_edit_thumbnail().unwrap() {
-        catalog.store_edit_thumbnail(edit, Some(&[b"small ", &*picture].concat())).unwrap();
-    }
+    let copies = |catalog: &mut SqliteCatalog| {
+        let mut made = vec![];
+        while let Some(finished) = catalog.next_without_copies().unwrap() {
+            let picture = finished.read().unwrap();
+            let [small, large] = [&b"small "[..], b"large "].map(|word| [word, &picture].concat());
+            catalog.store_edit_copies(finished.edit, Some(&small), Some(&large)).unwrap();
+            made.push(finished.edit);
+        }
+        made
+    };
+    assert_eq!(copies(&mut catalog), [two, one]);
     assert_eq!(catalog.revision(), before);
     let shown = |catalog: &SqliteCatalog| {
         let entry = catalog.page(&Filter::default(), None, 9).unwrap().remove(0);
-        let large = catalog.shown_edit(a).unwrap().map(|(edit, picture)| {
-            assert_eq!(Some(edit.id), entry.shows);
-            picture
-        });
-        assert_eq!(catalog.preview(a).unwrap(), None, "a preview is of the file alone");
-        (entry.shows, catalog.thumbnail(a).unwrap().unwrap(), large)
+        (entry.shows, catalog.thumbnail(a).unwrap().unwrap(), catalog.preview(a).unwrap())
     };
-    let choice = |edit, name: &[u8]| (Some(edit), [b"small ", name].concat(), Some(name.to_vec()));
+    let choice = |edit, name: &[u8]| {
+        (Some(edit), [b"small ", name].concat(), Some([b"large ", name].concat()))
+    };
     assert_eq!(shown(&catalog), choice(two, b"second"));
     // The small pictures are of another catalog, in which this number was another state.
     catalog.db.execute("UPDATE thumbnails.edits SET sha256 = 'other'", []).unwrap();
-    assert_eq!(shown(&catalog).1, b"small original");
-    let (again, _) = catalog.next_edit_thumbnail().unwrap().unwrap();
-    catalog.store_edit_thumbnail(again, Some(b"small second")).unwrap();
-    assert_eq!((again, shown(&catalog)), (two, choice(two, b"second")));
+    assert_eq!((shown(&catalog).1, shown(&catalog).2), (b"small original".to_vec(), None));
+    assert_eq!(copies(&mut catalog), [two, one]);
+    assert_eq!(shown(&catalog), choice(two, b"second"));
     // It was finished again, and the grid follows as well.
     catalog.keep_rendition(two, "greycard 2", (6, 4), b"newer").unwrap();
-    let (again, _) = catalog.next_edit_thumbnail().unwrap().unwrap();
-    assert_eq!((again, shown(&catalog).1), (two, b"small original".to_vec()));
+    assert_eq!((shown(&catalog).1, shown(&catalog).2), (b"small original".to_vec(), None));
+    assert_eq!(copies(&mut catalog), [two]);
+    assert_eq!(shown(&catalog), choice(two, b"newer"));
     catalog.keep_rendition(two, "greycard 0", (6, 4), b"second").unwrap();
-    catalog.store_edit_thumbnail(one, Some(b"small first")).unwrap();
     catalog.prefer(a, Some(one)).unwrap();
     assert_eq!(shown(&catalog), choice(one, b"first"));
     catalog.prefer(a, None).unwrap();

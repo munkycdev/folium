@@ -126,7 +126,8 @@ struct QuickLook: View {
         .task(id: "\(library.selection ?? 0) \(library.revision ?? 0)") {
             guard let photo = library.selection else { return }
             let choice = await models.edit.choice(for: photo)
-            if !Task.isCancelled { version = (photo, choice?.name) }
+            // Until its picture is finished this is the original.
+            if !Task.isCancelled { version = (photo, choice?.remark == nil ? choice?.name : nil) }
         }
         .part("quick-look")
         .accessibilityElement(children: .contain)

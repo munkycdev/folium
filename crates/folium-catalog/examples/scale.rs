@@ -132,7 +132,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     })?;
     measure("edits without a finished picture", || catalog.unfinished().map(|e| e.len()))?;
     measure("finished pictures without a small one", || {
-        catalog.next_edit_thumbnail().map(|e| e.is_some())
+        catalog.next_without_copies().map(|e| e.is_some())
     })?;
     let room = 1 << 50;
     let mut writer = catalog;

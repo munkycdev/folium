@@ -665,6 +665,11 @@ impl Folium {
         self.mac.place_on_archive(ARCHIVE, "2026/2026-12-21/DSCF6072.DNG", RAMP.to_vec());
     }
 
+    /// Synthetic: the catalog stores nothing, as on a full disk, or works again.
+    pub fn simulate_full_disk(&self, is_full: bool) -> Result<(), FoliumError> {
+        self.engine().catalog().refuse_changes(is_full).map_err(refused)
+    }
+
     /// Synthetic: pulls the archive when the next finished copy is checked.
     pub fn simulate_archive_leaves_before_check(&self) {
         self.mac.leave_at_read_back();

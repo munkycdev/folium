@@ -23,6 +23,8 @@ extension EditModel {
             return Trouble(title: "\(name) is not the file that Folium knows", text: "Another program may have changed it since it was archived. Folium has not touched it.")
         case .unreadable:
             return Trouble(title: "\(name) cannot be developed", text: "Its type or its camera is not known yet, or the file is damaged. Nothing was changed.")
+        case .failed:
+            return Trouble(title: "This photo could not be opened", text: "The catalog has not answered. Nothing was changed.", canTryAgain: true)
         case .newer:
             return Trouble(title: "A newer Folium has edited this photo", text: "This one does not understand what was set, and leaves it as it is.")
         case .stopped:
@@ -40,4 +42,10 @@ extension EditModel {
 
     /// What the stage shows at this moment. In a split it is the side with the changes.
     public var onStage: Shown? { stage == .before ? before : after }
+
+    /// Both sides of a split. After another crop the old *Before* has another shape, and is not shown.
+    public var halves: (before: Shown, after: Shown)? {
+        guard stage == .split, let before, let after, before.set.ratio == after.set.ratio else { return nil }
+        return (before, after)
+    }
 }

@@ -211,7 +211,7 @@ private struct EditStrip: View {
     private var library: LibraryModel { models.library }
 
     var body: some View {
-        let middle = library.selectedIndex ?? 0
+        let middle = min(max(library.selectedIndex ?? library.leftAt ?? 0, 0), max(library.total - 1, 0))
         let near = max(0, middle - 40)..<min(library.total, middle + 41)
         ScrollViewReader { reader in
             ScrollView(.horizontal, showsIndicators: false) {
@@ -321,7 +321,7 @@ private struct EditStage: View {
     }
 
     @ViewBuilder private func picture(_ size: CGSize) -> some View {
-        if edit.stage == .split, let before = edit.before, let after = edit.after {
+        if let (before, after) = edit.halves {
             Print(shown: after, name: "After").equatable()
                 .overlay(alignment: .leading) {
                     Print(shown: before, name: "Before").equatable()
@@ -399,6 +399,11 @@ private struct Unopened: View {
                         .buttonStyle(.foliumPrimary)
                         .part("edit-again")
                 }
+                if edit.canGoBack {
+                    Button { Task { await edit.goBack() } } label: { Signed("Leave out the last step", .back) }
+                        .buttonStyle(.folium)
+                        .part("edit-go-back")
+                }
                 if let other = edit.otherFile, let photo = edit.photo {
                     Button { Task { await edit.open(photo, file: other.asset) } } label: { Signed("Edit \(other.name)", .adjust) }
                         .buttonStyle(.folium)
@@ -415,16 +420,25 @@ private struct Unopened: View {
 
 /// Only the picture with its changes. Nothing else is lit.
 struct EditAlone: View {
-    let edit: EditModel
+    let models: Models
+
+    private var edit: EditModel { models.edit }
 
     var body: some View {
         GeometryReader { space in
-            if let after = edit.after {
-                let size = EditStage.fit(after.picture, in: space.size)
-                Print(shown: after, name: "With the changes").equatable()
-                    .frame(width: size.width, height: size.height)
-                    .frame(width: space.size.width, height: space.size.height)
+            Group {
+                if let after = edit.after {
+                    let size = EditStage.fit(after.picture, in: space.size)
+                    Print(shown: after, name: "With the changes").equatable()
+                        .frame(width: size.width, height: size.height)
+                } else if let trouble = edit.trouble {
+                    Unopened(models: models, trouble: trouble)
+                } else {
+                    // The arrow keys go on in the dark, too.
+                    LargePicture(library: models.library, capture: models.library.selection)
+                }
             }
+            .frame(width: space.size.width, height: space.size.height)
         }
         .modifier(Sized(edit: edit))
         .background(Color(0x080808))
@@ -715,6 +729,8 @@ private struct SliderRow: View {
     let slider: Setting
     /// How far beside the knob it was taken, so that it does not jump under the pointer.
     @State private var grip: CGFloat?
+    /// Which page the drag began on. It does nothing to a photo that was opened meanwhile.
+    @State private var page: Int?
 
     private static let knob: CGFloat = 11
     private var value: Int { edit.values[slider] }
@@ -747,15 +763,17 @@ private struct SliderRow: View {
                     }
                     .contentShape(.rect.inset(by: -4))
                     .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                        let page = page ?? edit.generation
+                        self.page = page
                         let beside = drag.startLocation.x - Self.knob / 2 - place
                         let grip = grip ?? (abs(beside) <= Self.knob ? beside : 0)
                         self.grip = grip
                         let share = (drag.location.x - Self.knob / 2 - grip) / way
-                        edit.move(slider, to: Int((share * CGFloat(slider.limit * 2)).rounded()) - slider.limit)
+                        edit.move(slider, to: Int((share * CGFloat(slider.limit * 2)).rounded()) - slider.limit, on: page)
                     }.onEnded { _ in
-                        grip = nil
-                        if NSApp.currentEvent?.clickCount == 2 { edit.move(slider, to: 0) }
-                        edit.letGo()
+                        if NSApp.currentEvent?.clickCount == 2 { edit.move(slider, to: 0, on: page) }
+                        edit.letGo(on: page)
+                        (grip, page) = (nil, nil)
                     })
             }
             // There is more room for the pointer than the line needs.
@@ -793,7 +811,8 @@ extension Models {
 
     /// Opens the next photo that can be edited. At an end it stays where it is.
     @MainActor func stepInEdit(_ offset: Int) {
-        guard var index = library.selectedIndex else { return }
+        // Another photo may have taken the place of the one that is open.
+        guard var index = library.selectedIndex ?? library.leftAt.map({ offset > 0 ? $0 - 1 : $0 }) else { return }
         repeat { index += offset } while library.item(at: index)?.isVideo == true
         if library.item(at: index) != nil { library.select(index) }
     }

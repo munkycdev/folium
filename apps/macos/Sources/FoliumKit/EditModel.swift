@@ -18,6 +18,8 @@ public final class EditModel {
         /// The file on the drive is not the one that Folium has checked.
         case changed
         case unreadable
+        /// The catalog has not answered.
+        case failed
         /// A newer Folium has edited it.
         case newer
         /// The helper has stopped twice with this photo.
@@ -90,10 +92,11 @@ public final class EditModel {
     private var kept = Adjustments()
     /// What could not be stored, by file. It comes back when the file is opened again.
     private var unsaved: [Int64: Adjustments] = [:]
-    /// Whether the hand holds a slider.
-    public private(set) var isMoving = false
-    /// Counts what is opened, so that nothing arrives at another photo.
-    private var generation = 0
+    /// The slider that the hand holds.
+    private var held: Setting?
+    public var isMoving: Bool { held != nil }
+    /// Counts what is opened, so that nothing arrives at another photo. A drag remembers it.
+    public private(set) var generation = 0
     /// Counts what was done, so that a slow answer does not undo something newer.
     private var steps = 0
     private var line: Task<Void, Never>?
@@ -103,12 +106,21 @@ public final class EditModel {
     private var finishing: Task<Void, Never>?
     /// What cannot be finished. It is tried again when Folium starts.
     private var given: Set<Int64> = []
+    /// Whether there was too little room for a finished picture, and that was said.
+    private var lacksRoom = false
+    /// What leaves the smallest disk usable.
+    static let reserve: UInt64 = 1_000_000_000
+    private let room: @Sendable () -> UInt64
+    private let changes: ChangeLog?
     /// The state of the catalog in which nothing was left to finish, and whether files were away.
     private var finished: (revision: UInt64, isWaiting: Bool, at: ContinuousClock.Instant)?
 
-    /// `encode` makes the picture that is kept for the Catalog, away from the main thread.
-    public init(folium: Folium, helper: Darkroom.Helper?, encode: @escaping @Sendable (Developed) -> Data?) {
-        (self.folium, self.helper, self.encode) = (folium, helper, encode)
+    /// `encode` makes the picture that is kept for the Catalog, away from the main thread. `room` says
+    /// how many bytes the disk of the catalog has left.
+    public init(folium: Folium, helper: Darkroom.Helper?, changes: ChangeLog? = nil,
+                room: @escaping @Sendable () -> UInt64 = LibraryModel.freeSpace,
+                encode: @escaping @Sendable (Developed) -> Data?) {
+        (self.folium, self.helper, self.encode, self.changes, self.room) = (folium, helper, encode, changes, room)
         (darkroom, finisher) = (helper.map { Darkroom($0) }, helper.map { Darkroom($0) })
     }
 
@@ -138,6 +150,26 @@ public final class EditModel {
         await open(photo, file: file?.asset)
     }
 
+    /// Leaves out what may have stopped the helper: the last change, or one step if everything is stored.
+    public func goBack() async {
+        guard state == .stopped, let asset = file?.asset else { return }
+        if unsaved.removeValue(forKey: asset) == nil { _ = await attempt { try $0.undoEdit(asset: asset) } }
+        await again()
+    }
+
+    public var canGoBack: Bool { state == .stopped && (file.map { unsaved[$0.asset] != nil } == true || draft?.canUndo == true) }
+
+    /// Whether something would be lost if Folium quit now.
+    public var hasToStore: Bool { inLine > 0 || state == .ready && values != kept }
+
+    /// Stores what is on the page, also from under a slider that is still held. Nobody waits longer
+    /// than this for a helper that does not answer.
+    public func storeBeforeQuit(within limit: Duration = .seconds(10)) async {
+        commit()
+        let end = ContinuousClock.now + limit
+        while inLine > 0, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(20)) }
+    }
+
     public func close() {
         guard state != .closed else { return }
         commit()
@@ -152,7 +184,7 @@ public final class EditModel {
 
     private func begin(_ state: State) -> Int {
         generation += 1
-        (self.state, isMoving) = (state, false)
+        (self.state, held) = (state, nil)
         (after, before, looks) = (nil, nil, [:])
         return generation
     }
@@ -176,6 +208,7 @@ public final class EditModel {
         guard mine == generation else { return }
         (files, file, draft) = (found?.files ?? [], found?.file, found?.draft)
         (versions, chosen) = (found?.versions ?? [], found?.chosen)
+        guard found != nil else { return state = .failed }
         guard let file else { return state = .video }
         guard let stored = Self.set(of: draft?.edit) else { return state = .newer }
         (kept, values) = (stored, unsaved[file.asset] ?? stored)
@@ -194,7 +227,8 @@ public final class EditModel {
             sketch()
         case .away:
             state = file.at == .nowhere ? .nowhere : .away
-            await waitForFile(photo, file.asset, mine)
+            // Whoever opened the photo does not wait with it.
+            Task { await waitForFile(photo, file.asset, mine) }
         case .changed: state = .changed
         case .unreadable, nil: state = .unreadable
         }
@@ -239,26 +273,28 @@ public final class EditModel {
         return open
     }
 
-    /// A slider moves. Nothing is stored before it is let go.
-    public func move(_ slider: Setting, to value: Int) {
+    /// A slider moves. Nothing is stored before it is let go. A drag says on which `page` it began,
+    /// and does nothing to a photo that was opened meanwhile.
+    public func move(_ slider: Setting, to value: Int, on page: Int? = nil) {
         // What is moved when the helper stops is kept as well.
-        guard state == .ready || state == .stopped && isMoving else { return }
-        isMoving = true
+        guard page == nil || page == generation, state == .ready || state == .stopped && isMoving else { return }
+        held = slider
         values[slider] = value
         seeChanges()
         sketch()
     }
 
     /// The slider was let go.
-    public func letGo() {
-        isMoving = false
+    public func letGo(on page: Int? = nil) {
+        guard page == nil || page == generation else { return }
+        held = nil
         commit()
     }
 
     /// Changes values in one step.
     public func change(_ change: (inout Adjustments) -> Void) {
         guard state == .ready else { return }
-        isMoving = false
+        held = nil
         change(&values)
         guard values != kept else { return }
         seeChanges()
@@ -287,23 +323,27 @@ public final class EditModel {
     /// Opens a version. *Undo* leads back to what was on the page.
     public func open(_ version: PhotoEdit) {
         guard Self.set(of: version) != nil else { return say("A newer Folium has made this version.") }
-        go { try $0.openEdit(asset: $1, edit: version.id) }
+        go(unless: version.id) { try $0.openEdit(asset: $1, edit: version.id) }
     }
 
-    private func go(_ step: @escaping @Sendable (Folium, Int64) throws -> PhotoDraft) {
+    /// Goes to another state, unless this version is open already: a double click is one step.
+    private func go(unless version: Int64? = nil, _ step: @escaping @Sendable (Folium, Int64) throws -> PhotoDraft) {
         guard state == .ready, !isMoving, let asset = file?.asset else { return }
         commit()
         steps += 1
         let mine = steps
         stand { [self] in
-            guard let new = await attempt({ try step($0, asset) }) else { return }
+            let isOpen = version != nil && version == draft?.edit?.version && unsaved[asset] == nil
+            guard let new = isOpen ? draft : await attempt({ try step($0, asset) }) else { return }
             draft = new
             // Something newer waits behind this one.
             guard mine == steps else { return }
             guard let set = Self.set(of: new.edit) else { return state = .newer }
             kept = set
-            guard !isMoving else { return }
+            // What the hand holds by now is newer. Everything else goes back.
+            let holding = held.map { ($0, values[$0]) }
             values = set
+            if let (slider, value) = holding { values[slider] = value }
             seeChanges()
             sketch()
         }
@@ -332,7 +372,8 @@ public final class EditModel {
                                    release: words.release, isPlain: set.isPlain)
             let folium = folium
             draft = try await Task.detached { try folium.storeEdit(asset: asset, state: new) }.value
-            if unsaved[asset] == set { unsaved[asset] = nil }
+            // What could not be stored before is older than this.
+            unsaved[asset] = nil
         } catch {
             unsaved[asset] = set
             fail(error)
@@ -363,6 +404,8 @@ public final class EditModel {
         guard state == .ready, let asset = file?.asset else { return }
         letGo()
         stand { [self] in
+            if let set = unsaved[asset] { await store(set, asset) }
+            // It has said why.
             guard unsaved[asset] == nil else { return }
             guard let edit = draft?.edit, !edit.state.isPlain else { return say("Original preserved. Change something first.") }
             guard edit.name == nil else { return say("This version is already saved.") }
@@ -392,30 +435,48 @@ public final class EditModel {
             guard version.id != chosen else { return say("The Catalog shows this version. Choose another one first.") }
             guard await attempt({ try $0.putEditVersionAway(edit: version.id) }) != nil else { return }
             await readVersions(version.asset)
-            say("\(version.name ?? "The version") is put away. Nothing of it is lost.")
+            let name = version.name ?? "Version"
+            say("\(name) is put away. Nothing of it is lost.", Change(title: "Undo Put Away", photo: photo) {
+                try $0.nameEditVersion(edit: version.id, name: name)
+            })
         }
     }
 
     private func readVersions(_ asset: Int64) async {
         guard asset == file?.asset else { return }
-        guard let new = await attempt({ (try $0.editVersions(asset: asset), try $0.editDraft(asset: asset)) }) else { return }
+        guard let new = await attempt({ (try $0.editVersions(asset: asset), try $0.editDraft(asset: asset)) }),
+              asset == file?.asset else { return }
         (versions, draft) = new
+    }
+
+    /// Something about the versions was taken back.
+    public func readAgain() {
+        guard let photo, let asset = file?.asset else { return }
+        stand { [self] in
+            await readVersions(asset)
+            guard let new = await attempt({ try $0.preferredEdit(capture: photo)?.version }) else { return }
+            if photo == self.photo { chosen = new }
+        }
     }
 
     /// Chooses what the Catalog shows for a photo: a version, or the original.
     public func choose(_ version: PhotoEdit?, for photo: Int64) {
         stand { [self] in
-            let isAwaited = await attempt { folium in
+            let done = await attempt { folium -> (isAwaited: Bool, back: Change)? in
                 let current = try folium.preferredEdit(capture: photo)
                 guard let asset = try version?.asset ?? current?.asset ?? folium.filesToEdit(capture: photo).first?.asset
-                else { return false }
+                else { return nil }
                 try folium.preferEdit(asset: asset, edit: version?.id)
-                return try folium.awaitedEdit(capture: photo) != nil
+                let back = Change(title: "Undo Choice of Version", photo: photo) {
+                    try $0.preferEdit(asset: current?.asset ?? asset, edit: current?.id)
+                }
+                return (try folium.awaitedEdit(capture: photo) != nil, back)
             }
-            guard let isAwaited else { return }
+            guard let done, let done else { return }
             if photo == self.photo { chosen = version?.id }
-            say(version == nil ? "Original selected." : state != .closed && isAwaited
-                ? "Version selected. Its picture for the Catalog is finished when Edit closes." : "Version selected.")
+            say(version == nil ? "Original selected." : !done.isAwaited ? "Version selected." : state == .closed
+                ? "Version selected. The Catalog shows it as soon as its picture is finished."
+                : "Version selected. Its picture for the Catalog is finished when Edit closes.", done.back)
             finishVersions()
         }
     }
@@ -476,6 +537,8 @@ public final class EditModel {
     /// What the page still lacks while nothing moves, the most important first.
     private var need: Need? {
         guard let after, after.set == values else { return nil }
+        // Both have to have the same shape before anything gets sharper.
+        if stage != .after && before?.set != plain { return .before }
         if !after.isExact || after.side < wantedSide { return .after }
         let isBeforeDone = before.map { $0.set == plain && $0.isExact && $0.side >= wantedSide } == true
         if stage != .after && !isBeforeDone { return .before }
@@ -546,6 +609,12 @@ public final class EditModel {
             while state == .closed, !Task.isCancelled {
                 let passed = given.union(away)
                 let next = await attempt { try $0.unfinishedEdits().first { !passed.contains($0.id) } }
+                if next != nil, room() < Self.reserve {
+                    if !lacksRoom { say("There is too little room on this Mac to finish your versions. They are stored, and are finished once there is.", isTrouble: true) }
+                    (lacksRoom, finished) = (true, (folium.libraryRevision(), true, .now))
+                    break
+                }
+                lacksRoom = false
                 guard let next, let next else {
                     finished = (folium.libraryRevision(), !away.isEmpty, .now)
                     break
@@ -554,7 +623,10 @@ public final class EditModel {
                     if try await !finish(next, finisher) { away.insert(next.id) }
                 } catch {
                     // It was stopped because the page has opened.
-                    if state == .closed, !Task.isCancelled { given.insert(next.id) }
+                    if state == .closed, !Task.isCancelled {
+                        given.insert(next.id)
+                        say("The picture of \(next.name ?? "a version") could not be finished. \(error.sentence) The version itself is stored, and Folium tries again the next time it starts.", isTrouble: true)
+                    }
                 }
             }
             await finisher.close()
@@ -570,11 +642,14 @@ public final class EditModel {
              try folium.filesToEdit(capture: edit.capture).first { $0.asset == edit.asset }?.isRaw)
         }
         let (content, isRaw) = try await read.value
+        // The page was opened meanwhile, and needs the memory.
+        try Task.checkCancellation()
         if content == .away { return false }
         guard case .read(let bytes) = content, let isRaw, let set = Self.set(of: edit) else {
             throw DarkroomError.unreadable("The file cannot be read.")
         }
         try await finisher.open(bytes, isRaw: isRaw)
+        try Task.checkCancellation()
         let made = try await finisher.finish(set, over: edit.state.instructions)
         let keep = Task.detached {
             guard let jpeg = encode(made) else { throw DarkroomError.notDeveloped("The picture cannot be written.") }
@@ -613,6 +688,11 @@ public final class EditModel {
     // MARK: What goes wrong
 
     private func say(_ text: String, isTrouble: Bool = false) { notice = Notice(text, isTrouble: isTrouble) }
+
+    private func say(_ text: String, _ change: Change) {
+        changes?.add(change)
+        notice = Notice(text, change: change.id)
+    }
 
     private func fail(_ error: any Error) {
         guard error is DarkroomError else { return say(error.sentence, isTrouble: true) }

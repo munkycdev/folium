@@ -20,11 +20,13 @@ struct FoliumApp: App {
             // What today suggests must not change what a check finds.
             let albums = AlbumsModel(folium: importer.folium, today: Showcase.requested == nil ? AlbumsModel.thisDay
                                         : { DayOfYear(month: 7, day: 19) }, changes: library.changes)
+            let edit = EditModel(folium: importer.folium, helper: .ofThisApp, changes: library.changes) { finished($0) }
+            AppDelegate.edit = edit
             _models = State(initialValue: Models(navigator: Navigator(library: library), importer: importer,
                                                  sources: SourcesModel(folium: importer.folium), albums: albums,
                                                  lastChange: LastChange(library: library, albums: albums),
                                                  moves: MovesModel(importer: importer, changes: library.changes),
-                                                 edit: EditModel(folium: importer.folium, helper: .ofThisApp) { finished($0) }))
+                                                 edit: edit))
         } catch {
             fatalError("The synthetic catalog could not be created: \(error.localizedDescription)")
         }
@@ -51,6 +53,18 @@ struct FoliumApp: App {
 
 /// A Swift package has no bundle, so the app has to ask to be a regular one.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    static var edit: EditModel?
+
+    /// The last change to a photo is stored first.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let edit = Self.edit, edit.hasToStore else { return .terminateNow }
+        Task {
+            await edit.storeBeforeQuit()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()

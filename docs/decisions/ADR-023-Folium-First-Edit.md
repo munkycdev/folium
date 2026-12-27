@@ -47,7 +47,7 @@ Everything is in the catalog. Rows are only added, never changed or removed.
 
 ## For Dave
 
-**Decided by Dave on 26 December 2026, 8:03 PM Pacific: the picture that Folium keeps of a finished edit has the full size**, about 15 MB each for the X-T5. It was asked before the code, and the size of a large screen (about 4 MB) was recommended. So a version can be exported years later exactly as it looked, whatever the engine of that time does. Quick Look gets a smaller copy, made each time.
+**Decided by Dave on 26 December 2026, 8:03 PM Pacific: the picture that Folium keeps of a finished edit has the full size**, about 15 MB each for the X-T5. It was asked before the code, and the size of a large screen (about 4 MB) was recommended. So a version can be exported years later exactly as it looked, whatever the engine of that time does. Quick Look gets a smaller copy, which is kept with the small pictures of the grid and can be made again. Folium finishes no version while the Mac has less than 1 GB left, and says so.
 
 Chosen by Claude, and to be told to Dave in plain words:
 
@@ -69,9 +69,16 @@ Chosen by Claude, and to be told to Dave in plain words:
 - Values are set with the pointer, or by VoiceOver in steps of 5. They cannot be typed yet.
 - A video in the strip below the photo is dim, and says that it cannot be edited.
 - The file that is edited opens first, and otherwise the RAW. All types of pictures are offered, and Folium says after a try which it cannot develop.
+- A photo that is being edited stays open although it leaves the view behind it, as in *Not archived* while an import runs. After Edit its neighbour is selected.
+- If Folium quits, it first stores what is on the page, also from under a slider that is still held.
+- In the Catalog ⌘Z takes back the choice of a version, and a version that was put away can be brought back only by *Undo* at that moment. There is no list of those that were put away.
+- In Edit, Z does nothing: there is no actual size yet. The keys for stars, flag and rejection do nothing either. The strip shows the 40 photos to either side, and which of them are edited is said by VoiceOver only.
+- A click beside the knob of a slider moves it there. A double click takes the value back, so *Undo* then leads to the value of the first click.
+- After another temperature of a RAW the page shows a picture with fewer pixels for a moment, about 1.5 seconds on Dave's Mac, without saying so.
+- A row under *Versions* opens the version in Edit, and chooses it for the Catalog in the inspector. In Edit the choice is in the menu of the row.
 - A photo on a card can be edited while its import runs, until it is copied. After that it needs the drive.
 
-**Has to come with the page**, and its checks say so first: the page and the large view say when a chosen version has no finished picture yet instead of showing the original without a word, a large view that is open follows another choice, and zoom develops the version or says that it shows the original. The last values are stored before the page leaves a photo, and the JPEG says that its colours are Display P3.
+**Has to come with the page**, and its checks say so first: the page and the large view say when a chosen version has no finished picture yet instead of showing the original without a word, a large view that is open follows another choice, and zoom shows the version or says that it shows the original. The last values are stored before the page leaves a photo, and the JPEG says that its colours are Display P3.
 
 ## What the challenge changed
 

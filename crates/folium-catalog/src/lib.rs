@@ -46,6 +46,7 @@ pub use moves::{
 pub use pairing::{Pairing, Suggestion};
 pub use previews::NextPreview;
 pub use recovery::RecoveryPoint;
+pub use renditions::{Finished, Kept, Store};
 pub use scans::ScanReport;
 pub use thumbnails::ThumbnailJob;
 pub use unsaved::Unsaved;
@@ -148,6 +149,11 @@ fn failed(error: impl ToString) -> CatalogError {
 type Result<T> = std::result::Result<T, CatalogError>;
 
 impl SqliteCatalog {
+    /// For checks: refuses every change until it is lifted again, as a full disk does.
+    pub fn refuse_changes(&self, refuse: bool) -> Result<()> {
+        self.db.pragma_update(None, "query_only", refuse).map_err(failed)
+    }
+
     /// Opens or creates a catalog file and brings its schema up to date. Before
     /// changing an older schema it saves a recovery point in the same folder.
     pub fn open(path: &Path) -> Result<Self> {

@@ -47,6 +47,7 @@ struct Models {
     @MainActor func takeBack() async {
         let shown = albums.albums
         await lastChange.takeBack(in: navigator.comparison)
+        edit.readAgain()
         guard case .album(let id, _) = library.scope, shown.contains(where: { $0.id == id }),
               albums.album(id)?.putAway == true else { return }
         await navigator.show(.section(.all))
@@ -91,7 +92,7 @@ struct MainWindow: View {
             .allowsHitTesting(!isCovered)
             .accessibilityHidden(isCovered)
             .overlay { Viewer(models: models) }
-            .overlay { if edit.isDark { EditAlone(edit: edit) } }
+            .overlay { if edit.isDark { EditAlone(models: models) } }
             .overlay { Dialog(asking: $asking, models: models) }
             .overlay(alignment: .bottom) { Toast(models: models) }
             .background(Palette.canvas)
@@ -186,7 +187,11 @@ private struct Upkeep: ViewModifier {
             }
             // A scene says itself which photos have a large picture. Otherwise a slow Mac has more.
             .task { await models.library.follow(makesPreviews: Showcase.requested == nil) }
-            .onChange(of: models.navigator.module) { _, module in if module != .edit { models.edit.close() } }
+            .onChange(of: models.navigator.module, initial: true) { _, module in
+                if module != .edit { models.edit.close() }
+                // The photo stays, also if an import takes it out of the view meanwhile.
+                Task { await models.library.holdOn(module == .edit) }
+            }
             .onChange(of: models.edit.notice) { Task { await models.library.refresh() } }
             .onChange(of: models.albums.notice) {
                 // What it says must be true of the photos on the screen, too.

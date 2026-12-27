@@ -3,7 +3,7 @@
 
 use crate::library::{Image, file_name};
 use crate::{ARCHIVE, Folium, FoliumError, refused};
-use folium_catalog::{Draft, Edit, EditableFile, NewEdit};
+use folium_catalog::{Draft, Edit, EditableFile, Finished, NewEdit};
 use folium_domain::{ContentDigest, VolumeId};
 
 /// Where a file can be read now.
@@ -124,6 +124,17 @@ pub struct LargeEdit {
     pub edit: i64,
     /// The picture.
     pub jpeg: Vec<u8>,
+}
+
+impl Folium {
+    /// Reads a finished picture while the catalog is free for others.
+    fn read_finished(&self, finished: &Finished) -> Option<Vec<u8>> {
+        let jpeg = finished.read();
+        if jpeg.is_none() {
+            self.engine().catalog().note_damaged(finished);
+        }
+        jpeg
+    }
 }
 
 fn edit(edit: Edit) -> PhotoEdit {
@@ -271,8 +282,16 @@ impl Folium {
     /// The edit that the Catalog shows for a photo, with its picture. Nothing for the original,
     /// and for an edit whose picture is not finished.
     pub fn shown_edit(&self, capture: i64) -> Result<Option<ShownEdit>, FoliumError> {
-        let shown = self.engine().catalog().shown_edit(capture).map_err(refused)?;
-        Ok(shown.map(|(state, jpeg)| ShownEdit { edit: edit(state), jpeg }))
+        let (chosen, finished) = {
+            let engine = self.engine();
+            let Some(chosen) = engine.catalog().preferred(capture).map_err(refused)? else {
+                return Ok(None);
+            };
+            let finished = engine.catalog().finished(chosen.id).map_err(refused)?;
+            (chosen, finished)
+        };
+        let jpeg = self.read_finished(&finished);
+        Ok(jpeg.map(|jpeg| ShownEdit { edit: edit(chosen), jpeg }))
     }
 
     /// The state that the Catalog would show for a photo if its picture were finished. Until then
@@ -291,23 +310,39 @@ impl Folium {
         Ok(unfinished.into_iter().map(edit).collect())
     }
 
-    /// Keeps a finished picture for good.
+    /// Keeps a finished picture for good. The catalog is free while the file is written.
     pub fn keep_finished(&self, picture: FinishedPicture) -> Result<(), FoliumError> {
         let size = (picture.width, picture.height);
+        let pictures = self.engine().catalog().finished_pictures();
+        let kept = pictures.keep(&picture.jpeg).map_err(refused)?;
         self.engine()
             .catalog_mut()
-            .keep_rendition(picture.edit, &picture.release, size, &picture.jpeg)
+            .record_rendition(picture.edit, &picture.release, size, &kept)
             .map_err(refused)
     }
 
-    /// The next finished picture to make a small one of for the grid.
+    /// The next finished picture to make smaller copies of, for the grid and for a whole screen.
     pub fn next_large_edit(&self) -> Result<Option<LargeEdit>, FoliumError> {
-        let next = self.engine().catalog().next_edit_thumbnail().map_err(refused)?;
-        Ok(next.map(|(edit, jpeg)| LargeEdit { edit, jpeg }))
+        loop {
+            let next = self.engine().catalog().next_without_copies().map_err(refused)?;
+            let Some(finished) = next else { return Ok(None) };
+            // A damaged one is noted, and is not the next one again.
+            if let Some(jpeg) = self.read_finished(&finished) {
+                return Ok(Some(LargeEdit { edit: finished.edit, jpeg }));
+            }
+        }
     }
 
-    /// Keeps the small picture, or notes that none can be made.
-    pub fn store_small_edit(&self, edit: i64, jpeg: Option<Vec<u8>>) -> Result<(), FoliumError> {
-        self.engine().catalog_mut().store_edit_thumbnail(edit, jpeg.as_deref()).map_err(refused)
+    /// Keeps the smaller copies, or notes that none can be made.
+    pub fn store_edit_copies(
+        &self,
+        edit: i64,
+        small: Option<Vec<u8>>,
+        large: Option<Vec<u8>>,
+    ) -> Result<(), FoliumError> {
+        self.engine()
+            .catalog_mut()
+            .store_edit_copies(edit, small.as_deref(), large.as_deref())
+            .map_err(refused)
     }
 }

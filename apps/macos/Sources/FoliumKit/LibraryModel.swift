@@ -31,6 +31,10 @@ public final class LibraryModel {
     /// The photo that the inspector shows, and its place in the grid if that is known.
     public private(set) var selection: Int64?
     public private(set) var selectedIndex: Int?
+    /// Where the selected photo was before it left this view, while `holdsOn` keeps it selected.
+    public private(set) var leftAt: Int?
+    /// Whether a photo stays selected although it leaves this view, such as one that is being edited.
+    public private(set) var holdsOn = false
     /// Where a selection with Shift starts.
     private var anchor: Int?
     public private(set) var details: LibraryDetails?
@@ -304,7 +308,7 @@ public final class LibraryModel {
         let (mine, folium, view, visible) = (generation, folium, view, visible)
         // Nothing is selected while another view is read, but it may be again afterwards.
         let waits = selected.isEmpty ? wanted : nil
-        let (photos, lead, last) = waits.map { ($0.photos, $0.lead, nil) } ?? (selected, selection, selectedIndex)
+        let (photos, lead, last) = waits.map { ($0.photos, $0.lead, nil) } ?? (selected, selection, selectedIndex ?? leftAt)
         isLoading = true
         let result = await Task.detached {
             Result {
@@ -740,6 +744,11 @@ public final class LibraryModel {
     /// Takes over what was found, unless something else was selected in the meantime.
     private func settle(_ places: Places) {
         guard selected == places.photos, selection == places.lead else { return findSelectionAgain() }
+        if places.shown.isEmpty, holdsOn, selection != nil {
+            (leftAt, selectedIndex) = (places.index ?? leftAt ?? selectedIndex, nil)
+            return readDetails()
+        }
+        leftAt = nil
         if places.shown.isEmpty {
             guard let photo = places.photo else {
                 (selected, selection, selectedIndex, anchor) = ([], nil, nil, nil)
@@ -761,11 +770,19 @@ public final class LibraryModel {
         readDetails()
     }
 
+    /// Keeps the selected photo, also after it has left this view, until it is let go again. Then
+    /// its neighbour is selected.
+    public func holdOn(_ holds: Bool) async {
+        guard holds != holdsOn else { return }
+        holdsOn = holds
+        if !holds, selection != nil, selectedIndex == nil { await inTurn { await self.reload() } }
+    }
+
     /// Finds the selected photo on a page that was let go.
     private func findSelectionFarAway() async {
         guard let selection else { return }
         let (photos, folium, view, days, starts, total) = (selected, folium, view, days, starts, total)
-        let (mine, last) = (generation, selectedIndex)
+        let (mine, last) = (generation, selectedIndex ?? leftAt)
         let found = await Task.detached {
             try? Self.places(of: photos, selection, last: last, total: total, folium, view, days, starts)
         }.value
@@ -1168,11 +1185,11 @@ public final class LibraryModel {
         // Nothing can be new as long as the catalog is as it was, and asking takes a moment.
         let revision = folium.libraryRevision()
         guard smallEditsMade != revision else { return }
-        let (folium, shrink) = (folium, shrink)
+        let (folium, shrink, enlarge) = (folium, shrink, enlarge)
         while !Task.isCancelled {
             let made: Int64? = await Task.detached {
                 guard let edit = (try? folium.nextLargeEdit()).flatMap({ $0 }),
-                      (try? folium.storeSmallEdit(edit: edit.edit, jpeg: shrink(edit.jpeg))) != nil else { return nil }
+                      (try? folium.storeEditCopies(edit: edit.edit, small: shrink(edit.jpeg), large: enlarge(edit.jpeg))) != nil else { return nil }
                 return edit.edit
             }.value
             guard let made else { return smallEditsMade = revision }
@@ -1244,12 +1261,12 @@ extension LibraryModel {
     public func largePicture(_ capture: Int64) async -> LargePicture? {
         let (folium, enlarge) = (folium, enlarge)
         return await Task.detached {
-            // It is kept in full size, which is far more than a screen can show.
-            if let shown = (try? folium.shownEdit(capture: capture)).flatMap({ $0 }) {
-                return LargePicture(data: enlarge(shown.jpeg) ?? shown.jpeg, isSmall: false)
-            }
             if let kept = (try? folium.preview(capture: capture)).flatMap({ $0 }) {
                 return LargePicture(data: kept, isSmall: false)
+            }
+            // The copy of a version that fits a screen is made a moment after the version.
+            if let shown = (try? folium.shownEdit(capture: capture)).flatMap({ $0 }) {
+                return LargePicture(data: enlarge(shown.jpeg) ?? shown.jpeg, isSmall: false)
             }
             if let request = (try? folium.requestPreview(capture: capture)).flatMap({ $0 }) {
                 let made = enlarge(request.image)
@@ -1286,7 +1303,7 @@ extension LibraryModel {
     }
 
     /// What the disk has left. The catalog is in the home folder. Unknown counts as full.
-    nonisolated static func freeSpace() -> UInt64 {
+    public nonisolated static func freeSpace() -> UInt64 {
         let home = NSHomeDirectory()
         let facts = try? FileManager.default.attributesOfFileSystem(forPath: home)
         return (facts?[.systemFreeSize] as? NSNumber)?.uint64Value ?? 0

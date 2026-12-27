@@ -522,7 +522,7 @@ struct Acceptance {
         // One pixel of the photo belongs on one pixel of the screen.
         for part in ["actual", "actual-0", "actual-1"] {
             let scale = window.backingScaleFactor
-            state["\(part)-pixels"] = Parts.frames[part].map { [$0.width * scale, $0.height * scale] }
+            state["\(part)-pixels"] = Parts.frames[part].map { [$0.width, $0.height].map { ($0 * scale * 1000).rounded() / 1000 } }
         }
         state["moved"] = Int(library.folium.movesState().moved)
         state["in-duplicates"] = (try? library.folium.identicalPictures()).map { Int($0.inDuplicates) }
