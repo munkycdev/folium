@@ -1,12 +1,12 @@
 import Foundation
 
 /// One slider of the Edit page.
-public enum Slider: String, CaseIterable, Identifiable, Sendable {
+public enum Setting: String, CaseIterable, Identifiable, Sendable {
     case exposure, contrast, highlights, shadows, temperature, tint, saturation
     public var id: Self { self }
 
-    public static let light: [Slider] = [.exposure, .contrast, .highlights, .shadows]
-    public static let colour: [Slider] = [.temperature, .tint, .saturation]
+    public static let light: [Setting] = [.exposure, .contrast, .highlights, .shadows]
+    public static let colour: [Setting] = [.temperature, .tint, .saturation]
 
     public var title: String { rawValue.capitalized }
     /// How far it goes either way.
@@ -40,7 +40,7 @@ extension Adjustments {
     /// Whether nothing is set.
     public var isPlain: Bool { self == Adjustments() }
 
-    public subscript(slider: Slider) -> Int {
+    public subscript(slider: Setting) -> Int {
         get { self[keyPath: slider.value] }
         set { self[keyPath: slider.value] = max(-slider.limit, min(newValue, slider.limit)) }
     }

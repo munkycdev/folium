@@ -240,7 +240,7 @@ public final class EditModel {
     }
 
     /// A slider moves. Nothing is stored before it is let go.
-    public func move(_ slider: Slider, to value: Int) {
+    public func move(_ slider: Setting, to value: Int) {
         // What is moved when the helper stops is kept as well.
         guard state == .ready || state == .stopped && isMoving else { return }
         isMoving = true
@@ -591,12 +591,23 @@ public final class EditModel {
         Task { await finisher.close() }
     }
 
-    /// Why the Catalog shows the original of a photo although a version was chosen, or nil.
-    public func remark(on photo: Int64) async -> String? {
-        guard let edit = await attempt({ try $0.awaitedEdit(capture: photo) }) ?? nil else { return nil }
+    /// The version that was chosen for a photo.
+    public struct Choice: Equatable, Sendable {
+        public let name: String
+        /// Why the Catalog still shows the original, if it does.
+        public let remark: String?
+    }
+
+    /// Nil if the Catalog shows the original because nothing else was chosen.
+    public func choice(for photo: Int64) async -> Choice? {
+        let found = await attempt { folium in
+            try folium.preferredEdit(capture: photo).map { ($0, try folium.awaitedEdit(capture: photo) != nil) }
+        }
+        guard case let (edit, isAwaited)?? = found else { return nil }
         let name = edit.name ?? "The version that you chose"
-        return given.contains(edit.id) ? "This is the original. \(name) could not be finished."
-            : "This is the original. \(name) is not finished yet."
+        guard isAwaited else { return Choice(name: name, remark: nil) }
+        return Choice(name: name, remark: "This is the original. \(name) "
+            + (given.contains(edit.id) ? "could not be finished." : "is not finished yet."))
     }
 
     // MARK: What goes wrong

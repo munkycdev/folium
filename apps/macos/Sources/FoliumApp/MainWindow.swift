@@ -9,6 +9,7 @@ struct Models {
     let albums: AlbumsModel
     let lastChange: LastChange
     let moves: MovesModel
+    let edit: EditModel
     @MainActor var library: LibraryModel { navigator.library }
 
     /// What the header calls the present place.
@@ -29,7 +30,7 @@ struct Models {
 
     /// The latest of what was said.
     @MainActor var notice: Notice? {
-        [albums.notice, library.notice].compactMap { $0 }.max { $0.at < $1.at }
+        [albums.notice, library.notice, edit.notice].compactMap { $0 }.max { $0.at < $1.at }
     }
 
     /// Opens the selected photo for editing. Of a video there is only a still to see.
@@ -81,6 +82,7 @@ struct MainWindow: View {
 
     private var navigator: Navigator { models.navigator }
     private var library: LibraryModel { models.library }
+    private var edit: EditModel { models.edit }
 
     var body: some View {
         window
@@ -89,14 +91,16 @@ struct MainWindow: View {
             .allowsHitTesting(!isCovered)
             .accessibilityHidden(isCovered)
             .overlay { Viewer(models: models) }
+            .overlay { if edit.isDark { EditAlone(edit: edit) } }
             .overlay { Dialog(asking: $asking, models: models) }
             .overlay(alignment: .bottom) { Toast(models: models) }
             .background(Palette.canvas)
             .foregroundStyle(Palette.ivory)
             .font(.ui(13))
             .tint(Palette.sage)
+            .environment(edit)
             .ignoresSafeArea()
-            .background { WindowSetup(isFocused: navigator.isFocused || navigator.isDark, isAsking: hasDialog) }
+            .background { WindowSetup(isFocused: navigator.isFocused || navigator.isDark || edit.isDark, isAsking: hasDialog) }
             .modifier(Keys(models: models, asking: $asking, searching: $searching))
             .modifier(Upkeep(models: models))
             .onChange(of: goesOn, initial: true) { library.goesOn = goesOn }
@@ -114,7 +118,7 @@ struct MainWindow: View {
     @AppStorage(MainWindow.goesOnKey) private var goesOn = false
 
     private var hasDialog: Bool { asking != nil || models.albums.editing != nil || models.importer.picker != nil }
-    private var isCovered: Bool { hasDialog || navigator.overlay != nil }
+    private var isCovered: Bool { hasDialog || navigator.overlay != nil || edit.isDark }
 
     /// The card that asks. It waits for what lies over the window, and closes nothing.
     private var question: String? {
@@ -163,7 +167,7 @@ struct MainWindow: View {
         switch navigator.module {
         case .catalog: CatalogScreen(models: models, asking: $asking)
         case .explore: ExploreScreen(models: models, asking: $asking)
-        case .edit: EditScreen(models: models)
+        case .edit: EditScreen(models: models, asking: $asking)
         case .shared: SharedScreen(models: models)
         }
     }
@@ -182,6 +186,8 @@ private struct Upkeep: ViewModifier {
             }
             // A scene says itself which photos have a large picture. Otherwise a slow Mac has more.
             .task { await models.library.follow(makesPreviews: Showcase.requested == nil) }
+            .onChange(of: models.navigator.module) { _, module in if module != .edit { models.edit.close() } }
+            .onChange(of: models.edit.notice) { Task { await models.library.refresh() } }
             .onChange(of: models.albums.notice) {
                 // What it says must be true of the photos on the screen, too.
                 Task { await models.library.refresh() }
@@ -190,6 +196,7 @@ private struct Upkeep: ViewModifier {
                 while !Task.isCancelled {
                     models.sources.refresh()
                     await models.albums.refresh()
+                    models.edit.finishVersions()
                     try? await Task.sleep(for: .seconds(1))
                 }
             }
@@ -728,6 +735,7 @@ private struct Keys: ViewModifier {
         }
         // A key that is held moves on, but it marks one photo and not all that follow.
         if event.isARepeat, !Self.moves(key) { return true }
+        if navigator.module == .edit, navigator.overlay == nil, handleEdit(key, flags) { return true }
         if isEscape { return navigator.escape() }
         if flags == .command, key == "z" {
             Task { await models.takeBack() }
@@ -747,6 +755,21 @@ private struct Keys: ViewModifier {
         case .shift where key == "f": navigator.toggleFocus()
         case .shift where key == "t": Task { await navigator.steer() }
         case []: return handlePlain(key, in: event.window)
+        default: return false
+        }
+        return true
+    }
+
+    /// The keys of Edit. Those that take back a rating or an album do not reach the photos from here.
+    private func handleEdit(_ key: String, _ flags: NSEvent.ModifierFlags) -> Bool {
+        let edit = models.edit
+        switch (flags, key) {
+        case ([], "\u{1B}"): if edit.isDark { edit.isDark = false } else { models.leaveEdit() }
+        case (.command, "z"): edit.undo()
+        case ([.command, .shift], "z"): edit.redo()
+        case ([], "l"): if edit.isDark || edit.after != nil { edit.isDark.toggle() }
+        case ([], "\u{F702}"): models.stepInEdit(-1)
+        case ([], "\u{F703}"): models.stepInEdit(1)
         default: return false
         }
         return true

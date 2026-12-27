@@ -24,7 +24,7 @@ CONTRACT = [sys.executable, "-B", os.path.join(TREE, "checks", "import_contract.
 
 
 SHOTS = ("library files list adaptive quick-look paired search gap empty sources sources-filled "
-         "explore gear edit shared smart-album rule-editor asking importing picker wrong-drive "
+         "explore gear edit edit-raw shared smart-album rule-editor asking importing picker wrong-drive "
          "needs-card resume problem finished").split()
 
 

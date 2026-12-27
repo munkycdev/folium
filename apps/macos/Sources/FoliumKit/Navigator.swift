@@ -54,6 +54,8 @@ public enum Overlay: Equatable, Sendable {
 @Observable
 public final class Navigator {
     public private(set) var module = Module.catalog
+    /// Where Edit was opened, and where it leads back to.
+    private var beforeEdit = Module.catalog
     /// The page of Explore.
     public private(set) var page = ExplorePage.home
     public private(set) var desk: Desk?
@@ -146,12 +148,16 @@ public final class Navigator {
     public func open(_ module: Module) {
         guard module != self.module else { return }
         leave()
+        if module == .edit { beforeEdit = self.module == .explore ? .explore : .catalog }
         self.module = module
         // The rows are as they were, and the screen has to find its place again.
         if module == .catalog {
             library.go(to: catalogPlace.flatMap { $0.view == library.view ? $0.position : nil } ?? library.position)
         }
     }
+
+    /// Back from Edit to the photos that it was opened from.
+    public func leaveEdit() { if module == .edit { open(beforeEdit) } }
 
     /// Whether photos are on the screen, with everything that can be done with them.
     public var showsPhotos: Bool { module == .explore || module == .catalog && desk == nil }

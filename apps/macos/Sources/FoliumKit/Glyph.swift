@@ -49,6 +49,7 @@ public enum Glyph: String, CaseIterable, Sendable {
     case more = "M4 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0M11 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0M18 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0"
     case apple = "M12 2v20M2 12h20M5 5l14 14M5 19 19 5M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0"
     case google = "M12 12V6a5 5 0 0 1 10 0v6H12v6a5 5 0 0 1-10 0v-6h10M12 12H6a5 5 0 0 1 0-10h6v10h6a5 5 0 0 1 0 10h-6z"
+    case rotate = "M4 10a8.3 8.3 0 1 1 1 7M4 4v6h6"
     case again = "M3 4v6h6M3 10a9 9 0 1 1 1 7M12 7v5l3 2"
     case clock = "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2"
     case person = "M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M3 20a7 6 0 0 1 14 0M17 5a3.5 3.5 0 0 1 0 6.6M18 14q4 1 4 6"

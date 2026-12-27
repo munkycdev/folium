@@ -14,6 +14,7 @@ enum Asking: Equatable {
     /// What the archive holds. The coverage of the sources can be folded.
     case archive(coverage: Bool)
     case albumDetails(Int64)
+    case versionName(PhotoEdit)
     case help
     /// Files on the archive drive that can move.
     case identical, undated
@@ -98,6 +99,7 @@ struct Dialog: View {
         switch asking {
         case .album(let tab): AlbumDialog(models: models, tab: tab, close: close)
         case .albumName(let id): RenameDialog(models: models, album: id, close: close)
+        case .versionName(let version): VersionNameDialog(edit: models.edit, version: version, close: close)
         case .albumDetails(let id): AlbumDetailsDialog(models: models, album: id, close: close)
         case .keywords: KeywordsDialog(models: models, close: close)
         case .editKeywords: EditKeywordsDialog(models: models, close: close)
@@ -444,6 +446,27 @@ private struct RenameDialog: View {
         guard !trimmed.isEmpty, let album = models.albums.album(album) else { return }
         let name = trimmed
         Task { await models.albums.changeName(of: album, to: name) }
+        close()
+    }
+}
+
+private struct VersionNameDialog: View {
+    let edit: EditModel
+    let version: PhotoEdit
+    let close: () -> Void
+    @State private var name = ""
+
+    var body: some View {
+        DialogHead(eyebrow: "Versions", title: "Rename version", close: close)
+        Field(name: "Name", prompt: "Version name", text: $name, done: save).padding(.top, 15)
+            .onAppear { name = version.name ?? "" }
+        Finish(title: "Save name", sign: .check, action: save).padding(.top, 36)
+    }
+
+    private func save() {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        edit.rename(version, name)
         close()
     }
 }

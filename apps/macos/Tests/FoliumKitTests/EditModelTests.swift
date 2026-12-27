@@ -168,7 +168,7 @@ struct EditModelTests {
         edit.choose(version, for: photo)
         try await settle()
         #expect(edit.chosen == version.id && edit.notice?.text.hasSuffix("finished when Edit closes.") == true)
-        #expect(await edit.remark(on: photo) == "This is the original. Version 1 is not finished yet.")
+        #expect(await edit.choice(for: photo) == .init(name: "Version 1", remark: "This is the original. Version 1 is not finished yet."))
         edit.putAway(version)
         try await settle()
         #expect(edit.versions.count == 1, "what the Catalog shows stays on the list")
@@ -176,7 +176,7 @@ struct EditModelTests {
         edit.close()
         try await settle()
         #expect(edit.state == .closed && !edit.hasUnfinished)
-        #expect(await edit.remark(on: photo) == nil)
+        #expect(await edit.choice(for: photo) == .init(name: "Version 1", remark: nil))
         let kept = String(decoding: try #require(try folium.preview(capture: photo)), as: UTF8.self)
         let sides = kept.split(separator: "x")
         #expect(sides.count == 2 && sides[0] == sides[1], "\(kept)")
@@ -185,6 +185,7 @@ struct EditModelTests {
         edit.choose(nil, for: photo)
         try await settle()
         #expect(edit.notice?.text == "Original selected.")
+        #expect(await edit.choice(for: photo) == nil)
         #expect(try folium.preview(capture: photo) != Data(kept.utf8))
     }
 
@@ -281,8 +282,8 @@ struct EditModelTests {
     }
 
     @Test func slidersSayWhatTheyMean() {
-        #expect([0, 5, 120, -200].map(Slider.exposure.text) == ["0.00", "+0.05", "+1.20", "-2.00"])
-        #expect([0, 5, -12].map(Slider.tint.text) == ["0", "+5", "-12"])
+        #expect([0, 5, 120, -200].map(Setting.exposure.text) == ["0.00", "+0.05", "+1.20", "-2.00"])
+        #expect([0, 5, -12].map(Setting.tint.text) == ["0", "+5", "-12"])
         var set = Adjustments()
         set[.exposure] = 999
         set[.tint] = -999

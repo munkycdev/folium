@@ -68,6 +68,8 @@ struct QuickLook: View {
 
     private var library: LibraryModel { models.library }
     private var navigator: Navigator { models.navigator }
+    /// The version that the Catalog shows, if it is not the original.
+    @State private var version: (photo: Int64, name: String?)?
 
     var body: some View {
         let item = library.selectedIndex.flatMap { library.item(at: $0) }
@@ -121,6 +123,11 @@ struct QuickLook: View {
         }
         .padding(1)
         .box(Palette.viewer)
+        .task(id: "\(library.selection ?? 0) \(library.revision ?? 0)") {
+            guard let photo = library.selection else { return }
+            let choice = await models.edit.choice(for: photo)
+            if !Task.isCancelled { version = (photo, choice?.name) }
+        }
         .part("quick-look")
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Quick Look")
@@ -135,7 +142,7 @@ struct QuickLook: View {
     /// "2 of 38 · Preview". Originals can be offline, so it says what this is.
     private func place(_ item: GridPhoto?) -> String {
         let number = library.selectedIndex.map { "\(($0 + 1).formatted()) of \(library.total.formatted())" }
-        let kind = item.map { $0.isVideo ? "Video still · \($0.badge)" : "Preview" }
+        let kind = item.map { $0.isVideo ? "Video still · \($0.badge)" : version.flatMap { $0.photo == library.selection ? $0.name : nil } ?? "Preview" }
         return [number, kind].compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -313,6 +320,9 @@ struct LargePicture: View {
     /// The name of the picture in its actual size, for the acceptance checks.
     var part = "actual"
 
+    @Environment(EditModel.self) private var edit
+    /// The version that was chosen for this photo, if there is one.
+    @State private var choice: (capture: Int64, version: EditModel.Choice)?
     @State private var large: (capture: Int64, picture: LibraryModel.LargePicture)?
     @State private var actual: (capture: Int64, answer: ActualPicture.Answer)?
 
@@ -352,7 +362,13 @@ struct LargePicture: View {
                     .part(remark.part)
             }
         }
-        .task(id: capture) {
+        // Another version can be chosen, or finished, while this is on the screen.
+        .task(id: "\(capture ?? 0) \(library.revision ?? 0)") {
+            guard let capture else { return }
+            let version = await edit.choice(for: capture)
+            if !Task.isCancelled { choice = version.map { (capture, $0) } }
+        }
+        .task(id: "\(capture ?? 0) \(library.revision ?? 0)") {
             guard let capture, let picture = await library.largePicture(capture), !Task.isCancelled else { return }
             large = (capture, picture)
         }
@@ -372,10 +388,13 @@ struct LargePicture: View {
 
     /// What this picture is, where that is not plain. It never passes for more than it is.
     private var remark: (text: String, part: String)? {
+        let version = choice.flatMap { $0.capture == capture ? $0.version : nil }
         if isZoomed {
             guard let actual, actual.capture == capture else { return ("Reading the original…", "actual-reading") }
-            return (actual.answer.remark, actual.answer.picture == nil ? "actual-missing" : "actual-remark")
+            let original = version == nil ? "" : "The original without your changes. "
+            return (original + actual.answer.remark, actual.answer.picture == nil ? "actual-missing" : "actual-remark")
         }
+        if let remark = version?.remark { return (remark, "version-unfinished") }
         guard let large, large.capture == capture, large.picture.isSmall, !isVideo else { return nil }
         return ("Small preview. A sharp one is made when the archive is connected.", "small-preview")
     }

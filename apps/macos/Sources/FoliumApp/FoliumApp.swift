@@ -23,7 +23,8 @@ struct FoliumApp: App {
             _models = State(initialValue: Models(navigator: Navigator(library: library), importer: importer,
                                                  sources: SourcesModel(folium: importer.folium), albums: albums,
                                                  lastChange: LastChange(library: library, albums: albums),
-                                                 moves: MovesModel(importer: importer, changes: library.changes)))
+                                                 moves: MovesModel(importer: importer, changes: library.changes),
+                                                 edit: EditModel(folium: importer.folium, helper: .ofThisApp) { finished($0) }))
         } catch {
             fatalError("The synthetic catalog could not be created: \(error.localizedDescription)")
         }
@@ -87,6 +88,8 @@ enum Showcase: String {
     case library, files, list, adaptive, paired, search, gap, empty
     case asking, importing, picker, finished, resume, problem
     case sources, explore, gear, edit, shared
+    /// A RAW file that can really be developed, opened in Edit.
+    case editRaw = "edit-raw"
     /// A drive full of photos that Folium has listed and not read.
     case unread
     /// A drive with one file of each type that other programs write, and settings beside a photo.
@@ -220,6 +223,7 @@ enum Showcase: String {
             if self == .untidyDamaged { library.folium.simulateDamagingMove() }
             if self == .untidyUnread { library.folium.simulateFileOnArchive(path: "Duplicates/From before/Old notes.pdf", bytes: Data("notes".utf8)) }
         }
+        if self == .editRaw { library.folium.simulateRawPhoto() }
         await readDrive(models)
         repeat {
             await library.makeThumbnails()
@@ -253,7 +257,8 @@ enum Showcase: String {
             return await library.reload()
         }
         if self == .paired { await library.confirmPairs() }
-        library.folium.simulateArchive(volume: nil)
+        // Developing needs the files themselves.
+        if self != .edit && self != .editRaw { library.folium.simulateArchive(volume: nil) }
         await library.reload()
         switch self {
         case .gap: await library.show(.notArchived)
@@ -269,9 +274,11 @@ enum Showcase: String {
         default: break
         }
         await library.look(at: 0..<min(library.total, 100))
+        // It has no date, so it comes last.
+        let raw = (0..<library.total).last { library.item(at: $0)?.name == "DSCF6072.DNG" }
         // An album opens with its first photo selected. Another one here would depend on which comes first.
-        library.select(self == .smartAlbum ? 0 : (0..<library.total).first { library.item(at: $0)?.hasRaw == true })
-        if self == .edit { models.navigator.open(Module.edit) }
+        library.select(self == .smartAlbum ? 0 : self == .edit ? 1 : self == .editRaw ? raw : (0..<library.total).first { library.item(at: $0)?.hasRaw == true })
+        if self == .edit || self == .editRaw { models.navigator.open(Module.edit) }
         if self == .files { models.navigator.tab = .files }
         if self == .quickLook { models.navigator.toggleQuickLook() }
     }
@@ -406,10 +413,26 @@ enum Snapshot {
     return jpeg(small)
 }
 
-func jpeg(_ small: CGImage) -> Data? {
+/// The picture of a version as it is kept for good.
+@Sendable func finished(_ picture: Developed) -> Data? { picture.image.flatMap { jpeg($0, quality: 0.92) } }
+
+extension Darkroom.Helper {
+    /// The helper in the bundle of the app, or the one that `tools/develop.py` has built. Nil if there is none.
+    static var ofThisApp: Self? {
+        let inside = Bundle.main.bundleURL.appending(path: "Contents/Helpers/folium-develop")
+        let rules = Bundle.main.url(forResource: "helper", withExtension: "sb")
+        if let rules, FileManager.default.isExecutableFile(atPath: inside.path) { return Self(program: inside, sandbox: rules) }
+        let develop = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../develop").standardizedFileURL
+        let built = develop.appending(path: "target/debug/folium-develop")
+        guard FileManager.default.isExecutableFile(atPath: built.path) else { return nil }
+        return Self(program: built, sandbox: develop.appending(path: "src/helper.sb"))
+    }
+}
+
+func jpeg(_ small: CGImage, quality: Double = 0.75) -> Data? {
     let data = NSMutableData()
     let type = UTType.jpeg.identifier as CFString
     guard let output = CGImageDestinationCreateWithData(data, type, 1, nil) else { return nil }
-    CGImageDestinationAddImage(output, small, [kCGImageDestinationLossyCompressionQuality: 0.75] as CFDictionary)
+    CGImageDestinationAddImage(output, small, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
     return CGImageDestinationFinalize(output) ? data as Data : nil
 }

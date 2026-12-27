@@ -25,7 +25,7 @@ struct InspectorPanel: View {
                             switch tab {
                             case .details: DetailsTab(models: models, asking: $asking, details: details, first: first)
                             case .files: FilesTab(models: models, asking: $asking, details: details)
-                            case .versions: VersionsTab()
+                            case .versions: VersionsTab(models: models)
                             }
                         }
                     }
@@ -118,9 +118,6 @@ private struct InspectorHead: View {
     private var isRejected: Bool { isSeveral ? library.sum?.rejected ?? false : details.rejected }
     private var files: Int { isSeveral ? Int(library.sum?.files ?? 0) : details.files.count }
 
-    /// Editing is not built yet, so its button stands back. It gets the green of the mockup once it is.
-    private var isReady: Bool { isSeveral || details.isVideo }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
@@ -176,13 +173,11 @@ private struct InspectorHead: View {
                 Signed(isSeveral ? "Tag selection" : details.isVideo ? "View video still" : "Edit photo",
                        isSeveral ? .tag : details.isVideo ? .video : .adjust)
                     .font(.ui(13, .semibold))
-                    .foregroundStyle(isReady ? Color(0xD0E6D6) : Palette.quiet)
+                    .foregroundStyle(Color(0xD0E6D6))
                     .frame(maxWidth: .infinity)
                     .frame(height: 34)
-                    .background(isReady ? Palette.button : .clear, in: .rect(cornerRadius: 6))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 6).strokeBorder(isReady ? Color(0x4D6654) : Palette.line)
-                    }
+                    .background(Palette.button, in: .rect(cornerRadius: 6))
+                    .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color(0x4D6654)) }
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -576,26 +571,41 @@ private struct FilesTab: View {
 }
 
 private struct VersionsTab: View {
+    let models: Models
+    @State private var listed = EditModel.Listed()
+    @State private var photo: Int64?
+
     var body: some View {
         Block {
             VStack(alignment: .leading, spacing: 0) {
                 SectionTitle("Versions").frame(height: 14.7)
-                Signed("Original", .camera)
-                    .font(.ui(13, .medium))
-                    .foregroundStyle(Color(0xC0DDC6))
-                    .padding(.horizontal, 10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(height: 34)
-                    .background(Palette.tint, in: .rect(cornerRadius: 6))
-                    .part("version-original")
-                    .padding(.top, 12)
-                Text("Originals stay unchanged. Other versions appear here once Folium can edit.")
+                VStack(spacing: 0) {
+                    VersionRow(title: "Original", isOn: listed.chosen == nil, part: "original") { choose(nil) }
+                    ForEach(Array(listed.versions.enumerated()), id: \.element.id) { index, version in
+                        VersionRow(title: listed.title(version), isOn: listed.chosen == version.id, part: "\(index)") { choose(version) }
+                    }
+                }
+                .padding(.top, 12)
+                Text(listed.versions.isEmpty ? "Originals stay unchanged. Versions that you save in Edit appear here."
+                        : "Originals stay unchanged. The one you choose is shown in the Catalog.")
                     .font(.ui(12))
                     .foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 10)
             }
         }
+        .task(id: "\(models.library.selection ?? 0) \(models.library.revision ?? 0)") {
+            guard let photo = models.library.selection else { return }
+            let found = await models.edit.list(photo)
+            if !Task.isCancelled { (listed, self.photo) = (found, photo) }
+        }
+    }
+
+    private func choose(_ version: PhotoEdit?) {
+        // The list may still be that of the photo before.
+        guard let photo, photo == models.library.selection, version?.id != listed.chosen else { return }
+        listed.chosen = version?.id
+        models.edit.choose(version, for: photo)
     }
 }
 
