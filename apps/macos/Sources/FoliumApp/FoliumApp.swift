@@ -224,6 +224,7 @@ enum Showcase: String {
         let library = models.library
         guard self != .empty else { return }
         library.folium.simulateSampleLibrary()
+        stamp("seeded")
         if self == .types { library.folium.simulateOtherTypes() }
         if self == .unread {
             // So slow that the reading can be seen.
@@ -240,10 +241,12 @@ enum Showcase: String {
         }
         if self == .editRaw { library.folium.simulateRawPhoto() }
         await readDrive(models)
+        stamp("read")
         repeat {
             await library.makeThumbnails()
             try? await Task.sleep(for: .milliseconds(20))
         } while library.isMakingThumbnails
+        stamp("thumbs")
         if self == .deleted {
             try? library.folium.simulateDeletedAtSource()
             return await library.reload()
@@ -255,6 +258,7 @@ enum Showcase: String {
         }
         if [.untidy, .undated, .untidyFormat, .untidyDamaged, .untidyUnread].contains(self) { return await models.moves.refresh() }
         await prepareLargePictures(models)
+        stamp("large")
         if self == .gap {
             library.folium.simulateFileVanished(path: "2026/2026-12-20/DSCF6069.RAF")
             await readDrive(models)

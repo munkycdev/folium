@@ -33,7 +33,7 @@ import hand
 import reach
 
 TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-APP = os.path.join(TREE, "apps", "macos", ".build", "debug", "FoliumApp")
+APP = os.environ.get("FOLIUM_APP") or os.path.join(TREE, "apps", "macos", ".build", "debug", "FoliumApp")
 NEAR, TEXT_NEAR, SHADE = 2.0, 9.0, 6
 # With a mouse attached, scroll bars take room from the photos. The mockup has none.
 CALM = ["-AppleShowScrollBars", "WhenScrolling"]
