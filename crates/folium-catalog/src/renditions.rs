@@ -13,8 +13,6 @@ use std::path::{Path, PathBuf};
 
 /// The folder beside the catalog.
 const FOLDER: &str = "Finished edits";
-/// More files of one name than this mean that the disk cannot be trusted.
-const NAMES: u32 = 9;
 
 /// Where the pictures are.
 pub(crate) enum Store {
@@ -48,12 +46,16 @@ impl Store {
     /// Writes a new file and returns its name. One that was left unfinished stays as it is, and
     /// the picture gets another name.
     fn keep(&mut self, digest: ContentDigest, picture: &[u8]) -> Result<String> {
-        for attempt in 1..=NAMES {
+        for attempt in 1.. {
             let name = if attempt == 1 {
                 format!("{digest}.jpg")
             } else {
                 format!("{digest}-{attempt}.jpg")
             };
+            let is_there = |store: &Self| store.read(&name).is_some_and(|found| found == picture);
+            if is_there(self) {
+                return Ok(name);
+            }
             match self {
                 Self::Memory(files) => drop(files.insert(name.clone(), picture.to_owned())),
                 Self::Folder(folder) => {
@@ -61,22 +63,19 @@ impl Store {
                         Err(e) if e.kind() != ErrorKind::AlreadyExists => return Err(failed(e)),
                         _ => {}
                     }
-                    match File::create_new(folder.join(&name)) {
-                        Ok(mut file) => {
-                            file.write_all(picture)
-                                .and_then(|()| file.sync_all())
-                                .map_err(failed)?;
-                            // So that its name is there as well after a power cut.
-                            File::open(&*folder).and_then(|f| f.sync_all()).map_err(failed)?;
-                        }
-                        Err(e) if e.kind() == ErrorKind::AlreadyExists => {}
-                        Err(e) => return Err(failed(e)),
-                    }
+                    let mut file = match File::create_new(folder.join(&name)) {
+                        Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                        file => file.map_err(failed)?,
+                    };
+                    file.write_all(picture).and_then(|()| file.sync_all()).map_err(failed)?;
+                    // So that its name is there as well after a power cut.
+                    File::open(&*folder).and_then(|f| f.sync_all()).map_err(failed)?;
                 }
             }
-            if self.read(&name).is_some_and(|found| found == picture) {
+            if is_there(self) {
                 return Ok(name);
             }
+            break;
         }
         Err(CatalogError("the finished picture could not be stored".into()))
     }
@@ -88,27 +87,24 @@ const NEEDED: &str = "SELECT v.edit_id AS id FROM versions v WHERE v.name IS NOT
      UNION SELECT p.edit_id FROM preferences p WHERE p.edit_id IS NOT NULL
          AND p.id = (SELECT max(q.id) FROM preferences q WHERE q.asset_id = p.asset_id)";
 
-/// The pictures that a catalog needs and that are not in its folder, or not as they were.
-pub(crate) fn missing(db: &Connection, store: &Store) -> Result<u64> {
-    let mut missing = 0;
-    let mut pictures = db
-        .prepare(&format!(
-            "SELECT edit_id, file, sha256 FROM renditions WHERE edit_id IN ({NEEDED})
-             ORDER BY edit_id, id DESC"
+/// The states that need a finished picture and have none in the folder. No picture is read for it,
+/// because all of them together can be many gigabytes. The latest first.
+pub(crate) fn unfinished(db: &Connection, store: &Store) -> Result<Vec<i64>> {
+    let pictures: Vec<(i64, Option<String>, Option<u64>)> = db
+        .prepare_cached(&format!(
+            "SELECT n.id, r.file, r.size FROM ({NEEDED}) n
+             LEFT JOIN renditions r ON r.edit_id = n.id ORDER BY n.id DESC"
         ))
+        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect())
         .map_err(failed)?;
-    let mut rows = pictures.query([]).map_err(failed)?;
-    let mut last = (0, true);
-    while let Some(row) = rows.next().map_err(failed)? {
-        let (edit, file, digest): (i64, String, String) =
-            (row.get(0).map_err(failed)?, row.get(1).map_err(failed)?, row.get(2).map_err(failed)?);
-        if last.0 != edit {
-            missing += u64::from(!last.1);
-            last = (edit, false);
-        }
-        last.1 |= store.read(&file).is_some_and(|p| ContentDigest::of(&p).to_string() == digest);
-    }
-    Ok(missing + u64::from(!last.1))
+    let is_there = |(_, file, size): &(i64, Option<String>, Option<u64>)| {
+        file.as_deref().is_some_and(|file| store.size(file) == *size)
+    };
+    Ok(pictures
+        .chunk_by(|a, b| a.0 == b.0)
+        .filter(|of_one| !of_one.iter().any(is_there))
+        .map(|of_one| of_one[0].0)
+        .collect())
 }
 
 impl SqliteCatalog {
@@ -130,7 +126,9 @@ impl SqliteCatalog {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
             params![edit, release, width, height, digest.to_string(), picture.len(), file],
         )
-        .map(drop)
+        .map(drop)?;
+        self.damaged.borrow_mut().retain(|damaged| *damaged != edit);
+        Ok(())
     }
 
     /// The finished picture of a state, if there is one that is still what it was.
@@ -142,32 +140,24 @@ impl SqliteCatalog {
             )
             .and_then(|mut s| s.query_map([edit], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
             .map_err(failed)?;
-        Ok(kept.into_iter().find_map(|(file, digest)| {
+        let was_kept = !kept.is_empty();
+        let picture = kept.into_iter().find_map(|(file, digest)| {
             self.renditions.read(&file).filter(|p| ContentDigest::of(p).to_string() == digest)
-        }))
+        });
+        if was_kept && picture.is_none() {
+            self.damaged.borrow_mut().insert(edit);
+        }
+        Ok(picture)
     }
 
     /// The states that need a finished picture and have none, or whose picture is gone from its
-    /// folder. The latest first.
+    /// folder or turned out to be damaged. The latest first.
     pub fn unfinished(&self) -> Result<Vec<Edit>> {
-        let pictures = self.all(
-            &format!(
-                "SELECT n.id, r.file, r.size FROM ({NEEDED}) n
-                 LEFT JOIN renditions r ON r.edit_id = n.id ORDER BY n.id DESC"
-            ),
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )?;
-        let mut unfinished = vec![];
-        for states in pictures.chunk_by(|a: &(i64, Option<String>, Option<u64>), b| a.0 == b.0) {
-            let is_there = states.iter().any(|(_, file, size)| {
-                file.as_deref().is_some_and(|file| self.renditions.size(file) == *size)
-            });
-            if !is_there {
-                unfinished.extend(self.edit(states[0].0)?);
-            }
-        }
-        Ok(unfinished)
+        let mut found = unfinished(&self.db, &self.renditions)?;
+        found.retain(|edit| !self.damaged.borrow().contains(edit));
+        found.extend(self.damaged.borrow().iter());
+        found.sort_by(|a, b| b.cmp(a));
+        found.into_iter().filter_map(|edit| self.edit(edit).transpose()).collect()
     }
 
     /// Keeps the small picture of a finished one, for the grid, or that none can be made of it.
@@ -190,7 +180,8 @@ impl SqliteCatalog {
         self.db
             .prepare_cached(
                 "SELECT t.jpeg FROM thumbnails.edits t WHERE t.edit_id = ?1 AND t.jpeg IS NOT NULL
-                 AND t.sha256 IN (SELECT sha256 FROM renditions WHERE edit_id = ?1)",
+                 AND t.sha256 = (SELECT sha256 FROM renditions WHERE edit_id = ?1
+                                 ORDER BY id DESC LIMIT 1)",
             )
             .and_then(|mut s| s.query_row([edit], |r| r.get(0)).optional())
             .map_err(failed)
@@ -203,8 +194,8 @@ impl SqliteCatalog {
             .prepare_cached(&format!(
                 "SELECT n.id FROM ({NEEDED}) n WHERE EXISTS (SELECT 1 FROM renditions r
                      WHERE r.edit_id = n.id) AND NOT EXISTS (SELECT 1 FROM thumbnails.edits t
-                     JOIN renditions r ON r.edit_id = t.edit_id AND r.sha256 = t.sha256
-                     WHERE t.edit_id = n.id) ORDER BY n.id DESC"
+                     WHERE t.edit_id = n.id AND t.sha256 = (SELECT sha256 FROM renditions
+                         WHERE edit_id = n.id ORDER BY id DESC LIMIT 1)) ORDER BY n.id DESC"
             ))
             .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
             .map_err(failed)?;

@@ -13,7 +13,7 @@ pub struct EditableFile {
     pub name: String,
     /// Whether it is a RAW file.
     pub is_raw: bool,
-    /// Whether anybody worked on it.
+    /// Whether it is edited now.
     pub has_edits: bool,
     /// The SHA-256 of its content. Nothing else may be edited in its name.
     pub sha256: String,
@@ -24,8 +24,8 @@ pub struct EditableFile {
 }
 
 impl SqliteCatalog {
-    /// The files of a photo that can be edited. The one that was worked on last comes first, and
-    /// among the others the RAW file.
+    /// The files of a photo that can be edited. The one that was edited last comes first, and
+    /// among those that are not edited the RAW file.
     pub fn editable_files(
         &self,
         volume: &VolumeId,
@@ -34,7 +34,10 @@ impl SqliteCatalog {
     ) -> Result<Vec<EditableFile>> {
         let files = self.all(
             "SELECT a.id, coalesce(a.name, ''), a.kind = 1,
-                 (SELECT max(d.id) FROM drafts d WHERE d.asset_id = a.id) AS step, a.size,
+                 (SELECT max(d.id) FROM drafts d WHERE d.asset_id = a.id
+                      AND EXISTS (SELECT 1 FROM edits e WHERE NOT e.plain AND e.id =
+                          (SELECT l.edit_id FROM drafts l WHERE l.asset_id = a.id
+                           ORDER BY l.id DESC LIMIT 1))) AS step, a.size,
                  (SELECT k.path FROM archive_copies k WHERE k.asset_id = a.id AND k.volume = ?2
                       AND k.state IN ('verified', 'found-identical', 'aside') LIMIT 1), a.sha256
              FROM assets a WHERE a.photo_id = ?1 AND a.kind IN (1, 2)

@@ -956,7 +956,8 @@ fn an_edit_shows_as_long_as_its_file_is_not_replaced() {
         let files = rig.catalog().editable_files(&volume(), &[], photo).unwrap();
         let file = files.iter().find(|file| file.is_raw == is_raw).unwrap().asset;
         let adjustments = if is_raw { "of the RAW" } else { "of the JPEG" };
-        let new = NewEdit { format: 1, adjustments, instructions: "", release: "" };
+        let new =
+            NewEdit { format: 1, adjustments, instructions: "", release: "", is_plain: false };
         let edit = rig.catalog().store_edit(file, new).unwrap();
         rig.catalog().prefer(file, Some(edit)).unwrap();
     };

@@ -18,6 +18,8 @@ pub struct NewEdit<'a> {
     pub instructions: &'a str,
     /// The release of the engine.
     pub release: &'a str,
+    /// Whether nothing is set.
+    pub is_plain: bool,
 }
 
 /// A stored state.
@@ -35,6 +37,10 @@ pub struct Edit {
     pub instructions: String,
     /// The release of the engine.
     pub release: String,
+    /// Whether nothing is set.
+    pub is_plain: bool,
+    /// The version that was opened here. The number of the state itself if it is none.
+    pub version: i64,
     /// When it was stored, in seconds since 1970.
     pub made: i64,
     /// Its name, if it is a version.
@@ -53,8 +59,8 @@ pub struct Draft {
 }
 
 const EDIT: &str = "SELECT e.id, e.asset_id, e.format, e.adjustments, e.instructions, e.release,
-     e.made_at, (SELECT v.name FROM versions v WHERE v.edit_id = e.id ORDER BY v.id DESC LIMIT 1)
-         AS name FROM edits e";
+     e.made_at, (SELECT v.name FROM versions v WHERE v.edit_id = coalesce(e.same_as, e.id)
+         ORDER BY v.id DESC LIMIT 1) AS name, e.plain, coalesce(e.same_as, e.id) FROM edits e";
 
 fn edit(row: &Row<'_>) -> rusqlite::Result<Edit> {
     Ok(Edit {
@@ -66,6 +72,8 @@ fn edit(row: &Row<'_>) -> rusqlite::Result<Edit> {
         release: row.get(5)?,
         made: row.get(6)?,
         name: row.get(7)?,
+        is_plain: row.get(8)?,
+        version: row.get(9)?,
     })
 }
 
@@ -87,10 +95,41 @@ fn step(db: &Connection, asset: i64, to: Option<i64>, tip: i64) -> Result<()> {
     .map_err(failed)
 }
 
-/// The photo `c` has a file whose work does not stand at the original.
-pub(crate) const EDITED: &str = "EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id
-     AND (SELECT d.edit_id FROM drafts d WHERE d.asset_id = a.id ORDER BY d.id DESC LIMIT 1)
-         IS NOT NULL)";
+/// Steps to a state with the values of another one. `is_same` says that it is that version.
+fn repeat(db: &Connection, asset: i64, edit: i64, is_same: bool) -> Result<i64> {
+    let parent = stands(db, asset)?.and_then(|(at, _)| at);
+    let added = db
+        .execute(
+            "INSERT INTO edits (asset_id, parent_id, format, adjustments, instructions, release,
+                 plain, same_as)
+             SELECT ?1, ?2, format, adjustments, instructions, release, plain,
+                 CASE WHEN ?4 THEN coalesce(same_as, id) END FROM edits
+             WHERE id = ?3 AND asset_id = ?1",
+            params![asset, parent, edit, is_same],
+        )
+        .map_err(failed)?;
+    if added == 0 {
+        return Err(CatalogError("there is no such edit of this file".into()));
+    }
+    let id = db.last_insert_rowid();
+    step(db, asset, Some(id), id)?;
+    Ok(id)
+}
+
+fn named(name: &str) -> Result<&str> {
+    let name = name.trim();
+    if name.is_empty() { Err(CatalogError("a version needs a name".into())) } else { Ok(name) }
+}
+
+/// The photo `c` has a file whose work does not stand at the original, or shows an edit.
+pub(crate) fn edited() -> String {
+    format!(
+        "({} IS NOT NULL OR EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id
+             AND EXISTS (SELECT 1 FROM edits e WHERE NOT e.plain AND e.id =
+                 (SELECT d.edit_id FROM drafts d WHERE d.asset_id = a.id ORDER BY d.id DESC LIMIT 1))))",
+        shows()
+    )
+}
 
 /// The one answer to which picture shows the photo `c`: the number of a state, or nothing for the
 /// original. The latest choice among its files counts. One for a file that was deleted still does,
@@ -111,7 +150,11 @@ impl SqliteCatalog {
     fn work_on<T>(&mut self, asset: i64, work: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let before = self.db.total_changes();
         let tx = self.db.transaction().map_err(failed)?;
-        let is_edited = |tx| Ok(matches!(stands(tx, asset)?, Some((Some(_), _))));
+        let is_edited = |tx: &Connection| {
+            let Some((Some(at), _)) = stands(tx, asset)? else { return Ok(false) };
+            tx.query_row("SELECT NOT plain FROM edits WHERE id = ?1", [at], |r| r.get(0))
+                .map_err(failed)
+        };
         let was_edited: bool = is_edited(&tx)?;
         let done = work(&tx)?;
         let is_news = is_edited(&tx)? != was_edited;
@@ -127,15 +170,17 @@ impl SqliteCatalog {
         self.work_on(asset, |tx| {
             let parent = stands(tx, asset)?.and_then(|(edit, _)| edit);
             tx.execute(
-                "INSERT INTO edits (asset_id, parent_id, format, adjustments, instructions, release)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO edits
+                     (asset_id, parent_id, format, adjustments, instructions, release, plain)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![
                     asset,
                     parent,
                     new.format,
                     new.adjustments,
                     new.instructions,
-                    new.release
+                    new.release,
+                    new.is_plain
                 ],
             )
             .map_err(failed)?;
@@ -193,24 +238,36 @@ impl SqliteCatalog {
         self.draft(asset)
     }
 
-    /// Goes to a stored state, such as a version, or to the original.
-    pub fn go_to_edit(&mut self, asset: i64, edit: Option<i64>) -> Result<Draft> {
-        self.work_on(asset, |tx| match (edit, stands(tx, asset)?) {
-            (Some(edit), _) => step(tx, asset, Some(edit), edit),
-            (None, Some((_, tip))) => step(tx, asset, None, tip),
-            (None, None) => Ok(()),
-        })?;
+    /// Opens a stored state, such as a version. That is a step of its own, so *Undo* leads back to
+    /// the work that was on the page before.
+    pub fn open_edit(&mut self, asset: i64, edit: i64) -> Result<Draft> {
+        self.work_on(asset, |tx| repeat(tx, asset, edit, true).map(drop))?;
         self.draft(asset)
     }
 
-    /// Gives a state a name, or another one. It is a version then.
+    /// Makes the state on the page a version. If it is one already, there are two of them then.
+    pub fn save_version(&mut self, asset: i64, name: &str) -> Result<i64> {
+        let Some(now) = self.draft(asset)?.edit else {
+            return Err(CatalogError("there is no edit to save".into()));
+        };
+        let name = named(name)?;
+        let edit = if now.name.is_some() {
+            self.work_on(asset, |tx| repeat(tx, asset, now.id, false))?
+        } else {
+            now.version
+        };
+        self.name_version(edit, name)?;
+        Ok(edit)
+    }
+
+    /// Gives a version another name, or a state its first one.
     pub fn name_version(&mut self, edit: i64, name: &str) -> Result<()> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Err(CatalogError("a version needs a name".into()));
-        }
-        self.run("INSERT INTO versions (edit_id, name) VALUES (?1, ?2)", params![edit, name])
-            .map(drop)
+        self.run(
+            "INSERT INTO versions (edit_id, name)
+             VALUES (coalesce((SELECT same_as FROM edits WHERE id = ?1), ?1), ?2)",
+            params![edit, named(name)?],
+        )
+        .map(drop)
     }
 
     /// Takes a version off the list. The state stays, and can get a name again.
@@ -222,7 +279,8 @@ impl SqliteCatalog {
     pub fn versions(&self, asset: i64) -> Result<Vec<Edit>> {
         self.db
             .prepare_cached(&format!(
-                "SELECT * FROM ({EDIT} WHERE e.asset_id = ?1) WHERE name IS NOT NULL ORDER BY id"
+                "SELECT * FROM ({EDIT} WHERE e.asset_id = ?1 AND e.same_as IS NULL)
+                 WHERE name IS NOT NULL ORDER BY id"
             ))
             .and_then(|mut s| s.query_map([asset], edit)?.collect())
             .map_err(failed)
@@ -231,7 +289,8 @@ impl SqliteCatalog {
     /// Chooses what the Catalog shows for a file: a state, or the original.
     pub fn prefer(&mut self, asset: i64, edit: Option<i64>) -> Result<()> {
         self.run(
-            "INSERT INTO preferences (asset_id, edit_id) VALUES (?1, ?2)",
+            "INSERT INTO preferences (asset_id, edit_id)
+             VALUES (?1, coalesce((SELECT same_as FROM edits WHERE id = ?2), ?2))",
             params![asset, edit],
         )
         .map(drop)

@@ -28,7 +28,14 @@ fn folder(name: &str) -> std::path::PathBuf {
 }
 
 fn new(value: &str) -> NewEdit<'_> {
-    NewEdit { format: 1, adjustments: value, instructions: "engine", release: "greycard 0" }
+    let is_plain = value == "plain";
+    NewEdit {
+        format: 1,
+        adjustments: value,
+        instructions: "engine",
+        release: "greycard 0",
+        is_plain,
+    }
 }
 
 /// Where it stands, and whether it can go back and forward.
@@ -83,12 +90,39 @@ fn a_change_after_an_undo_starts_a_branch_and_loses_nothing() {
     catalog.redo_edit(a).unwrap();
     assert_eq!(at(&catalog, a), is("other", true, false));
     // The old branch is still there, for a version or to go to.
-    catalog.go_to_edit(a, Some(old)).unwrap();
+    catalog.open_edit(a, old).unwrap();
     assert_eq!(at(&catalog, a), is("3", true, false));
     catalog.undo_edit(a).unwrap();
-    assert_eq!(at(&catalog, a), is("2", true, true));
-    catalog.go_to_edit(a, None).unwrap();
-    assert_eq!(at(&catalog, a), is("original", false, true), "Reset can be taken back");
+    assert_eq!(at(&catalog, a), is("other", true, true), "and Undo leads back to this one");
+}
+
+/// A look at an old version must not cost the work of an hour.
+#[test]
+fn opening_a_version_is_a_step_that_can_be_taken_back() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let a = add(&catalog, "a.RAF");
+    let first = catalog.store_edit(a, new("1")).unwrap();
+    assert_eq!(catalog.save_version(a, "Print").unwrap(), first);
+    for value in ["2", "3", "4"] {
+        catalog.store_edit(a, new(value)).unwrap();
+    }
+    let opened = catalog.open_edit(a, first).unwrap().edit.unwrap();
+    assert_eq!((opened.version, opened.name.as_deref()), (first, Some("Print")));
+    assert_eq!(catalog.versions(a).unwrap().len(), 1, "it is the same one");
+    // A choice and a name are about the version, whose finished picture there is.
+    catalog.prefer(a, Some(opened.id)).unwrap();
+    assert_eq!(catalog.preferred(a).unwrap().unwrap().id, first);
+    catalog.name_version(opened.id, "Large print").unwrap();
+    assert_eq!(catalog.versions(a).unwrap()[0].name.as_deref(), Some("Large print"));
+    // Saved again under another name it is a second one.
+    let second = catalog.save_version(a, "Web").unwrap();
+    let names: Vec<_> = catalog.versions(a).unwrap().into_iter().map(|e| (e.id, e.name)).collect();
+    assert_eq!(names, [(first, Some("Large print".into())), (second, Some("Web".into()))]);
+    for value in ["1", "4", "3", "2", "1", "original"] {
+        catalog.undo_edit(a).unwrap();
+        assert_eq!(at(&catalog, a).0, value);
+    }
+    assert!(catalog.save_version(a, "Nothing").is_err());
 }
 
 #[test]
@@ -141,7 +175,7 @@ fn nothing_points_to_a_state_of_another_file_and_no_state_changes() {
     let mut catalog = SqliteCatalog::in_memory().unwrap();
     let (a, b) = (add(&catalog, "a.RAF"), add(&catalog, "b.RAF"));
     let edit = catalog.store_edit(a, new("1")).unwrap();
-    assert!(catalog.go_to_edit(b, Some(edit)).is_err());
+    assert!(catalog.open_edit(b, edit).is_err());
     assert!(catalog.prefer(b, Some(edit)).is_err());
     assert_eq!(at(&catalog, b), is("original", false, false));
     assert_eq!(catalog.preferred(b).unwrap(), None);
@@ -195,8 +229,12 @@ fn only_the_first_edit_and_a_choice_are_news_for_the_window() {
     assert!(!news(&catalog), "a hundred steps ask nothing");
     catalog.prefer(a, Some(edit)).unwrap();
     assert!(news(&catalog));
-    catalog.go_to_edit(a, None).unwrap();
-    assert!(news(&catalog) && !is_marked(&catalog));
+    catalog.store_edit(a, new("plain")).unwrap();
+    assert!(is_marked(&catalog), "the Catalog still shows an edit");
+    catalog.prefer(a, None).unwrap();
+    assert!(news(&catalog) && !is_marked(&catalog), "all sliders are back at nothing");
+    catalog.undo_edit(a).unwrap();
+    assert!(news(&catalog) && is_marked(&catalog));
 }
 
 #[test]
@@ -245,9 +283,17 @@ fn finished_pictures_are_kept_beside_the_catalog_and_missed_by_name() {
     };
     place(format!("{name}-2.jpg"), b"sEcond");
     place(format!("{}.jpg", ContentDigest::of(b"first")), b"fir");
-    assert_eq!(catalog.rendition(two).unwrap(), None);
-    assert_eq!(catalog.save_recovery_point(&elsewhere).unwrap().pictures_missing, 2);
+    drop(catalog);
+    let mut catalog = SqliteCatalog::open(&copy).unwrap();
     assert_eq!(next(&catalog), Some(one), "the short one is noticed without reading it");
+    assert_eq!(catalog.rendition(two).unwrap(), None);
+    assert_eq!(next(&catalog), Some(two), "and the other one when it is read");
+    for other in 3..20 {
+        place(format!("{name}-{other}.jpg"), b"a disk that was full many times");
+    }
+    catalog.keep_rendition(two, "greycard 0", (6, 4), b"second").unwrap();
+    assert_eq!(catalog.rendition(two).unwrap().unwrap(), b"second");
+    assert_eq!(next(&catalog), Some(one));
     drop(catalog);
     let mut catalog = SqliteCatalog::open(&path).unwrap();
     // The grid shows the small picture of the choice, and the large view the finished one.
@@ -270,6 +316,11 @@ fn finished_pictures_are_kept_beside_the_catalog_and_missed_by_name() {
     let (again, _) = catalog.next_edit_thumbnail().unwrap().unwrap();
     catalog.store_edit_thumbnail(again, Some(b"small second")).unwrap();
     assert_eq!((again, shown(&catalog)), (two, choice(two, b"second")));
+    // It was finished again, and the grid follows as well.
+    catalog.keep_rendition(two, "greycard 2", (6, 4), b"newer").unwrap();
+    let (again, _) = catalog.next_edit_thumbnail().unwrap().unwrap();
+    assert_eq!((again, shown(&catalog).1), (two, b"small original".to_vec()));
+    catalog.keep_rendition(two, "greycard 0", (6, 4), b"second").unwrap();
     catalog.store_edit_thumbnail(one, Some(b"small first")).unwrap();
     catalog.prefer(a, Some(one)).unwrap();
     assert_eq!(shown(&catalog), choice(one, b"first"));

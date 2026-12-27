@@ -1,7 +1,7 @@
 //! Finding things without the drive. Every query here reads the catalog only.
 
 use crate::departed::{DELETED_UNREAD, ONLY_REPLACED, WITH_DEPARTED};
-use crate::edits::{EDITED, shows};
+use crate::edits::{edited, shows};
 use crate::unsaved::NEVER_SAVED;
 use crate::{Result, SqliteCatalog, failed, rules};
 use folium_domain::{Criterion, MediaKind, Rule, VolumeId, YearDay};
@@ -832,8 +832,9 @@ impl SqliteCatalog {
                           AND a.departed IS NOT NULL) THEN NULL
                       WHEN {ONLY_REPLACED} THEN iif(c.departed IS NULL, 1, 2)
                       ELSE iif(c.departed IS NULL, 3, 4) END,
-                 {EDITED}, {}
+                 {}, {}
              FROM captures c WHERE {} ORDER BY {order} LIMIT :limit OFFSET :skip",
+            edited(),
             shows(),
             conditions.sql
         );

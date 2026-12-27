@@ -179,7 +179,13 @@ fn history_cannot_be_deleted() {
     catalog.mark(&[capture], Mark::Rating(1)).unwrap();
     catalog.set_keyword(&[capture], "Sea", true).unwrap();
     catalog.pin("Safe", "").unwrap();
-    let new = NewEdit { format: 1, adjustments: "{}", instructions: "{}", release: "greycard 0" };
+    let new = NewEdit {
+        format: 1,
+        adjustments: "{}",
+        instructions: "{}",
+        release: "greycard 0",
+        is_plain: false,
+    };
     let file = catalog.editable_files(&volume(), &[], capture).unwrap()[0].asset;
     let edit = catalog.store_edit(file, new).unwrap();
     catalog.name_version(edit, "Print").unwrap();

@@ -145,8 +145,11 @@ fn check(db: &Connection, path: &Path) -> Result<RecoveryPoint> {
         db.query_row("SELECT id FROM catalog_identity", [], |r| r.get(0)).map_err(failed)?
     };
     let files = db.query_row("SELECT count(*) FROM assets", [], |r| r.get(0)).map_err(failed)?;
-    let pictures_missing =
-        if schema < 16 { 0 } else { renditions::missing(db, &Store::beside(Some(path)))? };
+    let pictures_missing = if schema < 16 {
+        0
+    } else {
+        renditions::unfinished(db, &Store::beside(Some(path)))?.len() as u64
+    };
     Ok(RecoveryPoint { path: path.to_owned(), catalog, taken, schema, files, pictures_missing })
 }
 

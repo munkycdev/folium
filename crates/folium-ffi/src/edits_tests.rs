@@ -1,6 +1,6 @@
 //! A photo is read once for editing, and what is done to it reaches no file (ADR 023).
 
-use crate::edits::{EditableAt, EditableContent, FinishedPicture, NewPhotoEdit};
+use crate::edits::{EditableAt, EditableContent, FinishedPicture, NewPhotoEdit, PhotoEdit};
 use crate::library::{LibraryFilter, LibraryOrder};
 use crate::{ARCHIVE, Folium, Waiting};
 use std::sync::Arc;
@@ -30,6 +30,7 @@ fn brighter(exposure: i32) -> NewPhotoEdit {
         adjustments: format!("{{\"exposure\":{exposure}}}"),
         instructions: "{}".into(),
         release: "greycard 0".into(),
+        is_plain: exposure == 0,
     }
 }
 
@@ -50,7 +51,10 @@ fn a_photo_is_edited_from_its_raw_file_and_no_file_is_touched() {
     assert!(second.can_undo && !second.can_redo);
     assert_eq!(folium.undo_edit(raw.asset).unwrap().edit.unwrap(), first);
     assert_eq!(folium.redo_edit(raw.asset).unwrap(), second);
-    folium.name_edit_version(first.id, "Print".into()).unwrap();
+    let opened = folium.open_edit(raw.asset, first.id).unwrap().edit.unwrap();
+    assert_eq!((opened.version, &opened.state), (first.id, &first.state));
+    assert_eq!(folium.save_edit_version(raw.asset, "Print".into()).unwrap(), first.id);
+    let first = PhotoEdit { name: Some("Print".into()), ..first };
     folium.prefer_edit(raw.asset, Some(first.id)).unwrap();
     assert_eq!(folium.unfinished_edits().unwrap(), folium.edit_versions(raw.asset).unwrap());
     let picture = FinishedPicture {
@@ -76,6 +80,10 @@ fn the_file_that_was_worked_on_comes_first() {
     folium.store_edit(jpeg.asset, brighter(10)).unwrap();
     let first = folium.files_to_edit(photo).unwrap()[0].clone();
     assert_eq!((first.asset, first.has_edits), (jpeg.asset, true));
+    // One try that was taken back does not make it the first for ever.
+    folium.store_edit(jpeg.asset, brighter(0)).unwrap();
+    let first = folium.files_to_edit(photo).unwrap()[0].clone();
+    assert!(first.is_raw && !first.has_edits);
 }
 
 #[test]

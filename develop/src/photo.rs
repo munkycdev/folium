@@ -4,11 +4,13 @@ use crate::Adjustments;
 use greycard_core::WorkingImage;
 use greycard_core::decode::{Decoder, RawlerDecoder};
 use greycard_core::picture::decode_picture;
+use greycard_core::raw::RawFrame;
 use greycard_edit::Edit;
+use greycard_edit::baseline::FrameStart;
 use greycard_engine::finish;
 use greycard_engine::stages::{Facts, InputKind, Purpose, stages};
 use greycard_engine::walk::{Buf, Input, Kept, NoHold, NoModels, plan, walk};
-use greycard_render::export::{Metadata, Pixels, Settings, Sharpen};
+use greycard_render::export::{Metadata, Pixels, Settings, Sharpen, Space};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
@@ -28,7 +30,8 @@ pub enum Failure {
     NotDeveloped(String),
 }
 
-/// A finished picture: 8 bits for each of red, green and blue, in sRGB.
+/// A finished picture: 8 bits for each of red, green and blue, in Display P3, because a Mac shows
+/// more colours than sRGB has and this picture may outlive the photo.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Developed {
     /// Pixels across.
@@ -41,6 +44,9 @@ pub struct Developed {
 
 /// A photo in memory, ready to be developed again and again.
 pub struct Photo {
+    /// Where every edit of it starts: what its camera meant by the samples, and for a picture
+    /// nothing at all.
+    start: Edit,
     input: Input,
     facts: Facts,
     kept: Kept,
@@ -50,16 +56,27 @@ impl Photo {
     /// Reads a photo that Folium has in memory.
     pub fn open(bytes: &[u8], is_raw: bool) -> Result<Self, Failure> {
         let unreadable = |e: greycard_core::Error| Failure::Unreadable(e.to_string());
-        let input = if is_raw {
-            Input::Raw(Arc::new(RawlerDecoder.decode_bytes(bytes).map_err(unreadable)?))
-        } else {
-            let mut picture = decode_picture(bytes).map_err(unreadable)?;
-            // The engine keeps the pixels apart from what the file says about them.
-            let image = std::mem::replace(&mut picture.image, WorkingImage::new(0, 0));
-            Input::Picture { image: Arc::new(image), meta: Arc::new(picture) }
-        };
+        if is_raw {
+            return Ok(Self::of_raw(RawlerDecoder.decode_bytes(bytes).map_err(unreadable)?));
+        }
+        let mut picture = decode_picture(bytes).map_err(unreadable)?;
+        // The engine keeps the pixels apart from what the file says about them.
+        let image = std::mem::replace(&mut picture.image, WorkingImage::new(0, 0));
+        let input = Input::Picture { image: Arc::new(image), meta: Arc::new(picture) };
+        // Its camera has sharpened it and corrected its lens already.
+        Ok(Self::new(input, Edit::for_picture()))
+    }
+
+    /// A RAW file that is decoded already. Some cameras expose for the bright parts and say how
+    /// much brighter the photo is meant to be.
+    pub fn of_raw(frame: RawFrame) -> Self {
+        let start = FrameStart::of_frame(&frame).start(Edit::default());
+        Self::new(Input::Raw(Arc::new(frame)), start)
+    }
+
+    fn new(input: Input, start: Edit) -> Self {
         let facts = input.facts(0);
-        Ok(Self { input, facts, kept: Kept::default() })
+        Self { start, input, facts, kept: Kept::default() }
     }
 
     /// The instructions of the engine for these values, as text to store. `before` is what was
@@ -68,7 +85,7 @@ impl Photo {
         let unknown = |e: serde_json::Error| Failure::UnknownInstructions(e.to_string());
         let mut edit = match before {
             Some(text) => read(text)?,
-            None => Edit::default(),
+            None => self.start.clone(),
         };
         let light = match &self.facts.input {
             InputKind::Raw { white, .. } => *white,
@@ -78,7 +95,8 @@ impl Photo {
         set.lay_over(&mut edit, light, across < down);
         let mut text = serde_json::to_value(&edit).map_err(unknown)?;
         if let Some(before) = before {
-            keep_unknown(&mut text, serde_json::from_str(before).map_err(unknown)?);
+            let known = serde_json::to_value(read(before)?).map_err(unknown)?;
+            keep_unknown(&mut text, serde_json::from_str(before).map_err(unknown)?, &known);
         }
         serde_json::to_string(&text).map_err(unknown)
     }
@@ -95,6 +113,7 @@ impl Photo {
             metadata: Metadata::None,
             sharpen: Sharpen::Off,
             dither: false,
+            space: Space::DisplayP3.into(),
             ..Settings::default()
         };
         let purpose = Purpose::Export(Box::new(settings.clone()));
@@ -128,13 +147,15 @@ fn read(text: &str) -> Result<Edit, Failure> {
     Ok(edit)
 }
 
-/// Adds what `before` has and `now` lacks, at every depth.
-fn keep_unknown(now: &mut Value, before: Value) {
+/// Adds what `before` has and the engine does not know, at every depth. `known` is what the engine
+/// makes of `before`. What it knows and leaves out now was taken back.
+fn keep_unknown(now: &mut Value, before: Value, known: &Value) {
     let (Value::Object(now), Value::Object(before)) = (now, before) else { return };
     for (name, value) in before {
-        match now.get_mut(&name) {
-            Some(newer) => keep_unknown(newer, value),
-            None => drop(now.insert(name, value)),
+        match (now.get_mut(&name), known.get(&name)) {
+            (Some(newer), Some(known)) => keep_unknown(newer, value, known),
+            (None, None) => drop(now.insert(name, value)),
+            _ => {}
         }
     }
 }

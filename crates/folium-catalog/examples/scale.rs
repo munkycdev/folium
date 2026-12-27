@@ -198,8 +198,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut steps = vec![];
     for _ in 0..200 {
         let step = Instant::now();
-        let new =
-            NewEdit { format: 1, adjustments: "{}", instructions: "{}", release: "greycard 0" };
+        let new = NewEdit {
+            format: 1,
+            adjustments: "{}",
+            instructions: "{}",
+            release: "greycard 0",
+            is_plain: false,
+        };
         catalog.store_edit(file, new)?;
         catalog.undo_edit(file)?;
         steps.push(step.elapsed());

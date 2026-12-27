@@ -56,6 +56,8 @@ use folium_domain::{
 use folium_engine::ports::*;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::path::Path;
 use text::{copy_state, item_state, parse_item_state};
 
@@ -124,6 +126,8 @@ pub struct SqliteCatalog {
     held_changes: u64,
     previews: previews::Progress,
     renditions: renditions::Store,
+    /// Edits whose finished picture was found to be damaged.
+    damaged: RefCell<BTreeSet<i64>>,
 }
 
 /// A copy that was verified before this catalog existed or by another job.
@@ -198,6 +202,7 @@ impl SqliteCatalog {
             held_changes: 0,
             previews: previews::Progress::default(),
             renditions: renditions::Store::beside(None),
+            damaged: RefCell::default(),
         })
     }
 

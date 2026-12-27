@@ -49,10 +49,11 @@ impl SqliteCatalog {
              -- The latest photos are edited in six steps. The Catalog shows the third of them.
              CREATE TEMP TABLE e AS SELECT id AS asset FROM captures
                  WHERE lead_id IS NULL AND kinds = 3 ORDER BY captured DESC LIMIT {captures} / 100;
-             INSERT INTO edits (id, asset_id, parent_id, format, adjustments, instructions, release)
+             INSERT INTO edits (id, asset_id, parent_id, format, adjustments, instructions, release,
+                     plain)
                  SELECT (e.rowid - 1) * 6 + s.value, e.asset,
                      CASE WHEN s.value > 1 THEN (e.rowid - 1) * 6 + s.value - 1 END, 1,
-                     printf('{{\"exposure\":%d}}', s.value), printf('%.2000c', 'x'), 'greycard 0'
+                     printf('{{\"exposure\":%d}}', s.value), printf('%.2000c', 'x'), 'greycard 0', 0
                  FROM e, json_each('[1, 2, 3, 4, 5, 6]') s ORDER BY 1;
              INSERT INTO drafts (asset_id, edit_id, tip_id) SELECT asset_id, id, id FROM edits;
              INSERT INTO versions (edit_id, name) SELECT id, 'Print' FROM edits WHERE id % 6 IN (3, 5);

@@ -1,6 +1,7 @@
 //! Synthetic photos with known values, developed on the processor.
 
 use folium_develop::{Adjustments, Developed, Failure, Photo, Ratio};
+use greycard_core::decode::{Decoder, RawlerDecoder};
 use greycard_core::dng::{CfaMosaic, write_cfa_dng};
 use greycard_core::raw::*;
 use std::io::Cursor;
@@ -91,7 +92,8 @@ fn a_picture_that_nobody_changed_keeps_its_pixels() {
     let file = png(60, 40);
     let same = develop(&mut Photo::open(&file, false).unwrap(), Adjustments::default());
     assert_eq!((same.width, same.height), (60, 40));
-    for (share, colour) in [(0.25, [120.0, 120.0, 120.0]), (0.75, [180.0, 60.0, 60.0])] {
+    // The red one is the same colour by its numbers in Display P3.
+    for (share, colour) in [(0.25, [120.0, 120.0, 120.0]), (0.75, [166.4, 68.6, 64.6])] {
         let found = mean(&same, share - 0.1, share + 0.1);
         for c in 0..3 {
             assert!((found[c] - colour[c]).abs() <= 1.0, "{found:?} for {colour:?}");
@@ -139,6 +141,54 @@ fn each_value_does_what_its_name_says() {
             assert!((found - shape).abs() < 0.05, "{name} {ratio:?}: {found}");
         }
     }
+}
+
+/// Every value goes back to where it was, also after it was stored.
+#[test]
+fn a_value_that_is_taken_back_leaves_nothing_behind() {
+    let none = Adjustments::default();
+    for (name, file, is_raw) in [("RAW", raw(96, 64), true), ("PNG", png(96, 64), false)] {
+        let mut photo = Photo::open(&file, is_raw).unwrap();
+        let plain = develop(&mut photo, none);
+        for (value, set) in [
+            ("exposure", Adjustments { exposure: 60, ..none }),
+            ("contrast", Adjustments { contrast: 60, ..none }),
+            ("highlights", Adjustments { highlights: -60, ..none }),
+            ("shadows", Adjustments { shadows: 60, ..none }),
+            ("temperature", Adjustments { temperature: 60, ..none }),
+            ("tint", Adjustments { tint: 60, ..none }),
+            ("saturation", Adjustments { saturation: 60, ..none }),
+            ("ratio", Adjustments { ratio: Ratio::Square, ..none }),
+        ] {
+            let stored = photo.instructions(set, None).unwrap();
+            let back = photo.instructions(none, Some(&stored)).unwrap();
+            assert!(photo.develop(&back, None).unwrap() == plain, "{name}: {value} stays");
+        }
+    }
+}
+
+/// A camera that exposes for the bright parts says how much brighter the photo is meant to be.
+#[test]
+fn a_photo_starts_as_bright_as_its_camera_meant_it() {
+    let mut frame = RawlerDecoder.decode_bytes(&raw(96, 64)).unwrap();
+    let brighter = Adjustments { exposure: 200, ..Default::default() };
+    let mut plain = Photo::of_raw(frame.clone());
+    let dark = mean(&develop(&mut plain, Adjustments::default()), 0.2, 0.8)[1];
+    let expected = develop(&mut plain, brighter);
+    frame.shot.exposure_lift = Some(2.0);
+    let found = develop(&mut Photo::of_raw(frame), Adjustments::default());
+    let (expected, found) = (mean(&expected, 0.2, 0.8), mean(&found, 0.2, 0.8));
+    // The slider treats the brightest part a little differently.
+    assert!(dark + 50.0 < found[1] && (expected[1] - found[1]).abs() < 8.0, "{dark} {found:?}");
+}
+
+/// A camera has sharpened its picture already. Seen at a hard edge.
+#[test]
+fn a_picture_is_not_sharpened_again() {
+    let same = develop(&mut Photo::open(&png(60, 40), false).unwrap(), Adjustments::default());
+    let beside = |x: usize| same.rgb[(20 * 60 + x) * 3];
+    assert_eq!((beside(28), beside(29)), (beside(5), beside(5)));
+    assert_eq!((beside(30), beside(31)), (beside(55), beside(55)));
 }
 
 /// A photo that stands gets the standing shape.

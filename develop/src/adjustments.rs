@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 /// The version of these values. A value that changes its meaning needs another one.
 pub const FORMAT: u32 = 1;
 
-/// Every value is nothing by default, and leaves the photo as it was shot.
+/// Every value is nothing by default. A picture then stays as it is, and a RAW file is developed
+/// the way the engine starts one, with its sharpening and the corrections of the lens.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Adjustments {

@@ -60,7 +60,7 @@ pub struct Answer {
 pub enum Got {
     /// The photo is open.
     Opened,
-    /// The second part has the pixels, 8 bits for each of red, green and blue.
+    /// The second part has the pixels, 8 bits for each of red, green and blue in Display P3.
     Picture {
         /// Pixels across.
         width: u32,

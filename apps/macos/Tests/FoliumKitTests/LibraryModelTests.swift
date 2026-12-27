@@ -181,7 +181,8 @@ struct LibraryModelTests {
         let original = try #require(model.thumbnails[photo])
         let others = model.thumbnails.filter { $0.key != photo }
         let file = try #require(try folium.filesToEdit(capture: photo).first).asset
-        let state = NewPhotoEdit(format: 1, adjustments: "{}", instructions: "{}", release: "greycard 0")
+        let state = NewPhotoEdit(format: 1, adjustments: "{}", instructions: "{}", release: "greycard 0",
+                                 isPlain: false)
         func version(_ picture: String?) async throws -> Int64 {
             let edit = try #require(try folium.storeEdit(asset: file, state: state).edit).id
             try folium.preferEdit(asset: file, edit: edit)

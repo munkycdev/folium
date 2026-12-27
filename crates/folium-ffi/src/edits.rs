@@ -26,7 +26,7 @@ pub struct EditablePhoto {
     pub name: String,
     /// Whether it is a RAW file.
     pub is_raw: bool,
-    /// Whether anybody worked on it.
+    /// Whether it is edited now.
     pub has_edits: bool,
     /// Where it can be read.
     pub at: EditableAt,
@@ -59,6 +59,8 @@ pub struct NewPhotoEdit {
     pub instructions: String,
     /// The release of the engine.
     pub release: String,
+    /// Whether nothing is set.
+    pub is_plain: bool,
 }
 
 /// A stored state of a file.
@@ -70,6 +72,8 @@ pub struct PhotoEdit {
     pub asset: i64,
     /// What it is.
     pub state: NewPhotoEdit,
+    /// The version that was opened here. The number of the state itself if it is none.
+    pub version: i64,
     /// When it was stored, in seconds since 1970.
     pub made: i64,
     /// Its name, if it is a version.
@@ -120,7 +124,9 @@ fn edit(edit: Edit) -> PhotoEdit {
             adjustments: edit.adjustments,
             instructions: edit.instructions,
             release: edit.release,
+            is_plain: edit.is_plain,
         },
+        version: edit.version,
         made: edit.made,
         name: edit.name,
     }
@@ -142,8 +148,8 @@ impl Folium {
 
 #[uniffi::export]
 impl Folium {
-    /// The files of a photo that can be edited. The one that was worked on last comes first, and
-    /// among the others the RAW file.
+    /// The files of a photo that can be edited. The one that was edited last comes first, and
+    /// among those that are not edited the RAW file.
     pub fn files_to_edit(&self, capture: i64) -> Result<Vec<EditablePhoto>, FoliumError> {
         let is_mounted = self.mac.is_mounted(ARCHIVE);
         Ok(self
@@ -195,6 +201,7 @@ impl Folium {
             adjustments: &state.adjustments,
             instructions: &state.instructions,
             release: &state.release,
+            is_plain: state.is_plain,
         };
         catalog
             .store_edit(asset, new)
@@ -213,9 +220,9 @@ impl Folium {
         self.engine().catalog_mut().redo_edit(asset).map(draft).map_err(refused)
     }
 
-    /// Goes to a stored state, such as a version, or to the original.
-    pub fn go_to_edit(&self, asset: i64, edit: Option<i64>) -> Result<PhotoDraft, FoliumError> {
-        self.engine().catalog_mut().go_to_edit(asset, edit).map(draft).map_err(refused)
+    /// Opens a stored state, such as a version. *Undo* leads back to what was there before.
+    pub fn open_edit(&self, asset: i64, edit: i64) -> Result<PhotoDraft, FoliumError> {
+        self.engine().catalog_mut().open_edit(asset, edit).map(draft).map_err(refused)
     }
 
     /// The versions of a file, the oldest first.
@@ -224,7 +231,12 @@ impl Folium {
         Ok(versions.into_iter().map(edit).collect())
     }
 
-    /// Makes a state a version with this name, or gives the version another one.
+    /// Makes the state on the page a version, and returns it. If it is one already, there are two.
+    pub fn save_edit_version(&self, asset: i64, name: String) -> Result<i64, FoliumError> {
+        self.engine().catalog_mut().save_version(asset, &name).map_err(refused)
+    }
+
+    /// Gives a version another name.
     pub fn name_edit_version(&self, edit: i64, name: String) -> Result<(), FoliumError> {
         self.engine().catalog_mut().name_version(edit, &name).map_err(refused)
     }

@@ -1,7 +1,9 @@
 -- What was done to a photo in Folium (ADR 023). Rows are only added, never changed or removed.
 
 -- A state of the adjustments of one file. `adjustments` are Folium's own values and `format` is
--- their version. `instructions` are the words of the engine, as it wrote them.
+-- their version. `instructions` are the words of the engine, as it wrote them. `plain` says that
+-- nothing is set. Opening a version is a step like any other, so that no work is left behind. Its
+-- state is `same_as` the version, which keeps the name and the finished picture.
 CREATE TABLE edits (
     id INTEGER PRIMARY KEY,
     asset_id INTEGER NOT NULL REFERENCES assets,
@@ -10,6 +12,8 @@ CREATE TABLE edits (
     adjustments TEXT NOT NULL,
     instructions TEXT NOT NULL,
     release TEXT NOT NULL,
+    plain INTEGER NOT NULL,
+    same_as INTEGER REFERENCES edits,
     made_at INTEGER NOT NULL DEFAULT (unixepoch())
 );
 CREATE INDEX edits_by_asset ON edits (asset_id);
@@ -62,6 +66,9 @@ CREATE INDEX renditions_by_edit ON renditions (edit_id, id);
 CREATE TRIGGER edits_descend BEFORE INSERT ON edits WHEN new.parent_id IS NOT NULL
     AND (SELECT asset_id FROM edits WHERE id = new.parent_id) IS NOT new.asset_id
 BEGIN SELECT raise(ABORT, 'the state before belongs to another file'); END;
+CREATE TRIGGER edits_repeat BEFORE INSERT ON edits WHEN new.same_as IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM edits WHERE id = new.same_as AND asset_id = new.asset_id AND same_as IS NULL)
+BEGIN SELECT raise(ABORT, 'the version belongs to another file'); END;
 CREATE TRIGGER drafts_belong BEFORE INSERT ON drafts
     WHEN (SELECT asset_id FROM edits WHERE id = new.tip_id) IS NOT new.asset_id
         OR new.edit_id IS NOT NULL AND (SELECT asset_id FROM edits WHERE id = new.edit_id) IS NOT new.asset_id
