@@ -82,6 +82,8 @@ struct Acceptance {
             exit(1)
         }
         window.acceptsMouseMovedEvents = true
+        // Where the check before left the pointer must not matter. In the menu bar no window gets it.
+        if CommandLine.arguments.contains("--pointer") { CGWarpMouseCursorPosition(CGPoint(x: 600, y: 2)) }
         window.makeKeyAndOrderFront(nil)
         // tools/look.py starts it as a bundle where it should come to the front.
         for _ in 0..<50 where Bundle.main.bundleIdentifier != nil && !(NSApp.isActive && window.isKeyWindow) {

@@ -105,6 +105,9 @@ next three features.
 | The Edit page | One look at the repairs | 5, among them *Leave out the last step*, which put the step back if a slider was held, and *Save version*, which could store a change that was no longer on the page. Two came from the repairs themselves | 3, two repaired | 3 minutes, 195,000 tokens |
 | Window checks by reach | One review of the result | 6, among them a page of Explore whose use from *Album details* was not checked, models that store data and would have got fewer checks than Dave's rule says, and a failed night that nothing made anybody look at | 3 | 2 minutes, 183,000 tokens |
 
+The first run that was shared by three Macs found a check that depended on the one before it. It had passed
+in every run, because the pointer still lay where the other had left it.
+
 Both found four of the same: what happens at the end of Compare, twice, a camera's JPEG that passed for
 the actual size, and a step back that did not return each file's own mark. All 18 window checks had
 passed before. Every finding of the first kind was proved with a test or by reading the lines, and none

@@ -182,6 +182,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **The second full run of the photos deleted at their source** passed 343 of 344 on a slow Mac that then ran out of
   its 110 minutes. `albums/drop-row` made an album whose name was not the one that was typed. Its picture was lost with
   the run, so the cause is read from the code: the check typed before the field had the cursor. It waits for that now.
+- **The first full run shared by three Macs** passed 371 of 372. `catalog/timeline-renewed` had passed before only because
+  the check before it left the pointer on the timeline. It points there itself now, and each check starts with the
+  pointer in the menu bar. Each Mac compiled Greycard for 25 minutes first, so that is kept from now on.
 - **Next.** One full run for both, shared by three Macs, and the merge of PR 21 and PR 22. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
