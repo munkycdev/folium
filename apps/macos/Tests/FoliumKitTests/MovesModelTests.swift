@@ -136,7 +136,7 @@ struct MovesModelTests {
         #expect(try names(moves.folium) == ["2019/2019-07-05/Lake.jpg"])
         #expect(try moves.folium.libraryDetails(capture: lake).captured == "2019-07-05")
         var filter = LibraryFilter()
-        filter.name = "Lake"
+        filter.name = "Lake.jpg"
         #expect(try moves.folium.libraryPageInOrder(filter: filter, order: .newest, skip: 0, limit: 1).map(\.captured) == ["2019-07-05"])
         let future = try #require(TypedDate(day: "2099-01-01"))
         #expect(await moves.addDate(future, to: [lake])?.contains("in the future") == true)
