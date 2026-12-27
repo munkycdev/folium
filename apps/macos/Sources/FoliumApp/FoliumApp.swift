@@ -26,7 +26,7 @@ struct FoliumApp: App {
                                                  sources: SourcesModel(folium: importer.folium), albums: albums,
                                                  lastChange: LastChange(library: library, albums: albums),
                                                  moves: MovesModel(importer: importer, changes: library.changes),
-                                                 edit: edit, places: PlacesModel(folium: importer.folium)))
+                                                 edit: edit, places: PlacesModel(folium: importer.folium), map: .forThisStart()))
         } catch {
             fatalError("The synthetic catalog could not be created: \(error.localizedDescription)")
         }

@@ -4,12 +4,20 @@ import SwiftUI
 /// The page Places of Explore: the map, the days below it, and the ways to photos that are not on it.
 struct PlacesPage: View {
     let models: Models
+    @Binding var asking: Asking?
     /// How high the window is.
     let height: CGFloat
 
     private var library: LibraryModel { models.library }
     private var places: PlacesModel { models.places }
     private var filters: GridFilters { library.view.filters }
+    private var online: MapTilerMap { models.map }
+
+    /// What went wrong with the map of MapTiler. While that map works, only what is wrong with the key.
+    private var problem: String? {
+        if online.isOn, case .service = online.problem { return nil }
+        return online.problem?.explanation
+    }
 
     private struct Question: Equatable {
         let view: LibraryView
@@ -18,8 +26,15 @@ struct PlacesPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            WorldMap(places: places, library: library, chosen: filters.place) { choose(.at($0.place)) }
+            WorldMap(places: places, online: online, library: library, chosen: filters.place) { choose(.at($0.place)) } settings: { asking = .map }
                 .frame(height: min(max(height * 0.34, 224), 430))
+            if let problem {
+                Text(problem)
+                    .font(.ui(12)).foregroundStyle(Palette.copper).lineLimit(1)
+                    .frame(height: 16.8)
+                    .part("map-problem")
+                    .padding(.top, 7)
+            }
             days.padding(.top, 10)
             foot.padding(.top, 6)
             if places.nearInTime > 0, filters.place != nil { note.padding(.top, 12) }
@@ -62,10 +77,11 @@ struct PlacesPage: View {
 
     private var foot: some View {
         HStack(spacing: 6) {
-            Text("Offline map · Names from GeoNames")
+            Text(online.isOn ? "MapTiler · Folium · Names from GeoNames" : "Offline map · Names from GeoNames")
                 .font(.ui(12)).foregroundStyle(Palette.quiet)
                 .frame(height: 16.8)
-                .help("Names of places from GeoNames (geonames.org), CC BY 4.0. Coasts, lakes and borders from Natural Earth. Nothing is sent or asked for.")
+                .help("Names of places from GeoNames (geonames.org), CC BY 4.0. Coasts, lakes and borders from Natural Earth. "
+                      + (online.isOn ? "MapTiler learns the area that the map shows, and nothing about your photos." : "Nothing is sent or asked for."))
                 .part("map-credit")
             if places.unknown > 0 {
                 Text("· Not known for \(counted(places.unknown, "photo"))")
@@ -192,9 +208,11 @@ private struct DayColumn: View {
 /// The map with a label for each place. It can be dragged, and it comes closer with a pinch, a double click or the buttons.
 private struct WorldMap: View {
     let places: PlacesModel
+    let online: MapTilerMap
     let library: LibraryModel
     let chosen: Int64?
     let choose: (MapPin) -> Void
+    let settings: () -> Void
     @State private var size = CGSize.zero
     /// What the map showed when a drag or a pinch began.
     @State private var start: MapFrame?
@@ -202,7 +220,7 @@ private struct WorldMap: View {
     var body: some View {
         let labels = places.labels(chosen: chosen)
         ZStack(alignment: .topLeading) {
-            MapGround(frame: places.frame ?? .world, labels: labels)
+            MapGround(frame: places.frame ?? .world, labels: labels, pictures: online.isOn ? online.layers : [])
                 .contentShape(.rect)
                 .gesture(drag.simultaneously(with: pinch))
                 .onTapGesture(count: 2, coordinateSpace: .local) { place in places.zoom(by: 1, at: place) }
@@ -219,16 +237,48 @@ private struct WorldMap: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .part("map-empty")
             }
-            buttons.frame(maxWidth: .infinity, alignment: .trailing).padding(10)
+            if online.isOn { MapCredits().frame(maxHeight: .infinity, alignment: .bottom) }
+            buttons.frame(maxWidth: .infinity, alignment: .trailing).padding(10).padding(.top, online.isOn ? 40 : 0)
+            choice.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: online.isOn ? .topTrailing : .bottomTrailing).padding(10)
         }
         .clipShape(.rect(cornerRadius: 11))
         .onGeometryChange(for: CGSize.self) { $0.size } action: {
             size = $0
             places.place(in: $0)
         }
+        .task(id: Area(frame: places.frame, size: size)) {
+            // Only what is looked at for a moment is asked for.
+            guard let frame = places.frame, size.width > 0, (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
+            await online.show(frame, in: size)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Map")
         .part("map")
+    }
+
+    private struct Area: Equatable {
+        let frame: MapFrame?
+        let size: CGSize
+    }
+
+    /// Leads to the choice between the two maps.
+    private var choice: some View {
+        Button(action: settings) {
+            HStack(spacing: 7) {
+                Icon(.map, 14)
+                Text(!online.isOn && online.problem != nil ? "Retry Folium" : "Folium · MapTiler").font(.ui(12)).fixedSize()
+                Icon(.open, 12)
+            }
+            .foregroundStyle(Palette.ivory)
+            .padding(.horizontal, 11)
+            .frame(height: 32.8)
+            .background(Color(0x171C19).opacity(0.93), in: .capsule)
+            .overlay { Capsule().strokeBorder(.white.opacity(0.196)) }
+            .contentShape(.capsule)
+        }
+        .buttonStyle(Undimmed())
+        .help("Map settings")
+        .part("map-settings")
     }
 
     private var drag: some Gesture {
@@ -360,6 +410,8 @@ private struct PinLabel: View {
 struct MapGround: View {
     let frame: MapFrame
     var labels: [MapLabel] = []
+    /// Pictures of another map that lie over the drawn one, the lowest first.
+    var pictures: [(tile: MapTile, picture: CGImage)] = []
     var hasNames = true
     @State private var towns: [MapTown] = []
 
@@ -377,10 +429,14 @@ struct MapGround: View {
             let _ = ink.revision
             Canvas(rendersAsynchronously: false) { context, size in
                 ink.draw(frame, size, &context)
-                for label in labels where label.isAway { Self.lead(label, &context) }
                 for town in MapTowns.arrange(towns, on: frame, in: size, around: labels) {
                     context.draw(Text(town.name).font(.display(14)).kerning(0.8).foregroundStyle(Color(0xB9C5B5)), at: town.at)
                 }
+                // They have names of their own.
+                for (tile, picture) in pictures {
+                    for place in frame.places(of: tile, in: size) { context.draw(Image(decorative: picture, scale: 2), in: place) }
+                }
+                for label in labels where label.isAway { Self.lead(label, &context) }
             }
             .task(id: Area(frame: frame, size: size, dropped: ink.dropped)) {
                 guard size.width > 0 else { return }

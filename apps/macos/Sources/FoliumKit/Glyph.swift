@@ -75,8 +75,11 @@ public enum Glyph: String, CaseIterable, Sendable {
         case close
     }
 
-    public var strokes: [Stroke] {
-        var pen = Pen(text: rawValue)
+    public var strokes: [Stroke] { Self.strokes(of: rawValue) }
+
+    /// The same for a drawing that is no sign of Folium.
+    public static func strokes(of path: String) -> [Stroke] {
+        var pen = Pen(text: path)
         pen.draw()
         return pen.strokes
     }

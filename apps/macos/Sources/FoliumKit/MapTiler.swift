@@ -40,6 +40,7 @@ public struct MapTiler: Sendable {
         case maker = "https://www.maptiler.com/"
         case copyright = "https://www.maptiler.com/copyright/"
         case openStreetMap = "https://www.openstreetmap.org/copyright"
+        case map = "https://cloud.maptiler.com/maps/01a2ab11-449a-746f-833a-e27dcfb4ff0a/"
         case keys = "https://cloud.maptiler.com/account/keys/"
     }
 
