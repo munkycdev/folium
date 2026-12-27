@@ -4,6 +4,7 @@
 //! Nothing here replaces or removes a file. A copy that was interrupted has no
 //! seal, stays where it is, and is refused by `check`.
 
+use crate::renditions::{self, Store};
 use crate::{MIGRATIONS, Result, SqliteCatalog, failed};
 use folium_domain::{ContentDigest, ContentHasher};
 use folium_engine::ports::CatalogError;
@@ -24,6 +25,9 @@ pub struct RecoveryPoint {
     pub schema: usize,
     /// Files it knows about.
     pub files: u64,
+    /// Finished pictures of edits that it needs and that are not in the folder beside it. It does
+    /// not contain them, because every recovery point would be gigabytes large.
+    pub pictures_missing: u64,
 }
 
 impl SqliteCatalog {
@@ -50,7 +54,8 @@ impl SqliteCatalog {
         // The copy carries the seal, so it can be held to the same contents.
         check(&open_read_only(to)?, to)?;
         // The recovery point already holds what a schema change would start from.
-        let new = Self::prepare(Connection::open(to).map_err(failed)?, None)?;
+        let mut new = Self::prepare(Connection::open(to).map_err(failed)?, None)?;
+        new.renditions = Store::beside(Some(to));
         crate::thumbnails::attach(&new.db, Some(to))?;
         Ok(new)
     }
@@ -140,7 +145,9 @@ fn check(db: &Connection, path: &Path) -> Result<RecoveryPoint> {
         db.query_row("SELECT id FROM catalog_identity", [], |r| r.get(0)).map_err(failed)?
     };
     let files = db.query_row("SELECT count(*) FROM assets", [], |r| r.get(0)).map_err(failed)?;
-    Ok(RecoveryPoint { path: path.to_owned(), catalog, taken, schema, files })
+    let pictures_missing =
+        if schema < 16 { 0 } else { renditions::missing(db, &Store::beside(Some(path)))? };
+    Ok(RecoveryPoint { path: path.to_owned(), catalog, taken, schema, files, pictures_missing })
 }
 
 /// A digest of the schema and every row of every table, apart from the search index, which

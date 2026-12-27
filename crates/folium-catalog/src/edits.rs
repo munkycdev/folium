@@ -1,0 +1,245 @@
+//! What was done to a photo in Folium (ADR 023). It never touches a file.
+//!
+//! Every state is kept, and rows are only added. An edit belongs to one file and not to the photo,
+//! so that nothing is lost when a RAW and a JPEG are paired or parted.
+
+use crate::{Result, SqliteCatalog, departed, failed};
+use folium_engine::ports::CatalogError;
+use rusqlite::{Connection, OptionalExtension, Row, params};
+
+/// What to store as the next state of a file.
+#[derive(Clone, Copy, Debug)]
+pub struct NewEdit<'a> {
+    /// The version of Folium's own values.
+    pub format: u32,
+    /// Folium's own values.
+    pub adjustments: &'a str,
+    /// The words of the engine, as it wrote them.
+    pub instructions: &'a str,
+    /// The release of the engine.
+    pub release: &'a str,
+}
+
+/// A stored state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Edit {
+    /// Catalog identifier.
+    pub id: i64,
+    /// The file that it belongs to.
+    pub asset: i64,
+    /// The version of Folium's own values.
+    pub format: u32,
+    /// Folium's own values.
+    pub adjustments: String,
+    /// The words of the engine.
+    pub instructions: String,
+    /// The release of the engine.
+    pub release: String,
+    /// When it was stored, in seconds since 1970.
+    pub made: i64,
+    /// Its name, if it is a version.
+    pub name: Option<String>,
+}
+
+/// Where the work on a file stands.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Draft {
+    /// The state, or nothing for the original.
+    pub edit: Option<Edit>,
+    /// Whether there is a step to go back.
+    pub can_undo: bool,
+    /// Whether there is a step to go forward.
+    pub can_redo: bool,
+}
+
+const EDIT: &str = "SELECT e.id, e.asset_id, e.format, e.adjustments, e.instructions, e.release,
+     e.made_at, (SELECT v.name FROM versions v WHERE v.edit_id = e.id ORDER BY v.id DESC LIMIT 1)
+         AS name FROM edits e";
+
+fn edit(row: &Row<'_>) -> rusqlite::Result<Edit> {
+    Ok(Edit {
+        id: row.get(0)?,
+        asset: row.get(1)?,
+        format: row.get(2)?,
+        adjustments: row.get(3)?,
+        instructions: row.get(4)?,
+        release: row.get(5)?,
+        made: row.get(6)?,
+        name: row.get(7)?,
+    })
+}
+
+/// The state where the work on a file stands and the end of its branch. Nothing if it never began.
+fn stands(db: &Connection, asset: i64) -> Result<Option<(Option<i64>, i64)>> {
+    db.prepare_cached(
+        "SELECT edit_id, tip_id FROM drafts WHERE asset_id = ?1 ORDER BY id DESC LIMIT 1",
+    )
+    .and_then(|mut s| s.query_row([asset], |r| Ok((r.get(0)?, r.get(1)?))).optional())
+    .map_err(failed)
+}
+
+fn step(db: &Connection, asset: i64, to: Option<i64>, tip: i64) -> Result<()> {
+    db.execute(
+        "INSERT INTO drafts (asset_id, edit_id, tip_id) VALUES (?1, ?2, ?3)",
+        params![asset, to, tip],
+    )
+    .map(drop)
+    .map_err(failed)
+}
+
+/// The photo `c` has a file whose work does not stand at the original.
+pub(crate) const EDITED: &str = "EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id
+     AND (SELECT d.edit_id FROM drafts d WHERE d.asset_id = a.id ORDER BY d.id DESC LIMIT 1)
+         IS NOT NULL)";
+
+impl SqliteCatalog {
+    /// Adds rows that no view shows, so that no slider makes the window ask again. Only the first
+    /// and the last step of an edit are news, because the grid marks photos that are edited.
+    fn work_on<T>(&mut self, asset: i64, work: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let before = self.db.total_changes();
+        let tx = self.db.transaction().map_err(failed)?;
+        let is_edited = |tx| Ok(matches!(stands(tx, asset)?, Some((Some(_), _))));
+        let was_edited: bool = is_edited(&tx)?;
+        let done = work(&tx)?;
+        let is_news = is_edited(&tx)? != was_edited;
+        tx.commit().map_err(failed)?;
+        if !is_news {
+            self.thumbnail_changes += self.db.total_changes() - before;
+        }
+        Ok(done)
+    }
+
+    /// Stores the next state of a file, together with the step to it.
+    pub fn store_edit(&mut self, asset: i64, new: NewEdit<'_>) -> Result<i64> {
+        self.work_on(asset, |tx| {
+            let parent = stands(tx, asset)?.and_then(|(edit, _)| edit);
+            tx.execute(
+                "INSERT INTO edits (asset_id, parent_id, format, adjustments, instructions, release)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    asset,
+                    parent,
+                    new.format,
+                    new.adjustments,
+                    new.instructions,
+                    new.release
+                ],
+            )
+            .map_err(failed)?;
+            let id = tx.last_insert_rowid();
+            step(tx, asset, Some(id), id)?;
+            Ok(id)
+        })
+    }
+
+    /// Where the work on a file stands.
+    pub fn draft(&self, asset: i64) -> Result<Draft> {
+        let Some((at, tip)) = stands(&self.db, asset)? else { return Ok(Draft::default()) };
+        let edit = at.map(|id| self.edit(id)).transpose()?.flatten();
+        Ok(Draft { can_undo: at.is_some(), can_redo: at != Some(tip), edit })
+    }
+
+    /// A stored state.
+    pub fn edit(&self, id: i64) -> Result<Option<Edit>> {
+        self.db
+            .prepare_cached(&format!("{EDIT} WHERE e.id = ?1"))
+            .and_then(|mut s| s.query_row([id], edit).optional())
+            .map_err(failed)
+    }
+
+    /// Goes to the state before. Before the first one is the original.
+    pub fn undo_edit(&mut self, asset: i64) -> Result<Draft> {
+        self.work_on(asset, |tx| {
+            let Some((Some(at), tip)) = stands(tx, asset)? else { return Ok(()) };
+            let before = tx
+                .query_row("SELECT parent_id FROM edits WHERE id = ?1", [at], |r| r.get(0))
+                .map_err(failed)?;
+            step(tx, asset, before, tip)
+        })?;
+        self.draft(asset)
+    }
+
+    /// Goes one state forward, toward the end of the branch.
+    pub fn redo_edit(&mut self, asset: i64) -> Result<Draft> {
+        self.work_on(asset, |tx| {
+            let Some((at, tip)) = stands(tx, asset)? else { return Ok(()) };
+            let next: Option<i64> = tx
+                .query_row(
+                    "WITH RECURSIVE back (id, parent) AS (
+                         SELECT id, parent_id FROM edits WHERE id = ?1 AND id IS NOT ?2
+                         UNION ALL SELECT e.id, e.parent_id FROM back JOIN edits e ON e.id = back.parent
+                         WHERE back.parent IS NOT ?2)
+                     SELECT id FROM back WHERE parent IS ?2",
+                    params![tip, at],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(failed)?;
+            next.map_or(Ok(()), |next| step(tx, asset, Some(next), tip))
+        })?;
+        self.draft(asset)
+    }
+
+    /// Goes to a stored state, such as a version, or to the original.
+    pub fn go_to_edit(&mut self, asset: i64, edit: Option<i64>) -> Result<Draft> {
+        self.work_on(asset, |tx| match (edit, stands(tx, asset)?) {
+            (Some(edit), _) => step(tx, asset, Some(edit), edit),
+            (None, Some((_, tip))) => step(tx, asset, None, tip),
+            (None, None) => Ok(()),
+        })?;
+        self.draft(asset)
+    }
+
+    /// Gives a state a name, or another one. It is a version then.
+    pub fn name_version(&mut self, edit: i64, name: &str) -> Result<()> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(CatalogError("a version needs a name".into()));
+        }
+        self.run("INSERT INTO versions (edit_id, name) VALUES (?1, ?2)", params![edit, name])
+            .map(drop)
+    }
+
+    /// Takes a version off the list. The state stays, and can get a name again.
+    pub fn put_version_away(&mut self, edit: i64) -> Result<()> {
+        self.run("INSERT INTO versions (edit_id) VALUES (?1)", [edit]).map(drop)
+    }
+
+    /// The versions of a file, the oldest first.
+    pub fn versions(&self, asset: i64) -> Result<Vec<Edit>> {
+        self.db
+            .prepare_cached(&format!(
+                "SELECT * FROM ({EDIT} WHERE e.asset_id = ?1) WHERE name IS NOT NULL ORDER BY id"
+            ))
+            .and_then(|mut s| s.query_map([asset], edit)?.collect())
+            .map_err(failed)
+    }
+
+    /// Chooses what the Catalog shows for a file: a state, or the original.
+    pub fn prefer(&mut self, asset: i64, edit: Option<i64>) -> Result<()> {
+        self.run(
+            "INSERT INTO preferences (asset_id, edit_id) VALUES (?1, ?2)",
+            params![asset, edit],
+        )
+        .map(drop)
+    }
+
+    /// The state that the Catalog shows for a photo, or nothing for the original. The latest choice
+    /// among its files counts. One for a file that was deleted still does, because the finished
+    /// picture is there, but not one for a file that its source has replaced by a newer version.
+    pub fn preferred(&self, capture: i64) -> Result<Option<Edit>> {
+        let chosen: Option<Option<i64>> = self
+            .db
+            .prepare_cached(&format!(
+                "SELECT p.edit_id FROM assets a JOIN preferences p ON p.asset_id = a.id
+                 WHERE a.photo_id = (SELECT coalesce(lead_id, id) FROM captures WHERE id = ?1)
+                     AND (a.departed IS NULL OR NOT {}
+                         OR (SELECT departed FROM captures WHERE id = a.photo_id) IS NOT NULL)
+                 ORDER BY p.id DESC LIMIT 1",
+                departed::older("a.id")
+            ))
+            .and_then(|mut s| s.query_row([capture], |r| r.get(0)).optional())
+            .map_err(failed)?;
+        chosen.flatten().map(|id| self.edit(id)).transpose().map(Option::flatten)
+    }
+}

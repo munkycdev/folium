@@ -7,6 +7,9 @@ mod collections;
 #[cfg(test)]
 mod collections_tests;
 mod departed;
+mod edits;
+#[cfg(test)]
+mod edits_tests;
 mod feeds;
 mod marks;
 #[cfg(test)]
@@ -15,6 +18,7 @@ mod moves;
 mod pairing;
 mod previews;
 mod recovery;
+mod renditions;
 mod rules;
 mod scans;
 #[cfg(feature = "synthetic")]
@@ -30,6 +34,7 @@ pub use browse::{
 pub use card_pictures::OnCard;
 pub use collections::{Choice, Collection, Discovery, Found, Theme};
 pub use departed::Departed;
+pub use edits::{Draft, Edit, NewEdit};
 pub use feeds::{FeedReport, MissingParts, Provider};
 pub use marks::{Mark, Pin, Tally, Together, Verdict};
 pub use moves::{
@@ -68,6 +73,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/013_moves.sql"),
     include_str!("../migrations/014_departed.sql"),
     include_str!("../migrations/015_words.sql"),
+    include_str!("../migrations/016_edits.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.
@@ -115,6 +121,7 @@ pub struct SqliteCatalog {
     /// Changes that the window is told about later, together with others.
     held_changes: u64,
     previews: previews::Progress,
+    renditions: renditions::Store,
 }
 
 /// A copy that was verified before this catalog existed or by another job.
@@ -138,7 +145,8 @@ impl SqliteCatalog {
     /// Opens or creates a catalog file and brings its schema up to date. Before
     /// changing an older schema it saves a recovery point in the same folder.
     pub fn open(path: &Path) -> Result<Self> {
-        let new = Self::prepare(Connection::open(path).map_err(failed)?, path.parent())?;
+        let mut new = Self::prepare(Connection::open(path).map_err(failed)?, path.parent())?;
+        new.renditions = renditions::Store::beside(Some(path));
         thumbnails::attach(&new.db, Some(path))?;
         Ok(new)
     }
@@ -187,6 +195,7 @@ impl SqliteCatalog {
             thumbnail_changes: 0,
             held_changes: 0,
             previews: previews::Progress::default(),
+            renditions: renditions::Store::beside(None),
         })
     }
 

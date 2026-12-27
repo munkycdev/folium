@@ -1,0 +1,231 @@
+//! Edits of a photo, as the catalog keeps them. The words of the engine are made up here.
+
+use crate::{Edit, Filter, NewEdit, SqliteCatalog};
+use folium_domain::ContentDigest;
+use rusqlite::params;
+use std::fs::File;
+use std::io::Write;
+
+fn add(catalog: &SqliteCatalog, name: &str) -> i64 {
+    let db = &catalog.db;
+    db.execute("INSERT INTO captures (captured, kinds) VALUES ('', folium_kind(?1))", [name])
+        .unwrap();
+    let id = db.last_insert_rowid();
+    db.execute(
+        "INSERT INTO assets (sha256, size, capture_id, name, kind)
+         VALUES (?1, 1, ?1, ?2, folium_kind(?2))",
+        params![id, name],
+    )
+    .unwrap();
+    assert_eq!(db.last_insert_rowid(), id, "each photo has one file with its number");
+    id
+}
+
+fn folder(name: &str) -> std::path::PathBuf {
+    let folder = std::env::temp_dir().join(format!("folium-edits-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+fn new(value: &str) -> NewEdit<'_> {
+    NewEdit { format: 1, adjustments: value, instructions: "engine", release: "greycard 0" }
+}
+
+/// Where it stands, and whether it can go back and forward.
+fn at(catalog: &SqliteCatalog, asset: i64) -> (String, bool, bool) {
+    let draft = catalog.draft(asset).unwrap();
+    (draft.edit.map_or("original".into(), |e| e.adjustments), draft.can_undo, draft.can_redo)
+}
+
+fn is(value: &str, undo: bool, redo: bool) -> (String, bool, bool) {
+    (value.into(), undo, redo)
+}
+
+#[test]
+fn steps_go_back_to_the_original_and_forward_again_also_after_a_restart() {
+    let folder = folder("steps");
+    let path = folder.join("steps.folium");
+    let mut catalog = SqliteCatalog::open(&path).unwrap();
+    let a = add(&catalog, "a.RAF");
+    assert_eq!(at(&catalog, a), is("original", false, false));
+    for value in ["1", "2", "3"] {
+        catalog.store_edit(a, new(value)).unwrap();
+    }
+    assert_eq!(at(&catalog, a), is("3", true, false));
+    catalog.undo_edit(a).unwrap();
+    drop(catalog);
+
+    let mut catalog = SqliteCatalog::open(&path).unwrap();
+    assert_eq!(at(&catalog, a), is("2", true, true));
+    for (value, undo) in [("1", true), ("original", false), ("original", false)] {
+        catalog.undo_edit(a).unwrap();
+        assert_eq!(at(&catalog, a), is(value, undo, true));
+    }
+    for (value, redo) in [("1", true), ("2", true), ("3", false), ("3", false)] {
+        catalog.redo_edit(a).unwrap();
+        assert_eq!(at(&catalog, a), is(value, true, redo));
+    }
+}
+
+#[test]
+fn a_change_after_an_undo_starts_a_branch_and_loses_nothing() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let a = add(&catalog, "a.RAF");
+    let first = catalog.store_edit(a, new("1")).unwrap();
+    catalog.store_edit(a, new("2")).unwrap();
+    let old = catalog.store_edit(a, new("3")).unwrap();
+    catalog.undo_edit(a).unwrap();
+    catalog.undo_edit(a).unwrap();
+    catalog.store_edit(a, new("other")).unwrap();
+    assert_eq!(at(&catalog, a), is("other", true, false), "Redo does not lead to the old branch");
+    catalog.undo_edit(a).unwrap();
+    assert_eq!(catalog.draft(a).unwrap().edit.unwrap().id, first);
+    catalog.redo_edit(a).unwrap();
+    assert_eq!(at(&catalog, a), is("other", true, false));
+    // The old branch is still there, for a version or to go to.
+    catalog.go_to_edit(a, Some(old)).unwrap();
+    assert_eq!(at(&catalog, a), is("3", true, false));
+    catalog.undo_edit(a).unwrap();
+    assert_eq!(at(&catalog, a), is("2", true, true));
+    catalog.go_to_edit(a, None).unwrap();
+    assert_eq!(at(&catalog, a), is("original", false, true), "Reset can be taken back");
+}
+
+#[test]
+fn versions_have_names_and_can_be_put_away_and_return() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let a = add(&catalog, "a.RAF");
+    let (one, two) =
+        (catalog.store_edit(a, new("1")).unwrap(), catalog.store_edit(a, new("2")).unwrap());
+    let names = |catalog: &SqliteCatalog| -> Vec<String> {
+        catalog.versions(a).unwrap().into_iter().filter_map(|e: Edit| e.name).collect()
+    };
+    assert!(names(&catalog).is_empty());
+    catalog.name_version(two, "Print").unwrap();
+    catalog.name_version(one, " Soft ").unwrap();
+    assert_eq!(names(&catalog), ["Soft", "Print"]);
+    catalog.name_version(two, "Large print").unwrap();
+    catalog.put_version_away(one).unwrap();
+    assert_eq!(names(&catalog), ["Large print"]);
+    assert_eq!(catalog.edit(one).unwrap().unwrap().adjustments, "1", "the state is still there");
+    catalog.name_version(one, "Soft").unwrap();
+    assert_eq!(names(&catalog), ["Soft", "Large print"]);
+    assert!(catalog.name_version(one, "  ").is_err());
+}
+
+#[test]
+fn the_catalog_shows_the_latest_choice_among_the_files_of_a_photo() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let (raw, jpeg) = (add(&catalog, "a.RAF"), add(&catalog, "a.JPG"));
+    let shown = |catalog: &SqliteCatalog, photo| {
+        catalog.preferred(photo).unwrap().map(|e: Edit| e.adjustments)
+    };
+    let of_raw = catalog.store_edit(raw, new("raw")).unwrap();
+    let of_jpeg = catalog.store_edit(jpeg, new("jpeg")).unwrap();
+    assert_eq!(shown(&catalog, raw), None, "an edit alone changes nothing in the Catalog");
+    catalog.prefer(jpeg, Some(of_jpeg)).unwrap();
+    catalog.prefer(raw, Some(of_raw)).unwrap();
+    // The two become one photo, and are parted again.
+    catalog.db.execute("UPDATE captures SET lead_id = ?1 WHERE id = ?2", [raw, jpeg]).unwrap();
+    assert_eq!(shown(&catalog, raw).as_deref(), Some("raw"));
+    assert_eq!(shown(&catalog, jpeg).as_deref(), Some("raw"), "asked by either of its captures");
+    catalog.prefer(jpeg, None).unwrap();
+    assert_eq!(shown(&catalog, raw), None, "the original is a choice as well");
+    catalog.db.execute("UPDATE captures SET lead_id = NULL WHERE id = ?1", [jpeg]).unwrap();
+    assert_eq!(shown(&catalog, raw).as_deref(), Some("raw"));
+    assert_eq!(shown(&catalog, jpeg), None);
+}
+
+#[test]
+fn nothing_points_to_a_state_of_another_file_and_no_state_changes() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let (a, b) = (add(&catalog, "a.RAF"), add(&catalog, "b.RAF"));
+    let edit = catalog.store_edit(a, new("1")).unwrap();
+    assert!(catalog.go_to_edit(b, Some(edit)).is_err());
+    assert!(catalog.prefer(b, Some(edit)).is_err());
+    assert_eq!(at(&catalog, b), is("original", false, false));
+    assert_eq!(catalog.preferred(b).unwrap(), None);
+    assert!(catalog.db.execute("UPDATE edits SET adjustments = '2'", []).is_err());
+    // A step that fails leaves no state behind, so the page can store both again.
+    catalog
+        .db
+        .execute_batch(
+            "CREATE TEMP TRIGGER full BEFORE INSERT ON main.drafts
+             BEGIN SELECT raise(ABORT, 'disk full'); END",
+        )
+        .unwrap();
+    assert!(catalog.store_edit(a, new("2")).is_err());
+    catalog.db.execute_batch("DROP TRIGGER temp.full").unwrap();
+    assert_eq!(at(&catalog, a), is("1", true, false));
+    let states: i64 = catalog.db.query_row("SELECT count(*) FROM edits", [], |r| r.get(0)).unwrap();
+    assert_eq!(states, 1);
+}
+
+#[test]
+fn only_the_first_edit_and_a_choice_are_news_for_the_window() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let a = add(&catalog, "a.RAF");
+    let is_marked =
+        |catalog: &SqliteCatalog| catalog.page(&Filter::default(), None, 9).unwrap()[0].edited;
+    let mut before = catalog.revision();
+    let mut news = |catalog: &SqliteCatalog| {
+        let now = catalog.revision();
+        std::mem::replace(&mut before, now) != now
+    };
+    assert!(!is_marked(&catalog));
+    let edit = catalog.store_edit(a, new("1")).unwrap();
+    assert!(news(&catalog) && is_marked(&catalog));
+    for _ in 0..100 {
+        catalog.store_edit(a, new("2")).unwrap();
+    }
+    catalog.undo_edit(a).unwrap();
+    catalog.redo_edit(a).unwrap();
+    assert!(!news(&catalog), "a hundred steps ask nothing");
+    catalog.prefer(a, Some(edit)).unwrap();
+    assert!(news(&catalog));
+    catalog.go_to_edit(a, None).unwrap();
+    assert!(news(&catalog) && !is_marked(&catalog));
+}
+
+#[test]
+fn finished_pictures_are_kept_beside_the_catalog_and_missed_by_name() {
+    let folder = folder("pictures");
+    let path = folder.join("pictures.folium");
+    let mut catalog = SqliteCatalog::open(&path).unwrap();
+    let a = add(&catalog, "a.RAF");
+    let one = catalog.store_edit(a, new("1")).unwrap();
+    let two = catalog.store_edit(a, new("2")).unwrap();
+    let next = |catalog: &SqliteCatalog| catalog.next_rendition().unwrap().map(|e| e.id);
+    assert_eq!(next(&catalog), None, "a state on the way needs none");
+    catalog.name_version(one, "Print").unwrap();
+    catalog.prefer(a, Some(two)).unwrap();
+    assert_eq!((next(&catalog), catalog.rendition(two).unwrap()), (Some(two), None));
+    // A power cut left an unfinished file under the very name.
+    let kept = folder.join("Finished edits");
+    std::fs::create_dir(&kept).unwrap();
+    let name = ContentDigest::of(b"second").to_string();
+    File::create_new(kept.join(format!("{name}.jpg"))).unwrap().write_all(b"sec").unwrap();
+    catalog.keep_rendition(two, "greycard 0", (6, 4), b"second").unwrap();
+    assert_eq!(next(&catalog), Some(one));
+    catalog.keep_rendition(one, "greycard 0", (6, 4), b"first").unwrap();
+    assert_eq!(next(&catalog), None);
+    assert_eq!(std::fs::read(kept.join(format!("{name}.jpg"))).unwrap(), b"sec", "it stays");
+    // The same picture again needs no other file.
+    catalog.keep_rendition(two, "greycard 1", (6, 4), b"second").unwrap();
+    assert_eq!(std::fs::read_dir(&kept).unwrap().count(), 3);
+    assert!(catalog.keep_rendition(99, "greycard 1", (6, 4), b"nobody's").is_err());
+    let point = catalog.save_recovery_point(&folder).unwrap();
+    assert_eq!(point.pictures_missing, 0);
+    drop(catalog);
+
+    // Only the catalog came along to another folder.
+    let elsewhere = self::folder("elsewhere");
+    let copy = elsewhere.join("copy.folium");
+    let catalog = SqliteCatalog::restore(&point.path, &copy).unwrap();
+    assert_eq!(catalog.rendition(two).unwrap(), None, "said, and not made up");
+    assert_eq!(catalog.save_recovery_point(&elsewhere).unwrap().pictures_missing, 2);
+    drop(catalog);
+    let catalog = SqliteCatalog::open(&path).unwrap();
+    assert_eq!(catalog.rendition(two).unwrap().unwrap(), b"second");
+    assert_eq!(catalog.rendition(one).unwrap().unwrap(), b"first");
+}
