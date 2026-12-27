@@ -59,3 +59,11 @@ This needs Rust through `rustup`, and Python 3.9 or later. See [the guard](guard
 - [ADR 013 · Catalog browsing defaults](docs/decisions/ADR-013-Folium-Catalog-Browsing-Defaults.md)
 - [ADR 014 · Connected source defaults](docs/decisions/ADR-014-Folium-Connected-Source-Defaults.md)
 - [ADR 015 · Album, rule and discovery defaults](docs/decisions/ADR-015-Folium-Discovery-Defaults.md)
+- [ADR 016 · Window, marks and filter defaults](docs/decisions/ADR-016-Folium-Window-Defaults.md)
+- [ADR 017 · Tools for sorting a shoot](docs/decisions/ADR-017-Folium-Sorting-Tools.md)
+- [ADR 018 · What Folium may believe about the drive, and when a photo appears](docs/decisions/ADR-018-Folium-Trusting-the-Drive.md)
+- [ADR 021 · Edit builds on Greycard](docs/decisions/ADR-021-Folium-Edit-on-Greycard.md)
+
+## Licence
+
+Folium is free software under the [GNU General Public License, version 3](LICENSE). Dave chose it on 26 December 2026, so that editing can build on Greycard (ADR 021). The photographs of the design previews are not covered. They have credits and terms of their own and are not in this repository.
