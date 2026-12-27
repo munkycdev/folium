@@ -145,7 +145,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   Its entry stays, *Archive status* leads to a list of such photos, and any of its files brings it back. A challenge
   found 14 weak points before the code, two reviews found 27 after it, and a look at the repairs 4
   more. Those with a consequence are repaired, each with a test, and the rest is listed in ADR 022. 22 engine tests and 3 Swift tests. Each safeguard was taken out once,
-  and a test noticed. The 14 window checks were written before the pages. **UI NOT VERIFIED**: they have not run yet.
+  and a test noticed. The 14 window checks were written before the pages, and all passed in a short run on GitHub's Mac. A separate
+  Claude then looked at the pictures and found 10 faults, among them a page that named a copy on the drive that never
+  existed. They are repaired, with 3 more checks. **UI NOT VERIFIED** for these repairs.
   Dave decided on 26 December, 5:06 PM Pacific, that a photo edited at OneDrive before it was archived hands its stars, flag,
   keywords and albums to the new version. It does, with 5 more tests. Its first design was replaced before the code,
   because it could hide a photo, and a review after the code found three faults, all repaired.

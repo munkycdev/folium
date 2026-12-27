@@ -4,7 +4,7 @@
 use crate::collections::SmartRule;
 use crate::{ARCHIVE, ARCHIVE_NAME, Folium, FoliumError, count, refused};
 use folium_catalog::{
-    Bucket, FileEvidence, GridEntry, Left, NextPreview, Order, Pairing, Set, SqliteCatalog,
+    Bucket, FileEvidence, GridEntry, Left, Loss, NextPreview, Order, Pairing, Set, SqliteCatalog,
     ThumbnailJob, Unit, Unsaved, Within,
 };
 use folium_domain::{ItemId, MediaKind, MountId, VolumeId};
@@ -189,9 +189,20 @@ pub struct GridPhoto {
     pub archived: bool,
     /// Whether one of its files has no lasting place besides the archive.
     pub single: bool,
-    /// Whether it was deleted at its source and is nowhere else.
-    #[uniffi(default = false)]
-    pub departed: bool,
+    /// What it has lost at its source, where nothing else had it.
+    #[uniffi(default = None)]
+    pub loss: Option<PhotoLoss>,
+}
+
+/// What became of a photo of which something was deleted at its source.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum PhotoLoss {
+    /// Another file of it is left.
+    InPart,
+    /// Nothing is left of it, and the source has a newer version.
+    Replaced,
+    /// Nothing is left of it.
+    Gone,
 }
 
 /// The picture of a photo in its actual size, or why there is none now.
@@ -366,7 +377,7 @@ pub struct ArchiveReport {
     /// Those of them that still have another file, and are shown as before.
     #[uniffi(default = 0)]
     pub departed_in_part: u64,
-    /// Those of them that have a newer version at their source.
+    /// Those of which nothing is left, and that have a newer version at their source.
     #[uniffi(default = 0)]
     pub replaced: u64,
     /// Files that were deleted at their source before Folium could read them.
@@ -494,7 +505,11 @@ fn item(entry: GridEntry) -> GridPhoto {
         in_lightbox: entry.gathered,
         archived: entry.archived_on.as_deref() == Some(ARCHIVE),
         single: entry.single,
-        departed: entry.departed,
+        loss: entry.loss.map(|loss| match loss {
+            Loss::InPart => PhotoLoss::InPart,
+            Loss::Replaced => PhotoLoss::Replaced,
+            Loss::Gone => PhotoLoss::Gone,
+        }),
         source: entry.source.or(entry.archived_on.map(storage)).unwrap_or_default(),
     }
 }

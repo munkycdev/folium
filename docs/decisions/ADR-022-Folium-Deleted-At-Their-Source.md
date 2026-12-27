@@ -32,7 +32,7 @@ Each file is judged by itself. It is gone if all of this holds:
 ## What that means in the window
 
 - Out of view means: not in the grid, the list, the timeline, search, Explore, albums, Smart Albums, the Lightbox, pinned views, the suggestions of cameras, lenses and keywords, and the counts of all of these.
-- *Archive status* has a line, only if there is something: **Deleted at source**, with the number of photos that have lost a file this way, how many of them still have another one, and how many have a newer version at the source. It leads to a view of them, with the small pictures that Folium still has. The inspector says at which source each file was, and that it was *deleted* or *replaced* there.
+- *Archive status* has a line, only if there is something: **Deleted at source**, with the number of photos that have lost a file this way, how many of them have no file left, how many still have another one, and how many have a newer version at the source. Each photo is counted once. It leads to a view of them, where the list says *Gone*, *Partly gone* or *Replaced*. A search that finds nothing but such photos leads there too. The inspector says at which source each file was, and that it was *deleted* or *replaced* there.
 - Files that were deleted before Folium could read them never became photos. The line counts them too, unless a file of that name and size is known elsewhere, and *Source coverage* names them. They no longer count as *needs attention*, because nothing can be done about them.
 - Files that are gone are not counted as *not archived*, for the same reason.
 
@@ -49,7 +49,7 @@ Each file is judged by itself. It is gone if all of this holds:
 
 | When | Folium does | What follows | Can it be changed later? |
 | --- | --- | --- | --- |
-| You delete a photo at OneDrive that Folium has read and not archived, such as while the drive was away | Takes it out of view | Folium has no file of it. The small picture and the entry stay in *Deleted at source* | It is back when any source has the file again |
+| You delete a photo at OneDrive that Folium has read and not archived, such as while the drive was away | Takes it out of view | Folium has no file of it. The entry stays in *Deleted at source*. Folium makes small pictures only from a card or from the archive, so there is none if only OneDrive had the photo | It is back when any source has the file again |
 | You delete one that Folium has only seen in a list | Counts it in the same line | There never was a picture of it in Folium | The same |
 | You delete the RAW and keep the JPEG | Shows the photo as a JPEG, and lists it in *Deleted at source* as well | The inspector says that the RAW is gone. The photo counts as archived once the JPEG is | Easy |
 | You disconnect OneDrive | Keeps showing its photos | They were not deleted, but Folium cannot get them. They stay *not archived*. "Active source" could also mean that they leave | Easy |
@@ -88,6 +88,10 @@ What follows from that and can surprise:
 
 - *Try again* at a source is also offered if only deleted files are left there. It does no harm.
 - A Live Photo of which only the motion was deleted does not say that it lacks one.
+- A photo that only OneDrive had has no picture in Folium, also after it was read. A small one could be made while the file is read.
+- A photo without its RAW still has the name of the RAW at the head of the inspector.
+- The sidebar marks no place while *Deleted at source* is shown.
+- *Edit* and *Share* have to be off for a photo without a file once they are built.
 - What a card has is only as new as its last listing. That can keep a photo in view for too long, never too short.
 
 ## Checks before the code

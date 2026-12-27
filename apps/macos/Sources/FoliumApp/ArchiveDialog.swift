@@ -29,7 +29,7 @@ struct ArchiveDialog: View {
                     if models.importer.waiting.isQuestion { GoOn(model: models.importer).padding(.top, 11) }
                     well.padding(.top, 15)
                     rows(way).padding(.top, 14)
-                    coverage.padding(.top, 14).id("coverage")
+                    coverage(way).padding(.top, 14).id("coverage")
                     foot.padding(.top, 20)
                 }
                 .padding(25)
@@ -191,9 +191,12 @@ struct ArchiveDialog: View {
 
     // MARK: The sources
 
-    private var coverage: some View {
+    private func coverage(_ way: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { asking = .archive(coverage: !isOpen) } label: {
+            Button {
+                // What opens is below the edge of the window.
+                if isOpen { asking = .archive(coverage: false) } else { showCoverage(way) }
+            } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "arrowtriangle.right.fill").font(.system(size: 8))
                         .rotationEffect(.degrees(isOpen ? 90 : 0))

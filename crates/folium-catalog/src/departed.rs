@@ -179,7 +179,7 @@ pub struct Departed {
     pub photos: u64,
     /// Those of them that still have another file, and are shown as before.
     pub in_part: u64,
-    /// Those of them where the source has a newer version of each file that is gone.
+    /// Those of which nothing is left, and the source has a newer version of each file.
     pub replaced: u64,
     /// Files that were deleted before anybody had read them. The report of their source has
     /// their names.
@@ -198,11 +198,12 @@ const NOT_MOVED: &str = "(NOT EXISTS (SELECT 1 FROM assets g WHERE g.size = i.si
      AND NOT EXISTS (SELECT 1 FROM feed_files y WHERE y.size = i.size AND y.asset_id IS NULL
          AND y.available AND folium_base(y.path) = folium_base(i.path)))";
 
-/// The source has another version of the file `a` now, and has not only given it another name.
-pub(crate) const REPLACED: &str = "EXISTS (SELECT 1 FROM batch_items i
-     JOIN batches b ON b.id = i.batch_id
-     JOIN feed_files x ON x.source_id = b.source_id AND x.remote = i.remote
-     WHERE i.asset_id = a.id AND x.available)";
+/// The source has a newer version of each file of the photo `c` that is gone.
+pub(crate) const ONLY_REPLACED: &str = "NOT EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id
+     AND a.departed IS NOT NULL AND NOT EXISTS (SELECT 1 FROM batch_items i
+         JOIN batches b ON b.id = i.batch_id
+         JOIN feed_files x ON x.source_id = b.source_id AND x.remote = i.remote
+         WHERE i.asset_id = a.id AND x.available))";
 
 /// Whether this file is gone because its source has a newer version of it.
 pub(crate) fn older(asset: &str) -> String {
@@ -220,8 +221,7 @@ impl SqliteCatalog {
         self.db
             .prepare_cached(&format!(
                 "SELECT count(*), coalesce(sum(c.departed IS NULL), 0),
-                     coalesce(sum(NOT EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id
-                         AND a.departed IS NOT NULL AND NOT {REPLACED})), 0),
+                     coalesce(sum(c.departed IS NOT NULL AND {ONLY_REPLACED}), 0),
                      (SELECT count(*) FROM (SELECT DISTINCT h.source_id, i.remote
                          FROM batch_items i JOIN batches h ON h.id = i.batch_id
                          WHERE {DELETED_UNREAD} AND {NOT_MOVED}))

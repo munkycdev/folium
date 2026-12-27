@@ -103,8 +103,9 @@ extension LibraryFile {
         }
         if let departed {
             let day = Date(timeIntervalSince1970: TimeInterval(departed)).formatted(date: .abbreviated, time: .omitted)
-            let how = places.contains { $0.state == .deleted } ? "deleted" : "replaced"
-            return "It was \(how) at its source before it was archived. Folium noticed on \(day), and has no whole copy of this file."
+            return places.contains { $0.state == .deleted }
+                ? "It was deleted at its source before it was archived. Folium noticed on \(day), and has no whole copy of this file."
+                : "Its source has a newer version. Folium noticed on \(day), before this one was archived, and has no whole copy of it."
         }
         // It was deleted, and there is a reason to think that it is not lost.
         if !archived && places.contains(where: { $0.state == .deleted || $0.state == .replaced })
@@ -126,12 +127,40 @@ extension LibraryFile {
     }
 }
 
+extension [FilePlace] {
+    /// The places of one file that say how safe it is. Beside a good copy on the archive, one in
+    /// the folder for duplicates or one that was not finished is not worth a word.
+    public var telling: [FilePlace] {
+        contains { $0.onArchive && $0.state == .verified }
+            ? filter { $0.state != .aside && $0.state != .unusable } : self
+    }
+}
+
+extension LibraryDetails {
+    /// What the files that are left do not say: that another one was deleted.
+    public var deleted: String? {
+        let gone = files.filter { file in file.departed != nil && file.places.contains { $0.state == .deleted } }
+        guard let first = gone.first, files.contains(where: { $0.departed == nil }) else { return nil }
+        return gone.count == 1 ? "\(first.name) was deleted at its source."
+            : "\(gone.count) of its files were deleted at their source."
+    }
+}
+
 extension GridPhoto {
     /// Whether a verified copy is on the drive and another place has every file as well.
     public var isSafe: Bool { archived && !single }
 
     /// What the list says about its copies.
-    public var copies: String { departed ? "Gone" : !archived ? "Not yet" : single ? "Only copy" : "Verified" }
+    public var copies: String {
+        switch loss {
+        case .gone: "Gone"
+        case .replaced: "Replaced"
+        case .inPart, nil: !archived ? "Not yet" : single ? "Only copy" : "Verified"
+        }
+    }
+
+    /// What it says among the photos that lost a file: why it is there.
+    public var fate: String { loss == .inPart ? "Partly gone" : copies }
 }
 
 extension SourceGap {
@@ -177,6 +206,7 @@ extension ArchiveReport {
     /// are not in the catalog yet.
     public var known: String {
         files == 0 ? "No files in the catalog yet"
+            : departed > 0 ? "\(verified.formatted()) of \(counted(Int(files), "file")) that \(files == 1 ? "is" : "are") left verified on the archive"
             : "\(verified.formatted()) of \(counted(Int(files), "file")) in the catalog verified on the archive"
     }
 
@@ -232,9 +262,11 @@ extension ArchiveReport {
         guard departed > 0 else {
             return deletedUnread == 0 ? nil : ("Deleted or moved before Folium could read them", counted(Int(deletedUnread), "file"))
         }
-        var parts = ["Before the archive had them"]
+        var parts: [String] = []
+        let lost = departed - departedInPart - replaced
+        if lost > 0 { parts.append("\(lost) \(lost == 1 ? "has" : "have") no file left") }
         if departedInPart > 0 { parts.append("\(departedInPart) still \(departedInPart == 1 ? "has" : "have") another file") }
-        if replaced > 0 { parts.append("\(replaced) \(replaced == 1 ? "has" : "have") a newer version there") }
+        if replaced > 0 { parts.append("\(replaced) \(replaced == 1 ? "has" : "have") a newer version") }
         if deletedUnread > 0 {
             parts.append("\(counted(Int(deletedUnread), "more file was", "more files were")) deleted or moved before Folium could read \(deletedUnread == 1 ? "it" : "them")")
         }
