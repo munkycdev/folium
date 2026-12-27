@@ -174,7 +174,7 @@ where
             && let Err(error) = file.append(bytes)
         {
             let copy = *copy;
-            self.archive_failed(copy, &t.item, error)?;
+            self.archive_failed(copy, CopyState::Interrupted, &t.item, error)?;
             return Ok(Step::Worked);
         }
         if matches!(t.phase, Phase::Copying { .. }) && t.content.offset() == t.size {
@@ -231,7 +231,9 @@ where
             Phase::Copying { copy, digest, path, file } => {
                 let revision = match file.finish() {
                     Ok(revision) => revision,
-                    Err(error) => return self.archive_failed(copy, &item, error),
+                    Err(error) => {
+                        return self.archive_failed(copy, CopyState::Interrupted, &item, error);
+                    }
                 };
                 self.catalog.written(copy, &item, revision)?;
                 self.verify(OpenCopy { id: copy, path, digest, written: true, item })
@@ -392,7 +394,22 @@ where
                     }
                 }
                 Err(error) => {
-                    self.archive_failed(copy, item, error)?;
+                    // A drive that refused before there was a file has nothing to keep. If it left
+                    // before it could say so, it is asked when it is back.
+                    let found = match error {
+                        ArchiveError::Full | ArchiveError::Failed(_) => {
+                            self.archive.read_back(&self.designated, &path)
+                        }
+                        _ => Err(error.clone()),
+                    };
+                    let (left, error) = match found {
+                        Err(ArchiveError::NotFound) => (CopyState::NeverCreated, error),
+                        Err(gone @ (ArchiveError::Unavailable | ArchiveError::WrongVolume)) => {
+                            (CopyState::Interrupted, gone)
+                        }
+                        _ => (CopyState::Interrupted, error),
+                    };
+                    self.archive_failed(copy, left, item, error)?;
                     return Ok(None);
                 }
             }
@@ -402,17 +419,18 @@ where
         Ok(None)
     }
 
-    /// Records a failed write. Whatever reached the drive stays there.
+    /// Records a failed write. Whatever reached the drive stays there, and `left` says what.
     fn archive_failed(
         &mut self,
         copy: i64,
+        left: CopyState,
         item: &BatchItem,
         error: ArchiveError,
     ) -> Result<(), EngineError> {
         match error {
             ArchiveError::Full => {
                 self.filled_up(item.revision.map_or(0, |r| r.size));
-                self.catalog.settle(copy, CopyState::Interrupted, item, ItemState::Pending)?;
+                self.catalog.settle(copy, left, item, ItemState::Pending)?;
             }
             ArchiveError::Unavailable | ArchiveError::WrongVolume => {
                 // The attempt stays open. What the drive really holds is checked
@@ -423,7 +441,7 @@ where
             }
             ArchiveError::Exists | ArchiveError::NotFound | ArchiveError::Failed(_) => {
                 let failed = ItemState::NeedsAttention(Attention::ArchiveFailed);
-                self.catalog.settle(copy, CopyState::Interrupted, item, failed)?;
+                self.catalog.settle(copy, left, item, failed)?;
             }
         }
         Ok(())
@@ -462,17 +480,20 @@ where
     /// Reads a written file back from the drive and records what it holds.
     fn verify(&mut self, open: OpenCopy) -> Result<(), EngineError> {
         let OpenCopy { id, path, digest, written, item } = open;
+        // Without its original it cannot be copied again.
+        let missing = ItemState::NeedsAttention(Attention::SourceMissing);
+        let again = if item.state == missing { missing } else { ItemState::Pending };
         let (copy, state) = match self.archive.read_back(&self.designated, &path) {
             Ok(found) if found == digest => (CopyState::Verified, ItemState::Verified),
             Ok(_) if written => {
                 (CopyState::Damaged, ItemState::NeedsAttention(Attention::ChecksumMismatch))
             }
-            Ok(_) => (CopyState::Interrupted, ItemState::Pending),
+            Ok(_) => (CopyState::Interrupted, again),
             Err(ArchiveError::NotFound) if written => {
                 // It was there. Its absence is news, not permission to forget it.
                 (CopyState::Damaged, ItemState::NeedsAttention(Attention::ArchiveFailed))
             }
-            Err(ArchiveError::NotFound) => (CopyState::NeverCreated, ItemState::Pending),
+            Err(ArchiveError::NotFound) => (CopyState::NeverCreated, again),
             Err(ArchiveError::Unavailable | ArchiveError::WrongVolume) => {
                 self.reconcile = true;
                 self.lost = true;

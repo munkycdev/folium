@@ -1,10 +1,13 @@
 //! Connected sources: what each one covered, and what it left out.
 
 use crate::{ARCHIVE, Folium, FoliumError, Problem, count, refused};
-use folium_catalog::Provider;
+use folium_catalog::{Filter, Mark, Provider};
 use folium_domain::VolumeId;
+use folium_engine::Step;
 use folium_engine::feeds::{FeedId, FeedScope, FeedStore};
-use folium_testkit::providers::{fill_sample_gaps, open_sample_services};
+use folium_testkit::providers::{
+    RemoteFile, deleted_files, edited_file, fill_sample_gaps, open_sample_services, unread_file,
+};
 
 /// Something a source did not provide, or that did not reach the archive.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -159,6 +162,62 @@ impl Folium {
             engine.catalog_mut().connect_feed(feed, label, provider, scope).map_err(refused)?;
         }
         Ok(())
+    }
+
+    /// Synthetic: files at OneDrive are deleted or edited before the archive has them.
+    pub fn simulate_deleted_at_source(&self) -> Result<(), FoliumError> {
+        let [_, _, drive] = sample_feeds();
+        let (mac, services) = (&self.mac, &self.services);
+        let mut engine = self.engine();
+        services.open_drive(&drive, 4);
+        engine
+            .catalog_mut()
+            .connect_feed(&drive, "OneDrive", Provider::OneDrive, FeedScope::Whole)
+            .map_err(refused)?;
+        let mut check = |retry: bool| -> Result<(), FoliumError> {
+            engine.archive_changed();
+            engine.catalog_mut().check_feeds().map_err(refused)?;
+            if retry {
+                engine.catalog_mut().retry_feed(&drive).map_err(refused)?;
+            }
+            while engine.step().map_err(refused)? == Step::Worked {}
+            Ok(())
+        };
+        for file in deleted_files() {
+            services.put(&drive, file);
+        }
+        // The drive has its lock on, so the photos are known and not archived.
+        mac.write_protect(true);
+        check(false)?;
+        services.withdraw(&drive, "Pictures/Bridge.jpg");
+        services.withdraw(&drive, "Pictures/Lake.RAF");
+        services.put(&drive, edited_file());
+        check(false)?;
+        // One comes and goes while nothing can be read.
+        mac.attach_archive(None);
+        services.put(&drive, unread_file());
+        check(false)?;
+        services.withdraw(&drive, "Pictures/Ferry.jpg");
+        check(false)?;
+        mac.write_protect(false);
+        mac.attach_archive(Some(ARCHIVE));
+        check(true)?;
+        let filter = Filter { departed: true, name: Some("Bridge".into()), ..Default::default() };
+        let page = engine.catalog().page(&filter, None, 1).map_err(refused)?;
+        let photos: Vec<i64> = page.iter().map(|entry| entry.capture).collect();
+        engine.catalog_mut().mark(&photos, Mark::Rating(4)).map(drop).map_err(refused)
+    }
+
+    /// Synthetic: a photo that was deleted is at OneDrive again, or everything that was. Follow
+    /// with `check_sources`.
+    pub fn simulate_back_at_source(&self, all: bool) {
+        let [_, _, drive] = sample_feeds();
+        for file in deleted_files().into_iter().take(if all { usize::MAX } else { 1 }) {
+            // The newer version stays, so the older one comes back beside it.
+            let edited = file.remote == edited_file().remote;
+            let remote = if edited { "before".into() } else { file.remote.clone() };
+            self.services.put(&drive, RemoteFile { remote, ..file });
+        }
     }
 
     /// Synthetic: the missing files arrive and OneDrive answers again.

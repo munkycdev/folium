@@ -173,6 +173,11 @@ struct Acceptance {
                 models.importer.simulateArchive(words[0] == "in" ? "field" : nil)
                 await models.importer.settle()
                 await models.library.reload()
+            // A source has a photo again that was deleted there, or everything.
+            case "source":
+                models.library.folium.simulateBackAtSource(all: words[0] == "all")
+                await models.sources.check()
+                await models.library.reload()
             default: problem("unknown step \(name)")
             }
         }

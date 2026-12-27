@@ -13,6 +13,8 @@ public final class LibraryModel {
     public var searchText = ""
     public private(set) var marks: [DateMark] = []
     public private(set) var total = 0
+    /// How many photos in *Deleted at source* the search finds when it finds nothing here.
+    public private(set) var matchesGone = 0
     public private(set) var isLoading = false
     public private(set) var waitingPairs = 0
     public private(set) var archive: ArchiveReport?
@@ -250,6 +252,7 @@ public final class LibraryModel {
         var hours: [LibraryDay]
         var tally: LibraryTally
         var years: [LibraryDay]
+        var matchesGone: Int
         var pins: [PinnedView]
         var places: Places?
     }
@@ -321,10 +324,14 @@ public final class LibraryModel {
                 // A single day is told apart by its hours.
                 let hours = days.count == 1 && !days[0].day.isEmpty
                     ? view.arranged(try folium.libraryHours(filter: filter)) : []
+                // Whoever looks for a photo that is gone should learn where it is listed.
+                let asksGone = total == 0 && !view.search.isEmpty && view.scope != .section(.departed)
+                let gone = asksGone ? try folium.libraryDays(filter: view.amongGone.filter) : []
                 return Snapshot(revision: revision, days: days, starts: starts, pages: pages,
                                 waitingPairs: Int(try folium.waitingPairs()),
                                 archive: try folium.archiveReport(), hours: hours,
                                 tally: try folium.libraryTally(), years: try Self.years(folium),
+                                matchesGone: gone.reduce(0) { $0 + Int($1.captures) },
                                 pins: try folium.pinnedViews(), places: places)
             }
         }.value
@@ -337,6 +344,7 @@ public final class LibraryModel {
             (tally, years, pins) = (new.tally, new.years, new.pins)
             let before = total
             total = days.reduce(0) { $0 + Int($1.captures) }
+            matchesGone = new.matchesGone
             if total != before { pageShapes = [:] }
             marks = view.followsTime ? Timeline.marks(days, hours: new.hours, fitting: marksShown) : []
             waitingPairs = new.waitingPairs
@@ -350,7 +358,7 @@ public final class LibraryModel {
             }
         case .failure(let error):
             // What was here belongs to another question.
-            (days, starts, pages, marks, total) = ([], [], [:], [], 0)
+            (days, starts, pages, marks, total, matchesGone) = ([], [], [:], [], 0, 0)
             answerCame()
             message = error.sentence
         }

@@ -4,6 +4,7 @@
 //! and match nothing else, are one photo at once (ADR 013 item 1, decided by Dave).
 //! With more than two candidates the photographer is asked.
 
+use crate::departed::{OUT_OF_VIEW, older};
 use crate::{Result, SqliteCatalog, failed};
 use folium_engine::ports::CatalogError;
 use rusqlite::{Connection, OptionalExtension, Params, params};
@@ -77,10 +78,12 @@ fn relate(db: &Connection, neighbours: &str, values: impl Params, join: bool) ->
              JOIN captures y ON y.id = b.capture_id
              WHERE folium_stem(n.theirs) = folium_stem(n.ours) AND a.kind + b.kind = 3
              AND x.captured = y.captured AND x.captured <> ''
+             AND NOT {}
              AND NOT EXISTS (SELECT 1 FROM given_dates g
                  WHERE g.capture_id IN (x.id, y.id) AND g.day IS NOT NULL)
              AND coalesce(a.camera, b.camera, '') = coalesce(b.camera, a.camera, '')
-             ON CONFLICT DO NOTHING RETURNING id"
+             ON CONFLICT DO NOTHING RETURNING id",
+            older("b.id"),
         ))
         .and_then(|mut s| s.query_map(values, |r| r.get(0))?.collect())
         .map_err(failed)?;
@@ -91,16 +94,19 @@ fn relate(db: &Connection, neighbours: &str, values: impl Params, join: bool) ->
 }
 
 /// Whether an exact match joins without a question, as Dave decided: its image is of a type that
-/// cameras write beside a RAW, and neither file has another match (ADR 013). An edit of the RAW,
-/// such as a PSD with its name and date, is a question. What was answered before counts too,
-/// because it shows that the name is not enough.
+/// cameras write beside a RAW, and neither file has another match (ADR 013). An older version that
+/// is gone is none. An edit of the RAW, such as a PSD with its name and date, is a question. What
+/// was answered before counts too, because it shows that the name is not enough.
 fn joins(db: &Connection, pairing: i64) -> Result<bool> {
     let image: Option<String> = db
         .prepare_cached(&format!(
             "SELECT a.name FROM pairings p JOIN assets a ON a.capture_id = p.other_id AND a.kind = 2
              WHERE p.id = ?1 AND NOT EXISTS (SELECT 1 FROM pairings q WHERE q.id <> p.id
                  AND q.basis = '{EXACT}'
-                 AND (q.lead_id = p.lead_id OR q.other_id = p.other_id))"
+                 AND (q.decision = 'separate' OR NOT EXISTS (SELECT 1 FROM assets o
+                     WHERE o.capture_id IN (q.lead_id, q.other_id) AND {}))
+                 AND (q.lead_id = p.lead_id OR q.other_id = p.other_id))",
+            older("o.id"),
         ))
         .and_then(|mut s| s.query_row([pairing], |r| r.get(0)).optional())
         .map_err(failed)?;
@@ -162,13 +168,21 @@ fn regroup(db: &Connection, capture: i64) -> Result<i64> {
     Ok(lead)
 }
 
-/// The grid shows the kinds of all the files a capture holds.
+/// A pairing that waits for an answer. Nothing is asked about a photo that is out of view (ADR 022).
+fn waiting() -> String {
+    format!(
+        "decision = 'suggested' AND lead_id NOT IN {OUT_OF_VIEW} AND other_id NOT IN {OUT_OF_VIEW}"
+    )
+}
+
+/// The grid shows the kinds of all the files a capture holds, without those that are gone.
 fn count_kinds(db: &Connection, lead: i64) -> Result<()> {
     db.prepare_cached(
         "UPDATE captures AS c SET kinds =
              coalesce((SELECT max(a.kind & 1) + max(a.kind & 2) + max(a.kind & 4)
                   + max(a.kind & 8) + max(a.kind & 16) FROM captures m JOIN assets a ON a.capture_id = m.id
-                  WHERE m.id = c.id OR m.lead_id = c.id), 0)
+                  WHERE (m.id = c.id OR m.lead_id = c.id)
+                  AND (a.departed IS NULL OR c.departed IS NOT NULL)), 0)
          WHERE c.id = ?1",
     )
     .and_then(|mut s| s.execute([lead]))
@@ -219,8 +233,11 @@ impl SqliteCatalog {
     /// Pairings waiting for the photographer.
     pub fn suggestions(&self, limit: u32) -> Result<Vec<Suggestion>> {
         self.all(
-            "SELECT id, lead_id, other_id FROM pairings
-             WHERE decision = 'suggested' ORDER BY id LIMIT ?1",
+            &format!(
+                "SELECT id, lead_id, other_id FROM pairings
+                 WHERE {} ORDER BY id LIMIT ?1",
+                waiting()
+            ),
             [limit],
             |r| Ok(Suggestion { id: r.get(0)?, lead: r.get(1)?, other: r.get(2)? }),
         )
@@ -261,7 +278,7 @@ impl SqliteCatalog {
     /// that arrives while the photographer decides is not swept along.
     pub fn confirm_suggestions(&mut self, last: i64) -> Result<u32> {
         let waiting: Vec<i64> = self.all(
-            "SELECT id FROM pairings WHERE decision = 'suggested' AND id <= ?1",
+            &format!("SELECT id FROM pairings WHERE {} AND id <= ?1", waiting()),
             [last],
             |r| r.get(0),
         )?;
@@ -276,9 +293,10 @@ impl SqliteCatalog {
     /// How many suggestions wait, and the last of them.
     pub fn waiting_suggestions(&self) -> Result<(u32, i64)> {
         self.db
-            .prepare_cached(
-                "SELECT count(*), coalesce(max(id), 0) FROM pairings WHERE decision = 'suggested'",
-            )
+            .prepare_cached(&format!(
+                "SELECT count(*), coalesce(max(id), 0) FROM pairings WHERE {}",
+                waiting()
+            ))
             .and_then(|mut s| s.query_row([], |r| Ok((r.get(0)?, r.get(1)?))))
             .map_err(failed)
     }

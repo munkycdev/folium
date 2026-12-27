@@ -1,5 +1,5 @@
 //! Defects that an independent review found in the import engine. Each test failed
-//! before its fix.
+//! before its fix. The last one closes a gap in the tests, not in the engine.
 
 use folium_catalog::SqliteCatalog;
 use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MountId, VolumeId};
@@ -19,10 +19,18 @@ struct Drive {
     faults: Arc<Mutex<Faults>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Created {
+    Really,
+    NotAtAll,
+}
+
 #[derive(Default)]
 struct Faults {
     /// Answers the next readings in place of the drive.
     readings: Vec<ArchiveError>,
+    /// The next new file fails, and may be on the drive nevertheless.
+    creation: Option<Created>,
     room: Option<u64>,
 }
 
@@ -42,7 +50,14 @@ impl ArchiveVolume for Drive {
         volume: &VolumeId,
         path: &ArchivePath,
     ) -> Result<SyntheticNewFile, ArchiveError> {
-        self.mac.create_new(volume, path)
+        let fault = self.faults.lock().unwrap().creation.take();
+        if fault != Some(Created::NotAtAll) {
+            let file = self.mac.create_new(volume, path)?;
+            if fault.is_none() {
+                return Ok(file);
+            }
+        }
+        Err(ArchiveError::Failed("a bad cable".into()))
     }
 
     fn read_back(
@@ -150,6 +165,39 @@ impl Rig {
 }
 
 #[test]
+fn a_new_file_that_failed_is_kept_if_it_is_there_and_looked_for_if_nobody_can_tell() {
+    let first = "2026/2026-12-20/A.RAF";
+    for (created, leaves) in
+        [(Created::Really, false), (Created::NotAtAll, false), (Created::NotAtAll, true)]
+    {
+        let mut rig = Rig::new();
+        rig.run();
+        rig.drive.faults.lock().unwrap().creation = Some(created);
+        if leaves {
+            rig.fail_reading(ArchiveError::Unavailable);
+        }
+        let mount = rig.insert(&["A.RAF"]);
+        rig.engine.decide(&mount, Decision::ImportNew).unwrap();
+        rig.run();
+        rig.reconnect();
+        rig.run();
+        if !leaves {
+            assert_eq!(rig.summary().attention[0].1, Attention::ArchiveFailed);
+            rig.engine.retry(&mount).unwrap();
+            rig.engine.decide(&mount, Decision::Resume).unwrap();
+            rig.run();
+        }
+        assert_eq!(rig.summary().verified(), 1, "{created:?} {leaves}");
+        let files = rig.mac.contents_of(ARCHIVE);
+        if created == Created::Really {
+            assert!(files.len() == 2 && files[first].is_empty(), "it stays as it was: {files:?}");
+        } else {
+            assert!(files.len() == 1 && files.contains_key(first), "one file: {files:?}");
+        }
+    }
+}
+
+#[test]
 fn a_file_that_could_not_be_compared_is_compared_later() {
     for error in [ArchiveError::Unavailable, ArchiveError::Failed("a bad cable".into())] {
         let mut rig = Rig::new();
@@ -251,4 +299,46 @@ fn an_archive_that_left_before_the_last_check_is_asked_for() {
     assert_eq!(rig.run(), Waiting::Nothing);
     assert!(rig.summary().complete());
     assert_eq!(rig.mac.files_on(ARCHIVE), 1);
+}
+
+/// Takes the card out at every possible point, also in the middle of a file.
+#[test]
+fn a_card_that_leaves_at_any_moment_loses_and_repeats_nothing() {
+    let names = ["A.RAF", "B.RAF", "C.RAF"];
+    let mut parts = 0;
+    for at in 0.. {
+        let mut rig = Rig::new();
+        let mount = rig.insert(&names);
+        rig.engine.decide(&mount, Decision::ImportNew).unwrap();
+        let mut finished = false;
+        for _ in 0..at {
+            finished = matches!(rig.engine.step().unwrap(), Step::Idle(_));
+        }
+        rig.mac.eject_card(mount.as_str());
+        rig.engine.card_removed(&mount).unwrap();
+        rig.run();
+        let held = rig.mac.contents_of(ARCHIVE);
+        let whole = held.values().filter(|bytes| bytes.len() == "bytes of A.RAF".len()).count();
+        parts += held.len() - whole;
+        // A part of a file is kept, and never counts as a copy.
+        assert!(rig.summary().verified() <= whole, "at {at}");
+
+        let mount = rig.insert(&names);
+        // A card that left before it was listed has nothing to resume, and is asked about anew.
+        let answer = if rig.resumable() > 0 { Decision::Resume } else { Decision::ImportNew };
+        rig.engine.decide(&mount, answer).unwrap();
+        assert_eq!(rig.run(), Waiting::Nothing, "at {at}");
+        assert!(rig.summary().complete(), "at {at}");
+        let drive = rig.mac.contents_of(ARCHIVE);
+        assert!(held.iter().all(|(path, bytes)| drive[path] == *bytes), "at {at}");
+        for name in names {
+            let bytes = format!("bytes of {name}").into_bytes();
+            assert_eq!(drive.values().filter(|held| **held == bytes).count(), 1, "{name} at {at}");
+        }
+        assert_eq!(drive.len(), names.len() + held.len() - whole, "at {at}");
+        if finished {
+            break;
+        }
+    }
+    assert!(parts > 0, "the sweep met a file halfway");
 }

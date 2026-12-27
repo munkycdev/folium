@@ -332,6 +332,7 @@ extension LibrarySection {
         case .raw: .camera
         case .lightbox: .lightbox
         case .notArchived: .drive
+        case .departed: .close
         }
     }
 }

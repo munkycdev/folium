@@ -269,7 +269,7 @@ private struct SeveralTab: View {
                 SectionTitle("Selection").frame(height: 14.7).padding(.bottom, 20)
                 Fact("Photos", (photos - videos).formatted())
                 Fact("Videos", videos.formatted())
-                Fact("Files verified", "\((sum?.verified ?? 0).formatted()) of \((sum?.files ?? 0).formatted())",
+                Fact("Files verified", sum?.files == 0 ? "No files left" : "\((sum?.verified ?? 0).formatted()) of \((sum?.files ?? 0).formatted())",
                      warns: sum.map { $0.verified < $0.files } ?? false)
             }
             .part("selection-sum")
@@ -369,11 +369,11 @@ private struct DetailsTab: View {
                 if let photo = datable, photo == library.selection {
                     AddDate(models: models, asking: $asking, photos: [photo], isGiven: details.captured != nil)
                 }
-                if let sized = details.files.first(where: { $0.width != nil }), let width = sized.width,
+                if let sized = files.first(where: { $0.width != nil }), let width = sized.width,
                    let height = sized.height {
                     Fact("Dimensions", "\(width) × \(height)")
                 }
-                Fact("File size", Int64(details.files.reduce(0) { $0 + $1.size }).formatted(.byteCount(style: .file)))
+                Fact("File size", Int64(files.reduce(0) { $0 + $1.size }).formatted(.byteCount(style: .file)))
             }
             .padding(.top, 18)
             .task(id: "\(library.selection ?? 0) \(library.revision ?? 0) \(details.captured ?? "")") {
@@ -463,13 +463,25 @@ private struct DetailsTab: View {
         }
     }
 
+    /// What is left speaks for the photo. The files say for themselves what is gone.
+    private var files: [LibraryFile] {
+        let left = details.files.filter { $0.departed == nil }
+        return left.isEmpty ? details.files : left
+    }
+
     private var locations: some View {
-        let places = Self.places(details.files)
+        let places = Self.places(files)
         return VStack(alignment: .leading, spacing: 0) {
             SectionTitle("File locations").frame(height: 15).padding(.bottom, 10)
             ForEach(Array(places.enumerated()), id: \.element.name) { index, place in
                 PlaceLine(name: place.name, isArchive: place.isArchive, state: place.state, colour: place.colour,
                           part: "place-\(index)", height: 27)
+            }
+            if let deleted = details.deleted {
+                Text(deleted).font(.ui(12)).foregroundStyle(Palette.copper)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 6)
+                    .part("place-deleted")
             }
             Button { models.navigator.tab = .files } label: {
                 Signed(details.files.count == 1 ? "View file details"
@@ -499,10 +511,7 @@ private struct DetailsTab: View {
         return names.map { name in
             // A copy that was moved or made again is there under another name.
             let here = files.map { file in file.places.filter { $0.storage == name && !($0.onArchive && $0.state == .gone) } }
-            // One in the folder for duplicates is worth a word only if there is no other.
-            let known = here.flatMap { file in
-                file.contains { $0.onArchive && $0.state == .verified } ? file.filter { $0.state != .aside } : file
-            }
+            let known = here.flatMap(\.telling)
             let isArchive = known.contains(where: \.onArchive)
             if let trouble = known.first(where: { $0.state != .seen && $0.state != .verified }) {
                 return Whereabouts(name: name, isArchive: isArchive, state: trouble.state.explanation, colour: Palette.copper)
@@ -713,7 +722,7 @@ struct FileRow: View {
                 Text(warning).font(.ui(12, .bold)).foregroundStyle(Palette.copper)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
-            } else if file.places.count == 1 && !file.places[0].onArchive {
+            } else if file.places.count == 1 && !file.places[0].onArchive && file.places[0].state == .seen {
                 only.padding(.top, 12)
             }
         }

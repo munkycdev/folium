@@ -10,7 +10,7 @@ use folium_domain::{
     VolumeId, YearDay,
 };
 use folium_engine::ports::CatalogError;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 /// An album or a Smart Album.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,6 +94,66 @@ pub struct Discovery {
 
 /// Fewer photos than this are not worth a suggestion.
 const ENOUGH: u64 = 5;
+
+/// Gives a photo what was said about another one in each collection up to a time, if there is one, unless something
+/// was said about it there since. The other keeps its own. Doing it again changes nothing.
+pub(crate) fn hand_on(db: &Connection, from: i64, to: i64, until: Option<i64>) -> Result<()> {
+    let since = choices(db, to)?;
+    for (collection, choice, at) in choices(db, from)? {
+        let is_later = since.iter().all(|&(other, _, since)| other != collection || at > since);
+        if is_later && until.is_none_or(|until| at <= until) {
+            write_choice(db, collection, to, &choice, Some(at))?;
+        }
+    }
+    Ok(())
+}
+
+/// For each collection in which something was said about a photo: what counts, and when the last
+/// word was.
+fn choices(db: &Connection, photo: i64) -> Result<Vec<(i64, String, i64)>> {
+    let mut said: Vec<(i64, String, i64)> = db
+        .prepare_cached(
+            // What counts comes first, as in every view.
+            "SELECT x.collection_id, x.choice, max(x.changed_at) OVER (PARTITION BY x.collection_id)
+             FROM captures m CROSS JOIN collection_choices x ON x.capture_id = m.id
+             WHERE m.id = ?1 OR m.lead_id = ?1
+             ORDER BY x.collection_id, x.choice = 'none', x.changed_at DESC, x.choice DESC",
+        )
+        .and_then(|mut s| {
+            s.query_map([photo], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect()
+        })
+        .map_err(failed)?;
+    said.dedup_by_key(|(collection, ..)| *collection);
+    Ok(said)
+}
+
+/// Writes a word on a photo in a collection, as of a time or of now.
+fn write_choice(
+    db: &Connection,
+    collection: i64,
+    photo: i64,
+    choice: &str,
+    at: Option<i64>,
+) -> Result<()> {
+    // A companion that was chosen before the two were joined has no say
+    // of its own any more.
+    db.prepare_cached(
+        "UPDATE collection_choices SET choice = 'none', changed_at = coalesce(?3, unixepoch())
+         WHERE collection_id = ?1
+         AND capture_id IN (SELECT id FROM captures WHERE lead_id = ?2)",
+    )
+    .and_then(|mut s| s.execute(params![collection, photo, at]))
+    .and_then(|_| {
+        db.prepare_cached(
+            "INSERT INTO collection_choices (collection_id, capture_id, choice, changed_at)
+             VALUES (?1, ?2, ?3, coalesce(?4, unixepoch()))
+             ON CONFLICT DO UPDATE SET choice = excluded.choice, changed_at = excluded.changed_at",
+        )?
+        .execute(params![collection, photo, choice, at])
+    })
+    .map(drop)
+    .map_err(failed)
+}
 
 impl SqliteCatalog {
     /// Every collection, in the order it was made.
@@ -229,23 +289,7 @@ impl SqliteCatalog {
             .collect::<Result<Vec<_>>>()?;
         let tx = self.db.transaction().map_err(failed)?;
         for (capture, choice) in changes {
-            // A companion that was chosen before the two were joined has no say
-            // of its own any more.
-            tx.prepare_cached(
-                "UPDATE collection_choices SET choice = 'none', changed_at = unixepoch()
-                 WHERE collection_id = ?1
-                 AND capture_id IN (SELECT id FROM captures WHERE lead_id = ?2)",
-            )
-            .and_then(|mut s| s.execute(params![collection, capture]))
-            .and_then(|_| {
-                tx.prepare_cached(
-                    "INSERT INTO collection_choices (collection_id, capture_id, choice)
-                     VALUES (?1, ?2, ?3)
-                     ON CONFLICT DO UPDATE SET choice = excluded.choice, changed_at = unixepoch()",
-                )?
-                .execute(params![collection, capture, choice.as_str()])
-            })
-            .map_err(failed)?;
+            write_choice(&tx, collection, *capture, choice.as_str(), None)?;
         }
         tx.commit().map_err(failed)?;
         Ok(before)
@@ -358,13 +402,15 @@ impl SqliteCatalog {
         self.gear("lens")
     }
 
-    /// The cameras or the lenses, in no useful order, without looking at every file.
+    /// The cameras or the lenses, in no useful order, without looking at every file. What only
+    /// files name that are gone from everywhere is left out, as in every view (ADR 022).
     pub(crate) fn names_of(&self, column: &str) -> Result<Vec<String>> {
         let sql = format!(
             "WITH RECURSIVE known(name) AS (SELECT min({column}) FROM assets
                  UNION ALL SELECT (SELECT min({column}) FROM assets WHERE {column} > known.name)
                      FROM known WHERE known.name IS NOT NULL)
-             SELECT name FROM known WHERE name IS NOT NULL"
+             SELECT name FROM known WHERE name IS NOT NULL AND EXISTS
+                 (SELECT 1 FROM assets a WHERE a.{column} = known.name AND a.departed IS NULL)"
         );
         self.all(&sql, [], |r| r.get(0))
     }
@@ -372,7 +418,9 @@ impl SqliteCatalog {
     fn gear(&self, column: &str) -> Result<Vec<String>> {
         let sql = format!(
             "SELECT {column} FROM assets WHERE {column} IS NOT NULL
-             GROUP BY {column} ORDER BY count(*) DESC, {column}"
+             GROUP BY {column} HAVING EXISTS (SELECT 1 FROM assets o
+                 WHERE o.{column} = assets.{column} AND o.departed IS NULL)
+             ORDER BY count(*) DESC, {column}"
         );
         self.all(&sql, [], |r| r.get(0))
     }
@@ -460,9 +508,10 @@ impl SqliteCatalog {
         let lenses: Vec<(String, u32)> = self.all(
             "SELECT a.lens, count(DISTINCT substr(m.captured, 1, 4)) AS years
              FROM assets a JOIN captures m ON m.id = a.capture_id
-             WHERE a.lens IS NOT NULL AND m.captured <> '' GROUP BY a.lens
+             WHERE a.lens IS NOT NULL AND m.captured <> '' AND a.departed IS NULL
+             GROUP BY a.lens
              HAVING years > 1 AND count(*) * 10 < 7 * (SELECT count(*) FROM assets
-                 WHERE lens IS NOT NULL)
+                 WHERE lens IS NOT NULL AND departed IS NULL)
              ORDER BY years DESC, count(*) DESC, a.lens LIMIT 2",
             [],
             |r| Ok((r.get(0)?, r.get(1)?)),

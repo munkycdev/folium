@@ -1,6 +1,7 @@
 //! Stars, flags, keywords, the Lightbox and pinned views. They belong to captures
 //! and live in the catalog only, so no file is ever changed for them.
 
+use crate::departed::OUT_OF_VIEW;
 use crate::{Result, SqliteCatalog, failed};
 use folium_domain::VolumeId;
 use folium_engine::ports::CatalogError;
@@ -115,8 +116,13 @@ fn lead(db: &Connection, capture: i64) -> Result<i64> {
         .map_err(failed)
 }
 
-/// Writes a mark next to a capture. Nothing is shown by that yet.
-fn write(db: &Connection, capture: i64, mark: Mark) -> Result<()> {
+/// Writes a mark next to a capture, as of a time or of now. Nothing is shown by that yet.
+fn write(db: &Connection, capture: i64, mark: Mark, at: Option<i64>) -> Result<()> {
+    let said_at = match mark {
+        Mark::Rating(_) => "rated_at",
+        Mark::Judged(_) => "judged_at",
+        Mark::Gathered(_) => "gathered_at",
+    };
     let columns: &[(&str, u8)] = match mark {
         Mark::Rating(stars) if stars > 5 => {
             return Err(CatalogError("a rating has at most five stars".into()));
@@ -130,14 +136,77 @@ fn write(db: &Connection, capture: i64, mark: Mark) -> Result<()> {
     };
     for (column, value) in columns {
         db.prepare_cached(&format!(
-            "INSERT INTO marks (capture_id, {column}) VALUES (?1, ?2)
-             ON CONFLICT (capture_id) DO UPDATE
-             SET {column} = excluded.{column}, changed_at = unixepoch()"
+            "INSERT INTO marks (capture_id, {column}, {said_at})
+             VALUES (?1, ?2, coalesce(?3, unixepoch()))
+             ON CONFLICT (capture_id) DO UPDATE SET {column} = excluded.{column},
+                 {said_at} = excluded.{said_at}, changed_at = unixepoch()"
         ))
-        .and_then(|mut s| s.execute(params![capture, value]))
+        .and_then(|mut s| s.execute(params![capture, value, at]))
         .map_err(failed)?;
     }
     Ok(())
+}
+
+/// What a photo shows, and when each of it was said.
+fn said(db: &Connection, photo: i64) -> Result<[(Mark, Option<i64>); 3]> {
+    db.prepare_cached(
+        "SELECT c.rating, c.flagged, c.rejected, c.gathered,
+             max(k.rated_at), max(k.judged_at), max(k.gathered_at)
+         FROM captures c JOIN captures m ON m.id = c.id OR m.lead_id = c.id
+         LEFT JOIN marks k ON k.capture_id = m.id WHERE c.id = ?1",
+    )
+    .and_then(|mut s| {
+        s.query_row([photo], |r| {
+            let verdict = match (r.get(1)?, r.get(2)?) {
+                (true, _) => Verdict::Pick,
+                (_, true) => Verdict::Reject,
+                _ => Verdict::None,
+            };
+            Ok([
+                (Mark::Rating(r.get(0)?), r.get(4)?),
+                (Mark::Judged(verdict), r.get(5)?),
+                (Mark::Gathered(r.get(3)?), r.get(6)?),
+            ])
+        })
+    })
+    .map_err(failed)
+}
+
+/// Gives a photo what was said about another one up to a time, if there is one, unless something was said about it
+/// since. The other keeps its own. Doing it again changes nothing.
+pub(crate) fn hand_on(db: &Connection, from: i64, to: i64, until: Option<i64>) -> Result<()> {
+    for ((mark, at), (_, since)) in said(db, from)?.into_iter().zip(said(db, to)?) {
+        if at > since && (until.is_none() || at <= until) {
+            for member in members(db, to)? {
+                write(db, member, mark, at)?;
+            }
+        }
+    }
+    show_marks(db, to)?;
+    // A keyword that was taken off is a word too.
+    db.prepare_cached(
+        "INSERT INTO capture_keywords (capture_id, keyword_id, present, changed_at)
+         SELECT t.id, h.keyword_id, max(h.present), max(h.changed_at)
+         FROM captures f JOIN capture_keywords h ON h.capture_id = f.id
+         CROSS JOIN captures t
+         WHERE (f.id = ?1 OR f.lead_id = ?1) AND (t.id = ?2 OR t.lead_id = ?2)
+         GROUP BY t.id, h.keyword_id
+         HAVING (?3 IS NULL OR max(h.changed_at) <= ?3) AND max(h.changed_at) > coalesce((SELECT max(o.changed_at) FROM captures u
+             JOIN capture_keywords o ON o.capture_id = u.id AND o.keyword_id = h.keyword_id
+             WHERE u.id = ?2 OR u.lead_id = ?2), 0)
+         ON CONFLICT (capture_id, keyword_id) DO UPDATE
+         SET present = excluded.present, changed_at = excluded.changed_at",
+    )
+    .and_then(|mut s| s.execute(params![from, to, until]))
+    .map(drop)
+    .map_err(failed)
+}
+
+/// A photo's captures: itself and its companions.
+fn members(db: &Connection, photo: i64) -> Result<Vec<i64>> {
+    db.prepare_cached("SELECT id FROM captures WHERE id = ?1 OR lead_id = ?1")
+        .and_then(|mut s| s.query_map([photo], |r| r.get(0))?.collect())
+        .map_err(failed)
 }
 
 impl SqliteCatalog {
@@ -177,7 +246,7 @@ impl SqliteCatalog {
                 })
                 .map_err(failed)?;
             for &(member, _) in &members {
-                write(&tx, member, mark)?;
+                write(&tx, member, mark, None)?;
             }
             show_marks(&tx, capture)?;
             before.extend(members);
@@ -190,7 +259,7 @@ impl SqliteCatalog {
     pub fn unmark(&mut self, before: &[(i64, Mark)]) -> Result<()> {
         let tx = self.db.transaction().map_err(failed)?;
         for &(member, mark) in before {
-            write(&tx, member, mark)?;
+            write(&tx, member, mark, None)?;
         }
         for &(member, _) in before {
             show_marks(&tx, lead(&tx, member)?)?;
@@ -277,7 +346,9 @@ impl SqliteCatalog {
                 "SELECT count(*), coalesce(sum(EXISTS (SELECT 1 FROM archive_copies v
                      WHERE v.asset_id = a.id AND v.volume = ?2
                          AND v.state IN ('verified', 'found-identical'))), 0)
-                 FROM assets a WHERE a.photo_id IN (SELECT value FROM json_each(?1))",
+                 -- A file that is gone is no gap. Where nothing is left there is nothing to say.
+                 FROM assets a WHERE a.photo_id IN (SELECT value FROM json_each(?1))
+                 AND a.departed IS NULL",
             )
             .and_then(|mut s| {
                 s.query_row([these.as_str(), archive.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -298,9 +369,11 @@ impl SqliteCatalog {
     /// Every keyword in use, the most used first.
     pub fn known_keywords(&self) -> Result<Vec<String>> {
         self.all(
-            "SELECT k.name FROM keywords k JOIN capture_keywords h
-             ON h.keyword_id = k.id AND h.present
-             GROUP BY k.id ORDER BY count(*) DESC, k.name",
+            &format!(
+                "SELECT k.name FROM keywords k JOIN capture_keywords h
+                 ON h.keyword_id = k.id AND h.present AND h.capture_id NOT IN {OUT_OF_VIEW}
+                 GROUP BY k.id ORDER BY count(*) DESC, k.name"
+            ),
             [],
             |r| r.get(0),
         )
@@ -318,7 +391,7 @@ impl SqliteCatalog {
                       JOIN assets a ON a.id = v.asset_id
                       WHERE v.volume = ?1 AND v.state IN ('verified', 'found-identical')
                       AND a.kind <> 8)
-                 FROM captures c WHERE lead_id IS NULL AND c.kinds <> 8",
+                 FROM captures c WHERE lead_id IS NULL AND c.departed IS NULL AND c.kinds <> 8",
             )
             .and_then(|mut s| {
                 s.query_row([archive.as_str()], |r| {

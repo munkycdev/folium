@@ -12,6 +12,7 @@ extension LibrarySection {
         case .raw: "RAW files"
         case .lightbox: "Lightbox"
         case .notArchived: "Not archived"
+        case .departed: "Deleted at source"
         }
     }
 }
@@ -100,6 +101,19 @@ extension LibraryFile {
         if !archived && places.contains(where: { $0.state == .aside }) {
             return "Only in Duplicates. Take it out before you clean that folder. Archive status says how."
         }
+        if let departed {
+            let day = Date(timeIntervalSince1970: TimeInterval(departed)).formatted(date: .abbreviated, time: .omitted)
+            return places.contains { $0.state == .replaced }
+                ? "Its source has a newer version. Folium noticed on \(day), before this one was archived, and has no whole copy of it."
+                : "It was deleted at its source before it was archived. Folium noticed on \(day), and has no whole copy of this file."
+        }
+        // It was deleted, and there is a reason to think that it is not lost.
+        if !archived && places.contains(where: { $0.state == .deleted || $0.state == .replaced })
+            && !places.contains(where: { [.seen, .inProgress, .missing, .unchecked].contains($0.state) }) {
+            return places.contains { $0.state == .unusable }
+                ? "No source has it any more. Keep the unfinished or damaged copy on the archive: it may be all that is left."
+                : "No source has it any more. It stays in view because Folium is not sure that it is gone."
+        }
         guard needsItsCard else { return nil }
         let cards = places.filter { !$0.onArchive && !$0.lasting }
         func names(_ places: [FilePlace]) -> String {
@@ -113,12 +127,46 @@ extension LibraryFile {
     }
 }
 
+extension [FilePlace] {
+    /// The places of one file that say how safe it is. Beside a good copy on the archive, one in
+    /// the folder for duplicates or one that was not finished is not worth a word.
+    public var telling: [FilePlace] {
+        contains { $0.onArchive && $0.state == .verified }
+            ? filter { $0.state != .aside && $0.state != .unusable } : self
+    }
+}
+
+extension LibraryDetails {
+    /// What the files that are left do not say: that another one was deleted.
+    public var deleted: String? {
+        let gone = files.filter { file in file.departed != nil && !file.places.contains { $0.state == .replaced } }
+        guard let first = gone.first, files.contains(where: { $0.departed == nil }) else { return nil }
+        return gone.count == 1 ? "\(first.name) was deleted at its source."
+            : "\(gone.count) of its files were deleted at their source."
+    }
+}
+
 extension GridPhoto {
     /// Whether a verified copy is on the drive and another place has every file as well.
     public var isSafe: Bool { archived && !single }
 
     /// What the list says about its copies.
-    public var copies: String { !archived ? "Not yet" : single ? "Only copy" : "Verified" }
+    public var copies: String {
+        switch loss {
+        case .gone: "Gone"
+        case .replaced: "Replaced"
+        case .inPart, .replacedInPart, nil: !archived ? "Not yet" : single ? "Only copy" : "Verified"
+        }
+    }
+
+    /// What it says among the photos that lost a file: why it is there.
+    public var fate: String {
+        switch loss {
+        case .inPart: "Partly gone"
+        case .replacedInPart: "Replaced"
+        default: copies
+        }
+    }
 }
 
 extension SourceGap {
@@ -139,6 +187,8 @@ extension PlaceState {
         case .unchecked: "To be read again before it counts"
         case .aside: "In Duplicates"
         case .gone: "No longer there"
+        case .deleted: "Deleted there"
+        case .replaced: "Replaced there"
         }
     }
 }
@@ -161,7 +211,8 @@ extension ArchiveReport {
     /// "112 of 113 files in the catalog verified on the archive". Files that wait at a source
     /// are not in the catalog yet.
     public var known: String {
-        files == 0 ? "No files in the catalog yet"
+        files == 0 ? (departed > 0 ? "No files are left in the catalog" : "No files in the catalog yet")
+            : departed > 0 ? "\(verified.formatted()) of \(counted(Int(files), "file")) that \(files == 1 ? "is" : "are") left verified on the archive"
             : "\(verified.formatted()) of \(counted(Int(files), "file")) in the catalog verified on the archive"
     }
 
@@ -205,10 +256,27 @@ extension ArchiveReport {
     public var nothingListed: (title: String, detail: String) {
         let waiting = underway + trouble
         guard waiting > 0 else {
-            return ("Nothing is missing", "Every file Folium knows about has a verified copy on the archive.")
+            let files = departed + deletedUnread > 0 ? "Every file that was not deleted at its source" : "Every file Folium knows about"
+            return ("Nothing is missing", "\(files) has a verified copy on the archive.")
         }
         return ("Files are still waiting",
                 "\(counted(Int(waiting), "file")) \(waiting == 1 ? "has" : "have") no verified copy on the archive yet, and no photo to show here. Archive status says where they are.")
+    }
+
+    /// What was deleted at a source and is nowhere else, for its line. Nil if there is nothing.
+    public var gone: (detail: String, count: String)? {
+        guard departed > 0 else {
+            return deletedUnread == 0 ? nil : ("Deleted or moved before Folium could read them", counted(Int(deletedUnread), "file"))
+        }
+        var parts: [String] = []
+        let lost = departed - departedInPart - replaced
+        if lost > 0 { parts.append("\(lost) \(lost == 1 ? "has" : "have") no file left") }
+        if departedInPart > 0 { parts.append("\(departedInPart) still \(departedInPart == 1 ? "has" : "have") another file") }
+        if replaced > 0 { parts.append("\(replaced) \(replaced == 1 ? "has" : "have") a newer version") }
+        if deletedUnread > 0 {
+            parts.append("\(counted(Int(deletedUnread), "more file was", "more files were")) deleted or moved before Folium could read \(deletedUnread == 1 ? "it" : "them")")
+        }
+        return (parts.joined(separator: ". "), counted(Int(departed), "photo"))
     }
 
     /// All of it, for a tooltip and for VoiceOver.

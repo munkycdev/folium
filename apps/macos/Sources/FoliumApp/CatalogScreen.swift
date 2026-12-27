@@ -473,6 +473,14 @@ struct PhotoGrid<Head: View>: View {
             ResultsTitle(models: models)
         } else {
             if library.scope == .section(.lightbox) { LightboxBar(models: models, asking: $asking).padding(.bottom, 2.4) }
+            if library.scope == .section(.departed), library.total > 0 {
+                Text("Deleted or replaced at their source before the archive had them. Folium has no whole copy of what is gone, and at most a small picture. A photo comes back when Folium reads the file again: at a source, on the drive, or from a card that you import.")
+                    .font(.ui(12)).foregroundStyle(Palette.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 620, alignment: .leading)
+                    .padding(.bottom, 8)
+                    .part("departed-note")
+            }
             SortRow(models: models, asking: $asking)
         }
     }
@@ -547,6 +555,18 @@ struct PhotoGrid<Head: View>: View {
                 }
                 .buttonStyle(.folium)
                 .padding(.top, 16)
+                if library.matchesGone > 0 {
+                    Button { Task { await navigator.show(library.view.amongGone) } } label: {
+                        Signed("\(counted(library.matchesGone, "match", "matches")) in Deleted at source", .forward)
+                            .font(.ui(13, .medium))
+                            .foregroundStyle(Palette.quiet)
+                            .frame(height: 30)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 8)
+                    .part("empty-departed")
+                }
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 55)
@@ -561,6 +581,7 @@ struct PhotoGrid<Head: View>: View {
         case .section(.all): "No photos yet"
         case .section(.notArchived): library.archive?.nothingListed.title ?? ""
         case .section(.lightbox): "Your Lightbox is empty"
+        case .section(.departed): "No photo is gone"
         case .album(_, undecided: true): "Everything could be decided"
         default: "No photos here"
         }
@@ -571,6 +592,7 @@ struct PhotoGrid<Head: View>: View {
         return switch library.scope {
         case .section(.all): "Import a card, or scan an archive drive that already holds photos."
         case .section(.notArchived): library.archive?.nothingListed.detail ?? ""
+        case .section(.departed): "A photo that is deleted at its source before the archive has it appears here."
         case .section(.lightbox): "Press B on a photo or video to collect it here."
         case .section(.flagged): "Press P to flag the selected photos."
         case .section(.rejected): "Press X to reject the selected photos. They stay in every view, and nothing happens to their files."
@@ -903,7 +925,7 @@ struct ListRow: View {
         let isSelected = item.map { library.selected.contains($0.capture) } ?? false
         Button { models.click(index) } label: { columns(item) }
             .buttonStyle(.plain)
-            .accessibilityLabel(item.map { "\($0.name), \($0.isVideo ? "Video" : $0.badge), \($0.copies)\($0.rejected ? ", rejected" : "")" } ?? "Loading")
+            .accessibilityLabel(item.map { "\($0.name), \($0.isVideo ? "Video" : $0.badge), \(copies($0))\($0.rejected ? ", rejected" : "")" } ?? "Loading")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             // The stars can be clicked by themselves.
             .overlay(alignment: .trailing) {
@@ -924,6 +946,11 @@ struct ListRow: View {
             .accessibilityElement(children: .contain)
     }
 
+    /// Whether the list is there to say what became of these photos.
+    private var asksWhy: Bool { models.library.scope == .section(.departed) }
+
+    private func copies(_ item: GridPhoto) -> String { asksWhy ? item.fate : item.copies }
+
     private func columns(_ item: GridPhoto?) -> some View {
         HStack(spacing: 0) {
             HStack(spacing: 6) {
@@ -942,7 +969,7 @@ struct ListRow: View {
             column(1, item?.captured.map { DateMark(period: String($0.prefix(10)), index: 0, captures: 0, videos: 0).title() } ?? "No date")
             Color.clear.frame(width: listColumns[2].width, height: 1)
             column(3, item?.source ?? "")
-            column(4, item?.copies ?? "", item?.isSafe == true ? Palette.sage : Palette.copper)
+            column(4, item.map(copies) ?? "", item?.isSafe == true && !(asksWhy && item?.loss != nil) ? Palette.sage : Palette.copper)
         }
         .font(.ui(12))
         .foregroundStyle(Palette.ivory)

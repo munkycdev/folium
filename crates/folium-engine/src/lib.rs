@@ -688,6 +688,12 @@ where
         Ok(items)
     }
 
+    /// Whether a file is being compared, copied or read back right now.
+    #[must_use]
+    pub fn is_copying(&self) -> bool {
+        self.transfer.is_some()
+    }
+
     /// Does one bounded piece of work.
     pub fn step(&mut self) -> Result<Step, EngineError> {
         let done = self.try_step();

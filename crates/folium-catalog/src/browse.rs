@@ -1,5 +1,6 @@
 //! Finding things without the drive. Every query here reads the catalog only.
 
+use crate::departed::{DELETED_UNREAD, ONLY_REPLACED, WITH_DEPARTED};
 use crate::unsaved::NEVER_SAVED;
 use crate::{Result, SqliteCatalog, failed, rules};
 use folium_domain::{Criterion, MediaKind, Rule, VolumeId, YearDay};
@@ -28,6 +29,9 @@ pub struct Filter {
     pub only_on: Option<VolumeId>,
     /// Captures with a file that this batch read.
     pub batch: Option<i64>,
+    /// Captures with a file that was deleted at its source and is nowhere else, in place of all
+    /// others. No other view has those of which nothing is left.
+    pub departed: bool,
 }
 
 /// What comes first. Undated captures come last when ordered by time.
@@ -118,6 +122,21 @@ pub struct GridEntry {
     pub archived_on: Option<String>,
     /// Whether one of its files has no lasting place besides the archive.
     pub single: bool,
+    /// What it has lost at its source (ADR 022).
+    pub loss: Option<Loss>,
+}
+
+/// What became of a photo of which something was deleted at its source and is nowhere else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Loss {
+    /// Another file of it is left.
+    InPart,
+    /// Another file of it is left, and the source has a newer version of what is gone.
+    ReplacedInPart,
+    /// Nothing is left of it, and the source has a newer version.
+    Replaced,
+    /// Nothing is left of it.
+    Gone,
 }
 
 /// How finely the date strip divides time.
@@ -182,6 +201,17 @@ pub struct Occurrence {
     pub at: Option<i64>,
     /// Whether it counts as a place to keep a file. A card never does.
     pub lasting: bool,
+    /// What became of it there, if a source that is followed said so.
+    pub left: Option<Left>,
+}
+
+/// Why a source no longer has a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Left {
+    /// It was deleted there, with whatever took its place before that.
+    Deleted,
+    /// The source has another version of it.
+    Replaced,
 }
 
 /// How a picture was taken.
@@ -216,6 +246,8 @@ pub struct FileEvidence {
     pub shot: Shot,
     /// Whether only cards ever held it, by the rule of `unsaved`.
     pub never_saved: bool,
+    /// When Folium noticed that it is gone from everywhere, if it is (ADR 022).
+    pub departed: Option<i64>,
     /// Every known occurrence.
     pub copies: Vec<Occurrence>,
 }
@@ -233,14 +265,14 @@ pub(crate) fn kind_bit(kind: MediaKind) -> i64 {
 /// The capture `c` is more than a companion file.
 pub(crate) const PHOTO: &str = "c.kinds <> 8";
 
-/// The file `a` has no verified copy on `:volume`.
-const GAP: &str = "(a.archived_on IS NULL OR (a.archived_on <> :volume
+/// The file `a` has no verified copy on `:volume`. One that is gone cannot get any.
+const GAP: &str = "(a.departed IS NULL AND (a.archived_on IS NULL OR (a.archived_on <> :volume
      AND NOT EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = a.id
-         AND v.volume = :volume AND v.state IN ('verified', 'found-identical'))))";
+         AND v.volume = :volume AND v.state IN ('verified', 'found-identical')))))";
 
 /// Every file for which that holds, by three index searches that skip the files
 /// already safe there.
-const GAPS: &str = "SELECT id FROM assets WHERE archived_on IS NULL
+const GAPS: &str = "SELECT id FROM assets WHERE archived_on IS NULL AND departed IS NULL
      UNION ALL SELECT id FROM assets a WHERE archived_on < :volume
          AND NOT EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = a.id
              AND v.volume = :volume AND v.state IN ('verified', 'found-identical'))
@@ -274,7 +306,8 @@ fn sorting(order: Order) -> String {
 fn safety(capture: &str) -> String {
     format!(
         "(SELECT CASE WHEN count(*) > count(a.archived_on) THEN 0
-              ELSE 1 + min({ELSEWHERE}) END FROM assets a WHERE a.photo_id = {capture})"
+              ELSE 1 + min({ELSEWHERE}) END FROM assets a
+              WHERE a.photo_id = {capture} AND a.departed IS NULL)"
     )
 }
 
@@ -372,7 +405,9 @@ struct Conditions {
 
 impl Conditions {
     fn new(catalog: &SqliteCatalog, filter: &Filter, everything: bool) -> Result<Self> {
-        let mut new = Self { sql: "c.lead_id IS NULL".into(), values: Vec::new() };
+        // This is the one place that leaves out what is gone from everywhere.
+        let gone = if filter.departed { WITH_DEPARTED } else { "c.departed IS NULL" };
+        let mut new = Self { sql: format!("c.lead_id IS NULL AND {gone}"), values: Vec::new() };
         // A companion is no photo. It can be asked for, and is never left out where copies
         // lack or where the drive has the only one.
         if filter.kind != Some(MediaKind::Sidecar)
@@ -776,15 +811,22 @@ impl SqliteCatalog {
         let sql = format!(
             "SELECT c.id, c.captured, c.kinds,
                  (SELECT name FROM assets WHERE capture_id = c.id ORDER BY id LIMIT 1),
-                 (SELECT name FROM assets WHERE photo_id = c.id AND kind = 2 ORDER BY id LIMIT 1),
-                 (SELECT max(duration) FROM assets WHERE photo_id = c.id AND kind = 4),
+                 (SELECT name FROM assets WHERE photo_id = c.id AND kind = 2
+                      AND (departed IS NULL OR c.departed IS NOT NULL) ORDER BY id LIMIT 1),
+                 (SELECT max(duration) FROM assets WHERE photo_id = c.id AND kind = 4
+                      AND (departed IS NULL OR c.departed IS NOT NULL)),
                  c.rating, c.flagged, c.rejected, c.gathered,
                  (SELECT o.label FROM assets a JOIN source_copies s ON s.asset_id = a.id
                   JOIN sources o ON o.id = s.source_id
                   WHERE a.photo_id = c.id AND s.available ORDER BY o.id LIMIT 1),
                  (SELECT CASE count(*) WHEN count(archived_on) THEN min(archived_on) END
-                  FROM assets WHERE photo_id = c.id),
-                 EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id AND NOT {ELSEWHERE})
+                  FROM assets WHERE photo_id = c.id AND departed IS NULL),
+                 EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id AND a.departed IS NULL
+                     AND NOT {ELSEWHERE}),
+                 CASE WHEN NOT EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id
+                          AND a.departed IS NOT NULL) THEN NULL
+                      WHEN {ONLY_REPLACED} THEN iif(c.departed IS NULL, 1, 2)
+                      ELSE iif(c.departed IS NULL, 3, 4) END
              FROM captures c WHERE {} ORDER BY {order} LIMIT :limit OFFSET :skip",
             conditions.sql
         );
@@ -807,6 +849,12 @@ impl SqliteCatalog {
                 source: row.get(10)?,
                 archived_on: row.get(11)?,
                 single: row.get(12)?,
+                loss: row.get::<_, Option<i64>>(13)?.map(|loss| match loss {
+                    1 => Loss::ReplacedInPart,
+                    2 => Loss::Replaced,
+                    3 => Loss::InPart,
+                    _ => Loss::Gone,
+                }),
                 cursor: Cursor { captured, id: capture },
             })
         })
@@ -840,7 +888,11 @@ impl SqliteCatalog {
     /// How much of what is known has a verified copy on `volume`. This speaks for
     /// the files in the catalog, never for a source that was not fully scanned.
     pub fn coverage(&self, volume: &VolumeId) -> Result<Coverage> {
-        let sql = format!("SELECT (SELECT count(*) FROM assets), (SELECT count(*) FROM ({GAPS}))");
+        let sql = format!(
+            "SELECT (SELECT count(*) FROM assets)
+                 - (SELECT count(*) FROM assets WHERE departed IS NOT NULL),
+                 (SELECT count(*) FROM ({GAPS}))"
+        );
         let counted = self.db.prepare_cached(&sql).and_then(|mut s| {
             s.query_row(&[(":volume", volume.as_str())], |r| {
                 let (files, gaps): (u64, u64) = (r.get(0)?, r.get(1)?);
@@ -875,7 +927,7 @@ impl SqliteCatalog {
                      AND id NOT IN doubtful)
                      + (SELECT count(*) FROM batches b JOIN batch_items i ON i.batch_id = b.id
                         WHERE i.state >= 'attention:' AND i.state < 'attention;'
-                        AND i.asset_id IS NULL
+                        AND i.asset_id IS NULL AND NOT {DELETED_UNREAD}
                         AND NOT EXISTS (SELECT 1 FROM batches l JOIN batch_items n
                             ON n.batch_id = l.id AND n.path = i.path
                             WHERE l.source_id = b.source_id AND l.id > b.id))"
@@ -898,7 +950,7 @@ impl SqliteCatalog {
     pub fn single_locations(&self) -> Result<u64> {
         self.db
             .prepare_cached(
-                "SELECT count(*) FROM assets a WHERE 1 >=
+                "SELECT count(*) FROM assets a WHERE a.departed IS NULL AND 1 >=
                      (SELECT count(DISTINCT s.source_id || '/' || s.path) FROM source_copies s
                       JOIN feeds f ON f.source_id = s.source_id
                       WHERE s.asset_id = a.id AND s.available = 1)
@@ -924,7 +976,8 @@ impl SqliteCatalog {
                 "SELECT a.id, a.name, a.size, a.sha256, a.camera, a.lens, a.width, a.height,
                      a.exposure, a.aperture, a.iso, a.focal_length,
                      {NEVER_SAVED} AND EXISTS (SELECT 1 FROM source_copies s
-                         WHERE s.asset_id = a.id AND s.source_id NOT IN (SELECT source_id FROM feeds))
+                         WHERE s.asset_id = a.id AND s.source_id NOT IN (SELECT source_id FROM feeds)),
+                     a.departed
                  FROM assets a JOIN captures m ON m.id = a.capture_id
                  WHERE m.id = ?1 OR m.lead_id = ?1 ORDER BY a.id"
             ),
@@ -944,6 +997,7 @@ impl SqliteCatalog {
                         focal_length: r.get(11)?,
                     },
                     never_saved: r.get(12)?,
+                    departed: r.get(13)?,
                     copies: Vec::new(),
                 };
                 Ok((r.get::<_, i64>(0)?, file))
@@ -954,12 +1008,22 @@ impl SqliteCatalog {
             .map(|(asset, mut file)| {
                 file.copies = self.all(
                     "SELECT o.label, s.path, CASE s.available WHEN 1 THEN 'seen' ELSE 'gone' END,
-                         s.last_seen, s.source_id IN (SELECT source_id FROM feeds)
+                         s.last_seen, s.source_id IN (SELECT source_id FROM feeds),
+                         -- One that only has another name now is still there.
+                         CASE WHEN s.available OR NOT EXISTS (SELECT 1 FROM feeds f
+                                 WHERE f.source_id = s.source_id AND f.scope = 'whole')
+                             OR EXISTS (SELECT 1 FROM feed_files x
+                                 WHERE x.source_id = s.source_id AND x.asset_id = ?1 AND x.available)
+                             THEN NULL
+                         ELSE (SELECT max(x.available) FROM batch_items i
+                             JOIN batches b ON b.id = i.batch_id AND b.source_id = s.source_id
+                             JOIN feed_files x ON x.source_id = s.source_id AND x.remote = i.remote
+                             WHERE i.asset_id = ?1 AND i.path = s.path) END
                      FROM source_copies s JOIN sources o ON o.id = s.source_id
                      WHERE s.asset_id = ?1
                      UNION ALL
                      SELECT volume, path, CASE WHEN loss IN ('found', 'copied') THEN 'moved'
-                         ELSE state END, verified_at, 1 FROM archive_copies
+                         ELSE state END, verified_at, 1, NULL FROM archive_copies
                      WHERE asset_id = ?1 AND state NOT IN ('name-taken', 'never-created', 'gone')",
                     [asset],
                     |r| {
@@ -969,6 +1033,9 @@ impl SqliteCatalog {
                             state: r.get(2)?,
                             at: r.get(3)?,
                             lasting: r.get(4)?,
+                            left: r
+                                .get::<_, Option<bool>>(5)?
+                                .map(|other| if other { Left::Replaced } else { Left::Deleted }),
                         })
                     },
                 )?;

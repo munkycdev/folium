@@ -120,7 +120,18 @@ fn check(db: &Connection, path: &Path) -> Result<RecoveryPoint> {
     if sound != "ok" {
         return Err(CatalogError(format!("the recovery point is damaged: {sound}")));
     }
-    if fingerprint(db)?.to_string() != contents {
+    // The digest leaves the seal out. A letter that changed in its own definition would get
+    // through here, and the restored copy would have no seal.
+    let sealed: bool = db
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table'
+                 AND name = 'recovery_seal' AND tbl_name = 'recovery_seal'
+                 AND sql GLOB 'CREATE TABLE recovery_seal (*')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(failed)?;
+    if !sealed || fingerprint(db)?.to_string() != contents {
         return Err(CatalogError("the recovery point does not match what was saved".into()));
     }
     let catalog = if schema < 2 {

@@ -29,7 +29,7 @@ struct ArchiveDialog: View {
                     if models.importer.waiting.isQuestion { GoOn(model: models.importer).padding(.top, 11) }
                     well.padding(.top, 15)
                     rows(way).padding(.top, 14)
-                    coverage.padding(.top, 14).id("coverage")
+                    coverage(way).padding(.top, 14).id("coverage")
                     foot.padding(.top, 20)
                 }
                 .padding(25)
@@ -148,6 +148,12 @@ struct ArchiveDialog: View {
                 row(6, "Undated", "In the folder for photos without a date", counted(moves.undated.count, "photo"),
                     "archive-undated", isOff: false) { asking = .undated }
             }
+            if let gone = report?.gone {
+                row(7, "Deleted at source", gone.detail, gone.count, "archive-departed", isOff: false) {
+                    // Files that nobody had read never became photos. Their source has their names.
+                    if report?.departed == 0 { showCoverage(way) } else { show(LibraryView(.section(.departed))) }
+                }
+            }
         }
     }
 
@@ -185,9 +191,12 @@ struct ArchiveDialog: View {
 
     // MARK: The sources
 
-    private var coverage: some View {
+    private func coverage(_ way: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button { asking = .archive(coverage: !isOpen) } label: {
+            Button {
+                // What opens is below the edge of the window.
+                if isOpen { asking = .archive(coverage: false) } else { showCoverage(way) }
+            } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "arrowtriangle.right.fill").font(.system(size: 8))
                         .rotationEffect(.degrees(isOpen ? 90 : 0))

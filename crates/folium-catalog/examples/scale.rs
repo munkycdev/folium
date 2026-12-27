@@ -3,7 +3,8 @@
 //! `cargo run --release -p folium-catalog --features synthetic --example scale -- 1000000`
 //!
 //! The catalog holds a RAW and JPEG pair for most captures, spread over twenty
-//! years. No media files are involved. Results depend on the machine.
+//! years. One in a hundred was deleted at its source (ADR 022). No media files are
+//! involved. Results depend on the machine.
 
 use folium_catalog::{Cursor, Filter, NextPreview, Order, Set, SqliteCatalog, Unit, Within};
 use folium_domain::{Bounds, Criterion, MediaKind, Rule, VolumeId, YearDay};
@@ -19,7 +20,7 @@ fn look_again(
     captures: u32,
     field: &VolumeId,
 ) -> Result<SqliteCatalog, Box<dyn Error>> {
-    let known = |n: &u32| !n.is_multiple_of(1000);
+    let known = |n: &u32| !n.is_multiple_of(1000) && n % 100 != 7;
     let file = |path: String, size: u32| DriveEntry {
         path,
         found: Ok(Revision { size: size.into(), modified: 1 }),
@@ -109,6 +110,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         })?;
     }
     measure("which of all are still shown", || catalog.shown(&all, &every).map(|p| p.len()))?;
+    let gone = Filter { departed: true, ..all.clone() };
+    measure("what was deleted at its source", || catalog.page(&gone, None, 200).map(|p| p.len()))?;
+    measure("how much was deleted there", || catalog.departed().map(|d| d.photos))?;
     measure("what waits for the archive", || catalog.outlook(&field).map(|o| o.attention))?;
     measure("files missing from the archive", || catalog.page(&gap, None, 200).map(|p| p.len()))?;
     measure("RAW missing from the archive", || catalog.page(&raw_gap, None, 200).map(|p| p.len()))?;

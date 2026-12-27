@@ -3,16 +3,16 @@ import Foundation
 
 /// The places under Library in the sidebar.
 public enum LibrarySection: String, CaseIterable, Identifiable, Codable, Sendable {
-    case all, flagged, rejected, unrated, videos, raw, lightbox, notArchived
+    case all, flagged, rejected, unrated, videos, raw, lightbox, notArchived, departed
 
     public var id: Self { self }
 
-    /// Those with a row of their own. The archive status leads to the last one. Rejected
+    /// Those with a row of their own. The archive status leads to the last two. Rejected
     /// photos have a row while there are some, or while it is open.
     public static func listed(in tally: LibraryTally?, at scope: LibraryScope) -> [LibrarySection] {
         allCases.filter {
             switch $0 {
-            case .notArchived: false
+            case .notArchived, .departed: false
             case .rejected: (tally?.rejected ?? 0) > 0 || scope == .section(.rejected)
             default: true
             }
@@ -29,6 +29,7 @@ public enum LibrarySection: String, CaseIterable, Identifiable, Codable, Sendabl
         case .raw: filter.kind = .raw
         case .lightbox: filter.lightbox = true
         case .notArchived: filter.notArchived = true
+        case .departed: filter.departed = true
         }
         return nil
     }
@@ -43,7 +44,7 @@ public enum LibrarySection: String, CaseIterable, Identifiable, Codable, Sendabl
         case .videos: tally.videos
         case .raw: tally.raw
         case .lightbox: tally.lightbox
-        case .notArchived: nil
+        case .notArchived, .departed: nil
         }
     }
 }
@@ -221,6 +222,13 @@ public struct LibraryView: Hashable, Codable, Sendable {
         return view
     }
 
+    /// The same search among the photos that were deleted at their source.
+    public var amongGone: LibraryView {
+        var view = LibraryView(.section(.departed))
+        (view.order, view.search) = (order, search)
+        return view
+    }
+
     /// Whether the timeline can run beside the grid.
     public var followsTime: Bool { order == .newest || order == .oldest }
 
@@ -243,8 +251,9 @@ public struct LibraryView: Hashable, Codable, Sendable {
         default: break
         }
         if filter.notArchived { rules.append(.condition(criterion: .archived(wanted: false))) }
-        // An album, an import and the Lightbox are no rules, and neither is "only on the drive".
-        if filter.import != nil || filter.album != nil || filter.lightbox || filter.onlyOnArchive || rules.isEmpty { return nil }
+        // An album, an import and the Lightbox are no rules, and neither is "only on the drive" or
+        // what is gone.
+        if filter.departed || filter.import != nil || filter.album != nil || filter.lightbox || filter.onlyOnArchive || rules.isEmpty { return nil }
         return rules.count == 1 ? rules[0] : .allOf(rules: rules)
     }
 

@@ -526,3 +526,69 @@ fn every_day_of_a_leap_year_has_neighbours() {
     let next = ["2024-02-28", "2025-02-28", "2025-04-30", "2025-12-31"].map(next_day);
     assert_eq!(next, ["2024-02-29", "2025-03-01", "2025-05-01", "2026-01-01"]);
 }
+
+/// ADR 022: what is gone from everywhere is offered nowhere, and is back with one of its files.
+#[test]
+fn names_of_what_is_gone_are_not_offered() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let shot = |name, camera| File { camera: Some(camera), lens: Some(camera), ..named(name) };
+    let day = "2026-12-20T09:30:00";
+    let gone = add(&catalog, day, &[shot("A.RAF", "Old"), shot("A.JPG", "Old")]);
+    let kept = add(&catalog, day, &[shot("B.RAF", "New")]);
+    let half = add(&catalog, day, &[File { archived: true, ..named("C.JPG") }, named("C.RAF")]);
+    let suggest = |lead: i64, other: i64| {
+        let db = &catalog.db;
+        db.execute(
+            "INSERT INTO pairings (lead_id, other_id, basis, decision)
+             VALUES (?1, ?2, 'test', 'suggested')",
+            [lead, other],
+        )
+        .unwrap();
+    };
+    suggest(gone, kept);
+    suggest(kept, gone);
+    assert_eq!(catalog.cameras().unwrap(), ["Old", "New"]);
+    assert_eq!(catalog.waiting_suggestions().unwrap(), (2, 2));
+    let unarchived = Set::Rule(is(Criterion::Archived(false)));
+    assert_eq!(members(&catalog, &unarchived, false), [gone, kept, half]);
+
+    let leave = |names: &str| {
+        let sql = format!("UPDATE assets SET departed = 1 WHERE name IN ({names})");
+        catalog.db.execute(&sql, []).unwrap();
+    };
+    leave("'A.RAF', 'C.RAF'");
+    assert_eq!(catalog.cameras().unwrap(), ["Old", "New"]);
+    leave("'A.JPG'");
+    assert_eq!(
+        (catalog.cameras().unwrap(), catalog.lenses().unwrap()),
+        (vec!["New".into()], vec!["New".into()])
+    );
+    assert_eq!(catalog.names_of("camera").unwrap(), ["New"]);
+    assert_eq!(catalog.waiting_suggestions().unwrap(), (0, 0));
+    assert!(catalog.suggestions(9).unwrap().is_empty());
+    assert_eq!(members(&catalog, &unarchived, false), [kept], "the RAW that is gone is no gap");
+    let gap = Filter { unarchived_on: Some(archive()), ..Filter::default() };
+    assert_eq!(catalog.page(&gap, None, 9).unwrap().len(), 1);
+    assert_eq!(catalog.confirm_suggestions(9).unwrap(), 0);
+}
+
+/// With thousands of gaps the question is asked in another way, and has the same answer.
+#[test]
+fn what_is_gone_is_no_gap_among_thousands_either() {
+    let catalog = SqliteCatalog::in_memory().unwrap();
+    let day = "2026-12-20T09:30:00";
+    add(&catalog, day, &[File { archived: true, ..named("C.JPG") }, named("C.RAF")]);
+    catalog
+        .db
+        .execute_batch(
+            "UPDATE assets SET departed = 1 WHERE name = 'C.RAF';
+             CREATE TEMP TABLE n AS WITH RECURSIVE s(i) AS
+                 (SELECT 11 UNION ALL SELECT i + 1 FROM s WHERE i < 10020) SELECT i FROM s;
+             INSERT INTO captures (id, captured, kinds) SELECT i, '2020-01-01T10:00:00', 2 FROM n;
+             INSERT INTO assets (id, sha256, size, capture_id, name, kind)
+                 SELECT i, i, 1, i, i || '.JPG', 2 FROM n;",
+        )
+        .unwrap();
+    let gap = Filter { unarchived_on: Some(archive()), ..Filter::default() };
+    assert_eq!(catalog.page(&gap, None, 20_000).unwrap().len(), 10_010);
+}

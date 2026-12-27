@@ -140,11 +140,26 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   mark that is shown for 0.87 seconds, and that Mac was slower: in a check it now stays for five, and the check waits
   until it is gone. `other-drive` clicked beside its row, because the sidebar grew while the real pointer was on its
   way. The pointer now looks again when it arrives, as a person does.
+- **Photos deleted at their source**, on `claude/deleted-at-source` (ADR 022), on the moves. A photo that the archive
+  never had, that no card and no source has, and of which a source said that it is gone, leaves every view and count.
+  Its entry stays, *Archive status* leads to a list of such photos, and any of its files brings it back. A challenge
+  found 14 weak points before the code, two reviews found 27 after it, and a look at the repairs 4
+  more. Those with a consequence are repaired, each with a test, and the rest is listed in ADR 022. 22 engine tests and 3 Swift tests. Each safeguard was taken out once,
+  and a test noticed. The 14 window checks were written before the pages, and all passed in a short run on GitHub's Mac. A separate
+  Claude then looked at the pictures and found 10 faults, among them a page that named a copy on the drive that never
+  existed. They are repaired, with 3 more checks, and so are 7 smaller ones that a look at the repairs found.
+  All 17 passed in the full window run of 26 December (343 of 344 checks). The one failure,
+  `import/archive-waiting`, came from the check: it took the card out at a random moment, and this time half a
+  file stayed on the drive. It now happens between two files. A new test takes the card out at every
+  possible moment, also halfway: nothing is lost, copied twice or counted wrongly.
+  Dave decided on 26 December, 5:06 PM Pacific, that a photo edited at OneDrive before it was archived hands its stars, flag,
+  keywords and albums to the new version. It does, with 5 more tests. Its first design was replaced before the code,
+  because it could hide a photo, and a review after the code found three faults, all repaired.
 - **Edit builds on Greycard**, as Dave prefers (26 December). Evaluated with synthetic files outside this
   repository, and proposed in ADR 021. Dave chose GPL-3.0 for Folium, which it needs. A slider in a window on Dave's
   Mac shows its picture after about 60 ms, 95 of 100 times within 83. The same window without an engine needs 57 and
   66. Not proven: real RAF files.
-- **Next.** The full window run with the moves, and then photos that were deleted at their source. A first real source for M3 still needs Dave's choice.
+- **Next.** The window run of the moves, then the one of photos deleted at their source. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

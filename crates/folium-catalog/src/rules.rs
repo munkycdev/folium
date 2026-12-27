@@ -191,7 +191,12 @@ impl Sql<'_> {
                     "EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = a.id
                      AND v.volume = {volume} AND v.state IN ('verified', 'found-identical'))"
                 );
-                if *wanted { format!("({held})") } else { format!("(NOT {held})") }
+                if *wanted {
+                    format!("({held})")
+                } else {
+                    // One that is gone cannot get a copy (ADR 022).
+                    format!("(a.departed IS NULL AND NOT {held})")
+                }
             }
             Criterion::Source(identity) => {
                 let identity = self.bind(identity.clone());
