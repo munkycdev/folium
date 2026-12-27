@@ -10,7 +10,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   of browsing, coverage, drive inventory and recovery points.
   M3, synthetic half: Apple Photos, Google Photos and OneDrive feed the same queue as
   a card, and a Sources screen shows what each left out.
-  M4, without map or models: albums, Smart Albums with nested rules, Explore, and the
+  M4, without models: albums, Smart Albums with nested rules, Explore, and the
   reasons why a photo belongs. Summaries in `docs/reviews/`.
   An exact RAW and JPEG match counts as one photo (ADR 013, item 1).
 - **The interface**, on `claude/match-mockup` (draft PR 7). `docs/acceptance/`
@@ -193,8 +193,22 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   eight of its Macs, four times one by one and four times as `tools/dev.py`. From now on a step that
   runs for 15 minutes is ended and named, with a sample of what it does, and a run that was cancelled or ran out of time stops merges
   like a failed one. Before, it would not have.
+- **The map**, on `claude/map-places` (ADR 025), which Dave chose on 27 December. Folium reads where a photo was taken
+  from its file, gives it the name of a place from a list on the Mac (GeoNames) and shows it on a map that it draws itself (Natural
+  Earth). Nothing goes over a network. The page Places has pins with pictures, the days of the photos, what is outside
+  the map, *No GPS* and photos without a position that were taken within an hour. Places work in the search, in
+  Smart Albums and in the inspector. Files that are in the catalog already are read once more from the archive drive, and
+  nothing but the place is noted. A challenge to the design found 15 weak points, two reviews 23 and one look at the
+  repairs 7. All with a consequence are repaired, with tests. The 23 window checks were written before the page.
+  In their first run on GitHub's Mac one failed: its expected value was a wrong calculation, by 14 points at the edge of the map, and
+  the same calculation done again agrees with the app. Three checks came with the repairs. The sample library now has a photo in Ocean
+  Shores and one beside it, in place of two at Pacific Beach, so that two places lie on one spot.
+  **Known limits:** close in, the map shows little more than land. A name can be that of a larger town across a river or a border,
+  and nobody can correct it yet. The catalog and its recovery points hold exact positions, and Folium does not encrypt
+  them: Dave has to know that before real photos are read.
+- **Dave's MapTiler map** waits for his answer whether Folium may go online for it, and for nothing else.
 - **Not proven:** RAW files of a real camera, a real source, a real drive, VoiceOver and real scrolling.
-- **Next.** Dave chooses what comes next: a first look at a few copies of real photos, export of edited versions, or the map.
+- **Next.** The full window run of the map and its merge. Then Dave's MapTiler map if he says yes, or else export of edited versions.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,
