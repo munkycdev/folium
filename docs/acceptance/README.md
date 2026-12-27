@@ -2,7 +2,8 @@
 
 Each screen has a file here that says where its parts belong, which colours they have and
 what clicks and keys must do. `tools/look.py` uses the running app and compares. It runs on
-GitHub's Mac for each pull request. Numbers come from the mockup at 1400 × 860.
+GitHub's Macs, for each pull request on the screens that the change can reach, and every night
+on all of them (ADR 011, *Which window checks run*). Numbers come from the mockup at 1400 × 860.
 
 A screen is finished when its checks pass **and** every row below that belongs to it has a
 check. Without a run the result is `UI NOT VERIFIED`, never a pass. The same goes for a check
