@@ -1,6 +1,7 @@
 //! Finding things without the drive. Every query here reads the catalog only.
 
 use crate::departed::{DELETED_UNREAD, ONLY_REPLACED, WITH_DEPARTED};
+use crate::edits::{edited, shows};
 use crate::unsaved::NEVER_SAVED;
 use crate::{Result, SqliteCatalog, failed, rules};
 use folium_domain::{Criterion, MediaKind, Rule, VolumeId, YearDay};
@@ -124,6 +125,10 @@ pub struct GridEntry {
     pub single: bool,
     /// What it has lost at its source (ADR 022).
     pub loss: Option<Loss>,
+    /// Whether one of its files is edited in Folium (ADR 023).
+    pub edited: bool,
+    /// The edit that the Catalog shows, or nothing for the original. Another one is another picture.
+    pub shows: Option<i64>,
 }
 
 /// What became of a photo of which something was deleted at its source and is nowhere else.
@@ -826,8 +831,11 @@ impl SqliteCatalog {
                  CASE WHEN NOT EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id
                           AND a.departed IS NOT NULL) THEN NULL
                       WHEN {ONLY_REPLACED} THEN iif(c.departed IS NULL, 1, 2)
-                      ELSE iif(c.departed IS NULL, 3, 4) END
+                      ELSE iif(c.departed IS NULL, 3, 4) END,
+                 {}, {}
              FROM captures c WHERE {} ORDER BY {order} LIMIT :limit OFFSET :skip",
+            edited(),
+            shows(),
             conditions.sql
         );
         conditions.fetch(self, &sql, |row| {
@@ -855,6 +863,8 @@ impl SqliteCatalog {
                     3 => Loss::InPart,
                     _ => Loss::Gone,
                 }),
+                edited: row.get(14)?,
+                shows: row.get(15)?,
                 cursor: Cursor { captured, id: capture },
             })
         })

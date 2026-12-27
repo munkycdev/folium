@@ -2,8 +2,8 @@
 //! They leave every view, and nothing else about them changes.
 
 use folium_catalog::{
-    Choice, Departed, Filter, Left, Loss, Mark, Outlook, Provider, Set, SqliteCatalog, Unit,
-    Verdict,
+    Choice, Departed, Filter, Left, Loss, Mark, NewEdit, Outlook, Provider, Set, SqliteCatalog,
+    Unit, Verdict,
 };
 use folium_domain::{CardId, MountId, VolumeId};
 use folium_engine::feeds::{FeedId, FeedScope, FeedStore};
@@ -937,6 +937,55 @@ fn an_edited_jpeg_stays_with_its_raw() {
     rig.services.put(&onedrive(), taken("B.JPG", "three", 3));
     rig.check();
     assert_eq!(rig.shown(), ["A.JPG", "A.RAF", "B.JPG", "B.RAF"]);
+}
+
+/// The Catalog shows the edit of a file that was deleted, and not of one that its source replaced.
+#[test]
+fn an_edit_shows_as_long_as_its_file_is_not_replaced() {
+    let mut rig = Rig::new();
+    let taken = |name: &str, bytes: &str, modified| RemoteFile {
+        captured: Some("2026-12-20T09:30:00".into()),
+        ..edited(name, bytes, modified)
+    };
+    let shows = |rig: &mut Rig, name: &str| {
+        let capture = rig.capture(name);
+        rig.catalog().preferred(capture).unwrap().map(|edit| edit.adjustments)
+    };
+    let edit_and_choose = |rig: &mut Rig, name: &str, is_raw: bool| {
+        let photo = rig.capture(name);
+        let files = rig.catalog().editable_files(&volume(), &[], photo).unwrap();
+        let file = files.iter().find(|file| file.is_raw == is_raw).unwrap().asset;
+        let adjustments = if is_raw { "of the RAW" } else { "of the JPEG" };
+        let new =
+            NewEdit { format: 1, adjustments, instructions: "", release: "", is_plain: false };
+        let edit = rig.catalog().store_edit(file, new).unwrap();
+        rig.catalog().prefer(file, Some(edit)).unwrap();
+    };
+    rig.services.put(&onedrive(), taken("A.RAF", "raw", 1));
+    rig.services.put(&onedrive(), taken("A.JPG", "jpeg", 1));
+    rig.check();
+    edit_and_choose(&mut rig, "A.RAF", true);
+    edit_and_choose(&mut rig, "A.RAF", false);
+    assert_eq!(shows(&mut rig, "A.RAF").as_deref(), Some("of the JPEG"));
+    rig.services.put(&onedrive(), taken("A.JPG", "brighter", 2));
+    rig.check();
+    assert_eq!(shows(&mut rig, "A.RAF").as_deref(), Some("of the RAW"), "no more the older JPEG");
+    edit_and_choose(&mut rig, "A.RAF", true);
+    rig.withdraw("A.RAF");
+    assert_eq!(rig.shown(), ["A.RAF"]);
+    assert_eq!(shows(&mut rig, "A.RAF").as_deref(), Some("of the RAW"), "its picture is kept");
+
+    // Nothing is left of this one but its older version.
+    rig.services.put(&onedrive(), taken("B.JPG", "one", 1));
+    rig.check();
+    edit_and_choose(&mut rig, "B.JPG", false);
+    let old = rig.capture("B.JPG");
+    rig.services.put(&onedrive(), taken("B.JPG", "two", 2));
+    rig.check();
+    let new = rig.capture("B.JPG");
+    assert_ne!(old, new);
+    assert_eq!(rig.catalog().preferred(new).unwrap(), None, "it was edited elsewhere already");
+    assert!(rig.catalog().preferred(old).unwrap().is_some());
 }
 
 /// The day that somebody typed is not what the file says.

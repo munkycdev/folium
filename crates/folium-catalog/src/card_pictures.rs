@@ -121,6 +121,21 @@ impl SqliteCatalog {
             .map_err(failed)
     }
 
+    /// Where a whole file is on the cards.
+    pub(crate) fn whole_on_card(
+        &self,
+        batches: &[i64],
+        asset: i64,
+    ) -> Result<Option<ThumbnailJob>> {
+        let sql = "SELECT a.id, i.path, 0, i.size, a.kind = 4, i.batch_id, i.size, i.modified
+             FROM batch_items i JOIN assets a ON a.id = ?2
+             WHERE i.id IN (SELECT id FROM batch_items WHERE asset_id = a.id
+                            UNION ALL SELECT id FROM batch_items WHERE known_id = a.id)
+                  AND i.state = 'pending' AND i.batch_id IN (SELECT value FROM json_each(?1))
+             LIMIT 1";
+        self.first(sql, params![list(batches), asset])
+    }
+
     /// How many photos and videos still wait for a picture that these cards can give. `large`
     /// says whether there is room for large ones.
     pub fn card_pictures_left(&self, batches: &[i64], large: bool) -> Result<u64> {

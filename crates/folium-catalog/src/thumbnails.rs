@@ -41,6 +41,12 @@ pub(crate) fn attach(db: &Connection, catalog: Option<&Path>) -> Result<()> {
                  asset_id INTEGER PRIMARY KEY,
                  sha256   TEXT NOT NULL,
                  jpeg     BLOB
+             ) STRICT;
+             CREATE TABLE IF NOT EXISTS thumbnails.edits (
+                 edit_id INTEGER PRIMARY KEY,
+                 sha256  TEXT NOT NULL,
+                 jpeg    BLOB,
+                 large   BLOB
              ) STRICT;",
         )
     };
@@ -174,9 +180,14 @@ impl SqliteCatalog {
         Ok(())
     }
 
-    /// The picture for a capture, preferably from the camera's own rendering. A Live
-    /// Photo shows its photo.
+    /// The picture for a capture: of the edit that was chosen for it, or preferably from the
+    /// camera's own rendering. A Live Photo shows its photo.
     pub fn thumbnail(&self, capture: i64) -> Result<Option<Vec<u8>>> {
+        if let Some(edit) = self.preferred(capture)?
+            && let Some(picture) = self.edit_thumbnail(edit.id)?
+        {
+            return Ok(Some(picture));
+        }
         self.db
             .prepare_cached(
                 // The checksum keeps a restored catalog from showing another

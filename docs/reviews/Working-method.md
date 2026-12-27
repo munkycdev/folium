@@ -97,6 +97,16 @@ next three features.
 | An edited version takes over the words of the old one | One review of the result | 3, among them a rejection that went on from a RAW to its edited JPEG long after they were parted, and a question that would have taken an hour with many albums. 5 unlogged choices | 3 | 4 minutes, 126,000 tokens |
 | Photos deleted at their source | A look at the pages in the running app | 10, among them a copy on the drive that the page named and that never existed, an archived photo whose details spoke of a damaged copy, and a search for such a photo that led nowhere. All 14 window checks had passed | 6 | 2 minutes, 154,000 tokens |
 | Photos deleted at their source | One look at the repairs of the pages | 7, among them a RAW with an edited JPEG that was called *Partly gone* although nothing was lost, and a copy that never was if the drive leaves at the wrong moment | 3 | 3 minutes, 204,000 tokens |
+| The first edit | Challenge to the design, before code | 11, among them finished pictures that a recovery point promised and did not hold, and a chosen version that would have vanished when a RAW joined its JPEG | 11 | 2 minutes, 131,000 tokens |
+| The first edit | Review of the code | 11, among them warmth that stayed on a JPEG after its slider was back at nothing, a look at an old version that left hours of later work behind, and a sandbox check that would also have passed if its programs had not started at all | 10 | 3 minutes, 162,000 tokens |
+| The first edit | Search for unlogged decisions | 15, among them photos of a Fujifilm at DR200 or DR400 that would have started one or two stops too dark for ever, a JPEG that was sharpened twice, and colours that a Mac shows and the kept pictures did not | 8, and 7 written down | 2 minutes, 174,000 tokens |
+| The first edit | One look at the repairs | 6, among them a photo opened while another was being finished, which threw the finished picture away, and a step back that ignored which version it had come from | 0 | 3 minutes, 132,000 tokens |
+| The Edit page | One review of the result, code and pictures | 11, among them a held slider that went on at the next photo, a last change that was lost when Folium quit, and ⌘Z that took back something other than the version just chosen. All 37 window checks had passed. 6 unlogged choices | not counted | 9 minutes, 251,000 tokens |
+| The Edit page | One look at the repairs | 5, among them *Leave out the last step*, which put the step back if a slider was held, and *Save version*, which could store a change that was no longer on the page. Two came from the repairs themselves | 3, two repaired | 3 minutes, 195,000 tokens |
+| Window checks by reach | One review of the result | 6, among them a page of Explore whose use from *Album details* was not checked, models that store data and would have got fewer checks than Dave's rule says, and a failed night that nothing made anybody look at | 3 | 2 minutes, 183,000 tokens |
+
+The first run that was shared by three Macs found a check that depended on the one before it. It had passed
+in every run, because the pointer still lay where the other had left it.
 
 Both found four of the same: what happens at the end of Compare, twice, a camera's JPEG that passed for
 the actual size, and a step back that did not return each file's own mark. All 18 window checks had

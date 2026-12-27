@@ -2,7 +2,8 @@
 //!
 //! They share the file of the thumbnails and its rules: they can be made again,
 //! and they never count as a copy of anything. When the room is used up no more
-//! are made. None is removed for another.
+//! are made. None is removed for another. The finished picture of an edit is no preview: it
+//! is kept for good, and in full size.
 
 use crate::{Result, SqliteCatalog, ThumbnailJob, failed};
 use folium_domain::VolumeId;
@@ -161,8 +162,14 @@ impl SqliteCatalog {
         Ok(())
     }
 
-    /// The preview that is kept for a photo.
+    /// The preview that is kept for a photo. For a chosen edit it is a copy of its finished
+    /// picture, or nothing until that copy is made.
     pub fn preview(&self, capture: i64) -> Result<Option<Vec<u8>>> {
+        if let Some(edit) = self.preferred(capture)?
+            && self.is_finished(edit.id)?
+        {
+            return self.edit_preview(edit.id);
+        }
         self.db
             .prepare_cached(
                 "SELECT p.jpeg FROM assets a CROSS JOIN thumbnails.previews p

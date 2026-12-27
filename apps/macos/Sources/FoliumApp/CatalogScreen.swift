@@ -725,6 +725,7 @@ struct PhotoTile: View {
         if let badge = item?.badge {
             HStack(spacing: 3) {
                 if item?.hasVideo == true && item?.hasImage == false { Icon(.video, 12) }
+                if item?.edited == true { Icon(.adjust, 12).part("edited-\(index)") }
                 Text(badge).font(.ui(10, .medium)).kerning(0.35)
             }
             .padding(.horizontal, 5)
@@ -774,6 +775,7 @@ struct PhotoTile: View {
         if item.rating > 0 { words.append(counted(Int(item.rating), "star")) }
         if item.flagged { words.append("flagged") }
         if item.rejected { words.append("rejected") }
+        if item.edited { words.append("edited") }
         if item.inLightbox { words.append("in the Lightbox") }
         return words.joined(separator: ", ")
     }
@@ -823,7 +825,7 @@ struct PhotoMenu: View {
         let isOneOfSeveral = library.selected.count > 1 && item.map { library.selected.contains($0.capture) } == true
         entry("Quick Look", "Space") { library.select(index); navigator.toggleQuickLook() }
         entry("Compare", "C") { Task { await navigator.toggleCompare() } }
-        entry("Edit photo", "E") { models.edit() }.disabled(isOneOfSeveral || item?.isVideo == true)
+        entry("Edit photo", "E") { models.startEdit() }.disabled(isOneOfSeveral || item?.isVideo == true)
         Divider()
         entry((isOneOfSeveral ? library.isInLightbox : item?.inLightbox == true) ? "Remove from Lightbox" : "Add to Lightbox", "B") {
             Task { await library.toggleLightbox() }

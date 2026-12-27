@@ -45,7 +45,23 @@ impl SqliteCatalog {
              INSERT INTO drive_files (volume, path, size, modified, look, asset_id)
                  SELECT 'field', a.name, a.size, 1, 1, a.id FROM assets a
                  WHERE a.id % 1000 <> 0 AND a.id % 100 <> 7;
-             UPDATE assets SET departed = 1 WHERE id % 100 = 7;"
+             UPDATE assets SET departed = 1 WHERE id % 100 = 7;
+             -- The latest photos are edited in six steps. The Catalog shows the third of them.
+             CREATE TEMP TABLE e AS SELECT id AS asset FROM captures
+                 WHERE lead_id IS NULL AND kinds = 3 ORDER BY captured DESC LIMIT {captures} / 100;
+             INSERT INTO edits (id, asset_id, parent_id, format, adjustments, instructions, release,
+                     plain)
+                 SELECT (e.rowid - 1) * 6 + s.value, e.asset,
+                     CASE WHEN s.value > 1 THEN (e.rowid - 1) * 6 + s.value - 1 END, 1,
+                     printf('{{\"exposure\":%d}}', s.value), printf('%.2000c', 'x'), 'greycard 0', 0
+                 FROM e, json_each('[1, 2, 3, 4, 5, 6]') s ORDER BY 1;
+             INSERT INTO drafts (asset_id, edit_id, tip_id) SELECT asset_id, id, id FROM edits;
+             INSERT INTO versions (edit_id, name) SELECT id, 'Print' FROM edits WHERE id % 6 IN (3, 5);
+             INSERT INTO preferences (asset_id, edit_id)
+                 SELECT asset_id, id FROM edits WHERE id % 6 = 3;
+             INSERT INTO renditions (edit_id, release, width, height, sha256, size, file)
+                 SELECT id, 'greycard 0', 3, 2, printf('%064x', id), 1, printf('%064x.jpg', id)
+                 FROM edits WHERE id % 6 = 3;"
         ))
         .map_err(failed)?;
         tx.commit().map_err(failed)?;

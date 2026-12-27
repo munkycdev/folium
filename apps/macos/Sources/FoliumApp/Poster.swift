@@ -16,7 +16,7 @@ import UniformTypeIdentifiers
     generator.maximumSize = CGSize(width: 480, height: 480)
     let picture = try? await generator.image(at: .zero).image
     // The loader does not hold on to its source.
-    return withExtendedLifetime(source) { picture.flatMap(jpeg) }
+    return withExtendedLifetime(source) { picture.flatMap { jpeg($0) } }
 }
 
 /// What kind of file AVFoundation is told that it reads. It believes the name, and does not know

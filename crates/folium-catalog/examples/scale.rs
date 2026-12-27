@@ -3,10 +3,13 @@
 //! `cargo run --release -p folium-catalog --features synthetic --example scale -- 1000000`
 //!
 //! The catalog holds a RAW and JPEG pair for most captures, spread over twenty
-//! years. One in a hundred was deleted at its source (ADR 022). No media files are
+//! years. One in a hundred was deleted at its source (ADR 022), and one in a hundred is edited
+//! (ADR 023). No media files are
 //! involved. Results depend on the machine.
 
-use folium_catalog::{Cursor, Filter, NextPreview, Order, Set, SqliteCatalog, Unit, Within};
+use folium_catalog::{
+    Cursor, Filter, NewEdit, NextPreview, Order, Set, SqliteCatalog, Unit, Within,
+};
 use folium_domain::{Bounds, Criterion, MediaKind, Rule, VolumeId, YearDay};
 use folium_engine::feeds::FeedStore;
 use folium_engine::inventory::{DriveEntry, DriveStore, Wanted};
@@ -123,6 +126,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     })?;
     measure("archive coverage", || catalog.coverage(&field).map(|c| c.verified))?;
     measure("files with one location", || catalog.single_locations())?;
+    let edited = catalog.captures(&all, Order::Newest, 0, 1)?[0];
+    measure("which edit shows a photo", || {
+        catalog.preferred(edited).map(|e| e.map_or(0, |e| e.id))
+    })?;
+    measure("edits without a finished picture", || catalog.unfinished().map(|e| e.len()))?;
+    measure("finished pictures without a small one", || {
+        catalog.next_without_copies().map(|e| e.is_some())
+    })?;
     let room = 1 << 50;
     let mut writer = catalog;
     // Nothing can be read from this volume, so every capture is looked at.
@@ -182,6 +193,23 @@ fn main() -> Result<(), Box<dyn Error>> {
         catalog.discoveries(YearDay { month: 12, day: 20 }, &field).map(|d| d.len())
     })?;
     let catalog = look_again(catalog, captures, &field)?;
+    let mut catalog = catalog;
+    let file = catalog.editable_files(&field, &[], edited)?[0].asset;
+    let mut steps = vec![];
+    for _ in 0..200 {
+        let step = Instant::now();
+        let new = NewEdit {
+            format: 1,
+            adjustments: "{}",
+            instructions: "{}",
+            release: "greycard 0",
+            is_plain: false,
+        };
+        catalog.store_edit(file, new)?;
+        catalog.undo_edit(file)?;
+        steps.push(step.elapsed());
+    }
+    report("store a state and undo it", &steps);
     let started = Instant::now();
     let point = catalog.save_recovery_point(dir.path())?;
     report("save and check a recovery point", &[started.elapsed()]);

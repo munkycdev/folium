@@ -1,5 +1,6 @@
 import AppKit
 import FoliumKit
+import ImageIO
 import SwiftUI
 
 /// Where the named parts of the window are. `tools/look.py` compares them with
@@ -81,6 +82,8 @@ struct Acceptance {
             exit(1)
         }
         window.acceptsMouseMovedEvents = true
+        // Where the check before left the pointer must not matter. In the menu bar no window gets it.
+        if CommandLine.arguments.contains("--pointer") { CGWarpMouseCursorPosition(CGPoint(x: 600, y: 2)) }
         window.makeKeyAndOrderFront(nil)
         // tools/look.py starts it as a bundle where it should come to the front.
         for _ in 0..<50 where Bundle.main.bundleIdentifier != nil && !(NSApp.isActive && window.isKeyWindow) {
@@ -145,7 +148,12 @@ struct Acceptance {
                     post(String(character), nil, .keyUp)
                 }
                 try? await Task.sleep(for: .milliseconds(300))
-            case "type": for character in words[0] { await press(String(character), nil) }
+            case "type":
+                // Nobody types before the field has the cursor. `at-once` is for what comes sooner.
+                for _ in 0..<40 where !(NSApp.keyWindow?.firstResponder is NSText) {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+                for character in words[0] { await press(String(character), nil) }
             case "drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]))
             case "drag-across": await drag(words[0], (numbers[0], 0.5), (numbers[1], 0.5))
             case "drag-hold": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]), letsGo: false)
@@ -168,6 +176,18 @@ struct Acceptance {
                 case "emptied": models.importer.simulateEmptiedCardInserted()
                 default: models.importer.simulateCardRemoved()
                 }
+            // The page has closed, and what was chosen gets its picture and then its tile.
+            case "wait-for-edits":
+                let (edit, library) = (models.edit, models.library)
+                await settle()
+                for _ in 0..<600 where edit.isFinishing || edit.hasUnfinished { try? await Task.sleep(for: .milliseconds(100)) }
+                for _ in 0..<100 where library.revision != library.folium.libraryRevision() { try? await Task.sleep(for: .milliseconds(100)) }
+                // The small picture is made with the others, once a second.
+                try? await Task.sleep(for: .seconds(2.5))
+                await settle()
+            case "helper":
+                guard let fault = EditModel.HelperFault(rawValue: words[0]) else { problem("no fault \(words[0])"); continue }
+                await models.edit.simulate(fault)
             // The archive drive comes or goes while something is on the screen.
             case "drive":
                 models.importer.simulateArchive(words[0] == "in" ? "field" : nil)
@@ -195,6 +215,7 @@ struct Acceptance {
             try? await Task.sleep(for: .milliseconds(300))
             // A slow Mac can have the answer and still be placing the parts. What never comes to rest is not waited for.
         } while models.library.isLoading || models.importer.isWorking || models.moves.isMoving || models.moves.isReading
+            || models.edit.isBusy
             || models.importer.picker.map { $0.isReading || $0.picturesMissing > 0 } == true
             || (looks < 20 && (Parts.frames != before || Parts.frames["actual-reading"] != nil))
     }
@@ -508,7 +529,7 @@ struct Acceptance {
         // One pixel of the photo belongs on one pixel of the screen.
         for part in ["actual", "actual-0", "actual-1"] {
             let scale = window.backingScaleFactor
-            state["\(part)-pixels"] = Parts.frames[part].map { [$0.width * scale, $0.height * scale] }
+            state["\(part)-pixels"] = Parts.frames[part].map { [$0.width, $0.height].map { ($0 * scale * 1000).rounded() / 1000 } }
         }
         state["moved"] = Int(library.folium.movesState().moved)
         state["in-duplicates"] = (try? library.folium.identicalPictures()).map { Int($0.inDuplicates) }
@@ -534,6 +555,7 @@ struct Acceptance {
                 }
             }
         }
+        report(edit: models.edit, into: &state)
         for album in models.albums.albums {
             state["in-\(album.name)"] = models.albums.counts[album.id].map { Int($0.photos) }
         }
@@ -546,6 +568,60 @@ struct Acceptance {
         }
         guard let text = try? JSONSerialization.data(withJSONObject: state) else { return problem("no report") }
         print("FOLIUM-REPORT " + String(decoding: text, as: UTF8.self))
+    }
+
+    private func report(edit: EditModel, into state: inout [String: Any]) {
+        let values = edit.values
+        state["edit-state"] = edit.state.rawValue
+        state["edit-file"] = edit.file?.name
+        for setting in Setting.allCases { state["edit-\(setting.rawValue)"] = values[setting] }
+        state["edit-ratio"] = values.ratio.rawValue
+        state["edit-undo"] = edit.canUndo
+        state["edit-redo"] = edit.canRedo
+        state["edit-stage"] = edit.stage.rawValue
+        state["edit-split"] = (edit.split * 100).rounded() / 100
+        state["edit-look"] = edit.look ?? -1
+        state["edit-looks-shown"] = edit.looks.count
+        state["edit-version"] = edit.versions.firstIndex { $0.id == edit.version } ?? -1
+        state["edit-brightness"] = Self.brightness(edit.after?.picture)
+        state["edit-brightness-before"] = Self.brightness(edit.before?.picture)
+        state["edit-seen"] = Self.brightness(edit.onStage?.picture)
+        state["edit-colour"] = edit.after.map { Self.colour($0.picture) }
+        let folium = models.library.folium
+        if let photo = models.library.selection {
+            let versions = ((try? folium.filesToEdit(capture: photo)) ?? []).flatMap { (try? folium.editVersions(asset: $0.asset)) ?? [] }
+            let shown = (try? folium.preferredEdit(capture: photo)).flatMap { $0 }?.version
+            state["edit-shown"] = versions.firstIndex { $0.id == shown } ?? -1
+            state["tile-brightness"] = models.library.thumbnails[photo].flatMap(Self.brightness)
+        }
+        // Everything that was ever asked of the drive but reading.
+        let effects = try? JSONSerialization.jsonObject(with: Data(folium.simulatedTrace().utf8)) as? [Any]
+        state["drive-changes"] = effects?.count
+    }
+
+    private static func brightness(_ picture: Developed?) -> Int? {
+        guard let pixels = picture?.pixels, !pixels.isEmpty else { return nil }
+        return pixels.withUnsafeBytes { $0.reduce(0) { $0 + Int($1) } } / pixels.count
+    }
+
+    /// How far the colours are from grey.
+    private static func colour(_ picture: Developed) -> Int {
+        picture.pixels.withUnsafeBytes { pixels in
+            stride(from: 0, to: pixels.count - 2, by: 3).reduce(0) {
+                $0 + Int(max(pixels[$1], pixels[$1 + 1], pixels[$1 + 2]) - min(pixels[$1], pixels[$1 + 1], pixels[$1 + 2]))
+            } / max(1, pixels.count / 3)
+        }
+    }
+
+    private static func brightness(_ jpeg: Data) -> Int? {
+        guard let source = CGImageSourceCreateWithData(jpeg as CFData, nil),
+              let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              let space = CGColorSpace(name: CGColorSpace.displayP3),
+              let context = CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 256, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 64, height: 64))
+        guard let pixels = context.data?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        return (0..<64 * 64).reduce(0) { $0 + Int(pixels[$1 * 4]) + Int(pixels[$1 * 4 + 1]) + Int(pixels[$1 * 4 + 2]) } / (64 * 64 * 3)
     }
 
     /// SwiftUI describes its views only once macOS has asked for them, as VoiceOver does.

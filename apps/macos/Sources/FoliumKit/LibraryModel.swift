@@ -31,6 +31,10 @@ public final class LibraryModel {
     /// The photo that the inspector shows, and its place in the grid if that is known.
     public private(set) var selection: Int64?
     public private(set) var selectedIndex: Int?
+    /// Where the selected photo was before it left this view, while `holdsOn` keeps it selected.
+    public private(set) var leftAt: Int?
+    /// Whether a photo stays selected although it leaves this view, such as one that is being edited.
+    public private(set) var holdsOn = false
     /// Where a selection with Shift starts.
     private var anchor: Int?
     public private(set) var details: LibraryDetails?
@@ -38,6 +42,10 @@ public final class LibraryModel {
     public private(set) var sum: PhotoSum?
     /// Small pictures by photo. A photo that has none is absent.
     public private(set) var thumbnails: [Int64: Data] = [:]
+    /// The edit that each of them shows, or would show if its picture were finished.
+    private var picturedEdits: [Int64: Int64] = [:]
+    /// The state of the catalog in which every finished edit had its small picture.
+    private var smallEditsMade: UInt64?
     /// How many small pictures were made since the start, for those who wait for one.
     public private(set) var picturesMade = 0
     /// Width divided by height of each of them.
@@ -300,7 +308,7 @@ public final class LibraryModel {
         let (mine, folium, view, visible) = (generation, folium, view, visible)
         // Nothing is selected while another view is read, but it may be again afterwards.
         let waits = selected.isEmpty ? wanted : nil
-        let (photos, lead, last) = waits.map { ($0.photos, $0.lead, nil) } ?? (selected, selection, selectedIndex)
+        let (photos, lead, last) = waits.map { ($0.photos, $0.lead, nil) } ?? (selected, selection, selectedIndex ?? leftAt)
         isLoading = true
         let result = await Task.detached {
             Result {
@@ -736,6 +744,11 @@ public final class LibraryModel {
     /// Takes over what was found, unless something else was selected in the meantime.
     private func settle(_ places: Places) {
         guard selected == places.photos, selection == places.lead else { return findSelectionAgain() }
+        if holdsOn, !places.shown.contains(places.lead) {
+            (leftAt, selectedIndex) = (places.index ?? leftAt ?? selectedIndex, nil)
+            return readDetails()
+        }
+        leftAt = nil
         if places.shown.isEmpty {
             guard let photo = places.photo else {
                 (selected, selection, selectedIndex, anchor) = ([], nil, nil, nil)
@@ -757,11 +770,19 @@ public final class LibraryModel {
         readDetails()
     }
 
+    /// Keeps the selected photo, also after it has left this view, until it is let go again. Then
+    /// its neighbour is selected.
+    public func holdOn(_ holds: Bool) async {
+        guard holds != holdsOn else { return }
+        holdsOn = holds
+        if !holds, selection != nil, selectedIndex == nil { await inTurn { await self.reload() } }
+    }
+
     /// Finds the selected photo on a page that was let go.
     private func findSelectionFarAway() async {
         guard let selection else { return }
         let (photos, folium, view, days, starts, total) = (selected, folium, view, days, starts, total)
-        let (mine, last) = (generation, selectedIndex)
+        let (mine, last) = (generation, selectedIndex ?? leftAt)
         let found = await Task.detached {
             try? Self.places(of: photos, selection, last: last, total: total, folium, view, days, starts)
         }.value
@@ -1134,23 +1155,48 @@ public final class LibraryModel {
     public var visibleCaptures: [Int64] { visible.compactMap { item(at: $0)?.capture } }
 
     private func showThumbnails() async {
-        let wanted = visibleCaptures.filter { thumbnails[$0] == nil }
+        // Another version of a photo is another picture.
+        let wanted = visible.compactMap { item(at: $0) }.filter {
+            thumbnails[$0.capture] == nil || picturedEdits[$0.capture] != $0.shows
+        }
         guard !wanted.isEmpty else { return noteShapes() }
         let folium = folium
         let found = await Task.detached {
-            wanted.compactMap { capture in
-                (try? folium.thumbnail(capture: capture)).flatMap { $0 }.map { (capture, $0) }
+            wanted.compactMap { photo in
+                (try? folium.thumbnail(capture: photo.capture)).flatMap { $0 }.map { (photo, $0) }
             }
         }.value
         if thumbnails.count > Self.thumbnailsHeld {
             let near = Set(visibleCaptures)
             thumbnails = thumbnails.filter { near.contains($0.key) }
+            picturedEdits = picturedEdits.filter { near.contains($0.key) }
         }
-        for (capture, picture) in found {
-            thumbnails[capture] = picture
-            shapes[capture] = shape(ofJPEG: picture)
+        for (photo, picture) in found {
+            thumbnails[photo.capture] = picture
+            picturedEdits[photo.capture] = photo.shows
+            shapes[photo.capture] = shape(ofJPEG: picture)
         }
         noteShapes()
+    }
+
+    /// Makes the small pictures of finished edits. They need no drive and no card, and go before
+    /// everything else, because somebody has just chosen them.
+    public func makeSmallEdits() async {
+        // Nothing can be new as long as the catalog is as it was, and asking takes a moment.
+        let revision = folium.libraryRevision()
+        guard smallEditsMade != revision else { return }
+        let (folium, shrink, enlarge) = (folium, shrink, enlarge)
+        while !Task.isCancelled {
+            let made: Int64? = await Task.detached {
+                guard let edit = (try? folium.nextLargeEdit()).flatMap({ $0 }),
+                      (try? folium.storeEditCopies(edit: edit.edit, small: shrink(edit.jpeg), large: enlarge(edit.jpeg))) != nil else { return nil }
+                return edit.edit
+            }.value
+            guard let made else { return smallEditsMade = revision }
+            picturedEdits = picturedEdits.filter { $0.value != made }
+            picturesMade += 1
+            await showThumbnails()
+        }
     }
 
     private func noteShapes() {
@@ -1167,6 +1213,7 @@ public final class LibraryModel {
         isMakingThumbnails = true
         defer { isMakingThumbnails = false }
         while !Task.isCancelled {
+            await makeSmallEdits()
             let (folium, shrink, poster, visible) = (folium, shrink, poster, visibleCaptures)
             let made: Result<Bool, any Error> = await Task.detached {
                 do {
@@ -1217,6 +1264,10 @@ extension LibraryModel {
             if let kept = (try? folium.preview(capture: capture)).flatMap({ $0 }) {
                 return LargePicture(data: kept, isSmall: false)
             }
+            // The copy of a version that fits a screen is made a moment after the version.
+            if let shown = (try? folium.shownEdit(capture: capture)).flatMap({ $0 }) {
+                return LargePicture(data: enlarge(shown.jpeg) ?? shown.jpeg, isSmall: false)
+            }
             if let request = (try? folium.requestPreview(capture: capture)).flatMap({ $0 }) {
                 let made = enlarge(request.image)
                 // It can be shown even if it cannot be kept.
@@ -1232,6 +1283,7 @@ extension LibraryModel {
     public func makePreviews() async {
         let (folium, enlarge) = (folium, enlarge)
         while !Task.isCancelled {
+            await makeSmallEdits()
             let made: Result<Bool, any Error> = await Task.detached(priority: .utility) {
                 Result {
                     guard try folium.nextThumbnail(visible: []) == nil,
@@ -1251,7 +1303,7 @@ extension LibraryModel {
     }
 
     /// What the disk has left. The catalog is in the home folder. Unknown counts as full.
-    nonisolated static func freeSpace() -> UInt64 {
+    public nonisolated static func freeSpace() -> UInt64 {
         let home = NSHomeDirectory()
         let facts = try? FileManager.default.attributesOfFileSystem(forPath: home)
         return (facts?[.systemFreeSize] as? NSNumber)?.uint64Value ?? 0

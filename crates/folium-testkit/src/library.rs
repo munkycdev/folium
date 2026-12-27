@@ -21,6 +21,8 @@ const SCENES: [&[u8]; 12] = [
     include_bytes!("scenes/10.jpg"),
     include_bytes!("scenes/11.jpg"),
 ];
+/// A RAW file with a grey ramp. `develop/tests/synthetic` has written it.
+pub const RAMP: &[u8] = include_bytes!("scenes/ramp.dng");
 const CLIP: &[u8] = include_bytes!("scenes/clip.mov");
 const CLIP_TIME: &[u8] = b"2026-12-20T09:30:00";
 

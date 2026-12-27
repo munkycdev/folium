@@ -1,0 +1,396 @@
+import Foundation
+
+/// What a photographer can set. It has the values of `develop/src/adjustments.rs`.
+public struct Adjustments: Codable, Hashable, Sendable {
+    /// In hundredths of a stop, up to two stops either way.
+    public var exposure = 0
+    /// From -100 to 100, like all that follow.
+    public var contrast = 0
+    public var highlights = 0
+    public var shadows = 0
+    public var temperature = 0
+    public var tint = 0
+    public var saturation = 0
+    public var ratio = Ratio.asShot
+
+    public enum Ratio: String, Codable, Sendable {
+        case asShot = "as-shot"
+        case square
+        /// 4:5, always upright.
+        case fourFive = "four-five"
+        /// 16:9, always wide.
+        case wide
+    }
+
+    public init() {}
+}
+
+/// A picture that the helper made.
+public struct Developed: Equatable, Sendable {
+    public let width: Int
+    public let height: Int
+    /// What to store with this state, word for word.
+    public let instructions: String
+    /// The engine that made it.
+    public let release: String
+    /// Red, green and blue in 8 bits each, from the top. The colours are those of Display P3.
+    public let pixels: Data
+}
+
+/// What to store with a state.
+public struct Described: Equatable, Sendable {
+    /// The words of the engine.
+    public let instructions: String
+    /// The engine that understands them.
+    public let release: String
+}
+
+/// Why there is no picture.
+public enum DarkroomError: Error, Equatable {
+    /// The helper could not be started, or stopped twice with the same photo.
+    case stopped
+    /// Another photo was opened in the meantime.
+    case interrupted
+    case unreadable(String)
+    case unknownInstructions(String)
+    case notDeveloped(String)
+}
+
+/// Develops one photo at a time in a program of its own, which can neither open nor write a file
+/// (ADR 021 and 023). It gets the bytes of a photo that Folium has read and compared.
+public actor Darkroom {
+    /// The program, and what it may do.
+    public struct Helper: Sendable {
+        let program: URL
+        let sandbox: URL
+
+        public init(program: URL, sandbox: URL) { (self.program, self.sandbox) = (program, sandbox) }
+
+        /// The path as the sandbox sees it. `resolvingSymlinksInPath` leaves out `/private`.
+        static func real(_ url: URL) -> String {
+            guard let path = realpath(url.path, nil) else { return url.path }
+            defer { free(path) }
+            return String(cString: path)
+        }
+
+        /// The sandbox exists on a Mac only. Elsewhere Folium has tests and no window.
+        func process() -> Process {
+            let process = Process()
+            #if os(macOS)
+                let program = Self.real(program)
+                process.executableURL = URL(filePath: "/usr/bin/sandbox-exec")
+                process.arguments = ["-D", "HELPER=" + program, "-f", sandbox.path, program]
+            #else
+                process.executableURL = program
+            #endif
+            // It learns nothing about the person or the photo.
+            process.environment = [:]
+            process.currentDirectoryURL = URL(filePath: "/")
+            return process
+        }
+    }
+
+    private struct Waiting {
+        let want: Want
+        let photo: Data?
+        let answered: CheckedContinuation<(Got, Data), any Error>
+        var isFinish: Bool { if case .finish = want { true } else { false } }
+    }
+
+    private var helper: Helper
+    private var line: Line?
+    private var number: UInt64 = 0
+    private var waiting: [UInt64: Waiting] = [:]
+    /// What is open, for a helper that has to start again.
+    private var open: (photo: Data, isRaw: Bool)?
+    private var mayStartAgain = true
+    private let patience: Duration
+
+    public init(_ helper: Helper, patience: Duration = .seconds(10)) {
+        (self.helper, self.patience) = (helper, patience)
+    }
+
+    deinit { line?.end() }
+
+    /// Opens a photo in place of the one before. What is being finished has some seconds to get
+    /// there. A helper that is still busy then, or only shows something, makes way for another.
+    public func open(_ photo: Data, isRaw: Bool) async throws {
+        let latest = ContinuousClock.now + patience
+        while waiting.values.contains(where: \.isFinish), ContinuousClock.now < latest {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        if !waiting.isEmpty {
+            line?.end()
+            line = nil
+            for one in letGo() { one.answered.resume(returning: (.passedOver, Data())) }
+        }
+        (open, mayStartAgain) = ((photo, isRaw), true)
+        guard case .opened = try await ask(.open(isRaw: isRaw), photo).0 else { throw DarkroomError.interrupted }
+    }
+
+    /// What to store with these values.
+    public func describe(_ set: Adjustments, over before: String? = nil) async throws -> Described {
+        let (got, _) = try await ask(.describe(Look(adjustments: set, before: before, longSide: nil)))
+        guard case .described(let words) = got else { throw DarkroomError.interrupted }
+        return Described(instructions: words.instructions, release: words.release)
+    }
+
+    /// Shows these values quickly, or returns nil if newer ones came before they could be seen.
+    public func show(_ set: Adjustments, over before: String? = nil, longSide: Int? = nil) async throws -> Developed? {
+        let (got, pixels) = try await ask(.show(Look(adjustments: set, before: before, longSide: longSide)))
+        return Self.picture(got, pixels)
+    }
+
+    /// Shows these values exactly, now that the slider rests. A slider that moves again does not wait
+    /// for it. Returns nil if newer ones came first.
+    public func settle(_ set: Adjustments, over before: String? = nil, longSide: Int? = nil) async throws -> Developed? {
+        let (got, pixels) = try await ask(.settle(Look(adjustments: set, before: before, longSide: longSide)))
+        return Self.picture(got, pixels)
+    }
+
+    /// Develops these values for good.
+    public func finish(_ set: Adjustments, over before: String? = nil, longSide: Int? = nil) async throws -> Developed {
+        let (got, pixels) = try await ask(.finish(Look(adjustments: set, before: before, longSide: longSide)))
+        guard let picture = Self.picture(got, pixels) else { throw DarkroomError.interrupted }
+        return picture
+    }
+
+    /// Ends the helper and gives its memory back.
+    public func close() {
+        (open, mayStartAgain) = (nil, false)
+        line?.end()
+        line = nil
+        giveUp()
+    }
+
+    /// For checks: another program takes its place the next time it starts.
+    func use(_ helper: Helper) { self.helper = helper }
+
+    /// For tests: whether it has something to do, and what happens if it stops by itself.
+    var isAsked: Bool { !waiting.isEmpty }
+    private(set) var starts = 0
+    func stopHelper(_ signal: Int32 = SIGKILL) { if let line { kill(line.process.processIdentifier, signal) } }
+    var process: Process? { line?.process }
+
+    // MARK: The conversation
+
+    private func ask(_ want: Want, _ photo: Data? = nil) async throws -> (Got, Data) {
+        guard open != nil else { throw DarkroomError.notDeveloped("No photo is open.") }
+        let (got, pixels) = try await withCheckedThrowingContinuation { answered in
+            number += 1
+            waiting[number] = Waiting(want: want, photo: photo, answered: answered)
+            guard line == nil else { return send(number) }
+            guard start() else { return giveUp() }
+            waiting.keys.sorted().forEach(send)
+        }
+        if case .failed(let failure) = got { throw failure }
+        return (got, pixels)
+    }
+
+    private static func picture(_ got: Got, _ pixels: Data) -> Developed? {
+        guard case .picture(let made) = got else { return nil }
+        return Developed(width: made.width, height: made.height, instructions: made.instructions,
+                         release: made.release, pixels: pixels)
+    }
+
+    private func send(_ number: UInt64) {
+        guard let one = waiting[number] else { return }
+        line?.send(Request(number: number, want: one.want), one.photo ?? Data())
+    }
+
+    /// Starts a helper that has the photo open, unless one of those who wait brings it along.
+    private func start() -> Bool {
+        starts += 1
+        line = try? Line(helper.process()) { [weak self] line, message in
+            Task { await self?.heard(line, message) }
+        }
+        if let open, !waiting.values.contains(where: { $0.photo != nil }) {
+            line?.send(Request(number: 0, want: .open(isRaw: open.isRaw)), open.photo)
+        }
+        return line != nil
+    }
+
+    private func heard(_ from: Line, _ message: (Answer, Data)?) {
+        // One that was ended or replaced has nothing to say any more.
+        guard from === line else { return }
+        if let (answer, pixels) = message {
+            waiting.removeValue(forKey: answer.number)?.answered.resume(returning: (answer.got, pixels))
+            return
+        }
+        line = nil
+        // A photo that it stops at twice would stop it again.
+        guard mayStartAgain, !waiting.isEmpty, start() else { return giveUp() }
+        mayStartAgain = false
+        waiting.keys.sorted().forEach(send)
+    }
+
+    private func giveUp() {
+        for one in letGo() { one.answered.resume(throwing: DarkroomError.stopped) }
+    }
+
+    private func letGo() -> [Waiting] {
+        defer { waiting = [:] }
+        return Array(waiting.values)
+    }
+}
+
+// MARK: - What goes over the line
+
+private struct Request: Encodable {
+    let number: UInt64
+    let want: Want
+}
+
+private struct Look: Encodable {
+    let adjustments: Adjustments
+    let before: String?
+    let longSide: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case adjustments, before
+        case longSide = "long_side"
+    }
+}
+
+private enum Want: Encodable {
+    case open(isRaw: Bool)
+    case describe(Look)
+    case show(Look)
+    case settle(Look)
+    case finish(Look)
+
+    private enum Key: String, CodingKey { case open, describe, show, settle, finish }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: Key.self)
+        switch self {
+        case .open(let isRaw): try container.encode(["is_raw": isRaw], forKey: .open)
+        case .describe(let look): try container.encode(look, forKey: .describe)
+        case .settle(let look): try container.encode(look, forKey: .settle)
+        case .show(let look): try container.encode(look, forKey: .show)
+        case .finish(let look): try container.encode(look, forKey: .finish)
+        }
+    }
+}
+
+private struct Answer: Decodable {
+    let number: UInt64
+    let got: Got
+}
+
+private struct Made: Decodable {
+    let width: Int
+    let height: Int
+    let instructions: String
+    let release: String
+}
+
+private struct Words: Decodable {
+    let instructions: String
+    let release: String
+}
+
+private enum Got: Decodable {
+    case opened, passedOver
+    case picture(Made)
+    case described(Words)
+    case failed(DarkroomError)
+
+    private enum Key: String, CodingKey { case picture, described, failed }
+    private enum Reason: String, CodingKey {
+        case unreadable
+        case unknownInstructions = "unknown-instructions"
+        case notDeveloped = "not-developed"
+    }
+
+    init(from decoder: any Decoder) throws {
+        if let word = try? decoder.singleValueContainer().decode(String.self) {
+            self = word == "opened" ? .opened : .passedOver
+            return
+        }
+        let container = try decoder.container(keyedBy: Key.self)
+        if let made = try container.decodeIfPresent(Made.self, forKey: .picture) {
+            self = .picture(made)
+            return
+        }
+        if let words = try container.decodeIfPresent(Words.self, forKey: .described) {
+            self = .described(words)
+            return
+        }
+        let reasons = try container.nestedContainer(keyedBy: Reason.self, forKey: .failed)
+        if let why = try reasons.decodeIfPresent(String.self, forKey: .unreadable) {
+            self = .failed(.unreadable(why))
+        } else if let why = try reasons.decodeIfPresent(String.self, forKey: .unknownInstructions) {
+            self = .failed(.unknownInstructions(why))
+        } else {
+            self = .failed(.notDeveloped(try reasons.decode(String.self, forKey: .notDeveloped)))
+        }
+    }
+}
+
+/// The two pipes to one running helper. A photo is larger than a pipe, so sending waits for the
+/// helper to read, and must not hold up anybody.
+private final class Line: Sendable {
+    typealias Heard = @Sendable (Line, (Answer, Data)?) -> Void
+
+    let process: Process
+    private let requests = Pipe()
+    private let answers = Pipe()
+    private let sending = DispatchQueue(label: "folium.darkroom.sending")
+
+    init(_ process: Process, heard: @escaping Heard) throws {
+        // Without this a helper that has stopped would end Folium at the next word to it.
+        signal(SIGPIPE, SIG_IGN)
+        self.process = process
+        (process.standardInput, process.standardOutput) = (requests, answers)
+        try process.run()
+        // Only the helper holds these now, so that each side notices when the other one ends.
+        try? requests.fileHandleForReading.close()
+        try? answers.fileHandleForWriting.close()
+        let from = answers.fileHandleForReading
+        Thread.detachNewThread { [self] in
+            while let message = Self.receive(from) { heard(self, message) }
+            heard(self, nil)
+        }
+    }
+
+    func send(_ request: Request, _ photo: Data) {
+        guard let head = try? JSONEncoder().encode(request) else { return }
+        var start = Data()
+        withUnsafeBytes(of: UInt32(head.count).littleEndian) { start.append(contentsOf: $0) }
+        withUnsafeBytes(of: UInt64(photo.count).littleEndian) { start.append(contentsOf: $0) }
+        let to = requests.fileHandleForWriting
+        sending.async { [start] in
+            // If it has stopped, the end of its answers says so.
+            for part in [start + head, photo] where !part.isEmpty { try? to.write(contentsOf: part) }
+        }
+    }
+
+    /// The helper ends as soon as nobody asks any more. One that hangs is stopped. It has nothing
+    /// that could be lost.
+    func end() {
+        let (to, process) = (requests.fileHandleForWriting, process)
+        sending.async { try? to.close() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
+    }
+
+    private static func receive(_ from: FileHandle) -> (Answer, Data)? {
+        guard let sizes = read(12, from) else { return nil }
+        let number = { (range: Range<Int>) in sizes[range].reversed().reduce(UInt64(0)) { $0 << 8 | UInt64($1) } }
+        guard let head = read(Int(number(0..<4)), from), let size = Int(exactly: number(4..<12)),
+              let answer = try? JSONDecoder().decode(Answer.self, from: head), let pixels = read(size, from)
+        else { return nil }
+        return (answer, pixels)
+    }
+
+    private static func read(_ count: Int, _ from: FileHandle) -> Data? {
+        var data = Data()
+        while data.count < count {
+            guard let more = try? from.read(upToCount: count - data.count), !more.isEmpty else { return nil }
+            data.append(more)
+        }
+        return data
+    }
+}

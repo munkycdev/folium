@@ -1,4 +1,5 @@
 /target/
+/develop/target
 .build/
 .swiftpm/
 DerivedData/

@@ -173,6 +173,44 @@ struct LibraryModelTests {
         #expect(model.archive?.gaps == [])
     }
 
+    @Test func theGridFollowsTheChosenVersion() async throws {
+        let model = try await library()
+        let folium = model.folium
+        await model.look(at: 0..<model.total)
+        let photo = try #require((0..<model.total).compactMap { model.item(at: $0) }.first { $0.hasRaw }).capture
+        let original = try #require(model.thumbnails[photo])
+        let others = model.thumbnails.filter { $0.key != photo }
+        let file = try #require(try folium.filesToEdit(capture: photo).first).asset
+        let state = NewPhotoEdit(format: 1, adjustments: "{}", instructions: "{}", release: "greycard 0",
+                                 isPlain: false)
+        func version(_ picture: String?) async throws -> Int64 {
+            let edit = try #require(try folium.storeEdit(asset: file, state: state).edit).id
+            try folium.preferEdit(asset: file, edit: edit)
+            await model.refresh()
+            if let picture {
+                try folium.keepFinished(picture: FinishedPicture(edit: edit, release: "greycard 0", width: 3, height: 2,
+                                                                 jpeg: Data(picture.utf8)))
+                await model.makeSmallEdits()
+            }
+            return edit
+        }
+        _ = try await version(nil)
+        #expect(model.thumbnails[photo] == original, "until its picture is finished")
+        let first = try await version("first")
+        #expect(model.thumbnails[photo] == Data("first".utf8))
+        _ = try await version("second")
+        #expect(model.thumbnails[photo] == Data("second".utf8))
+        try folium.preferEdit(asset: file, edit: first)
+        await model.refresh()
+        #expect(model.thumbnails[photo] == Data("first".utf8))
+        #expect(await model.largePicture(photo)?.data == Data("first".utf8))
+        #expect(await model.actualSize(photo) == .version(Data("first".utf8), "The version that you chose"))
+        try folium.preferEdit(asset: file, edit: nil)
+        await model.refresh()
+        #expect(model.thumbnails[photo] == original)
+        #expect(model.thumbnails.filter { $0.key != photo } == others)
+    }
+
     @Test func aPictureThatCannotBeMadeIsNotTriedForever() async throws {
         let model = try await library(connected: true, shrink: { _ in nil })
         await model.look(at: 0..<model.total)

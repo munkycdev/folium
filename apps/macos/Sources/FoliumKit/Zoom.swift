@@ -70,6 +70,8 @@ extension LibraryModel {
     /// The picture of a photo in its actual size, or why only a preview can be shown.
     public enum ActualSize: Equatable, Sendable {
         case picture(Data, ActualName)
+        /// The finished picture of the version with this name, which the Catalog shows.
+        case version(Data, String)
         case preview(String)
     }
 
@@ -93,14 +95,18 @@ extension LibraryModel {
         }
     }
 
-    /// Reads the original from the archive, away from the main thread. Nothing of it is kept.
+    /// Reads the version that is shown, or else the original from the archive, away from the main
+    /// thread. Nothing of the original is kept.
     public func actualSize(_ capture: Int64) async -> ActualSize {
         await Self.read(capture, folium, drive: archive?.name ?? "the archive")
     }
 
     @concurrent
     private nonisolated static func read(_ capture: Int64, _ folium: Folium, drive: String) async -> ActualSize {
-        switch try? folium.readOriginal(capture: capture) {
+        if let shown = (try? folium.shownEdit(capture: capture)).flatMap({ $0 }) {
+            return .version(shown.jpeg, shown.edit.name ?? "The version that you chose")
+        }
+        return switch try? folium.readOriginal(capture: capture) {
         case .read(let name, let isInside, let image): .picture(image, ActualName(file: name, isInside: isInside))
         case .noDrive: .preview("This is a preview. Connect \(drive) to see the actual size.")
         case .notArchived: .preview("This is a preview. The archive has no copy to show in its actual size.")

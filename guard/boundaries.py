@@ -28,6 +28,11 @@ SWIFT = re.compile(
     r"\b(removeItem|trashItem|moveItem|replaceItem\w*|copyItem|unlink(at)?|rmdir|rename(at)?|renamex_np|renameatx_np|setResourceValues?|truncate\w*|recycle|"
     r"createFile|forWritingTo|forUpdating|PHPhotoLibrary|deleteAssets|URLSession|NWConnection)\b|"
     r"\.write\(to")
+# The one place that may start a program, and only in its sandbox (ADR 021). `guard/helper.py` tries it.
+STARTER = "apps/macos/Sources/FoliumKit/Darkroom.swift"
+STARTS = re.compile(
+    r"\b(Process|posix_spawnp?|NSTask|NSUser\w*Task|NSAppleScript|NSWorkspace|NSRunningApplication|exec[lv]\w*|"
+    r"fork)\b|((?<![.\w])|(Darwin|Glibc)\.)(system|popen|dlopen)\s*\(")
 SQL = re.compile(
     r"\bDELETE\s+FROM\b|\bDROP\s+(TABLE|COLUMN)\b|\b(INSERT\s+OR\s+)?REPLACE\s+INTO\b|"
     r"\bINSERT\s+OR\s+REPLACE\b|\bON\s+DELETE\s+(CASCADE|SET)\b", re.I)
@@ -89,7 +94,10 @@ def check(tree, policy):
         found += scan(path, re.sub(r"--.*", "", read(tree, path)), SQL, "destructive SQL")
     for path in files(tree, ".swift"):
         if "/Generated/" not in path:
-            found += scan(path, re.sub(r"//.*", "", read(tree, path)), SWIFT, "forbidden call")
+            code = re.sub(r"//.*", "", read(tree, path))
+            found += scan(path, code, SWIFT, "forbidden call")
+            if path != STARTER:
+                found += scan(path, code, STARTS, "starts a program")
     lints = read(tree, "clippy.toml")
     for name in policy["required_lints"]:
         if not re.search(r'^\s*\{ path = "%s",' % re.escape(name), lints, re.M):
@@ -134,6 +142,12 @@ MUTATIONS = [
      edit("apps/macos/X.swift", lambda _: "try FileManager.default.removeItem(at: u)\n")),
     ("the app renames in the system's way", "forbidden call: renamex_np",
      edit("apps/macos/X.swift", lambda _: "renamex_np(a, b, 4)\n")),
+    ("the app starts a program", "starts a program: Process",
+     edit("apps/macos/X.swift", lambda _: "let process = Process()\n")),
+    ("the app starts a program in other words", "starts a program: Process",
+     edit("apps/macos/X.swift", lambda _: "let process: Process = .init()\n")),
+    ("the app has the shell start one", "starts a program: system(",
+     edit("apps/macos/X.swift", lambda _: "system(\"ls\")\n")),
     ("a crate renames in the system's way", "forbidden call: renamex_np",
      edit("crates/folium-testkit/src/lib.rs", lambda s: s + "\nfn x() { sys::renamex_np(); }\n")),
     ("clippy stops banning rename", "no longer disallows std::fs::rename",

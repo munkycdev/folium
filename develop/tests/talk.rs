@@ -1,0 +1,110 @@
+//! The conversation with the helper. `guard/helper.py` has it with the program in its sandbox.
+
+use folium_develop::talk::*;
+use folium_develop::{Adjustments, Failure};
+use std::io::{self, Cursor, PipeReader, PipeWriter};
+use std::thread::{JoinHandle, spawn};
+
+struct Helper {
+    serving: JoinHandle<io::Result<()>>,
+    to: PipeWriter,
+    from: PipeReader,
+    number: u64,
+}
+
+impl Helper {
+    fn start() -> Self {
+        let ((requests, to), (from, answers)) = (io::pipe().unwrap(), io::pipe().unwrap());
+        Self { serving: spawn(|| serve(requests, answers)), to, from, number: 0 }
+    }
+
+    fn ask(&mut self, want: Want, body: &[u8]) {
+        self.number += 1;
+        send(&mut self.to, &Request { number: self.number, want }, body).unwrap();
+    }
+
+    fn answer(&mut self) -> (u64, Got, Vec<u8>) {
+        let (answer, body) = receive::<Answer>(&mut self.from).unwrap().unwrap();
+        (answer.number, answer.got, body)
+    }
+}
+
+fn photo(side: u32) -> Vec<u8> {
+    let picture = image::RgbImage::from_pixel(side, side, image::Rgb([90, 90, 90]));
+    let mut file = Cursor::new(Vec::new());
+    picture.write_to(&mut file, image::ImageFormat::Png).unwrap();
+    file.into_inner()
+}
+
+fn look(exposure: i32) -> Look {
+    let adjustments = Adjustments { exposure, ..Default::default() };
+    Look { adjustments, before: None, long_side: None }
+}
+
+#[test]
+fn it_answers_each_request_with_its_number_and_ends_with_folium() {
+    let mut helper = Helper::start();
+    helper.ask(Want::Finish(look(0)), &[]);
+    let (number, got, _) = helper.answer();
+    assert_eq!(number, 1);
+    assert!(matches!(got, Got::Failed(Failure::NotDeveloped(_))), "nothing is open: {got:?}");
+    helper.ask(Want::Open { is_raw: false }, b"no photo");
+    assert!(matches!(helper.answer().1, Got::Failed(Failure::Unreadable(_))));
+    helper.ask(Want::Open { is_raw: false }, &photo(8));
+    assert_eq!(helper.answer(), (3, Got::Opened, vec![]));
+    helper.ask(Want::Finish(look(100)), &[]);
+    let (number, got, pixels) = helper.answer();
+    let Got::Picture { width, height, instructions, release } = got else { panic!("{got:?}") };
+    assert_eq!((number, width, height, pixels.len()), (4, 8, 8, 8 * 8 * 3));
+    assert!(pixels[0] > 105, "brighter than 90: {}", pixels[0]);
+    assert!(instructions.contains("exposure") && release == folium_develop::RELEASE);
+    let adjustments = look(100).adjustments;
+    helper.ask(Want::Describe { adjustments, before: Some(instructions.clone()) }, &[]);
+    assert_eq!(helper.answer(), (5, Got::Described { instructions, release }, vec![]));
+    drop(helper.to);
+    assert!(helper.serving.join().unwrap().is_ok());
+}
+
+#[test]
+fn values_that_nobody_waits_for_are_passed_over_and_the_last_ones_are_shown() {
+    for (want, least) in
+        [(Want::Show as fn(Look) -> Want, 15), (Want::Settle, 15), (Want::Finish, 0)]
+    {
+        let mut helper = Helper::start();
+        helper.ask(Want::Open { is_raw: false }, &photo(1500));
+        for exposure in 1..=20 {
+            helper.ask(want(look(exposure)), &[]);
+        }
+        let answers: Vec<_> = (0..21).map(|_| helper.answer()).collect();
+        assert!(answers.iter().map(|a| a.0).eq(1..=21), "in their order");
+        assert!(matches!(answers[20].1, Got::Picture { .. }), "the last look");
+        let passed = answers.iter().filter(|a| a.1 == Got::PassedOver).count();
+        assert!((least..=least * 20 / 15).contains(&passed), "{passed} of 20 were passed over");
+    }
+}
+
+/// An exact picture can take seconds, and somebody may move the slider again meanwhile.
+#[test]
+fn a_slider_does_not_wait_for_an_exact_picture() {
+    let mut helper = Helper::start();
+    helper.ask(Want::Open { is_raw: false }, &photo(3000));
+    helper.ask(Want::Finish(look(10)), &[]);
+    let mut quick = look(20);
+    quick.long_side = Some(100);
+    helper.ask(Want::Show(quick), &[]);
+    let numbers: Vec<_> = (0..3).map(|_| helper.answer().0).collect();
+    assert_eq!(numbers, [1, 3, 2]);
+}
+
+#[test]
+fn half_a_message_ends_it_and_a_false_length_takes_no_memory() {
+    let mut whole = Vec::new();
+    send(&mut whole, &Request { number: 1, want: Want::Open { is_raw: true } }, b"photo").unwrap();
+    let mut short = Cursor::new(&whole[..whole.len() - 1]);
+    assert!(receive::<Request>(&mut short).is_err());
+    let mut huge = whole.clone();
+    huge[4..12].copy_from_slice(&u64::MAX.to_le_bytes());
+    assert!(receive::<Request>(&mut Cursor::new(huge)).is_err());
+    assert_eq!(receive::<Request>(&mut Cursor::new(&whole)).unwrap().unwrap().1, b"photo");
+    assert!(receive::<Request>(&mut Cursor::new([])).unwrap().is_none());
+}

@@ -159,7 +159,33 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   repository, and proposed in ADR 021. Dave chose GPL-3.0 for Folium, which it needs. A slider in a window on Dave's
   Mac shows its picture after about 60 ms, 95 of 100 times within 83. The same window without an engine needs 57 and
   66. Not proven: real RAF files.
-- **Next.** The window run of the moves, then the one of photos deleted at their source. A first real source for M3 still needs Dave's choice.
+- **The first step of Edit**, on `claude/edit-helper` (ADR 023). A program of its own, `develop/`, develops a photo with
+  Greycard. It gets bytes and gives pixels, and its sandbox lets it read no photo, write nothing, reach no network and
+  start nothing. Folium stores each state with undo, redo, named versions, the version that the Catalog shows and
+  finished pictures, and nothing of it is ever changed or removed. The grid and the large view show the chosen
+  version. A photo is read once, and only if its content is still what Folium has checked.
+- **The Edit page**, on the same branch, after the mockup. Light and colour, presets, five crops, before and
+  after beside each other, undo and redo, versions, and the version that the Catalog shows. A slider shows a
+  smaller picture while it moves and the exact one after it. Dave decided on 26 December, 8:03 PM Pacific, that a
+  finished edit is kept in full size, so *Actual size* shows the version too. Its 37 checks were written from
+  the mockup before the page. All 37 failed without it, and 34 passed in the first run on Dave's Mac. The other three are
+  repaired: a slider that slipped from the hand when the helper stopped, a false *No photo selected* for a
+  moment, and a check that looked for a message after it had gone. A million photos with 20,000 edits answer
+  as fast as before. Not proven: RAW files of a real camera.
+- **The review of the Edit page.** A separate Claude found 11 faults with a consequence and 6 choices that nobody
+  had written down. One look at the repairs found 5 more. All are repaired, with tests. On Dave's Mac 165 of the
+  166 checks of Edit and Catalog passed with them, 16 when repeated because the Mac was in use. `right-click` needs GitHub's.
+- **Dave accepted the change to the guard** on 26 December, 9:26 PM Pacific: "Yes, only this one, closed off". Folium may
+  start one program of its own, which develops photos for Edit, and no other. The guard allows it in one file only.
+- **Faster checks**, on the same branch, decided by Dave on 26 December, 9:30 PM Pacific (ADR 011). A pull request
+  runs the window checks of the screens it can reach, shared by up to three Macs, and `main` gets a full run every night.
+- **The second full run of the photos deleted at their source** passed 343 of 344 on a slow Mac that then ran out of
+  its 110 minutes. `albums/drop-row` made an album whose name was not the one that was typed. Its picture was lost with
+  the run, so the cause is read from the code: the check typed before the field had the cursor. It waits for that now.
+- **The first full run shared by three Macs** passed 371 of 372. `catalog/timeline-renewed` had passed before only because
+  the check before it left the pointer on the timeline. It points there itself now, and each check starts with the
+  pointer in the menu bar. Each Mac compiled Greycard for 25 minutes first, so that is kept from now on.
+- **Next.** One full run for both, shared by three Macs, and the merge of PR 21 and PR 22. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

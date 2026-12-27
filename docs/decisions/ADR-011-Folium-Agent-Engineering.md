@@ -3,6 +3,7 @@
 **24 December 2026** · Proposed operating model for the Claude handoff
 **25 December 2026** · *When it is finished* and *What reaches Dave* added after the first trial. **Adopted by Dave** the same day, with a separate reviewing agent for each screen. [Evidence](../reviews/Working-method.md)
 **25 December 2026, evening** · *Who reviews what* and *Choices that nobody asked for* added. **Agreed by Dave**: "This looks right to me"
+**26 December 2026, evening** · *Which window checks run* added. **Decided by Dave**
 
 Dave defines what the product should do, which consequences are unacceptable and what requires a human decision. Within those boundaries, an engineering agent owns the change from investigation through implementation, testing, correction and evidence. The goal is to let routine work proceed without Dave reviewing every line.
 
@@ -52,8 +53,27 @@ Reviews grow with the risk, because each one costs time and tokens.
 - **Per feature, before it merges.** Later work copies whatever is there, so nothing waits for the end of the project.
 - **One round, and one look at the repairs.** Then it stops.
 - **Every finding names its consequence.** Only a fault with a real one is repaired. The others go on a list.
-- **Full runs on a Mac belong before a merge.** While building, run only the checks that the change affects.
+- **Window checks follow what a change can reach.** While building, run only the checks that the change affects. Before a merge: see *Which window checks run*.
 - **What does not pay goes.** [Working-method.md](../reviews/Working-method.md) records what each review found for the next three features. If the one about code finds only matters of taste, it ends.
+
+## Which window checks run
+
+**Decided by Dave on 26 December 2026, 9:30 PM Pacific.** Dave asked whether the validations could be more discerning, because they took most of the time. This replaces a full run before every merge.
+
+| Change | Before it merges |
+| --- | --- |
+| One screen or dialog that stores nothing | All its checks, those of other screens that use a part of it, and every other screen opened once and compared with the mockup |
+| The engine, stored data and the models that write it, import, the archive, the guard, these tools, or code that several screens share | The full run |
+| Text only | No window checks |
+| `main` | One full run every night. If it fails, that is repaired before anything else merges |
+
+- **`tools/reach.py` decides, not whoever wrote the change.** On GitHub it comes from the base revision. What its table does not name gets the full run. For what it names, it finds the checks by the parts that the file draws. Its self-test fails when another file starts to use one from the table, until somebody has looked at what that reaches. A new use in a file that is already named is not noticed before the night.
+- **A failed night stops merges.** The job `night` of each pull request fails until the last full run of `main` has passed. Only a branch called `claude/repair-…` goes around it, and after its merge a full run is started by hand.
+- **The price:** a fault in a screen that seemed out of reach can be on `main` until the morning. That is accepted while all media is synthetic.
+- **Before Folium opens a real photo, the exact version that opens it has passed a full run.** It is started by hand on GitHub, on the branch or tag of that version.
+- **Up to three Macs share the checks**, so that a full run takes about 40 minutes instead of 90. No check was left out for that.
+- **The program that develops photos is compiled once for each version of its source**, which takes GitHub's Mac 20 minutes, and is kept for later runs. Its own checks and those of its sandbox run when it or they have changed, and every night.
+- The engine's own checks and the guard run for every change, and the app's tests for every change that is more than text. After a merge all of them run once more, without the window checks. The reviews by a separate agent stay.
 
 ## Choices that nobody asked for
 

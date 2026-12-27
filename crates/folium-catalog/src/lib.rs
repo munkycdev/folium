@@ -7,6 +7,10 @@ mod collections;
 #[cfg(test)]
 mod collections_tests;
 mod departed;
+mod editable;
+mod edits;
+#[cfg(test)]
+mod edits_tests;
 mod feeds;
 mod marks;
 #[cfg(test)]
@@ -15,6 +19,7 @@ mod moves;
 mod pairing;
 mod previews;
 mod recovery;
+mod renditions;
 mod rules;
 mod scans;
 #[cfg(feature = "synthetic")]
@@ -30,6 +35,8 @@ pub use browse::{
 pub use card_pictures::OnCard;
 pub use collections::{Choice, Collection, Discovery, Found, Theme};
 pub use departed::Departed;
+pub use editable::EditableFile;
+pub use edits::{Draft, Edit, NewEdit};
 pub use feeds::{FeedReport, MissingParts, Provider};
 pub use marks::{Mark, Pin, Tally, Together, Verdict};
 pub use moves::{
@@ -39,6 +46,7 @@ pub use moves::{
 pub use pairing::{Pairing, Suggestion};
 pub use previews::NextPreview;
 pub use recovery::RecoveryPoint;
+pub use renditions::{Finished, Kept, Store};
 pub use scans::ScanReport;
 pub use thumbnails::ThumbnailJob;
 pub use unsaved::Unsaved;
@@ -49,6 +57,8 @@ use folium_domain::{
 use folium_engine::ports::*;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::path::Path;
 use text::{copy_state, item_state, parse_item_state};
 
@@ -68,6 +78,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/013_moves.sql"),
     include_str!("../migrations/014_departed.sql"),
     include_str!("../migrations/015_words.sql"),
+    include_str!("../migrations/016_edits.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.
@@ -115,6 +126,9 @@ pub struct SqliteCatalog {
     /// Changes that the window is told about later, together with others.
     held_changes: u64,
     previews: previews::Progress,
+    renditions: renditions::Store,
+    /// Edits whose finished picture was found to be damaged.
+    damaged: RefCell<BTreeSet<i64>>,
 }
 
 /// A copy that was verified before this catalog existed or by another job.
@@ -135,10 +149,16 @@ fn failed(error: impl ToString) -> CatalogError {
 type Result<T> = std::result::Result<T, CatalogError>;
 
 impl SqliteCatalog {
+    /// For checks: refuses every change until it is lifted again, as a full disk does.
+    pub fn refuse_changes(&self, refuse: bool) -> Result<()> {
+        self.db.pragma_update(None, "query_only", refuse).map_err(failed)
+    }
+
     /// Opens or creates a catalog file and brings its schema up to date. Before
     /// changing an older schema it saves a recovery point in the same folder.
     pub fn open(path: &Path) -> Result<Self> {
-        let new = Self::prepare(Connection::open(path).map_err(failed)?, path.parent())?;
+        let mut new = Self::prepare(Connection::open(path).map_err(failed)?, path.parent())?;
+        new.renditions = renditions::Store::beside(Some(path));
         thumbnails::attach(&new.db, Some(path))?;
         Ok(new)
     }
@@ -187,6 +207,8 @@ impl SqliteCatalog {
             thumbnail_changes: 0,
             held_changes: 0,
             previews: previews::Progress::default(),
+            renditions: renditions::Store::beside(None),
+            damaged: RefCell::default(),
         })
     }
 

@@ -179,6 +179,18 @@ fn history_cannot_be_deleted() {
     catalog.mark(&[capture], Mark::Rating(1)).unwrap();
     catalog.set_keyword(&[capture], "Sea", true).unwrap();
     catalog.pin("Safe", "").unwrap();
+    let new = NewEdit {
+        format: 1,
+        adjustments: "{}",
+        instructions: "{}",
+        release: "greycard 0",
+        is_plain: false,
+    };
+    let file = catalog.editable_files(&volume(), &[], capture).unwrap()[0].asset;
+    let edit = catalog.store_edit(file, new).unwrap();
+    catalog.name_version(edit, "Print").unwrap();
+    catalog.prefer(file, Some(edit)).unwrap();
+    catalog.keep_rendition(edit, "greycard 0", (3, 2), b"picture").unwrap();
     catalog
         .db
         .execute_batch(
@@ -197,7 +209,7 @@ fn history_cannot_be_deleted() {
             |r| r.get::<_, String>(0),
         )
         .unwrap();
-    assert_eq!(tables.len(), 27);
+    assert_eq!(tables.len(), 32);
     for table in tables {
         // Spelled in two parts because the guard rejects destructive SQL in source.
         let statement = format!("{} FROM {table}", "DELETE");
