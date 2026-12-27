@@ -482,17 +482,17 @@ struct HeaderBar: View {
                 Icon(.share)
                 Text("Share").font(.ui(13, .medium))
             }
-                .foregroundStyle(Palette.ink)
+                // It gets the green of the mockup once Folium can share.
+                .foregroundStyle(Palette.quiet)
                 .frame(width: 93, height: 33)
-                .background(Palette.sage, in: .capsule(style: .circular))
-                .overlay { Capsule(style: .circular).strokeBorder(Color(0xA1C3AB)) }
+                .overlay { Capsule(style: .circular).strokeBorder(Palette.line) }
                 .contentShape(.capsule(style: .circular))
         }
         .buttonStyle(Undimmed())
         .disabled(navigator.showsPhotos && library.total == 0)
         .compositingGroup()
         .opacity(navigator.showsPhotos && library.total == 0 ? 0.4 : 1)
-        .help("Shared albums")
+        .help("Shared albums. Sharing is not built yet")
         .part("share")
     }
 }

@@ -71,6 +71,8 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 | Archive status can pretend that the drive was unplugged | It can scan the drive |
 | "Exit focus" covers the year of the timeline | It sits beside the timeline |
 | Empty stars are nearly as dark as what they stand on | They are lighter, at least 3.4 : 1, so that they can be found |
+| Share and Edit photo are green | They stand back, with a line around them, until Folium can share and edit. Dave chose this on 25 December 2026. Clicking them still says what is missing. "Tag selection" and "View video still" work and stay green |
+| Five pages of Explore that are not built stand among the others | They stand together at the end, under "Coming later", also chosen by Dave. Each goes to its place in the mockup once it is built |
 | A Smart Album shows its rule | It also says when photos were kept in or out by hand |
 
 These parts of the mockup are not built. Nothing in the window says that they are missing:
