@@ -173,13 +173,16 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   moment, and a check that looked for a message after it had gone. A million photos with 20,000 edits answer
   as fast as before. Not proven: RAW files of a real camera.
 - **The review of the Edit page.** A separate Claude found 11 faults with a consequence and 6 choices that nobody
-  had written down. One look at the repairs found 5 more. All are repaired, with tests. *UI NOT VERIFIED* for the
-  repairs until the page checks have run again on a Mac.
+  had written down. One look at the repairs found 5 more. All are repaired, with tests. On Dave's Mac 165 of the
+  166 checks of Edit and Catalog passed with them, 16 when repeated because the Mac was in use. `right-click` needs GitHub's.
 - **Dave accepted the change to the guard** on 26 December, 9:26 PM Pacific: "Yes, only this one, closed off". Folium may
   start one program of its own, which develops photos for Edit, and no other. The guard allows it in one file only.
 - **Faster checks**, on the same branch, decided by Dave on 26 December, 9:30 PM Pacific (ADR 011). A pull request
   runs the window checks of the screens it can reach, shared by up to three Macs, and `main` gets a full run every night.
-- **Next.** The page checks again on a Mac, the full window run of the Edit page, and its merge. A first real source for M3 still needs Dave's choice.
+- **The second full run of the photos deleted at their source** passed 343 of 344 on a slow Mac that then ran out of
+  its 110 minutes. `albums/drop-row` made an album whose name was not the one that was typed. Its picture was lost with
+  the run, so the cause is read from the code: the check typed before the field had the cursor. It waits for that now.
+- **Next.** One full run for both, shared by three Macs, and the merge of PR 21 and PR 22. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

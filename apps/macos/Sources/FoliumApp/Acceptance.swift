@@ -146,7 +146,12 @@ struct Acceptance {
                     post(String(character), nil, .keyUp)
                 }
                 try? await Task.sleep(for: .milliseconds(300))
-            case "type": for character in words[0] { await press(String(character), nil) }
+            case "type":
+                // Nobody types before the field has the cursor. `at-once` is for what comes sooner.
+                for _ in 0..<40 where !(NSApp.keyWindow?.firstResponder is NSText) {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+                for character in words[0] { await press(String(character), nil) }
             case "drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]))
             case "drag-across": await drag(words[0], (numbers[0], 0.5), (numbers[1], 0.5))
             case "drag-hold": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]), letsGo: false)
