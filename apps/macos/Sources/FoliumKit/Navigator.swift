@@ -197,11 +197,12 @@ public final class Navigator {
         await library.show(view)
     }
 
-    /// Shows a place on the map, with all of its photos.
+    /// Shows a place on the map, with its photos.
     public func showOnMap(_ place: PlaceInfo) async {
         leave()
         (module, page) = (.explore, .places)
-        await library.show(.at(place))
+        // A photo that was deleted at its source is in no other view.
+        await library.show(.at(place, in: library.scope == .section(.departed) ? library.scope : .section(.all)))
     }
 
     /// Shows a view in the list, with the files of the selected photo beside it.

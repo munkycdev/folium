@@ -169,7 +169,11 @@ fn random_criterion(chance: &mut Chance) -> Criterion {
     };
     match chance.below(19) {
         16 => Criterion::Place(1 + chance.below(4) as i64),
-        17 => Criterion::PlaceNamed(chance.pick(&["beach", "France PARIS", "nowhere"]).into()),
+        17 => Criterion::PlaceNamed(
+            chance
+                .pick(&["beach", "France PARIS", "nowhere", "fra*", "wash* bea*", "ranc*"])
+                .into(),
+        ),
         18 => Criterion::Position(chance.below(2) == 0),
         12 => Criterion::Rating(bounds(chance, &[0.0, 2.0, 5.0])),
         13 => Criterion::Flagged(chance.below(2) == 0),

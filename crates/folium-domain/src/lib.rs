@@ -33,4 +33,4 @@ pub use rules::{
     Answer, Bounds, CaptureFacts, Criterion, FileFacts, PlaceFacts, Reason, Rule, RuleError,
     YearDay,
 };
-pub use words::{plain_words, wanted_words};
+pub use words::{name_words, plain_words, wanted_words};

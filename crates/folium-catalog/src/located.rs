@@ -3,7 +3,7 @@
 use crate::atlas::{LIST_VERSION, Named};
 use crate::browse::{Conditions, Filter};
 use crate::{Result, SqliteCatalog, failed};
-use folium_domain::{Located, POSITION_READER, PlaceFacts, Position, plain_words, wanted_words};
+use folium_domain::{Located, POSITION_READER, PlaceFacts, Position, name_words, wanted_words};
 use folium_engine::inventory::{DriveFile, PositionStore, UnplacedFile};
 use folium_engine::ports::Revision;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -131,7 +131,7 @@ fn place_of(db: &Connection, position: Position) -> Result<i64> {
     if let Some(known) = known {
         return Ok(known);
     }
-    let words = plain_words(&[name, region, country, if near { "near" } else { "" }].join(" "));
+    let words = name_words(&[name, region, country, if near { "near" } else { "" }].join(" "));
     db.execute(
         "INSERT INTO places (latitude, longitude, near, name, region, country, version, words)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",

@@ -246,24 +246,27 @@ struct Picture: View {
 struct SmallPicture: View {
     let library: LibraryModel
     let capture: Int64
-    @State private var found: Data?
+    @State private var found: (capture: Int64, picture: Data)?
 
-    var body: some View {
-        let data = library.thumbnails[capture] ?? found
-        Picture(data: data)
-            .part(data == nil ? "picture-missing" : nil)
-            .onAppear(perform: look)
-            .onChange(of: capture) { found = nil; look() }
-            .onChange(of: library.picturesMade) { if found == nil { look() } }
-            .task(id: library.picturesMade) {
-                // One may have been made again after an edit. While many are made, that can wait.
-                try? await Task.sleep(for: .milliseconds(500))
-                if !Task.isCancelled { look() }
-            }
+    private struct Wish: Equatable {
+        let capture: Int64
+        let made: Int
     }
 
-    private func look() {
-        found = (try? library.folium.thumbnail(capture: capture)).flatMap { $0 }
+    var body: some View {
+        let own = found.flatMap { $0.capture == capture ? $0.picture : nil }
+        let data = library.thumbnails[capture] ?? own
+        Picture(data: data)
+            .part(data == nil ? "picture-missing" : nil)
+            .task(id: Wish(capture: capture, made: library.picturesMade)) {
+                // One may have been made again after an edit. While many are made, that can wait.
+                if own != nil { try? await Task.sleep(for: .milliseconds(500)) }
+                guard !Task.isCancelled else { return }
+                // The catalog can be busy, and the window does not wait for it.
+                let (folium, capture) = (library.folium, capture)
+                let picture = await Task.detached { (try? folium.thumbnail(capture: capture)).flatMap { $0 } }.value
+                if let picture { found = (capture, picture) }
+            }
     }
 }
 

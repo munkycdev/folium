@@ -43,8 +43,9 @@ pub fn plain_words(text: &str) -> String {
             'œ' => plain.push_str("oe"),
             'ß' => plain.push_str("ss"),
             'þ' => plain.push_str("th"),
-            // An accent on its own, and the signs of Hawaiian and Arabic names for a pause.
-            '\u{300}'..='\u{36F}' | 'ʻ' | 'ʼ' | 'ʾ' | 'ʿ' => {}
+            // An accent on its own.
+            '\u{300}'..='\u{36F}' => {}
+            _ if is_pause(letter) => {}
             _ if letter.is_alphanumeric() => plain.push(alike().unwrap_or(letter)),
             _ if plain.ends_with(' ') => {}
             _ => plain.push(' '),
@@ -56,7 +57,22 @@ pub fn plain_words(text: &str) -> String {
     plain
 }
 
-/// What must all stand in the `plain_words` of a name so that it has these words. One that ends
+/// An apostrophe, or a sign for a pause that people leave out or type as one.
+fn is_pause(letter: char) -> bool {
+    matches!(letter, '\'' | '’' | '‘' | '`' | '´' | '′' | 'ʻ' | 'ʼ' | 'ʾ' | 'ʿ')
+}
+
+/// The `plain_words` of a name, and those that begin after an apostrophe: both `dalene` and
+/// `alene` for Coeur d’Alene.
+pub fn name_words(name: &str) -> String {
+    let mut words = plain_words(name);
+    for word in name.split_whitespace().filter(|word| word.contains(is_pause)) {
+        words.push_str(plain_words(&word.replace(is_pause, " ")).trim_start());
+    }
+    words
+}
+
+/// What must all stand in the `name_words` of a name so that it has these words. One that ends
 /// in `*` is the beginning of a word.
 pub fn wanted_words(text: &str) -> Vec<String> {
     text.split_whitespace()
@@ -80,7 +96,7 @@ mod tests {
             ("Reykjavík", " reykjavik "),
             ("Reykjavi\u{301}k", " reykjavik "),
             ("Île-de-France", " ile de france "),
-            ("  Coeur d’Alene ", " coeur d alene "),
+            ("  Coeur d’Alene ", " coeur dalene "),
             ("Hawaiʻi", " hawaii "),
             ("Łódź Ærø İstanbul Straße", " lodz aero istanbul strasse "),
             ("Đà Nẵng", " da nang "),
@@ -90,6 +106,20 @@ mod tests {
         ] {
             assert_eq!(plain_words(text), plain, "{text}");
         }
+    }
+
+    #[test]
+    fn an_apostrophe_can_be_left_out_or_begin_a_word() {
+        let has = |name: &str, text: &str| {
+            let name = name_words(name);
+            wanted_words(text).iter().all(|wanted| name.contains(wanted.as_str()))
+        };
+        for text in ["xian", "Xi'an", "xi an", "xia*"] {
+            assert!(has("Xi’an Shaanxi China", text), "{text}");
+        }
+        assert!(has("Coeur d'Alene", "alene") && has("Coeur d'Alene", "coeur d’alene"));
+        assert!(has("Kā‘anapali", "kaanapali") && has("Nuku‘alofa", "nukualofa"));
+        assert_eq!(name_words("Paris"), " paris ");
     }
 
     #[test]

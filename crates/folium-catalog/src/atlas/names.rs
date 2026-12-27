@@ -60,10 +60,12 @@ pub struct Named {
 /// What to call the place at this position. `None` where nothing on the list is near.
 pub fn name(at: Position) -> Option<Named> {
     let nearby: Vec<Entry> = around(at).filter(|entry| entry.distance < NEAR).collect();
-    // The list knows no borders. The town that this is closest to for its size says in which
-    // country and state it is, and no town of another one gives its name.
+    // The list knows no borders. The town that this is closest to for its size, or a village around
+    // it, says in which country and state it is, and no town of another one gives its name.
     let mut home = None;
-    for entry in nearby.iter().filter(|entry| entry.kind >= TOWN) {
+    let can_say =
+        |entry: &&Entry| entry.kind >= TOWN || entry.kind >= SETTLEMENT && entry.share() < 1.0;
+    for entry in nearby.iter().filter(can_say) {
         closest(&mut home, entry.share(), entry);
     }
     let is_here = |entry: &&Entry| {

@@ -531,7 +531,7 @@ pub struct CaptureFacts {
 pub struct PlaceFacts {
     /// Which place of the catalog.
     pub id: i64,
-    /// Name, region and country as `plain_words`.
+    /// Name, region and country as `name_words`.
     pub words: String,
 }
 

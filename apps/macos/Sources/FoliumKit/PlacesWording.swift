@@ -27,8 +27,14 @@ extension Spot {
 
 extension MapLabel {
     /// "Lake Crescent · 12", or "Lake Crescent + 2 · 24" for several places.
-    public var title: String {
-        pins[0].place.title + (pins.count > 1 ? " + \(pins.count - 1)" : "") + " · \(photos.formatted())"
+    public var title: String { pins[0].place.title + numbers }
+
+    /// What stays readable if there is no room for the whole name.
+    public var numbers: String { (pins.count > 1 ? " + \(pins.count - 1)" : "") + " · \(photos.formatted())" }
+
+    /// Whether the label had to move so far that a line has to lead to the place.
+    public var isAway: Bool {
+        !CGRect(x: middle.x - 23, y: middle.y - Self.height / 2, width: 46, height: Self.height).insetBy(dx: -4, dy: -4).contains(spot)
     }
 
     /// "Lake Crescent and 2 more places, 24 photos".

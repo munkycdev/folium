@@ -208,7 +208,7 @@ private struct WorldMap: View {
                 .onTapGesture(count: 2, coordinateSpace: .local) { place in places.zoom(by: 1, at: place) }
             ForEach(labels) { label in
                 PinLabel(label: label, chosen: chosen, library: library, choose: choose,
-                         open: label.pins.count > 1 && places.canOpen(label) ? { places.open(label) } : nil)
+                         open: label.pins.count > 1 && places.canOpen(label, chosen: chosen) ? { places.open(label) } : nil)
                 .position(label.middle)
             }
             if places.hasAnswer && places.pins.isEmpty {
@@ -302,7 +302,7 @@ private struct PinLabel: View {
             .buttonStyle(Undimmed())
             .disabled(isOff)
             .compositingGroup()
-            .opacity(label.photos == 0 && !isChosen && !isHovered ? 0.57 : 1)
+            .opacity(label.photos == 0 && !isChosen && (isOff || !isHovered) ? 0.57 : 1)
             .onHover { isHovered = $0 }
             .animation(isCalm ? nil : .easeOut(duration: 0.15), value: isHovered)
             .help(label.pins.map(\.place.fullTitle).prefix(12).joined(separator: "\n"))
@@ -338,7 +338,10 @@ private struct PinLabel: View {
                 .shadow(color: .black.opacity(0.4), radius: 3, y: 4)
                 .offset(y: isHovered && !isCalm && !isOff ? -4 : 0)
                 .part(part + "-picture")
-            Text(label.title)
+            HStack(spacing: 0) {
+                Text(label.pins[0].place.title)
+                Text(label.numbers).fixedSize().layoutPriority(1)
+            }
                 .font(.ui(11)).monospacedDigit().lineLimit(1)
                 .foregroundStyle(isChosen ? Color(0x1D211C) : Color(0xF5F4E8))
                 .padding(.horizontal, 7)
@@ -363,6 +366,7 @@ struct MapGround: View {
     private struct Area: Equatable {
         let frame: MapFrame
         let size: CGSize
+        let dropped: Int
     }
 
     var body: some View {
@@ -373,12 +377,12 @@ struct MapGround: View {
             let _ = ink.revision
             Canvas(rendersAsynchronously: false) { context, size in
                 ink.draw(frame, size, &context)
-                for label in labels where label.spot != label.middle { Self.lead(label, &context) }
+                for label in labels where label.isAway { Self.lead(label, &context) }
                 for town in MapTowns.arrange(towns, on: frame, in: size, around: labels) {
                     context.draw(Text(town.name).font(.display(14)).kerning(0.8).foregroundStyle(Color(0xB9C5B5)), at: town.at)
                 }
             }
-            .task(id: Area(frame: frame, size: size)) {
+            .task(id: Area(frame: frame, size: size, dropped: ink.dropped)) {
                 guard size.width > 0 else { return }
                 await ink.prepare(frame, size)
                 guard hasNames else { return }
@@ -415,6 +419,8 @@ final class MapInk {
     private var cells: [MapCell: Lines] = [:]
     /// Goes up whenever there is more to draw.
     private(set) var revision = 0
+    /// Goes up whenever lines were dropped, which another map on the screen may still need.
+    private(set) var dropped = 0
 
     /// Reads what a map of this size needs and is not there yet.
     func prepare(_ frame: MapFrame, _ size: CGSize) async {
@@ -425,6 +431,7 @@ final class MapInk {
         if cells.count > 600 {
             let present = Set(frame.cells(in: size, fine: frame.isFine).map(\.cell))
             cells = cells.filter { present.contains($0.key) }
+            dropped += 1
         }
         cells.merge(found) { $1 }
         revision += 1

@@ -101,6 +101,35 @@ struct PlacesTests {
         #expect(abs((model.frame?.middle.longitude ?? 0) - -123.8698) < 0.001)
     }
 
+    @Test func aClickOnASharedLabelAlwaysLeadsFurther() async throws {
+        let (model, _) = try await places()
+        // Sixty places in a small area. The same numbers each time.
+        var seed: UInt64 = 7
+        func chance() -> Double { seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407; return Double(seed >> 40) / Double(1 << 24) }
+        model.replacePins((0..<60).map { number in
+            MapPin(number: number, place: PlaceInfo(id: Int64(number + 1), name: "Place \(number)", region: "", country: "", latitude: 47 + chance() * 0.02,
+                                                    longitude: -124 + chance() * 0.03, isNear: false), photos: 60 - number, capture: 1)
+        })
+        for _ in 0..<40 {
+            model.showAll()
+            for _ in 0..<60 {
+                guard let label = model.labels(chosen: nil).filter({ $0.pins.count > 1 && model.canOpen($0, chosen: nil) }).max(by: { $0.pins.count < $1.pins.count }) else { break }
+                let before = model.labels(chosen: nil).map(\.pins)
+                model.open(label)
+                #expect(model.labels(chosen: nil).map(\.pins) != before)
+            }
+        }
+    }
+
+    @Test func aLineLeadsOnlyToAPlaceBesideTheLabel() async throws {
+        let (model, _) = try await places()
+        #expect(model.labels(chosen: nil).allSatisfy { !$0.isAway })
+        let spot = CGPoint(x: 100, y: 100)
+        func label(_ middle: CGPoint) -> MapLabel { MapLabel(pins: [model.pins[0]], spot: spot, middle: middle, width: 120) }
+        #expect(!label(CGPoint(x: 100, y: 120)).isAway && label(CGPoint(x: 100, y: 144)).isAway && label(CGPoint(x: 150, y: 100)).isAway)
+        #expect(label(spot).title == "Hurricane Ridge" + label(spot).numbers && label(spot).numbers == " · 12")
+    }
+
     // MARK: The page
 
     @Test func theMapOpensWhereMostPhotosAre() async throws {
@@ -183,10 +212,10 @@ struct PlacesTests {
         let (model, _) = try await places()
         model.showAll()
         let all = try #require(model.labels(chosen: nil).first)
-        #expect(all.pins.count == 8 && model.canOpen(all))
+        #expect(all.pins.count == 8 && model.canOpen(all, chosen: nil))
         model.open(all)
         let shores = try label("Ocean Shores", in: model.labels(chosen: nil))
-        #expect(shores.account == "Ocean Shores and 1 more place, 2 photos" && !model.canOpen(shores))
+        #expect(shores.account == "Ocean Shores and 1 more place, 2 photos" && !model.canOpen(shores, chosen: nil))
         #expect(Set(shores.pins.map(\.place.title)) == ["Ocean Shores", "Near Ocean Shores"])
     }
 

@@ -68,7 +68,10 @@ public final class PlacesModel {
         // Whoever comes from a photo or from a name below the map wants to see the place.
         let chosen = view.filters.place
         if let chosen, chosen != place { reveal(chosen) } else { goToWanted() }
+        // A place that is not there is not waited for.
+        if frame != nil { wanted = nil }
         place = chosen
+        apart = [:]
     }
 
     /// Close enough to tell a place from its neighbours.
@@ -114,11 +117,14 @@ public final class PlacesModel {
         }
     }
 
+    /// For tests with other places than those of the sample library.
+    func replacePins(_ pins: [MapPin]) { (answer, apart) = (Answer(pins: pins), [:]) }
+
     // MARK: The map
 
     /// The map has this size on the screen.
     public func place(in size: CGSize) {
-        self.size = size
+        (self.size, apart) = (size, [:])
         begin()
         goToWanted()
     }
@@ -164,10 +170,18 @@ public final class PlacesModel {
 
     private static let closest = 16.0
 
-    /// Whether the places of a label stand apart on a closer map. A town and what is near it do not.
-    public func canOpen(_ label: MapLabel) -> Bool {
+    /// What is known about the places of labels, because the map asks with each movement.
+    @ObservationIgnored private var apart: [[Int64]: Bool] = [:]
+
+    /// Whether the places of a label would no longer share one after `open`. A town and what is near it always do.
+    public func canOpen(_ label: MapLabel, chosen: Int64?) -> Bool {
+        let places = label.pins.map(\.id)
+        let question = places + [chosen ?? 0]
+        if let known = apart[question] { return known }
         guard let frame = MapFrame(around: label.pins.map(\.spot), in: size, closest: Self.closest) else { return false }
-        return MapLabel.arrange(label.pins, chosen: nil, on: frame, in: size).count > 1
+        let answer = !MapLabel.arrange(pins, chosen: chosen, on: frame, in: size).contains { Set($0.pins.map(\.id)).isSuperset(of: places) }
+        apart[question] = answer
+        return answer
     }
 
     private func show(_ pins: [MapPin], closest: Double = 12) {
@@ -213,8 +227,8 @@ extension Finding {
 
 extension LibraryView {
     /// Every photo of a place.
-    public static func at(_ place: PlaceInfo) -> LibraryView {
-        var view = LibraryView()
+    public static func at(_ place: PlaceInfo, in scope: LibraryScope = .section(.all)) -> LibraryView {
+        var view = LibraryView(scope)
         view.filters.choose(.at(place), on: .places)
         return view
     }
