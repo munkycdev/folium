@@ -53,7 +53,7 @@ struct FoliumApp: App {
 
 /// A Swift package has no bundle, so the app has to ask to be a regular one.
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    static var edit: EditModel?
+    @MainActor static var edit: EditModel?
 
     /// The last change to a photo is stored first.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
