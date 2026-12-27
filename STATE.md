@@ -121,7 +121,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **The guard for the two moves** is on `claude/guard-moves` (ADR 020). It allows exactly the two that Dave
   confirmed. A separate Claude found five gaps in it, such as a video or the oldest copy that could be moved,
   and a second one found that a reading on one drive counted for another. All are closed, each with a check.
-  Dave gets one plain question about it before it merges.
+  **Dave accepted it on a card**, 26 December 2026, 5:06 PM Pacific: "Yes, accept these two moves". No approval for a real drive.
 - **The two moves**, on `claude/moves` (ADR 020): engine, catalog, and the pages *Identical pictures*, *Undated*
   and *Add date*. A move was interrupted at each of its requests in four ways, 37 and 27 of them, and always
   ended whole, with a catalog that says the same. That found two faults before any review. Two separate reviews found no way
@@ -132,8 +132,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   with a test that was seen to fail without it, and as agreed they are not reviewed again. All 30 checks of the pages
   passed on GitHub's Mac at 23328c0, at their first run, so they were never seen to fail. A separate Claude then looked at
   the pictures and found 9 faults, most of them sentences that promise too much, and checks whose picture does not show
-  what they claim. They are repaired and there are 36 checks now. **UI NOT VERIFIED** since then, until the full run on
-  the pull request. No check covers *Stop* while files move. No adapter for a real drive exists.
+  what they claim. They are repaired and there are 36 checks now. The full run at ae98353 passed 319 of 323. It found
+  a real fault: letters typed right after Command-K could rate or open a photo before the search field had the
+  keys. They wait for the field now. Small pictures were missing on these pages until something changed. One colour was
+  looked for beside the page, and one check expected a button too many. **UI NOT VERIFIED** for these repairs. No check covers *Stop* while files move. No adapter for a real drive exists.
 - **Two window checks failed by chance** on GitHub's Mac, and both causes are repaired. `timeline-steps` looks for a
   mark that is shown for 0.87 seconds, and that Mac was slower: in a check it now stays for five, and the check waits
   until it is gone. `other-drive` clicked beside its row, because the sidebar grew while the real pointer was on its
@@ -144,7 +146,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   found 14 weak points before the code, two reviews found 27 after it, and a look at the repairs 4
   more. Those with a consequence are repaired, each with a test, and the rest is listed in ADR 022. 22 engine tests and 3 Swift tests. Each safeguard was taken out once,
   and a test noticed. The 14 window checks were written before the pages. **UI NOT VERIFIED**: they have not run yet.
-  One question waits for Dave: whether a photo that is edited at OneDrive before it was archived keeps its stars and albums.
+  Dave decided on 26 December, 5:06 PM Pacific, that a photo edited at OneDrive before it was archived hands its stars, flag,
+  keywords and albums to the new version. It does, with 5 more tests. Its first design was replaced before the code,
+  because it could hide a photo, and a review after the code found three faults, all repaired.
 - **Edit builds on Greycard**, as Dave prefers (26 December). Evaluated with synthetic files outside this
   repository, and proposed in ADR 021. Dave chose GPL-3.0 for Folium, which it needs. A slider in a window on Dave's
   Mac shows its picture after about 60 ms, 95 of 100 times within 83. The same window without an engine needs 57 and

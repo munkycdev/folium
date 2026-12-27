@@ -177,7 +177,7 @@ private struct Covers: View {
     var body: some View {
         HStack(spacing: 6) {
             ForEach(library.firstSelected(6), id: \.self) { capture in
-                Picture(data: library.thumbnails[capture] ?? (try? library.folium.thumbnail(capture: capture)).flatMap { $0 })
+                SmallPicture(library: library, capture: capture)
                     .frame(width: 62, height: 44)
                     .clipShape(.rect(cornerRadius: 4))
             }

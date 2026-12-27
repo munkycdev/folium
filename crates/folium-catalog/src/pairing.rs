@@ -4,7 +4,7 @@
 //! and match nothing else, are one photo at once (ADR 013 item 1, decided by Dave).
 //! With more than two candidates the photographer is asked.
 
-use crate::departed::OUT_OF_VIEW;
+use crate::departed::{OUT_OF_VIEW, older};
 use crate::{Result, SqliteCatalog, failed};
 use folium_engine::ports::CatalogError;
 use rusqlite::{Connection, OptionalExtension, Params, params};
@@ -78,10 +78,12 @@ fn relate(db: &Connection, neighbours: &str, values: impl Params, join: bool) ->
              JOIN captures y ON y.id = b.capture_id
              WHERE folium_stem(n.theirs) = folium_stem(n.ours) AND a.kind + b.kind = 3
              AND x.captured = y.captured AND x.captured <> ''
+             AND NOT {}
              AND NOT EXISTS (SELECT 1 FROM given_dates g
                  WHERE g.capture_id IN (x.id, y.id) AND g.day IS NOT NULL)
              AND coalesce(a.camera, b.camera, '') = coalesce(b.camera, a.camera, '')
-             ON CONFLICT DO NOTHING RETURNING id"
+             ON CONFLICT DO NOTHING RETURNING id",
+            older("b.id"),
         ))
         .and_then(|mut s| s.query_map(values, |r| r.get(0))?.collect())
         .map_err(failed)?;
@@ -92,16 +94,19 @@ fn relate(db: &Connection, neighbours: &str, values: impl Params, join: bool) ->
 }
 
 /// Whether an exact match joins without a question, as Dave decided: its image is of a type that
-/// cameras write beside a RAW, and neither file has another match (ADR 013). An edit of the RAW,
-/// such as a PSD with its name and date, is a question. What was answered before counts too,
-/// because it shows that the name is not enough.
+/// cameras write beside a RAW, and neither file has another match (ADR 013). An older version that
+/// is gone is none. An edit of the RAW, such as a PSD with its name and date, is a question. What
+/// was answered before counts too, because it shows that the name is not enough.
 fn joins(db: &Connection, pairing: i64) -> Result<bool> {
     let image: Option<String> = db
         .prepare_cached(&format!(
             "SELECT a.name FROM pairings p JOIN assets a ON a.capture_id = p.other_id AND a.kind = 2
              WHERE p.id = ?1 AND NOT EXISTS (SELECT 1 FROM pairings q WHERE q.id <> p.id
                  AND q.basis = '{EXACT}'
-                 AND (q.lead_id = p.lead_id OR q.other_id = p.other_id))"
+                 AND (q.decision = 'separate' OR NOT EXISTS (SELECT 1 FROM assets o
+                     WHERE o.capture_id IN (q.lead_id, q.other_id) AND {}))
+                 AND (q.lead_id = p.lead_id OR q.other_id = p.other_id))",
+            older("o.id"),
         ))
         .and_then(|mut s| s.query_row([pairing], |r| r.get(0)).optional())
         .map_err(failed)?;

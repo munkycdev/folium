@@ -93,6 +93,8 @@ next three features.
 | Photos deleted at their source | Quality of the code | 12, among them a good copy on the drive that was read back wrong once and would have been called gone, a file on the drive that nobody had read yet, and window checks that clicked a grid where the list was open | 9 | 12 minutes, 328,000 tokens |
 | Photos deleted at their source | Unlogged choices | 15, among them a photo that has lost its RAW and still said RAW, and an edited photo that leaves its albums without a word | 8 | 3 minutes, 174,000 tokens |
 | Photos deleted at their source | One look at the repairs | 4, among them a photo that left the view because a folder on the drive could not be opened, and one damaged copy that kept every photo of its size in view. Two came from the repairs themselves | 5, four repaired | 6 minutes, 223,000 tokens |
+| An edited version takes over the words of the old one | Challenge to the design, before code | 10, among them a photo that was still there and would have vanished behind another one, and a deleted picture shown instead of the edit | 10, by another design | 4 minutes, 233,000 tokens |
+| An edited version takes over the words of the old one | One review of the result | 3, among them a rejection that went on from a RAW to its edited JPEG long after they were parted, and a question that would have taken an hour with many albums. 5 unlogged choices | 3 | 4 minutes, 126,000 tokens |
 
 Both found four of the same: what happens at the end of Compare, twice, a camera's JPEG that passed for
 the actual size, and a step back that did not return each file's own mark. All 18 window checks had

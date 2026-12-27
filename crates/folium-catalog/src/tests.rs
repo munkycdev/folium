@@ -750,6 +750,35 @@ mod browse {
         assert_eq!((aside.files, aside.only.len()), (1, 1));
     }
 
+    /// ADR 022: what was said before Folium noted when goes over to a newer version as well.
+    #[test]
+    fn what_was_said_before_has_the_time_of_the_last_word() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("catalog.db");
+        let old = Connection::open(&file).unwrap();
+        add_functions(&old).unwrap();
+        for migration in &MIGRATIONS[..14] {
+            old.execute_batch(migration).unwrap();
+        }
+        old.pragma_update(None, "user_version", 14).unwrap();
+        old.execute_batch(
+            "INSERT INTO captures (id, captured, kinds) VALUES (1, '', 2), (2, '', 2);
+             INSERT INTO marks (capture_id, rating, rejected, changed_at)
+             VALUES (1, 4, 0, 70), (2, 0, 1, 80);",
+        )
+        .unwrap();
+        drop(old);
+        let catalog = SqliteCatalog::open(&file).unwrap();
+        let times: Vec<[Option<i64>; 3]> = catalog
+            .all(
+                "SELECT rated_at, judged_at, gathered_at FROM marks ORDER BY capture_id",
+                [],
+                |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?]),
+            )
+            .unwrap();
+        assert_eq!(times, [[Some(70), None, None], [None, Some(80), None]]);
+    }
+
     /// ADR 019: more types are known, and companions are no photos.
     #[test]
     fn what_was_an_unknown_type_is_looked_at_again() {

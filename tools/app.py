@@ -66,7 +66,9 @@ def main():
         cases = os.path.join(work, "cases.json")
         with open(cases, "w") as f:
             run(CONTRACT + ["--cases"], stdout=f)
-        tested = run(["swift", "test", "--quiet"], cwd=PACKAGE, stdout=subprocess.PIPE, text=True,
+        # One after the other. They all want the main thread, so that together they end no sooner,
+        # and on a slow Mac a test then waits for more than a minute in the middle of its work.
+        tested = run(["swift", "test", "--quiet", "--no-parallel"], cwd=PACKAGE, stdout=subprocess.PIPE, text=True,
                      env=dict(os.environ, FOLIUM_CASES=cases))
         lines = tested.stdout.splitlines()
         traces = [line.split(" ", 1)[1] for line in lines if line.startswith("FOLIUM-TRACES ")]
