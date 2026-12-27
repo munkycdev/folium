@@ -150,7 +150,7 @@ struct EditModelTests {
         edit.save()
         try await settle()
         #expect(edit.versions.map(\.name) == ["Version 1", "Version 2"])
-        edit.rename(edit.versions[0], "Version 3")
+        edit.changeName(of: edit.versions[0], to: "Version 3")
         edit.putAway(edit.versions[1])
         try await settle()
         #expect(edit.versions.map(\.name) == ["Version 3"] && edit.values.tint == 9)

@@ -379,7 +379,7 @@ public final class EditModel {
         return "Version \(number)"
     }
 
-    public func rename(_ version: PhotoEdit, _ name: String) {
+    public func changeName(of version: PhotoEdit, to name: String) {
         stand { [self] in
             guard await attempt({ try $0.nameEditVersion(edit: version.id, name: name) }) != nil else { return }
             await readVersions(version.asset)

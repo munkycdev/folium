@@ -466,7 +466,7 @@ private struct VersionNameDialog: View {
     private func save() {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
-        edit.rename(version, name)
+        edit.changeName(of: version, to: name)
         close()
     }
 }
