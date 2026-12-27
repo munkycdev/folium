@@ -8,6 +8,15 @@ Only Dave can initiate a change to this rule. If Dave explicitly asks to change 
 
 Keep this instruction in project handoffs and conversation summaries. If context is incomplete or a task conflicts with preservation, keep all media intact and continue only safe work.
 
+### Two exceptions that Dave confirmed on 26 December 2026
+
+Folium may **move** files on the archive drive in these two cases and in no other. Each exact change was restated to Dave and confirmed separately. Neither allows deleting anything, and neither is an approval to run on a real drive.
+
+1. **Duplicates.** Pictures with identical bytes, no videos and no Live Photos, move to the folder `Duplicates` on the same drive, under their old paths, when Dave presses *Move*. The copy with the oldest file date stays. It is read again and compared before another one moves. Folium never deletes anything in that folder. Dave cleans it by hand.
+2. **Undated.** Files in the folder `Undated` of the archive drive move to the normal folder for their date on the same drive: at once when Dave types the date, and when Dave presses *Move* for a date that Folium found. Files that belong together move together.
+
+For both: each file is checked before and after, nothing is overwritten, every move is logged and can be put back, and sources are never touched. ADR 020 says how. Everything else in the rule stands.
+
 ## Required behavior
 
 - Use read-only access to source media. Keep the catalog, analysis, ratings and edit instructions separate from the sources. Where a provider cannot enforce read-only access, prefer exported copies or a picker. Do not silently expand permissions.

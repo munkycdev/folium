@@ -6,14 +6,15 @@
 
 use folium_domain::{ArchivePath, ContentDigest, ItemId, ListingPass, ReadPass, VolumeId};
 use folium_engine::inventory::{DriveEntry, DriveReader};
+use folium_engine::moves::{DriveMover, MoveKind, Relocation};
 use folium_engine::ports::*;
 use std::collections::BTreeMap;
 use std::ops::Bound;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-/// Every synthetic file has this modification time.
-const MODIFIED: i64 = 1_797_759_000;
+/// Every synthetic file has this modification time, unless a test says otherwise.
+pub const MODIFIED: i64 = 1_797_759_000;
 
 /// One synthetic file.
 #[derive(Clone, Debug)]
@@ -56,6 +57,27 @@ struct World {
     looked_at: Vec<String>,
     look_takes: Duration,
     drive_read_takes: Duration,
+    /// Drive and path of files that have another date.
+    dates: BTreeMap<(String, String), i64>,
+    /// Two names for one file.
+    linked: Vec<(String, String)>,
+    no_moves: bool,
+    leave_at_move: Option<MoveFault>,
+}
+
+/// What goes wrong with the next move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoveFault {
+    /// The drive leaves just before the file gets its new name.
+    LeaveBefore,
+    /// The drive leaves just after that.
+    LeaveAfter,
+    /// The drive gives the file its new name, and then says that it could not.
+    FailAfter,
+    /// The same, and then it leaves.
+    FailAfterAndLeave,
+    /// Another program writes something else into the file right after that.
+    Overwritten,
 }
 
 /// A shared handle to the synthetic Mac. It is every port at once.
@@ -96,6 +118,27 @@ impl SyntheticMac {
     pub fn place_on_archive(&self, volume: &str, path: &str, bytes: Vec<u8>) {
         let mut world = self.world();
         world.volumes.entry(volume.to_owned()).or_default().entry(path.to_owned()).or_insert(bytes);
+    }
+
+    /// Places a file with a date of its own, in seconds since 1970.
+    pub fn place_dated(&self, volume: &str, path: &str, bytes: Vec<u8>, modified: i64) {
+        self.place_on_archive(volume, path, bytes);
+        self.world().dates.insert((volume.to_owned(), path.to_owned()), modified);
+    }
+
+    /// Makes two paths two names of one file.
+    pub fn link(&self, one: &str, other: &str) {
+        self.world().linked.push((one.to_owned(), other.to_owned()));
+    }
+
+    /// Formats the drives so that they cannot move files safely, or as usual.
+    pub fn refuse_moves(&self, refuse: bool) {
+        self.world().no_moves = refuse;
+    }
+
+    /// Lets the next move go wrong.
+    pub fn disturb_move(&self, fault: MoveFault) {
+        self.world().leave_at_move = Some(fault);
     }
 
     /// Whether this drive is the one attached now.
@@ -245,6 +288,12 @@ pub struct SyntheticNewFile {
 }
 
 impl World {
+    fn revision_of(&self, volume: &str, path: &str) -> Option<Revision> {
+        let size = self.volumes.get(volume)?.get(path)?.len() as u64;
+        let date = self.dates.get(&(volume.to_owned(), path.to_owned()));
+        Some(Revision { size, modified: date.copied().unwrap_or(MODIFIED) })
+    }
+
     fn designated(&self, volume: &VolumeId) -> Result<&str, ArchiveError> {
         match self.mounted.as_deref() {
             None => Err(ArchiveError::Unavailable),
@@ -350,18 +399,16 @@ impl DriveReader for SyntheticMac {
         let after = after.map_or(Bound::Unbounded, Bound::Excluded);
         let entries = files.range::<str, _>((after, Bound::Unbounded)).take(limit);
         Ok(entries
-            .map(|(path, bytes)| DriveEntry {
-                path: path.clone(),
-                found: Ok(Revision { size: bytes.len() as u64, modified: MODIFIED }),
+            .filter_map(|(path, _)| {
+                let found = Ok(world.revision_of(volume.as_str(), path)?);
+                Some(DriveEntry { path: path.clone(), found })
             })
             .collect())
     }
 
     fn revision(&mut self, volume: &VolumeId, path: &str) -> Result<Revision, ArchiveError> {
         let world = self.world();
-        let files = world.volumes.get(world.designated(volume)?).ok_or(ArchiveError::NotFound)?;
-        let bytes = files.get(path).ok_or(ArchiveError::NotFound)?;
-        Ok(Revision { size: bytes.len() as u64, modified: MODIFIED })
+        world.revision_of(world.designated(volume)?, path).ok_or(ArchiveError::NotFound)
     }
 
     fn read_at(
@@ -376,6 +423,69 @@ impl DriveReader for SyntheticMac {
         let world = self.world();
         let files = world.volumes.get(world.designated(volume)?).ok_or(ArchiveError::NotFound)?;
         Ok(copy_part(files.get(path).ok_or(ArchiveError::NotFound)?, offset, buffer))
+    }
+}
+
+impl DriveMover for SyntheticMac {
+    fn can_move(&mut self, volume: &VolumeId) -> Result<bool, ArchiveError> {
+        let world = self.world();
+        world.designated(volume).map(|_| !world.no_moves)
+    }
+
+    fn relocate(
+        &mut self,
+        volume: &VolumeId,
+        Relocation { kind, from, to, stays }: Relocation<'_>,
+    ) -> Result<Revision, ArchiveError> {
+        self.record(&["archive-move", file_name(from.as_str())]);
+        let (from, to) = (from.as_str(), to.as_str());
+        let mut world = self.world();
+        let volume = world.designated(volume)?.to_owned();
+        if world.leave_at_move == Some(MoveFault::LeaveBefore) {
+            (world.leave_at_move, world.mounted) = (None, None);
+            return Err(ArchiveError::Unavailable);
+        }
+        if kind == MoveKind::Aside {
+            let stays = stays.map(ArchivePath::as_str).unwrap_or_default();
+            let one =
+                |(a, b): &(String, String)| (a == from && b == stays) || (a == stays && b == from);
+            if stays == from || world.linked.iter().any(one) {
+                return Err(ArchiveError::Failed("both names lead to one file".into()));
+            }
+        }
+        let files = world.volumes.entry(volume.clone()).or_default();
+        if !files.contains_key(from) {
+            return Err(ArchiveError::NotFound);
+        }
+        if files.keys().any(|path| path.eq_ignore_ascii_case(to)) {
+            return Err(ArchiveError::Exists);
+        }
+        let bytes = files.get(from).cloned().unwrap_or_default();
+        files.remove(from);
+        files.insert(to.to_owned(), bytes);
+        if let Some(date) = world.dates.get(&(volume.clone(), from.to_owned())).copied() {
+            world.dates.insert((volume.clone(), to.to_owned()), date);
+        }
+        match world.leave_at_move.take() {
+            Some(MoveFault::LeaveAfter) => {
+                world.mounted = None;
+                return Err(ArchiveError::Unavailable);
+            }
+            Some(fault @ (MoveFault::FailAfter | MoveFault::FailAfterAndLeave)) => {
+                if fault == MoveFault::FailAfterAndLeave {
+                    world.mounted = None;
+                }
+                return Err(ArchiveError::Failed("the drive did not answer".into()));
+            }
+            Some(MoveFault::Overwritten) => {
+                let file = world.volumes.get_mut(&volume).and_then(|files| files.get_mut(to));
+                if let Some(first) = file.and_then(|bytes| bytes.first_mut()) {
+                    *first ^= 1;
+                }
+            }
+            _ => {}
+        }
+        world.revision_of(&volume, to).ok_or(ArchiveError::NotFound)
     }
 }
 

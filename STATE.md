@@ -57,11 +57,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   ADR 005's checks and lists 34 planted faults.
 - **Skipped.** Input by a person: clicks, keys, right clicks, scrolling and VoiceOver on a real Mac. The
   checks create their events inside the app, which cannot show that macOS delivers them.
-- **Owner decisions.** Dave adopted the rules for finished work in ADR 011 on 25 December 2026. Dave allowed pushing branches. Merging and deploying are not
-  allowed. Exact RAW and JPEG pairs join without asking. The app must match the
+- **Owner decisions.** Dave adopted the rules for finished work in ADR 011 on 25 December 2026. Dave allowed pushing branches, and
+  on 26 December merging finished pull requests. Deploying is not allowed. Exact RAW and JPEG pairs join without asking. The app must match the
   mockups. `design/` stays out of Git while the repository is public.
-- **Waiting for Dave.** Review of M0, including one macOS sandbox rule corrected
-  after its first version. ADR 012 items 1 and 2: where interrupted files live, and
+- **Waiting for Dave.** ADR 012 items 1 and 2: where interrupted files live, and
   the folder layout.
   ADR 014 and ADR 015 list defaults for sources and albums, none of them blocking.
 - **Remaining risk.** Large Smart Albums take about two seconds to open at one million
@@ -85,7 +84,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
      Evidence: five new scenarios and two engine tests, seen to fail first. All 26 scenarios
      passed, and two separate reviewers still found more than 20 faults. A last look at the repairs found
      6 more. All are repaired, with 19 tests in `crates/folium-headless/tests/drive.rs`. The guard first learned two requests that can only read, `archive-list` and
-     `archive-read`, on `claude/guard-reads-drive`, for Dave to review.
+     `archive-read`, on `claude/guard-reads-drive`.
   3. *Repaired on `claude/picture-picker`, as Dave decided on 26 December.* An approved card is read at
      once when the drive is away, so that its photos can be seen and rated. Folium says that none is
      archived and which card to keep, over all imports. Nothing is written to a drive before it is here.
@@ -98,8 +97,6 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   are repaired. ADR 018 lists what Claude chose, and what it leaves. In the window all 9 checks of a trip pass
   on GitHub's Mac at 8b2fbd5, and all 20 of the picker after the repair of a fault that they found: a row
   that was made while the dates were read kept only its first photo. The full window run is still to come.
-- **Dave answered on 26 December, to be built.** Folium shows every type of image that it can render, and
-  supports as many types of files as possible.
 - **Waits for Dave's answer, do not build.** Whether Dave can tell Folium that photos deleted in the camera
   are gone on purpose, and what happens to the library of another photo program on the drive.
 - **What is not built stands back**, on `claude/quiet-unfinished`. Share and Edit have a line instead of
@@ -117,13 +114,37 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   2 more. All are settled, and each repair in code has a test that was seen to fail without it. The gravest:
   edited settings could get the name of another photo's. Gaps: AVI in 4:2:2 and WebM show no picture, and
   most video types other than MOV and MP4 give no date.
-- **Confirmed by Dave on 26 December, to be built after that**, on synthetic files, with the full review and
-  a change to AGENTS.md and the guard for Dave to review: moving pictures with identical content on the
+- **Confirmed by Dave on 26 December, being built**, on synthetic files, with the full review: moving pictures with identical content on the
   archive drive into a Duplicates folder when Dave presses Move, and moving photos out of `Undated` once
   their date is known. Nothing is deleted or overwritten, and every move can be put back. Also: a photo
   that was deleted at its source stays if the archive has it, and otherwise leaves the grid, with its entry.
-- **Next.** The full window runs of these two. Then the design of the two moves on the archive drive.
-  A first real source for M3 still needs Dave's choice.
+- **The guard for the two moves** is on `claude/guard-moves` (ADR 020). It allows exactly the two that Dave
+  confirmed. A separate Claude found five gaps in it, such as a video or the oldest copy that could be moved,
+  and a second one found that a reading on one drive counted for another. All are closed, each with a check.
+  **Dave accepted it on a card**, 26 December 2026, 5:06 PM Pacific: "Yes, accept these two moves". No approval for a real drive.
+- **The two moves**, on `claude/moves` (ADR 020): engine, catalog, and the pages *Identical pictures*, *Undated*
+  and *Add date*. A move was interrupted at each of its requests in four ways, 37 and 27 of them, and always
+  ended whole, with a catalog that says the same. That found two faults before any review. Two separate reviews found no way
+  for Folium itself to lose or overwrite a file, and 15 and 20 faults in what moves together and in what the pages say. The
+  gravest: *for all files in Duplicates* although some had never been read, which could have led Dave to
+  remove an only copy. They are repaired, with 17 tests, or listed in ADR 020. One look at the repairs found that the
+  guard lets nothing through but these moves, in 150,000 random runs, and 10 smaller faults. Those are repaired, each
+  with a test that was seen to fail without it, and as agreed they are not reviewed again. All 30 checks of the pages
+  passed on GitHub's Mac at 23328c0, at their first run, so they were never seen to fail. A separate Claude then looked at
+  the pictures and found 9 faults, most of them sentences that promise too much, and checks whose picture does not show
+  what they claim. They are repaired and there are 36 checks now. The full run at ae98353 passed 319 of 323. It found
+  a real fault: letters typed right after Command-K could rate or open a photo before the search field had the
+  keys. They wait for the field now. Small pictures were missing on these pages until something changed. One colour was
+  looked for beside the page, and one check expected a button too many. The repairs were then looked at in the running app: these checks passed in a short run on GitHub's Mac, and the new one for *Command-K* failed there against the older code, as it should. No check covers *Stop* while files move. No adapter for a real drive exists.
+- **Two window checks failed by chance** on GitHub's Mac, and both causes are repaired. `timeline-steps` looks for a
+  mark that is shown for 0.87 seconds, and that Mac was slower: in a check it now stays for five, and the check waits
+  until it is gone. `other-drive` clicked beside its row, because the sidebar grew while the real pointer was on its
+  way. The pointer now looks again when it arrives, as a person does.
+- **Edit builds on Greycard**, as Dave prefers (26 December). Evaluated with synthetic files outside this
+  repository, and proposed in ADR 021. Dave chose GPL-3.0 for Folium, which it needs. A slider in a window on Dave's
+  Mac shows its picture after about 60 ms, 95 of 100 times within 83. The same window without an engine needs 57 and
+  66. Not proven: real RAF files.
+- **Next.** The full window run with the moves, and then photos that were deleted at their source. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

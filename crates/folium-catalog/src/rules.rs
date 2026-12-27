@@ -136,7 +136,8 @@ impl Sql<'_> {
                 let word = if from > to { "OR" } else { "AND" };
                 let hour = |h: &u8| format!("{h:02}");
                 let (from, to) = (self.bind(hour(from)), self.bind(hour(to)));
-                let hour = "substr(nullif(c.captured, ''), 12, 2)";
+                // A photo of which only the day is known is neither in nor out.
+                let hour = "nullif(substr(c.captured, 12, 2), '')";
                 format!("({hour} >= {from} {word} {hour} < {to})")
             }
             Criterion::Rating(bounds) => {

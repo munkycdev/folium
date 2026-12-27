@@ -8,6 +8,7 @@ mod background_tests;
 mod collections;
 mod library;
 mod marks;
+mod moves;
 mod sources;
 
 use folium_catalog::{KnownCopy, SqliteCatalog};
@@ -262,6 +263,8 @@ pub struct Folium {
     scanning: AtomicBool,
     /// Whether the rest of the drive is being read.
     reading: AtomicBool,
+    /// Whether the files that make those in the folder for duplicates superfluous are to be read.
+    checks_identical: AtomicBool,
     /// How many others read or write now. The reader of the rest waits for them.
     busy: AtomicU32,
 }
@@ -359,6 +362,7 @@ impl Folium {
             connections: AtomicU32::new(0),
             scanning: AtomicBool::new(false),
             reading: AtomicBool::new(false),
+            checks_identical: AtomicBool::new(false),
             busy: AtomicU32::new(0),
         }))
     }

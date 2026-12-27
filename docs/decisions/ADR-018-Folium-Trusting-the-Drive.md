@@ -74,7 +74,7 @@ Dave's list of 25 December: card items as pictures by day instead of file names.
 - **It reads the beginning of every photo and video for its date**, where the list has none, and says how far it is. It reads the picture inside a file only for the rows on the screen. ADR 006 allows a picker to read what the selection needs. The permission ends when it closes. Nothing goes into the catalog or into the file of the pictures.
 - A file without a known date stands under *No date*. The date of the file on the card is not taken for a capture date.
 - What the picker listed belongs to its card. Another card that comes or goes does not touch it.
-- The guard knows no reading for a picker and refuses it. It gets that permission first, by itself and for Dave to review, and it ends when the picker closes.
+- The guard knows no reading for a picker and refuses it. It gets that permission first, by itself, and it ends when the picker closes.
 
 **Cloud sources.** Reading a whole library to show it would download everything. There a photo needs a place in the catalog before its content is known. When the content arrives and turns out to be a photo that Folium already has, the two have to become one. This needs its own design before a real OneDrive account.
 
@@ -164,7 +164,7 @@ Dave, 26 December 2026: "Let's change 1 to scan the archive drive when it's plug
 
 ## How it is proven
 
-The guard has no request for listing a drive or reading from one, and it refuses what it does not know. So a change to the guard comes first, by itself and for Dave to review: two requests that can only read, `archive-list` and `archive-read`, recorded like all others. Without it the guard could not judge the new code, and the engine must not get a way around it.
+The guard has no request for listing a drive or reading from one, and it refuses what it does not know. So a change to the guard comes first, by itself: two requests that can only read, `archive-list` and `archive-read`, recorded like all others. Without it the guard could not judge the new code, and the engine must not get a way around it.
 
 Scenarios with synthetic files, each seen to fail first:
 

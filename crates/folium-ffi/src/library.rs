@@ -9,7 +9,8 @@ use folium_catalog::{
 };
 use folium_domain::{ItemId, MediaKind, MountId, VolumeId};
 use folium_engine::inventory::{
-    DriveEntry, DriveFile, DriveReader, DriveStore, Finding, ScanEnd, Wanted, read_rest, scan,
+    DriveEntry, DriveFile, DriveReader, DriveStore, Finding, ScanEnd, Wanted, read_again,
+    read_rest, scan,
 };
 use folium_engine::ports::{ArchiveError, Asset, CatalogError, Revision, SourceError};
 use folium_engine::{CardFile, EngineError};
@@ -157,7 +158,7 @@ pub struct GridPhoto {
     pub capture: i64,
     /// File name without its folder.
     pub name: String,
-    /// `YYYY-MM-DDTHH:MM:SS`, if known.
+    /// `YYYY-MM-DDTHH:MM:SS`, or `YYYY-MM-DD` if only the day is known.
     pub captured: Option<String>,
     /// Whether it contains a RAW file.
     pub has_raw: bool,
@@ -246,6 +247,8 @@ pub enum PlaceState {
     Missing,
     /// It has another size or date than before, and was not read since.
     Unchecked,
+    /// In the folder for duplicates. That is there to be cleaned, so it never counts.
+    Aside,
     /// The source no longer has it.
     Gone,
 }
@@ -303,7 +306,7 @@ pub struct PossiblePair {
 /// Everything the inspector shows.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct LibraryDetails {
-    /// `YYYY-MM-DDTHH:MM:SS` by the camera's clock, if known.
+    /// `YYYY-MM-DDTHH:MM:SS` by the camera's clock, or `YYYY-MM-DD` if only the day is known.
     pub captured: Option<String>,
     /// Its files, in the order they became known.
     pub files: Vec<LibraryFile>,
@@ -386,6 +389,8 @@ pub enum ScanOutcome {
     WrongDrive,
     /// The drive reported an error.
     Failed,
+    /// Files are moving on it. A list of the drive would miss them.
+    Moving,
 }
 
 /// A picture to make smaller.
@@ -447,7 +452,7 @@ fn item(entry: GridEntry) -> GridPhoto {
     GridPhoto {
         capture: entry.capture,
         name: file_name(&entry.name),
-        captured: entry.captured.map(|t| t.to_string()),
+        captured: entry.captured,
         has_raw: entry.has_raw,
         has_image: entry.has_image,
         has_video: entry.has_video,
@@ -478,6 +483,7 @@ fn file(evidence: FileEvidence) -> LibraryFile {
             state: match copy.state.as_str() {
                 "seen" => PlaceState::Seen,
                 "verified" | "found-identical" => PlaceState::Verified,
+                "aside" => PlaceState::Aside,
                 "gone" | "moved" => PlaceState::Gone,
                 "missing" | "replaced" => PlaceState::Missing,
                 "changed" => PlaceState::Unchecked,
@@ -821,11 +827,15 @@ impl Folium {
         let volume = VolumeId::new(ARCHIVE);
         let connections = || self.connections.load(Ordering::SeqCst);
         let before = connections();
+        if !self.engine().scan_begins().map_err(refused)? {
+            return Ok(ScanOutcome::Moving);
+        }
         self.scanning.store(true, Ordering::SeqCst);
         let end = scan(&mut self.mac.clone(), &mut SharedCatalog::new(self), &volume, || {
             connections() != before
         });
         self.scanning.store(false, Ordering::SeqCst);
+        self.engine().scan_ended();
         Ok(match end.map_err(refused)? {
             ScanEnd::Listed(_) | ScanEnd::Complete => ScanOutcome::Finished,
             ScanEnd::Stopped => ScanOutcome::NoArchive,
@@ -851,19 +861,28 @@ impl Folium {
                 || self.scanning.load(Ordering::SeqCst)
                 || self.engine().look_to_read() != Some(look)
         };
-        let mut shared = SharedCatalog::new(self);
-        let end =
-            read_rest(&mut self.mac.clone(), &mut shared, &VolumeId::new(ARCHIVE), look, || {
-                loop {
-                    if ended() {
-                        return true;
-                    }
-                    if self.busy.load(Ordering::SeqCst) == 0 {
-                        return false;
-                    }
-                    thread::sleep(Duration::from_millis(5));
+        let stop = || {
+            loop {
+                if ended() {
+                    return true;
                 }
-            });
+                if self.busy.load(Ordering::SeqCst) == 0 {
+                    return false;
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let (volume, mut drive) = (VolumeId::new(ARCHIVE), self.mac.clone());
+        let mut shared = SharedCatalog::new(self);
+        let mut end = read_rest(&mut drive, &mut shared, &volume, look, stop);
+        if matches!(end, Ok(ScanEnd::Complete)) && self.checks_identical.load(Ordering::SeqCst) {
+            let files = self.engine().catalog().unproven_outside(&volume);
+            end = files
+                .and_then(|files| read_again(&mut drive, &mut shared, &volume, look, files, stop));
+            if matches!(end, Ok(ScanEnd::Complete)) {
+                self.checks_identical.store(false, Ordering::SeqCst);
+            }
+        }
         let has_read = shared.has_read;
         self.engine().catalog_mut().release();
         self.reading.store(false, Ordering::SeqCst);

@@ -4,6 +4,7 @@
 use folium_catalog::SqliteCatalog;
 use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MountId, VolumeId};
 use folium_engine::inventory::{DriveEntry, DriveReader};
+use folium_engine::moves::{DriveMover, Relocation};
 use folium_engine::ports::{ArchiveError, ArchiveVolume, Attention, Revision};
 use folium_engine::{Decision, Engine, Step, Waiting};
 use folium_testkit::synthetic::{SyntheticFile, SyntheticMac, SyntheticNewFile};
@@ -54,6 +55,16 @@ impl ArchiveVolume for Drive {
             self.mac.attach_archive(None);
         }
         fault.map_or_else(|| self.mac.read_back(volume, path), Err)
+    }
+}
+
+impl DriveMover for Drive {
+    fn can_move(&mut self, _: &VolumeId) -> Result<bool, ArchiveError> {
+        Ok(false)
+    }
+
+    fn relocate(&mut self, _: &VolumeId, _: Relocation<'_>) -> Result<Revision, ArchiveError> {
+        unreachable!("an import moves nothing")
     }
 }
 

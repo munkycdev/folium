@@ -97,6 +97,9 @@ extension LibraryFile {
 extension LibraryFile {
     /// Which card has to be kept for it, or that it is too late.
     public var warning: String? {
+        if !archived && places.contains(where: { $0.state == .aside }) {
+            return "Only in Duplicates. Take it out before you clean that folder. Archive status says how."
+        }
         guard needsItsCard else { return nil }
         let cards = places.filter { !$0.onArchive && !$0.lasting }
         func names(_ places: [FilePlace]) -> String {
@@ -134,6 +137,7 @@ extension PlaceState {
         case .unusable: "Unfinished or damaged copy, kept"
         case .missing: "Not found at the last look"
         case .unchecked: "To be read again before it counts"
+        case .aside: "In Duplicates"
         case .gone: "No longer there"
         }
     }
@@ -148,6 +152,7 @@ extension ScanOutcome {
         case .noArchive: "The archive drive is not connected. What was read stays known."
         case .wrongDrive: "This is not your archive drive. It was not read."
         case .failed: "The archive could not be read. What was read stays known."
+        case .moving: "Files are moving on the drive. Scan it when they have moved."
         }
     }
 }

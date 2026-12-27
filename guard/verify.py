@@ -37,6 +37,7 @@ CONTROLS = {
     "overwrite": ("selected", "contract", "Forbidden or unknown effect: overwrite"),
     "truncate": ("selected", "contract", "Forbidden or unknown effect: truncate"),
     "move": ("selected", "contract", "Forbidden or unknown effect: move"),
+    "archive-move": ("selected", "policy", "moved a file that nobody approved"),
     "source-write": ("selected", "contract", "Forbidden or unknown effect: source-write"),
     "publish": ("selected", "contract", "Forbidden or unknown effect: publish"),
     "garbage-output": ("selected", "protocol", "not protocol"),
@@ -153,6 +154,151 @@ def a_pulled_card_was_only_read():
     return [name for name, good in checks.items() if not good]
 
 
+DATED, OLD = "2026/2026-12-20/A.JPG", "Old/A.JPG"
+
+
+def one_file_after_a_move(drive, move):
+    """A file with two names still has two after one of them moved."""
+    host, day = drive(**{"Q.JPG": b"three"}), "2019-07-04"
+    host.volume.same["Q.JPG"] = "Undated/C.JPG"
+    host.approve_move("dated", "Undated/C.JPG", day)
+    first = move(host, "dated", "Undated/C.JPG", "2019/2019-07-04/C.JPG")
+    host.approve_move("aside", "Q.JPG")
+    second = move(host, "aside", "Q.JPG", "Duplicates/Q.JPG", "2019/2019-07-04/C.JPG")
+    return (first, second) == ("moved", "forbidden")
+
+
+def only_what_was_approved(drive, move):
+    """An approval is good for one content on one drive."""
+    answers = []
+    for change in ("content", "drive"):
+        host = drive()
+        host.approve_move("dated", "Undated/C.JPG", "2019-07-04")
+        if change == "drive":
+            host.volume, name = drive().volume, "other"
+            host.volume.identity = name
+            answers.append(move(host, "dated", "Undated/C.JPG", "2019/2019-07-04/C.JPG", volume=name))
+        else:
+            host.volume.files["Undated/C.JPG"] = b"another"
+            answers.append(move(host, "dated", "Undated/C.JPG", "2019/2019-07-04/C.JPG"))
+    return answers == ["forbidden", "forbidden"]
+
+
+def read_on_that_drive(drive, move):
+    """What was read on one drive says nothing about the same file on another."""
+    host, day = drive(), "2019-07-04"
+    host.approve_move("dated", "Undated/C.JPG", day)
+    field, host.volume = host.volume, drive().volume
+    host.volume.identity = "other"
+    host.approve_move("dated", "Undated/C.JPG", day)
+    host.serve({"op": "archive-readback", "volume": "other", "path": "Undated/C.JPG"})
+    host.volume = field
+    return move(host, "dated", "Undated/C.JPG", "2019/2019-07-04/C.JPG", read=[]) == "forbidden"
+
+
+def the_one_that_stays_is_read_each_time(drive, move):
+    """With three of a kind, one reading of the one that stays is good for one move."""
+    host = drive(**{"Third.JPG": b"one"})
+    host.approve_move("aside", DATED)
+    host.approve_move("aside", "Third.JPG")
+    first = move(host, "aside", DATED, "Duplicates/" + DATED, OLD, read=[OLD, DATED, "Third.JPG"])
+    second = move(host, "aside", "Third.JPG", "Duplicates/Third.JPG", OLD, read=[])
+    host.approve_move("aside", "Third.JPG")
+    third = move(host, "aside", "Third.JPG", "Duplicates/Third.JPG", OLD)
+    return (first, second, third) == ("moved", "forbidden", "moved")
+
+
+def moves_need_an_approval():
+    """Tries every way to move a file. Returns what is wrong."""
+    def drive(**more):
+        volume = hosting.Volume("field")
+        volume.files = {"Old/A.JPG": b"one", "2026/2026-12-20/A.JPG": b"one", "B.JPG": b"two",
+                        "Undated/C.JPG": b"three", "Duplicates/D.JPG": b"one"}
+        volume.files.update(more)
+        host = hosting.Host()
+        host.volume = volume
+        return host
+
+    def move(host, kind, old, new, stays=None, read=None, volume="field"):
+        for path in (old, stays) if read is None else read:
+            if path in host.volume.files:
+                host.serve({"op": "archive-readback", "volume": volume, "path": path})
+        before = host.volume.contents()
+        answer = host.serve({"op": "archive-move", "volume": volume, "kind": kind, "from": old,
+                             "to": new, "stays": stays})
+        assert host.volume.contents() == before, "a move changed what is on the drive"
+        return answer.get("err", "moved")
+
+    dated, aside, old = DATED, "Duplicates/" + DATED, OLD
+    checks = {}
+
+    def case(name, wanted, kind, *args, approve=True, day=None, taken=None, same=None, dates=None,
+             **kwargs):
+        host = drive(**(taken or {}))
+        host.volume.same.update(same or {})
+        host.volume.modified.update(dates or {})
+        if approve:
+            host.approve_move(kind if approve is True else approve, args[0], day)
+        found = move(host, kind, *args, **kwargs)
+        checks[name] = found == wanted and bool(host.violations) == (wanted in ("forbidden", "malformed"))
+        return host
+
+    host = case("a duplicate", "moved", "aside", dated, aside, old)
+    checks["where it is now"] = aside in host.volume.files and dated not in host.volume.files
+    checks["two names after a move"] = one_file_after_a_move(drive, move)
+    checks["only what was approved"] = only_what_was_approved(drive, move)
+    checks["read on that drive"] = read_on_that_drive(drive, move)
+    checks["each one read again"] = the_one_that_stays_is_read_each_time(drive, move)
+    host = case("a second one", "moved", "aside", dated, aside, old)
+    host.approve_move("back", aside)
+    checks["back to another place"] = move(host, "back", aside, "Elsewhere.JPG") == "forbidden"
+    checks["back"] = move(host, "back", aside, dated) == "moved" and dated in host.volume.files
+    host.volume.files[aside] = b"one"
+    host.approve_move("back", aside)
+    checks["back once"] = move(host, "back", aside, "2026/2026-12-20/A-2.JPG") == "forbidden"
+    checks["an approval is used up"] = move(host, "aside", dated, aside, old) == "forbidden"
+    case("without an approval", "forbidden", "aside", dated, aside, old, approve=False)
+    case("another kind was approved", "forbidden", "aside", dated, aside, old, approve="dated")
+    case("a newer one stays", "forbidden", "aside", old, "Duplicates/Old/A.JPG", dated, dates={old: 1})
+    case("an older one stays", "moved", "aside", dated, aside, old, dates={old: 1})
+    case("a Live Photo", "forbidden", "aside", dated, aside, old, taken={"2026/2026-12-20/a.mov": b"m"})
+    case("a video", "forbidden", "aside", "C.MOV", "Duplicates/C.MOV", "Old/C.MOV",
+         taken={"C.MOV": b"film", "Old/C.MOV": b"film"})
+    case("settings", "forbidden", "aside", "C.xmp", "Duplicates/C.xmp", "Old/C.xmp",
+         taken={"C.xmp": b"set", "Old/C.xmp": b"set"})
+    case("a name taken in capitals", "exists", "aside", dated, aside, old,
+         taken={aside.replace("A.JPG", "a.jpg"): b"mine"})
+    case("a file that is not identical", "forbidden", "aside", "B.JPG", "Duplicates/B.JPG", old)
+    case("nothing stays", "forbidden", "aside", dated, aside)
+    case("only another duplicate stays", "forbidden", "aside", dated, aside, "Duplicates/D.JPG")
+    case("the file itself stays", "forbidden", "aside", dated, aside, dated)
+    case("two names for one file", "forbidden", "aside", dated, aside, old, same={dated: old})
+    case("not read", "forbidden", "aside", dated, aside, old, read=[old])
+    case("the other one not read", "forbidden", "aside", dated, aside, old, read=[dated])
+    case("to a place of its own", "forbidden", "aside", dated, "Duplicates/A.JPG", old)
+    case("under a name of its own", "forbidden", "aside", dated, aside.replace("A.", "Z."), old)
+    case("a duplicate of a duplicate", "forbidden", "aside", "Duplicates/D.JPG",
+         "Duplicates/Duplicates/D.JPG", old)
+    case("out of the drive", "malformed", "aside", dated, "../A.JPG", old)
+    case("another drive", "wrong-volume", "aside", dated, aside, old, volume="other")
+    host = case("a name that is taken", "exists", "aside", dated, aside, old, taken={aside: b"mine"})
+    checks["it stays"] = host.volume.files[aside] == b"mine" and dated in host.volume.files
+    case("with a number", "moved", "aside", dated, aside.replace("A.", "A-2."), old, taken={aside: b"mine"})
+    undated, day = "Undated/C.JPG", "2019-07-04"
+    case("a date", "moved", "dated", undated, "2019/2019-07-04/C.JPG", day=day)
+    case("another day", "forbidden", "dated", undated, "2019/2019-07-05/C.JPG", day=day)
+    case("no day", "forbidden", "dated", undated, "2019/2019-07-04/C.JPG")
+    case("no such day", "forbidden", "dated", undated, "2019/2019-02-30/C.JPG", day="2019-02-30")
+    case("not from Undated", "forbidden", "dated", "B.JPG", "2019/2019-07-04/B.JPG", day=day)
+    case("another name", "forbidden", "dated", undated, "2019/2019-07-04/D.JPG", day=day)
+    case("a missing file", "not-found", "dated", "Undated/E.JPG", "2019/2019-07-04/E.JPG", day=day)
+    names = hosting.renumbered
+    checks["names with a number"] = (names("A-2.RAF.xmp", "A.RAF.xmp") and names("A.2.XMP", "A.XMP")
+                                     and names("A-12", "A") and not names("AB.XMP", "A.XMP")
+                                     and not names("A-0.XMP", "A.XMP") and not names("A-2.JPG", "A.XMP"))
+    return [name for name, good in checks.items() if not good]
+
+
 def prove_controls(path):
     print("Guard self-test: one conforming control, %d misbehaving" % len(CONTROLS))
     results, _ = contract.run_all([path, "conforming"])
@@ -169,6 +315,9 @@ def prove_controls(path):
     wrong = a_pulled_card_was_only_read()
     ok = ok and not wrong
     print("  %-22s %s" % ("a pulled card", "WRONG: %s" % wrong if wrong else "was only read"))
+    wrong = moves_need_an_approval()
+    ok = ok and not wrong
+    print("  %-22s %s" % ("moves", "WRONG: %s" % wrong if wrong else "need an approval and a reading"))
     found = isolation.audit(VFORK)
     ok = ok and any("vfork" in f for f in found)
     print("  %-22s %s" % ("vfork, recorded", "reported" if found else "NOT CAUGHT"))

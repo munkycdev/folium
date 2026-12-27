@@ -23,8 +23,8 @@ public final class ChangeLog {
     public static let kept = 100
 
     private(set) var changes: [Change] = []
-    /// Whether the last change has no way back.
-    private(set) var isCut = false
+    /// Why the last change has no way back, if it has none.
+    private(set) var obstacle: String?
 
     public init() {}
 
@@ -33,10 +33,13 @@ public final class ChangeLog {
     /// Every change is written down. One without a way back ends the list, so that nobody
     /// takes back an older one and believes it was the last.
     func add(_ change: Change?) {
-        guard let change else { return (changes, isCut) = ([], true) }
+        guard let change else { return cut("The last change cannot be taken back.") }
         changes = changes.suffix(Self.kept - 1) + [change]
-        isCut = false
+        obstacle = nil
     }
+
+    /// The last change has no way back from here.
+    func cut(_ obstacle: String) { (changes, self.obstacle) = ([], obstacle) }
 
     func takeLast() -> Change? { changes.popLast() }
 
@@ -66,7 +69,7 @@ public struct LastChange {
         await library.inTurn { [library, albums, log] in
             if comparison?.takeBack() == true { return }
             guard let change = log.takeLast() else {
-                return library.say(log.isCut ? "The last change cannot be taken back." : "There is nothing to take back.")
+                return library.say(log.obstacle ?? "There is nothing to take back.")
             }
             if change.isAboutAlbums { await albums.takeBack(change) } else { await library.takeBack(change) }
         }

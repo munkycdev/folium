@@ -36,6 +36,8 @@ public final class LibraryModel {
     public private(set) var sum: PhotoSum?
     /// Small pictures by photo. A photo that has none is absent.
     public private(set) var thumbnails: [Int64: Data] = [:]
+    /// How many small pictures were made since the start, for those who wait for one.
+    public private(set) var picturesMade = 0
     /// Width divided by height of each of them.
     public private(set) var shapes: [Int64: Double] = [:]
     /// The shapes on each page that was on the screen, for the rows of the adaptive grid.
@@ -1179,7 +1181,9 @@ public final class LibraryModel {
                 }
             }.value
             switch made {
-            case .success(true): await showThumbnails()
+            case .success(true):
+                picturesMade += 1
+                await showThumbnails()
             case .success(false): return
             case .failure(let error):
                 message = error.sentence

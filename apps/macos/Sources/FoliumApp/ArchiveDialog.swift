@@ -16,6 +16,7 @@ struct ArchiveDialog: View {
 
     private var library: LibraryModel { models.library }
     private var sources: SourcesModel { models.sources }
+    private var moves: MovesModel { models.moves }
     private var report: ArchiveReport? { library.archive }
     private var isOpen: Bool { asking == .archive(coverage: true) }
 
@@ -41,6 +42,7 @@ struct ArchiveDialog: View {
         .task(id: report) {
             onlyHere = await library.photosOnlyOnArchive()
             found = await library.filesFoundOnArchive()
+            await moves.refresh()
         }
     }
 
@@ -136,6 +138,15 @@ struct ArchiveDialog: View {
                 var view = LibraryView()
                 view.filters.archive = .onlyOnDrive
                 show(view)
+            }
+            // Most drives have neither, and then nobody has to wonder what they are.
+            if !moves.identical.isEmpty || !moves.staying.isEmpty || moves.inDuplicates > 0 {
+                row(5, "Identical pictures", "More than one copy on the drive, or in the folder Duplicates",
+                    counted(moves.movable.count, "file"), "archive-identical", isOff: false) { asking = .identical }
+            }
+            if !moves.undated.isEmpty || moves.finished.contains(where: { !$0.isAside }) {
+                row(6, "Undated", "In the folder for photos without a date", counted(moves.undated.count, "photo"),
+                    "archive-undated", isOff: false) { asking = .undated }
             }
         }
     }

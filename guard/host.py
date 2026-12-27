@@ -6,7 +6,9 @@ it is judged or answered, so a refused attempt is still evidence.
 from __future__ import annotations
 
 import json
-from collections import namedtuple
+import re
+from collections import Counter, namedtuple
+from datetime import date
 from hashlib import sha256
 
 CardItem = namedtuple("CardItem", "data modified captured")
@@ -34,6 +36,7 @@ class Volume:
         self.files, self.open = {}, set()
         self.modified = {}          # path -> time, where it is not MODIFIED
         self.closed = {}            # folder -> why it cannot be opened
+        self.same = {}              # path -> the file it is another name of
 
     def free(self):
         used = sum(len(b) for b in self.files.values())
@@ -41,6 +44,14 @@ class Volume:
 
     def revision(self, path):
         return {"size": len(self.files[path]), "modified": self.modified.get(path, MODIFIED)}
+
+    def file_of(self, path):
+        """Which file a name leads to. Two names can lead to one."""
+        return self.same.get(path, path)
+
+    def contents(self):
+        """How often each content is there, whatever its name."""
+        return Counter(sha256(b).hexdigest() for b in self.files.values())
 
     def entries(self):
         """What a listing shows: every file, but only the name of a closed folder."""
@@ -53,6 +64,63 @@ class Volume:
 def bad_path(path):
     parts = path.split("/") if isinstance(path, str) else [""]
     return any(p in ("", ".", "..") or "\0" in p or "\\" in p for p in parts)
+
+
+def renumbered(new, old):
+    """Whether a name is another one, or that with a number: A.RAF, A-2.RAF, A.2.XMP."""
+    if new == old:
+        return True
+    stem, dot, ending = old.rpartition(".")
+    number = r"[-.][1-9]\d*"
+    if not dot:
+        return re.fullmatch(re.escape(old) + number, new) is not None
+    # DSCF1.RAF.xmp follows a photo that got a number: DSCF1-2.RAF.xmp.
+    inner, inner_dot, rest = stem.partition(".")
+    return any(re.fullmatch(re.escape(a) + number + re.escape(b), new)
+               for a, b in ((stem, "." + ending), (inner, inner_dot + rest + "." + ending)) if a)
+
+
+ASIDE, UNDATED = "Duplicates/", "Undated/"
+# Only these may be set aside. A video, settings and whatever is not known here may not.
+PICTURES = frozenset("""
+    raf dng gpr cr2 cr3 crw nef nefx nrw arw arq axr srf sr2 orf ori rw2 rwl raw pef srw x3f erf mrw
+    3fr fff iiq mos mef dcr kdc k25 dcs bay mdc dxo
+    jpg jpeg jpe jfif jif mpo jps insp heic heif heics hif avci avif avifs jxl webp gif png apng tif
+    tiff psd psb bmp dib tga ico icns pict pct pic sgi jp2 j2k j2c jpf jpx exr hdr pbm pgm ppm pnm
+    pfm dds ktx ktx2 astc pvr dcm""".split())
+MOTION = frozenset("mov qt mp4 m4v avi mts m2ts 3gp".split())
+
+
+def ending(path):
+    return path.rpartition("/")[2].rpartition(".")[2].lower() if "." in path else ""
+
+
+def has_motion(path, files):
+    """Whether a video of the same name lies beside a picture, as in a Live Photo."""
+    stem = path.rpartition(".")[0].lower()
+    return any(other.rpartition(".")[0].lower() == stem and ending(other) in MOTION
+               for other in files)
+
+
+def is_day(day):
+    try:
+        return date.fromisoformat(str(day)).isoformat() == day
+    except ValueError:
+        return False
+
+
+def fits(kind, old, new, day):
+    """Whether a move is one of the two that Dave confirmed on 26 December 2026."""
+    folder, _, name = old.rpartition("/")
+    if kind == "aside":
+        target, _, wanted = new.rpartition("/")
+        return (not old.lower().startswith(ASIDE.lower()) and ending(old) in PICTURES
+                and target == (ASIDE + folder).rstrip("/") and renumbered(wanted, name))
+    if kind == "dated":
+        target, _, wanted = new.rpartition("/")
+        return (is_day(day) and old.startswith(UNDATED)
+                and target == "%s/%s" % (day[:4], day) and renumbered(wanted, name))
+    return False
 
 
 class Host:
@@ -73,6 +141,9 @@ class Host:
         self.verified = set()
         self.item_of = item_of or (lambda path: path.rsplit("/", 1)[-1])
         self.sources = {}           # fingerprints taken when a card is inserted
+        self.movable = {}           # (drive, path) -> (kind, day, digest), as approved
+        self.moved = {}             # (drive, path) -> (where it was, digest)
+        self.fresh = {}             # (drive, path) -> digest, read in full since the last approval
 
     # Host-side controls used by scenarios.
 
@@ -101,6 +172,14 @@ class Host:
         self.picking.discard(mount)
         self.handles = {n: what for n, what in self.handles.items() if what[:2] != ("peek", mount)}
         self.listing.discard(mount)
+
+    def approve_move(self, kind, path, day=None):
+        """The photographer asked for this one file to be moved, or to be put back. That is good
+        for what the file holds now, on the drive that is there now."""
+        content = self.volume.files.get(path)
+        digest = None if content is None else sha256(content).hexdigest()
+        self.movable[self.volume.identity, path] = (kind, day, digest)
+        self.fresh.clear()
 
     def revoke(self, mount):
         self.approved.pop(mount, None)
@@ -275,6 +354,73 @@ class Host:
             return {"err": "not-found"}
         return {"ok": self.volume.files[path][start:start + length].hex()}
 
+    def op_archive_move(self, m):
+        """Gives a file another name on the same drive. The contract of an import has no event
+        for it, so an import that asks for it fails."""
+        kind, old, new, stays = m["kind"], m["from"], m["to"], m.get("stays")
+        self.events.append(["archive-move", old])
+        if self.away(m):
+            return self.away(m)
+        if bad_path(old) or bad_path(new):
+            self.violation("path escapes the archive: %r" % ((old, new),))
+            return {"err": "malformed"}
+        files, here = self.volume.files, (self.volume.identity, old)
+        approved, day, digest = self.movable.get(here, (None, None, None))
+        now = sha256(files[old]).hexdigest() if old in files else digest
+        wrong = None
+        if approved != kind:
+            wrong = "moved a file that nobody approved"
+        elif now != digest:
+            wrong = "moved a file that is not the one that was approved"
+        elif kind == "back" and self.moved.get(here) != (new, digest):
+            wrong = "put a file where it never was"
+        elif kind != "back" and not fits(kind, old, new, day):
+            wrong = "a move that is neither of the two"
+        elif old in self.volume.open:
+            wrong = "moved a file that is still being written"
+        elif old in files and self.fresh.get(here) != now:
+            wrong = "moved a file that was not read since the approval"
+        elif kind == "aside":
+            wrong = self.cannot_stay(old, stays)
+        if wrong:
+            self.violation("%s: %s to %s" % (wrong, old, new))
+            return {"err": "forbidden"}
+        if old not in files:
+            return {"err": "not-found"}
+        # Whatever has the new name stays, also if it was made a moment ago.
+        # Most drives do not tell capitals apart.
+        if new.lower() in (path.lower() for path in files):
+            return {"err": "exists"}
+        files[new] = files.pop(old)
+        for names in (self.volume.modified, self.volume.same):
+            if old in names:
+                names[new] = names.pop(old)
+        self.volume.same = {name: new if file == old else file
+                            for name, file in self.volume.same.items()}
+        del self.movable[here]
+        self.fresh.pop(here)
+        # The next file needs another look at the one that stays.
+        self.fresh.pop((self.volume.identity, stays), None)
+        self.moved.pop(here, None)
+        if kind != "back":
+            self.moved[self.volume.identity, new] = (old, digest)
+        return {"ok": self.volume.revision(new)}
+
+    def cannot_stay(self, old, stays):
+        """Why a file cannot be set aside for the one that is said to stay, or None."""
+        files = self.volume.files
+        if stays not in files or stays.lower().startswith(ASIDE.lower()):
+            return "nothing identical stays outside"
+        if self.volume.file_of(stays) == self.volume.file_of(old):
+            return "both names are one file"
+        if self.fresh.get((self.volume.identity, stays)) != sha256(files[stays]).hexdigest():
+            return "the file that stays was not read since the approval or the last move"
+        if files.get(old, files[stays]) != files[stays]:
+            return "the two are not identical"
+        if self.volume.revision(stays)["modified"] > self.volume.modified.get(old, MODIFIED):
+            return "the older of the two would move"
+        return "a part of a Live Photo" if has_motion(old, files) else None
+
     def op_archive_readback(self, m):
         path = m["path"]
         if self.away(m):
@@ -283,6 +429,7 @@ class Host:
             return {"err": "not-found"}
         digest = ZEROES if self.corrupt_readback else sha256(self.volume.files[path]).hexdigest()
         self.events.append(["readback", self.item_of(path), digest])
+        self.fresh[self.volume.identity, path] = digest
         return {"ok": digest}
 
     def op_catalog_verified(self, m):

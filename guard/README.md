@@ -1,8 +1,9 @@
 # The guard
 
 `checks/` is Dave's protected contract. `guard/` is the machinery that applies it
-to a compiled candidate without trusting anything the candidate says. Changing
-either directory needs Dave's review.
+to a compiled candidate without trusting anything the candidate says. A Claude
+that did not write a change to either directory checks it. If it allows something new,
+Dave is asked first, in one plain question.
 
 | Part | Job |
 | --- | --- |
@@ -44,6 +45,11 @@ A run passes only if all of these hold:
   `archive-read` stay in the host's own log. They only read, and only from the drive.
   A new copy still needs `archive-readback`, because the contract accepts nothing else
   as its proof.
+- **Two moves are allowed, because Dave confirmed them on 26 December 2026** (AGENTS.md, ADR 020).
+  `archive-move` is in the trace, so an import that causes one fails the contract. What a move
+  needs is judged by the host. A picture can be set aside only for an older or equally old
+  one that was read right before. `verify.py` tries every way that we could think of, and expects
+  that only the approved moves happen.
 - **macOS names no culprit.** There the sandbox kills a candidate that goes around
   the protocol. The run fails, but the message does not say which call it made.
   A direct attempt on a path that does not exist, or replacing the process with

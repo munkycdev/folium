@@ -137,6 +137,14 @@ struct Acceptance {
             case "key": await press(words[0], words.dropFirst().first)
             // As if the finger stayed on it.
             case "hold": await press(words[0], nil, times: 6)
+            // Faster than any window can answer: Command and a key, or a slash, and then text.
+            case "at-once":
+                post(words[0], words[0] == "/" ? nil : "command", .keyDown)
+                for character in words[1] {
+                    post(String(character), nil, .keyDown)
+                    post(String(character), nil, .keyUp)
+                }
+                try? await Task.sleep(for: .milliseconds(300))
             case "type": for character in words[0] { await press(String(character), nil) }
             case "drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]))
             case "drag-across": await drag(words[0], (numbers[0], 0.5), (numbers[1], 0.5))
@@ -181,7 +189,7 @@ struct Acceptance {
             looks += 1
             try? await Task.sleep(for: .milliseconds(300))
             // A slow Mac can have the answer and still be placing the parts. What never comes to rest is not waited for.
-        } while models.library.isLoading || models.importer.isWorking
+        } while models.library.isLoading || models.importer.isWorking || models.moves.isMoving || models.moves.isReading
             || models.importer.picker.map { $0.isReading || $0.picturesMissing > 0 } == true
             || (looks < 20 && (Parts.frames != before || Parts.frames["actual-reading"] != nil))
     }
@@ -414,17 +422,21 @@ struct Acceptance {
     ]
 
     private func press(_ key: String, _ modifier: String?, times: Int = 1) async {
-        let (text, code) = Self.named[key] ?? (key, Self.codes[key.first ?? " "] ?? 0)
-        let typed = modifier?.contains("shift") == true ? text.uppercased() : text
         for step in 0...times {
-            let event = NSEvent.keyEvent(
-                with: step < times ? .keyDown : .keyUp, location: .zero, modifierFlags: flags(modifier),
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                characters: typed, charactersIgnoringModifiers: typed, isARepeat: step > 0 && step < times, keyCode: code)
-            if let event { NSApp.postEvent(event, atStart: false) }
+            post(key, modifier, step < times ? .keyDown : .keyUp, isRepeated: step > 0 && step < times)
             try? await Task.sleep(for: .milliseconds(20))
         }
         try? await Task.sleep(for: .milliseconds(60))
+    }
+
+    private func post(_ key: String, _ modifier: String?, _ kind: NSEvent.EventType, isRepeated: Bool = false) {
+        let (text, code) = Self.named[key] ?? (key, Self.codes[key.first ?? " "] ?? 0)
+        let typed = modifier?.contains("shift") == true ? text.uppercased() : text
+        let event = NSEvent.keyEvent(
+            with: kind, location: .zero, modifierFlags: flags(modifier),
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: typed, charactersIgnoringModifiers: typed, isARepeat: isRepeated, keyCode: code)
+        if let event { NSApp.postEvent(event, atStart: false) }
     }
 
     // MARK: Report
@@ -493,6 +505,9 @@ struct Acceptance {
             let scale = window.backingScaleFactor
             state["\(part)-pixels"] = Parts.frames[part].map { [$0.width * scale, $0.height * scale] }
         }
+        state["moved"] = Int(library.folium.movesState().moved)
+        state["in-duplicates"] = (try? library.folium.identicalPictures()).map { Int($0.inDuplicates) }
+        state["in-undated"] = (try? library.folium.undatedPhotos())?.count
         if let picker = importer.picker {
             state["picker-order"] = picker.tiles.map(\.title)
             // By what is on the screen, not by what the model believes to be there.

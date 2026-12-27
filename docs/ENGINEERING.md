@@ -18,7 +18,7 @@
 3. Run focused tests, formatting, static analysis, dependency-boundary checks and relevant regression suites. For native UI changes run `tools/app.py --look`, which uses the running app. Without that run the change is `UI NOT VERIFIED` and its milestone is not complete. Record platform and missing coverage.
 4. Have a trusted runner evaluate protected expectations from a separately controlled revision. A candidate's own tests are useful additional evidence. A changed safety policy, removed scenario or relaxed threshold requires owner review. No agent may initiate weakening the media-preservation rule.
 5. Have an agent that did not build the change compare the checks with PRODUCT.md and the pictures with the design. Its findings are repaired before anything is shown.
-6. Record what passed and what remains in STATE.md. Human decisions focus on changed behaviour, genuine trade-offs and release risk. No implicit merge or deployment authority.
+6. Record what passed and what remains in STATE.md. Human decisions focus on changed behaviour, genuine trade-offs and release risk. Merging follows CLAUDE.md. No deployment authority.
 
 ## Build the gates in M0
 

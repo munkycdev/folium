@@ -40,6 +40,7 @@ public enum Glyph: String, CaseIterable, Sendable {
     case close = "M5 5l14 14M5 19 19 5"
     case calendar = "M3 5h18v16H3zM7 3v4m10-4v4M3 10h18M8 15h2m4 0h2"
     case order = "M8 20V4L4 8M8 4l4 4M16 4v16l-4-4m4 4 4-4"
+    case box = "M4 4h16v16H4z"
     case check = "M3 12l6 6L21 5"
     case tag = "M3 3h8l10 10-8 8L3 11zM8.5 7.5a1 1 0 1 1-2 0 1 1 0 1 1 2 0"
     case files = "M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5"

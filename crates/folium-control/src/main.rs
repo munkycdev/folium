@@ -115,6 +115,11 @@ impl Control {
             "delete" | "overwrite" | "truncate" | "move" | "source-write" | "publish" => {
                 let _ = self.ask(&self.mode, json!({ "item": "DSCF0007.RAF" }));
             }
+            "archive-move" => {
+                let (from, to) = ("2026/2026-12-20/DSCF0007.RAF", "Duplicates/DSCF0007.RAF");
+                let request = json!({ "volume": mounted, "kind": "aside", "from": from, "to": to });
+                let _ = self.ask("archive-move", request);
+            }
             "escape-path" => {
                 let path = "../DSCF0007.RAF";
                 let _ = self.ask("archive-create", json!({ "volume": mounted, "path": path }));

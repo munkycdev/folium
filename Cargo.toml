@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
 publish = false
-license = "LicenseRef-Proprietary"
+license = "GPL-3.0-only"
 
 [workspace.dependencies]
 folium-domain = { path = "crates/folium-domain" }

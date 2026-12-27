@@ -1,7 +1,7 @@
 //! What the engine needs from the outside world.
 //!
-//! No port can delete, move, replace or truncate a file, and the source port
-//! cannot write. An adapter that needs more than this does not fit.
+//! No port can delete, replace or truncate a file, and the source port cannot write. One, in
+//! `moves`, can give a file on the archive drive another place, for the two moves of ADR 020. An adapter that needs more than this does not fit.
 
 use alloc::{string::String, vec::Vec};
 use core::fmt;

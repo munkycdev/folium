@@ -3,6 +3,7 @@
 use crate::wire::{Refused, Wire, from_hex, to_hex};
 use folium_domain::{ArchivePath, ContentDigest, ItemId, ListingPass, MountId, ReadPass, VolumeId};
 use folium_engine::inventory::{DriveEntry, DriveReader};
+use folium_engine::moves::{DriveMover, MoveKind, Relocation};
 use folium_engine::ports::*;
 use serde_json::{Value, json};
 
@@ -145,6 +146,31 @@ impl NewFile for RemoteFile {
         let request = json!({ "handle": self.handle });
         let file = self.wire.request("archive-finish", request).map_err(archive_error)?;
         revision(&file).ok_or_else(unexpected)
+    }
+}
+
+impl DriveMover for RemoteArchive {
+    /// The host's drives can.
+    fn can_move(&mut self, _: &VolumeId) -> Result<bool, ArchiveError> {
+        Ok(true)
+    }
+
+    fn relocate(
+        &mut self,
+        volume: &VolumeId,
+        Relocation { kind, from, to, stays }: Relocation<'_>,
+    ) -> Result<Revision, ArchiveError> {
+        let kind = match kind {
+            MoveKind::Aside => "aside",
+            MoveKind::Dated => "dated",
+            MoveKind::Back => "back",
+        };
+        let request = json!({
+            "volume": volume.as_str(), "kind": kind, "from": from.as_str(), "to": to.as_str(),
+            "stays": stays.map(ArchivePath::as_str)
+        });
+        let moved = self.0.request("archive-move", request).map_err(archive_error)?;
+        revision(&moved).ok_or_else(unexpected)
     }
 }
 

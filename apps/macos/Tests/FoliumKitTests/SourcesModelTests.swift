@@ -34,7 +34,9 @@ struct SourcesModelTests {
         let model = try await model()
         await model.simulateGapsFilled()
         #expect(model.sources.allSatisfy { $0.gaps.isEmpty && $0.verified == $0.files && $0.failure == nil })
-        #expect(model.sources.map { $0.status() } == Array(repeating: "Checked just now", count: 3))
+        // As of the check, because a slow Mac can need more than a minute until here.
+        let words = model.sources.map { $0.status(now: Date(timeIntervalSince1970: TimeInterval($0.checkedAt ?? 0) + 5)) }
+        #expect(words == Array(repeating: "Checked just now", count: 3))
         // One photo is with two services and is stored once.
         let files = model.sources.reduce(0) { $0 + $1.files }
         #expect(UInt64(model.folium.simulatedFilesOn(volume: "field")) == files - 1)

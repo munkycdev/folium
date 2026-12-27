@@ -68,6 +68,8 @@ A gap in the specification that the agent fills is a product decision, even if i
 
 Dave decides what the product does, accepts changes in risk and approves steps that cannot be undone. Dave does not test, supervise, correct or look for mistakes.
 
+- **Nobody asks Dave to read a pull request, a diff or a check.** Dave, 26 December 2026: "I would think that would be counter to our frontier engineering experiment." An agent that did not write a change checks it.
+- **A change to `guard/` or `checks/` is checked by a separate agent.** If it allows something new, or touches the preservation rule, Dave gets one plain question about that before it merges.
 - Bring a question once, with a recommendation, and continue with whatever does not depend on it.
 - Check a fact before reporting it. That includes whether something really waits for Dave.
 - Show the few choices most likely to surprise, with their consequences, as described above.
@@ -99,4 +101,4 @@ Dave decides what the product does, accepts changes in risk and approves steps t
 | Missing platform, real account or device | Complete isolated verification and identify the specific untested path. Never substitute a simulated pass for a real integration result. |
 | Conflict with preservation or another protected boundary | Stop the conflicting operation, preserve evidence and continue safe independent work. The preservation rule above governs any proposed change to it. |
 
-Begin with automated verification and evidence-based review. Consider automatic integration for explicitly authorised low-risk categories only after the checks have demonstrated they catch regressions. This document grants no merge, deployment, production data access or publishing permissions.
+Begin with automated verification and evidence-based review. Consider automatic integration for explicitly authorised low-risk categories only after the checks have demonstrated they catch regressions. On 26 December 2026 Dave allowed merging, once the checks of a pull request pass and its reviews are settled. This document grants no deployment, production data access or publishing permissions.
