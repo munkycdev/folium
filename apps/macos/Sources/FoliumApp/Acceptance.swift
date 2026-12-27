@@ -137,9 +137,9 @@ struct Acceptance {
             case "key": await press(words[0], words.dropFirst().first)
             // As if the finger stayed on it.
             case "hold": await press(words[0], nil, times: 6)
-            // Faster than any window can answer: Command and a key, and then text.
+            // Faster than any window can answer: Command and a key, or a slash, and then text.
             case "at-once":
-                post(words[0], "command", .keyDown)
+                post(words[0], words[0] == "/" ? nil : "command", .keyDown)
                 for character in words[1] {
                     post(String(character), nil, .keyDown)
                     post(String(character), nil, .keyUp)
