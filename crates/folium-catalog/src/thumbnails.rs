@@ -183,7 +183,8 @@ impl SqliteCatalog {
                 // catalog's picture.
                 "SELECT p.jpeg FROM captures m JOIN assets a ON a.capture_id = m.id
                  JOIN thumbnails.pictures p ON p.asset_id = a.id AND p.sha256 = a.sha256
-                 WHERE m.id = ?1 OR m.lead_id = ?1 ORDER BY a.kind = 4, a.kind DESC LIMIT 1",
+                 WHERE m.id = ?1 OR m.lead_id = ?1 
+                 ORDER BY a.kind = 4, a.kind DESC, a.departed IS NOT NULL LIMIT 1",
             )
             .and_then(|mut s| s.query_row([capture], |r| r.get(0)).optional())
             .map_err(failed)

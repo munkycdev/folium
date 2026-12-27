@@ -54,12 +54,32 @@ Each file is judged by itself. It is gone if all of this holds:
 | You delete the RAW and keep the JPEG | Shows the photo as a JPEG, and lists it in *Deleted at source* as well | The inspector says that the RAW is gone. The photo counts as archived once the JPEG is | Easy |
 | You disconnect OneDrive | Keeps showing its photos | They were not deleted, but Folium cannot get them. They stay *not archived*. "Active source" could also mean that they leave | Easy |
 | You remove a file from the archive drive by hand, also from `Duplicates` | Keeps showing the photo | Folium cannot tell your hand from a failing drive | Easy |
-| You edit a photo at the source before it was copied | Takes the old version out of view once the new one was read, and calls it *replaced* | The new version starts without stars and keywords and is in no album, because it is another file (ADR 014). What you said about the old one stays with the old one | **Open question to Dave** |
+| You edit a photo at the source before it was copied | Takes the old version out of view once the new one was read, calls it *replaced*, and gives its stars, flag, keywords and albums to the new one | **Decided by Dave.** See below | You can change the new one's without touching the old one's |
 | A source loses many files by an error | Takes those out of view that were never archived, and says how many in *Archive status* | Nothing is asked, and no notice appears. No file changes, and they return with the source | Easy |
 | You delete photos in the camera or format a card | Changes nothing if only the card had them | They are still shown as *not archived yet*. One that OneDrive also had, and that was deleted there, leaves once the card is listed without it | **Open question to Dave** |
 | You delete a photo in Apple Photos or Google Photos | Notices nothing | Folium only gets exports from there. They cannot say what was deleted | With another way to read them |
 | You delete a photo of which the drive has only a copy that was read back wrong | Keeps showing it and says to keep that copy | Folium does not read such a copy again by itself | Easy |
 | A file that Folium has not read has the same size as one that was deleted | Keeps the deleted one in view until it was read | With cameras that write every RAW at one size that can take a while | Easy |
+
+## An edited version takes the place of the old one
+
+Dave was asked: *When you edit a photo at OneDrive before it was archived, should the new version keep its stars, keywords and albums?* He chose **Yes, carry them over** (26 December 2026, 5:06 PM Pacific): "The edited version takes the place of the old one with its stars, flag, keywords and albums. The old one stays listed under Deleted at source."
+
+The first design made one photo of both versions. A separate Claude tried it before the code was written and found ten faults, one of which hid a photo that was still there. So the two stay two photos, and the words go over:
+
+- **What goes over**: stars, flag or rejection, keywords, albums, exceptions in Smart Albums, and the place in the Lightbox. The old version keeps its own, in *Deleted at source*.
+- **When**: a file is gone, and the source that had it has another file now under the same identity, which was read. It is asked whenever a file is found to be gone, and again whenever the source says something about that file, so the order of events does not matter.
+- **The later word counts**, separately for stars, flag, each keyword and each album. What Dave said about the new version while both were there stays. If the earlier version is restored at the source, it takes over what was said since.
+- **Only if it can be the same picture**: their capture times are equal, or one has none. A file with another capture time that took over the name is another photo and starts fresh.
+- **The RAW beside it**: an edited JPEG joins the RAW like the first one did (ADR 013), without a question because of the version that is gone. The photo shows the picture of the version that is left.
+- **Not covered**: a photo that is already in the archive and is edited after that. Both versions are photos then, and the new one starts fresh (ADR 014). A question for Dave later.
+
+What follows from that and can surprise:
+
+- A program that saves by deleting and creating gives the file a new identity at OneDrive. Folium sees a deletion and a new photo, without stars.
+- A scan or a screenshot has no capture time. If another one is saved over it, that one gets its stars and albums.
+- An edit without a capture time is shown and archived as undated, like every such file.
+- If one photo lies in two folders at OneDrive and both are edited, both edits get the stars.
 
 ## Known and left
 
@@ -75,4 +95,5 @@ Each file is judged by itself. It is gone if all of this holds:
 4. It returns from the same source, from another one, from a card and from the drive, with its rating and albums.
 5. Every view and count agrees. The count in the sidebar is the number of photos in the grid.
 6. One million photos with 10,000 out of view: no question takes longer than before.
-7. In the window: the line, the view, the inspector, and that the grid does not have them.
+7. An edited version takes over every word, a later word wins in both directions, a file with another capture time starts fresh, and an edited JPEG stays with its RAW.
+8. In the window: the line, the view, the inspector, and that the grid does not have them.

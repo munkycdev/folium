@@ -369,11 +369,11 @@ private struct DetailsTab: View {
                 if let photo = datable, photo == library.selection {
                     AddDate(models: models, asking: $asking, photos: [photo], isGiven: details.captured != nil)
                 }
-                if let sized = details.files.first(where: { $0.width != nil }), let width = sized.width,
+                if let sized = files.first(where: { $0.width != nil }), let width = sized.width,
                    let height = sized.height {
                     Fact("Dimensions", "\(width) × \(height)")
                 }
-                Fact("File size", Int64(details.files.reduce(0) { $0 + $1.size }).formatted(.byteCount(style: .file)))
+                Fact("File size", Int64(files.reduce(0) { $0 + $1.size }).formatted(.byteCount(style: .file)))
             }
             .padding(.top, 18)
             .task(id: "\(library.selection ?? 0) \(library.revision ?? 0) \(details.captured ?? "")") {
@@ -463,10 +463,14 @@ private struct DetailsTab: View {
         }
     }
 
-    private var locations: some View {
-        // What is left speaks for the photo. The files say for themselves what is gone.
+    /// What is left speaks for the photo. The files say for themselves what is gone.
+    private var files: [LibraryFile] {
         let left = details.files.filter { $0.departed == nil }
-        let places = Self.places(left.isEmpty ? details.files : left)
+        return left.isEmpty ? details.files : left
+    }
+
+    private var locations: some View {
+        let places = Self.places(files)
         return VStack(alignment: .leading, spacing: 0) {
             SectionTitle("File locations").frame(height: 15).padding(.bottom, 10)
             ForEach(Array(places.enumerated()), id: \.element.name) { index, place in
