@@ -215,7 +215,7 @@ struct Acceptance {
             try? await Task.sleep(for: .milliseconds(300))
             // A slow Mac can have the answer and still be placing the parts. What never comes to rest is not waited for.
         } while models.library.isLoading || models.importer.isWorking || models.moves.isMoving || models.moves.isReading
-            || models.edit.isBusy
+            || models.edit.isBusy || models.places.isLoading
             || models.importer.picker.map { $0.isReading || $0.picturesMissing > 0 } == true
             || (looks < 20 && (Parts.frames != before || Parts.frames["actual-reading"] != nil))
     }
@@ -556,6 +556,11 @@ struct Acceptance {
             }
         }
         report(edit: models.edit, into: &state)
+        if let frame = models.places.frame {
+            func short(_ value: Double) -> Double { (value * 100).rounded() / 100 }
+            state["map-zoom"] = short(frame.zoom)
+            state["map-middle"] = [short(frame.middle.latitude), short(frame.middle.longitude)]
+        }
         for album in models.albums.albums {
             state["in-\(album.name)"] = models.albums.counts[album.id].map { Int($0.photos) }
         }

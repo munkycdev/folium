@@ -32,7 +32,7 @@ public final class AlbumsModel {
     public private(set) var covers: [String: [Data]] = [:]
     /// The photo of the first cover, for showing it large.
     public private(set) var firstCovers: [String: Int64] = [:]
-    public private(set) var choices = RuleChoices(cameras: [], lenses: [], keywords: [], sources: [])
+    public private(set) var choices = RuleChoices.none
     /// What went wrong last. It stays until something works, or until it was read.
     public private(set) var message: String? {
         didSet { if let message { notice = Notice(message, isTrouble: true) } }

@@ -12,6 +12,7 @@ public enum RuleGroup: String, CaseIterable, Identifiable, Sendable {
 public enum CriterionKind: String, CaseIterable, Identifiable, Sendable {
     case camera, lens, iso, aperture, focalLength, exposure
     case taken, timeOfYear, timeOfDay
+    case place, placeNamed, position
     case rating, flagged, rejected, keyword
     case kind, name, source, archived
 
@@ -91,6 +92,9 @@ extension RuleCriterion {
         case .flagged: .flagged
         case .rejected: .rejected
         case .keyword: .keyword
+        case .place: .place
+        case .placeNamed: .placeNamed
+        case .position: .position
         }
     }
 
@@ -114,6 +118,9 @@ extension RuleCriterion {
         case .flagged: .flagged(wanted: true)
         case .rejected: .rejected(wanted: false)
         case .keyword: .keyword(name: choices.keywords.first ?? "")
+        case .place: .place(id: choices.places.first?.id ?? 0)
+        case .placeNamed: .placeNamed(text: "")
+        case .position: .position(wanted: false)
         }
     }
 

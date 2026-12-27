@@ -76,7 +76,7 @@ extension ValueRange {
 
 extension RuleCriterion {
     /// The condition in words, such as "ISO 1600 or more".
-    public func phrase(_ choices: RuleChoices = RuleChoices(cameras: [], lenses: [], keywords: [], sources: []),
+    public func phrase(_ choices: RuleChoices = .none,
                        locale: Locale = .current) -> String {
         switch self {
         case .kind(let kind):
@@ -109,8 +109,16 @@ extension RuleCriterion {
         case .flagged(let wanted): wanted ? "Flagged" : "Not flagged"
         case .rejected(let wanted): wanted ? "Rejected" : "Not rejected"
         case .keyword(let name): "Keyword is “\(name)”"
+        case .place(let id): "Taken at \(choices.places.first { $0.id == id }?.title ?? "a place that Folium does not know")"
+        case .placeNamed(let text): "Place, region or country is “\(text)”"
+        case .position(let wanted): wanted ? "With GPS" : "Without GPS"
         }
     }
+}
+
+extension RuleChoices {
+    /// What there is before the library was asked.
+    public static let none = RuleChoices(cameras: [], lenses: [], keywords: [], sources: [], places: [])
 }
 
 extension RuleGroup {
@@ -161,6 +169,9 @@ extension CriterionKind {
         case .flagged: "Flag"
         case .rejected: "Rejection"
         case .keyword: "Keyword"
+        case .place: "Place"
+        case .placeNamed: "Region or country"
+        case .position: "GPS"
         }
     }
 }

@@ -799,7 +799,7 @@ struct CatalogTests {
             #expect(model.view.filters.chips.count == chips && model.scope == .section(.all))
             #expect(model.rule() != nil && model.view.canBeRule, "it can be saved again")
         }
-        let none = RuleChoices(cameras: [], lenses: [], keywords: [], sources: [])
+        let none = RuleChoices.none
         #expect(rules[2].0.summary(none) == "RAW file · ISO 1600 or more")
     }
 

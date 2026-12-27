@@ -197,6 +197,13 @@ public final class Navigator {
         await library.show(view)
     }
 
+    /// Shows a place on the map, with all of its photos.
+    public func showOnMap(_ place: PlaceInfo) async {
+        leave()
+        (module, page) = (.explore, .places)
+        await library.show(.at(place))
+    }
+
     /// Shows a view in the list, with the files of the selected photo beside it.
     public func showFiles(of view: LibraryView) async {
         await show(view)

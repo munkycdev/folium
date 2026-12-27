@@ -26,7 +26,7 @@ struct FoliumApp: App {
                                                  sources: SourcesModel(folium: importer.folium), albums: albums,
                                                  lastChange: LastChange(library: library, albums: albums),
                                                  moves: MovesModel(importer: importer, changes: library.changes),
-                                                 edit: edit))
+                                                 edit: edit, places: PlacesModel(folium: importer.folium)))
         } catch {
             fatalError("The synthetic catalog could not be created: \(error.localizedDescription)")
         }
@@ -101,7 +101,7 @@ struct ImportCommands: Commands {
 enum Showcase: String {
     case library, files, list, adaptive, paired, search, gap, empty
     case asking, importing, picker, finished, resume, problem
-    case sources, explore, gear, edit, shared
+    case sources, explore, gear, places, edit, shared
     /// A RAW file that can really be developed, opened in Edit.
     case editRaw = "edit-raw"
     /// A drive full of photos that Folium has listed and not read.
@@ -280,6 +280,7 @@ enum Showcase: String {
         case .types: await library.find("Sample")
         case .explore: models.navigator.open(.explore)
         case .gear: models.navigator.open(ExplorePage.gear)
+        case .places: models.navigator.open(ExplorePage.places)
         case .shared: models.navigator.open(Module.shared)
         case .list: models.navigator.layout = .list
         case .adaptive: models.navigator.layout = .adaptive

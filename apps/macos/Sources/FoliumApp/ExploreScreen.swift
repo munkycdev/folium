@@ -6,9 +6,18 @@ import SwiftUI
 struct ExploreScreen: View {
     let models: Models
     @Binding var asking: Asking?
+    /// The window ends where the page does. Part of the page Places follows its height.
+    @State private var height: CGFloat = 860
 
     var body: some View {
-        PhotoDesk(models: models, asking: $asking) { ExploreHead(models: models) }
+        PhotoDesk(models: models, asking: $asking) {
+            if models.navigator.page == .places {
+                PlacesPage(models: models, height: height)
+            } else {
+                ExploreHead(models: models)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { height = $0 }
     }
 }
 

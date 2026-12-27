@@ -29,6 +29,7 @@ APP, KIT = SOURCES + "/FoliumApp/", SOURCES + "/FoliumKit/"
 TABLE = {
     APP + "EditScreen.swift": ("edit", "Inspector MainWindow", "edit edit-raw rail-edit"),
     APP + "ExploreScreen.swift": ("explore", "MainWindow", "explore gear rail-explore"),
+    APP + "PlacesScreen.swift": ("places", "ExploreScreen Inspector", "places explore-places"),
     KIT + "Anniversary.swift": ("explore", "ExploreScreen", ""),
     APP + "Albums.swift": ("albums", "Inspector", "smart-album"),
     APP + "RuleEditor.swift": ("rules", "Dialogs", "rule-editor edit-rule"),

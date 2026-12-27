@@ -191,6 +191,12 @@ struct ConditionEditor: View {
             choice("Rejection", wanted, [(true, "Rejected"), (false, "Not rejected")]) { .rejected(wanted: $0) }
         case .keyword(let name):
             choice("Keyword", name, known(choices.keywords, name)) { .keyword(name: $0) }
+        case .place(let id):
+            choice("Place", id, choices.places.map { ($0.id, $0.fullTitle) }) { .place(id: $0) }
+        case .placeNamed(let text):
+            field("Such as Washington", text) { .placeNamed(text: $0) }
+        case .position(let wanted):
+            choice("GPS", wanted, [(true, "With GPS"), (false, "Without GPS")]) { .position(wanted: $0) }
         case .source(let id):
             choice("Source", id, choices.sources.map { ($0.id, $0.label) }) { .source(id: $0) }
         case .taken(let from, let before):

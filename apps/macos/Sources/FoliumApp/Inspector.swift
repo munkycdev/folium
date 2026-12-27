@@ -321,7 +321,7 @@ private struct DetailsTab: View {
     var body: some View {
         Block { capture }
         Block { keywords }
-        Block { location }
+        if let photo = library.selection { Block { PhotoLocation(models: models, capture: photo, captured: details.captured) } }
         Block { locations }
         if !details.pairs.isEmpty || details.lacksMotion || !models.albums.albums.isEmpty {
             Block {
@@ -432,29 +432,6 @@ private struct DetailsTab: View {
                     }
                 }
             }
-        }
-    }
-
-    private var location: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("Location").frame(height: 15)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Not on a map yet").font(.ui(12.5, .medium)).foregroundStyle(Palette.calm)
-                if let captured = details.captured {
-                    Button("Show the whole day") {
-                        var view = LibraryView()
-                        view.filters.period = String(captured.prefix(10))
-                        Task { await models.navigator.show(view) }
-                    }
-                    .buttonStyle(.plain)
-                    .font(.ui(12))
-                    .foregroundStyle(Palette.soft)
-                }
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, minHeight: 80, alignment: .bottomLeading)
-            .background(Color(0x24342D), in: .rect(cornerRadius: 6))
-            .help("Folium does not read positions from files yet.")
         }
     }
 
