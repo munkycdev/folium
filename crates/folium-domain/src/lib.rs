@@ -13,6 +13,7 @@ mod content;
 mod facts;
 mod media;
 mod path;
+mod position;
 mod rules;
 
 pub use consent::{
@@ -26,6 +27,7 @@ pub use media::{
     is_aside, is_beside, is_undated, stem,
 };
 pub use path::{ArchivePath, ArchivePathError};
+pub use position::{Located, Position};
 pub use rules::{
     Answer, Bounds, CaptureFacts, Criterion, FileFacts, Reason, Rule, RuleError, YearDay,
 };

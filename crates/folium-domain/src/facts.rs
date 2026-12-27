@@ -4,7 +4,7 @@
 //! in a file is trusted: every offset is checked, the work is bounded, and a
 //! damaged file yields fewer facts, never a wrong kind of failure.
 
-use crate::CaptureTime;
+use crate::{CaptureTime, Located, Position};
 use alloc::{format, string::String, vec, vec::Vec};
 use core::ops::Range;
 
@@ -38,6 +38,8 @@ pub struct MediaFacts {
     pub live_photo: Option<String>,
     /// How long a video runs, in seconds.
     pub duration: Option<Ratio>,
+    /// Where it was taken.
+    pub located: Located,
 }
 
 const BLOCK: u64 = 4096;
@@ -182,7 +184,10 @@ fn png(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
                 tiff(file, at + 8, facts);
                 break;
             }
-            b"IEND" => break,
+            b"IEND" => {
+                facts.located = Located::Nowhere;
+                break;
+            }
             _ => {}
         }
         at = at.checked_add(12 + length)?;
@@ -195,6 +200,7 @@ fn png(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
 fn webp(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
     let mut at = 12;
     let mut size = None;
+    let mut described = false;
     while let Some(kind) = file.array::<4>(at) {
         let length = u64::from(tiff_u32(file, at + 4, true)?);
         match &kind {
@@ -207,11 +213,15 @@ fn webp(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
             b"EXIF" => {
                 // Some programs repeat the name that a JPEG has there.
                 let skip = if &file.array(at + 8)? == b"Exif\0\0" { 6 } else { 0 };
+                described = true;
                 tiff(file, at + 8 + skip, facts);
             }
             _ => {}
         }
         at = at.checked_add(8 + length + length % 2)?;
+    }
+    if !described && at >= file.size {
+        facts.located = Located::Nowhere;
     }
     facts.dimensions = size;
     Some(())
@@ -231,9 +241,13 @@ fn photoshop(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
         let content = at + 10 + name + name % 2;
         if number == 1058 {
             tiff(file, content, facts);
-            break;
+            facts.dimensions = size;
+            return Some(());
         }
         at = content + length + length % 2;
+    }
+    if at >= end {
+        facts.located = Located::Nowhere;
     }
     facts.dimensions = size;
     Some(())
@@ -260,6 +274,7 @@ fn panasonic(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
 fn jpeg(file: &mut File<'_>, base: u64, facts: &mut MediaFacts) -> Option<()> {
     let mut at = base.checked_add(2)?;
     let mut size = None;
+    let mut described = false;
     // The first image frame follows every block that describes it.
     while size.is_none() {
         let [mark, code] = file.array(at)?;
@@ -269,6 +284,7 @@ fn jpeg(file: &mut File<'_>, base: u64, facts: &mut MediaFacts) -> Option<()> {
         let length = u64::from(file.u16(at + 2)?);
         match code {
             0xE1 if &file.array(at + 4)? == b"Exif\0\0" => {
+                described = true;
                 tiff(file, at + 10, facts);
             }
             0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF => {
@@ -278,6 +294,9 @@ fn jpeg(file: &mut File<'_>, base: u64, facts: &mut MediaFacts) -> Option<()> {
             _ => {}
         }
         at += 2 + length.max(2);
+    }
+    if !described {
+        facts.located = Located::Nowhere;
     }
     facts.dimensions = size;
     Some(())
@@ -305,14 +324,24 @@ fn tiff(file: &mut File<'_>, base: u64, facts: &mut MediaFacts) -> Option<()> {
     let mut make = None;
     let mut model = None;
     let mut exif = None;
-    for entry in entries(file, base, first, little) {
+    let mut gps = None;
+    let all = entries(file, base, first, little);
+    let complete =
+        tiff_u16(file, base + u64::from(first), little).map(usize::from) == Some(all.len());
+    for entry in all {
         match entry.tag {
             0x010F => make = file.text(entry.at, entry.count),
             0x0110 => model = file.text(entry.at, entry.count),
             0x8769 => exif = tiff_u32(file, entry.at, little),
+            0x8825 => gps = Some(tiff_u32(file, entry.at, little)),
             _ => {}
         }
     }
+    facts.located = match gps {
+        Some(at) => at.map_or(Located::Unclear, |at| place(file, base, at, little)),
+        None if complete => Located::Nowhere,
+        None => Located::Unclear,
+    };
     facts.camera = match (make, model) {
         (Some(make), Some(model)) if !model.starts_with(&make) => Some(format!("{make} {model}")),
         (make, model) => model.or(make),
@@ -350,6 +379,54 @@ fn exposure(file: &mut File<'_>, base: u64, at: u32, little: bool, facts: &mut M
         }
     }
     facts.dimensions = facts.dimensions.filter(|&(w, h)| w > 0 && h > 0);
+}
+
+/// What a GPS directory says. A device that has no fix writes nothing, zeros, or that it is void.
+fn place(file: &mut File<'_>, base: u64, at: u32, little: bool) -> Located {
+    let all = entries(file, base, at, little);
+    if tiff_u16(file, base + u64::from(at), little).map(usize::from) != Some(all.len()) {
+        return Located::Unclear;
+    }
+    let mut halves = [(None, None); 2];
+    for entry in all {
+        let (half, is_angle) = match entry.tag {
+            1 => (0, false),
+            2 => (0, true),
+            3 => (1, false),
+            4 => (1, true),
+            9 if file.byte(entry.at) == Some(b'V') => return Located::Nowhere,
+            _ => continue,
+        };
+        if is_angle {
+            if entry.kind != 5 || entry.count != 3 {
+                continue;
+            }
+            let mut angle = Some(0.0);
+            for (part, unit) in [1.0, 60.0, 3600.0].into_iter().enumerate() {
+                let at = entry.at + part as u64 * 8;
+                let (Some(over), Some(under)) =
+                    (tiff_u32(file, at, little), tiff_u32(file, at + 4, little))
+                else {
+                    return Located::Unclear;
+                };
+                let value = (under > 0).then(|| f64::from(over) / f64::from(under) / unit);
+                angle = angle.zip(value).map(|(sum, value)| sum + value);
+            }
+            halves[half].1 = angle;
+        } else {
+            let Some(letter) = file.byte(entry.at) else { return Located::Unclear };
+            halves[half].0 = match (half, letter) {
+                (0, b'N') | (1, b'E') => Some(1.0),
+                (0, b'S') | (1, b'W') => Some(-1.0),
+                _ => None,
+            };
+        }
+    }
+    let [latitude, longitude] = halves.map(|(sign, size)| Some(sign? * size?));
+    latitude
+        .zip(longitude)
+        .and_then(|(latitude, longitude)| Position::new(latitude, longitude))
+        .map_or(Located::Nowhere, Located::At)
 }
 
 /// The Live Photo identifier in an iPhone's private block. Its offsets count from
@@ -428,7 +505,10 @@ fn boxes(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
     }
     let meta = child(file, 0..end, b"meta")?;
     let inside = meta.start + 4..meta.end;
-    let exif = exif_item(file, inside)?;
+    let Some(exif) = exif_item(file, inside)? else {
+        facts.located = Located::Nowhere;
+        return Some(());
+    };
     // The item starts with the distance to the TIFF header.
     let skip = u64::from(file.u32(exif)?);
     tiff(file, exif.checked_add(4 + skip)?, facts)
@@ -448,7 +528,12 @@ fn canon(file: &mut File<'_>, movie: Range<u64>, facts: &mut MediaFacts) -> Opti
     if let Some(camera) = child(file, own.clone(), b"CMT1") {
         tiff(file, camera.start, facts);
     }
-    // The first directory of this block is the Exif directory itself.
+    // The first directory of these blocks is the GPS and the Exif directory itself.
+    if let Some(gps) = child(file, own.clone(), b"CMT4") {
+        let start = tiff_start(file, gps.start);
+        facts.located =
+            start.map_or(Located::Unclear, |(little, first)| place(file, gps.start, first, little));
+    }
     let base = child(file, own, b"CMT2")?.start;
     let (little, first) = tiff_start(file, base)?;
     exposure(file, base, first, little, facts);
@@ -479,10 +564,19 @@ fn child(file: &mut File<'_>, within: Range<u64>, kind: &[u8; 4]) -> Option<Rang
 fn quicktime(file: &mut File<'_>, movie: Range<u64>, facts: &mut MediaFacts) -> Option<()> {
     facts.duration =
         child(file, movie.clone(), b"mvhd").and_then(|header| running_time(file, header.start));
-    let direct = child(file, movie.clone(), b"meta");
+    let user = child(file, movie.clone(), b"udta");
+    if adds_up(file, movie.clone()) {
+        let place = user.clone().and_then(|user| child(file, user, b"\xA9xyz"));
+        let place = place.and_then(|place| {
+            let length = u64::from(file.u16(place.start)?);
+            Position::from_iso6709(&file.text(place.start + 4, length)?)
+        });
+        facts.located = place.map_or(Located::Nowhere, Located::At);
+    }
+    let direct = child(file, movie, b"meta");
     let mut meta = match direct {
         Some(meta) => meta,
-        None => child(file, movie, b"udta").and_then(|user| child(file, user, b"meta"))?,
+        None => user.and_then(|user| child(file, user, b"meta"))?,
     };
     // MP4 puts a version before the contents, and QuickTime does not.
     if file.u32(meta.start)? == 0 {
@@ -490,6 +584,11 @@ fn quicktime(file: &mut File<'_>, movie: Range<u64>, facts: &mut MediaFacts) -> 
     }
     let keys = child(file, meta.clone(), b"keys")?;
     let list = child(file, meta, b"ilst")?;
+    // Its place may be among the keys. If they cannot be read to the end, nobody knows.
+    let so_far = facts.located;
+    if so_far == Located::Nowhere {
+        facts.located = Located::Unclear;
+    }
     let mut at = keys.start + 8;
     for index in 1..=file.u32(keys.start + 4)?.min(256) {
         let length = u64::from(file.u32(at)?);
@@ -504,10 +603,30 @@ fn quicktime(file: &mut File<'_>, movie: Range<u64>, facts: &mut MediaFacts) -> 
             }
             "com.apple.quicktime.model" => facts.camera = value,
             "com.apple.quicktime.content.identifier" => facts.live_photo = value,
+            "com.apple.quicktime.location.ISO6709" => {
+                if let Some(place) = value.and_then(|t| Position::from_iso6709(&t)) {
+                    facts.located = Located::At(place);
+                }
+            }
             _ => {}
         }
     }
+    if facts.located == Located::Unclear {
+        facts.located = so_far;
+    }
     Some(())
+}
+
+/// Whether the boxes fill their space exactly, so that one that was not found is not there.
+fn adds_up(file: &mut File<'_>, within: Range<u64>) -> bool {
+    let mut at = within.start;
+    while at < within.end {
+        let Some(length) = file.u32(at).map(u64::from).filter(|&length| length >= 8) else {
+            return false;
+        };
+        at = at.saturating_add(length);
+    }
+    at == within.end
 }
 
 /// Units and units per second, after a version and two dates.
@@ -521,8 +640,8 @@ fn running_time(file: &mut File<'_>, at: u64) -> Option<Ratio> {
     (scale > 0 && length > 0 && length < u32::MAX).then_some((length, scale))
 }
 
-/// Finds where a HEIC file keeps its Exif block.
-fn exif_item(file: &mut File<'_>, meta: Range<u64>) -> Option<u64> {
+/// Finds where a HEIC file keeps its Exif block. The inner answer is that it has none.
+fn exif_item(file: &mut File<'_>, meta: Range<u64>) -> Option<Option<u64>> {
     let infos = child(file, meta.clone(), b"iinf")?;
     let first = infos.start + if file.byte(infos.start)? == 0 { 6 } else { 8 };
     let mut at = first;
@@ -540,7 +659,7 @@ fn exif_item(file: &mut File<'_>, meta: Range<u64>) -> Option<u64> {
         }
         at += length.max(8);
     }
-    let wanted = wanted?;
+    let Some(wanted) = wanted else { return Some(None) };
     let places = child(file, meta, b"iloc")?;
     let version = file.byte(places.start)?;
     let [sizes, base_size] = file.array(places.start + 4)?;
@@ -561,7 +680,7 @@ fn exif_item(file: &mut File<'_>, meta: Range<u64>) -> Option<u64> {
             let offset = sized(file, &mut at, offset_size)?;
             sized(file, &mut at, length_size)?;
             if id == u64::from(wanted) && extent == 0 {
-                return (method == 0).then(|| base.checked_add(offset))?;
+                return (method == 0).then(|| base.checked_add(offset))?.map(Some);
             }
         }
     }
@@ -627,6 +746,7 @@ mod tests {
             embedded_image: None,
             live_photo: None,
             duration: None,
+            located: Located::Nowhere,
         };
         assert_eq!(facts(JPEG), expected);
         assert_eq!(facts(HEIC), expected);
@@ -777,6 +897,182 @@ mod tests {
                 "{maker}"
             );
         }
+    }
+
+    /// Tag, kind, count and value.
+    type Given<'a> = (u16, u16, u32, &'a [u8]);
+
+    /// A GPS directory at the end of a TIFF block that has none. The block is the one of the
+    /// camera JPEG, whose first directory gets one more entry.
+    fn with_gps(block: &[u8], entries: &[Given<'_>]) -> Vec<u8> {
+        assert_eq!(&block[..2], b"MM");
+        let mut out = block.to_vec();
+        let first = u32::from_be_bytes(out[4..8].try_into().unwrap()) as usize;
+        let count = usize::from(u16::from_be_bytes(out[first..first + 2].try_into().unwrap()));
+        let mut directory = out[first..first + 2 + count * 12].to_vec();
+        directory[..2].copy_from_slice(&(count as u16 + 1).to_be_bytes());
+        let start = out.len();
+        out[4..8].copy_from_slice(&(start as u32).to_be_bytes());
+        let gps = start + directory.len() + 12 + 4;
+        directory.extend([0x88, 0x25, 0, 4, 0, 0, 0, 1]);
+        directory.extend((gps as u32).to_be_bytes());
+        out.extend(directory);
+        out.extend([0; 4]);
+        out.extend((entries.len() as u16).to_be_bytes());
+        let mut values = Vec::<u8>::new();
+        for (tag, kind, count, value) in entries {
+            out.extend([tag.to_be_bytes(), kind.to_be_bytes()].concat());
+            out.extend(count.to_be_bytes());
+            if value.len() <= 4 {
+                out.extend(*value);
+                out.extend(&[0; 4][value.len()..]);
+            } else {
+                let at = gps + 2 + entries.len() * 12 + 4 + values.len();
+                out.extend((at as u32).to_be_bytes());
+                values.extend(*value);
+            }
+        }
+        out.extend([0; 4]);
+        out.extend(values);
+        out
+    }
+
+    fn angles(parts: [(u32, u32); 3]) -> Vec<u8> {
+        parts.iter().flat_map(|(a, b)| [a.to_be_bytes(), b.to_be_bytes()].concat()).collect()
+    }
+
+    /// 47° 55' 15.6" north, 124° 38' 16.8" west: Rialto Beach.
+    fn beach() -> Vec<u8> {
+        let (north, west) =
+            (angles([(47, 1), (55, 1), (156, 10)]), angles([(124, 1), (38, 1), (1680, 100)]));
+        with_gps(
+            &exif_block(),
+            &[(1, 2, 2, b"N\0"), (2, 5, 3, &north), (3, 2, 2, b"W\0"), (4, 5, 3, &west)],
+        )
+    }
+
+    fn jpeg_with(block: &[u8]) -> Vec<u8> {
+        let length = (block.len() as u16 + 8).to_be_bytes();
+        let own = own_exif();
+        let (before, after) = (&JPEG[..own.start], &JPEG[own.end..]);
+        [before, &[0xFF, 0xE1], &length, b"Exif\0\0", block, after].concat()
+    }
+
+    /// The whole Exif segment of the camera JPEG.
+    fn own_exif() -> Range<usize> {
+        let start = JPEG.windows(6).position(|w| w == b"Exif\0\0").unwrap() - 4;
+        let length = u16::from_be_bytes([JPEG[start + 2], JPEG[start + 3]]);
+        start..start + 2 + usize::from(length)
+    }
+
+    fn here() -> Located {
+        Located::At(Position::new(47.921, -124.638).unwrap())
+    }
+
+    #[test]
+    fn a_photo_says_where_it_was_taken() {
+        let found = facts(&jpeg_with(&beach()));
+        assert_eq!(found, MediaFacts { located: here(), ..facts(JPEG) }, "and all else as before");
+        let start = facts(RAF).embedded_image.unwrap().start as usize;
+        let raf = [&RAF[..start], &jpeg_with(&beach())].concat();
+        assert_eq!(facts(&raf).located, here());
+        assert_eq!(facts(&beach()).located, here(), "a TIFF");
+        for other in ALL.iter().chain(&[&olympus()[..], &panasonic(), &canon()]) {
+            assert_eq!(facts(other).located, Located::Nowhere);
+        }
+    }
+
+    #[test]
+    fn canon_keeps_the_place_in_a_box_of_its_own() {
+        // Its first directory is the GPS directory itself.
+        let mut block = beach();
+        let tag = block.windows(4).position(|w| w == [0x88, 0x25, 0, 4]).unwrap() + 8;
+        block.copy_within(tag..tag + 4, 4);
+        let whole = canon();
+        let at = whole.windows(4).position(|w| w == b"CMT2").unwrap() - 4;
+        let extra = boxed(b"CMT4", &[&block]);
+        let mut bytes = [&whole[..at], &extra, &whole[at..]].concat();
+        let sizes = [b"moov", b"uuid"]
+            .map(|kind| bytes[..at].windows(4).rposition(|w| w == kind).unwrap() - 4);
+        for size in sizes {
+            let old = u32::from_be_bytes(bytes[size..size + 4].try_into().unwrap());
+            bytes[size..size + 4].copy_from_slice(&(old + extra.len() as u32).to_be_bytes());
+        }
+        assert_eq!(facts(&bytes), MediaFacts { located: here(), ..facts(&whole) });
+    }
+
+    #[test]
+    fn a_position_that_is_none_counts_as_nowhere() {
+        let north = angles([(47, 1), (55, 1), (0, 1)]);
+        let west = angles([(124, 1), (38, 1), (0, 1)]);
+        let zero = angles([(0, 1); 3]);
+        let broken = angles([(47, 1), (55, 0), (0, 1)]);
+        let far = angles([(91, 1), (0, 1), (0, 1)]);
+        let located =
+            |entries: &[Given<'_>]| facts(&jpeg_with(&with_gps(&exif_block(), entries))).located;
+        let (n, w): (Given<'_>, Given<'_>) = ((1, 2, 2, b"N\0"), (3, 2, 2, b"W\0"));
+        assert!(matches!(located(&[n, (2, 5, 3, &north), w, (4, 5, 3, &west)]), Located::At(_)));
+        let cases: [&[Given<'_>]; 9] = [
+            &[],
+            &[(2, 5, 3, &north), w, (4, 5, 3, &west)],
+            &[(1, 2, 2, b"X\0"), (2, 5, 3, &north), w, (4, 5, 3, &west)],
+            &[n, (2, 5, 3, &north), w],
+            &[n, (2, 5, 3, &zero), w, (4, 5, 3, &zero)],
+            &[n, (2, 5, 3, &broken), w, (4, 5, 3, &west)],
+            &[n, (2, 5, 3, &far), w, (4, 5, 3, &west)],
+            &[n, (2, 3, 3, &north), w, (4, 5, 3, &west)],
+            &[n, (2, 5, 3, &north), w, (4, 5, 3, &west), (9, 2, 2, b"V\0")],
+        ];
+        for entries in cases {
+            assert_eq!(located(entries), Located::Nowhere, "{entries:?}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_so_far_does_not_say_nowhere() {
+        let whole = jpeg_with(&beach());
+        let start = own_exif().start + 10;
+        for cut in start..start + beach().len() {
+            assert_eq!(facts(&whole[..cut]).located, Located::Unclear, "cut at {cut}");
+        }
+        for unknown in [&b"RIFF\0\0\0\0AVI LIST"[..], b"GIF89a          ", &[0; 64]] {
+            assert_eq!(facts(unknown).located, Located::Unclear);
+        }
+        let [png, webp, psd, _] = others();
+        for file in [&png, &webp, &psd] {
+            assert_eq!(facts(file).located, Located::Nowhere);
+        }
+        // Without the last chunk that says so, a WebP was still read to its end.
+        assert_eq!(
+            facts(&webp[..webp.len() - 8 - exif_block().len() - 6]).located,
+            Located::Nowhere
+        );
+        // A picture without any description of itself was read all the same.
+        let bare = [&JPEG[..own_exif().start], &JPEG[own_exif().end..]];
+        assert_eq!(facts(&bare.concat()).located, Located::Nowhere);
+        assert_eq!(facts(&HEIC[..HEIC.len() / 8]).located, Located::Unclear);
+    }
+
+    #[test]
+    fn a_video_says_where_it_was_taken() {
+        let text = b"+47.9210-124.6380+010.5/";
+        let old = boxed(b"\xA9xyz", &[&(text.len() as u16).to_be_bytes(), &[0x15, 0xC7], text]);
+        let movie = |parts: &[&[u8]]| {
+            facts(&[boxed(b"ftyp", &[b"qt  "]), boxed(b"moov", parts)].concat()).located
+        };
+        assert_eq!(movie(&[&boxed(b"udta", &[&old])]), here());
+        // Apple's udta ends with four zeros.
+        assert_eq!(movie(&[&boxed(b"udta", &[&old, &[0; 4]])]), here());
+        let name = b"com.apple.quicktime.location.ISO6709";
+        let n = u32::to_be_bytes;
+        let key = [&n(name.len() as u32 + 8)[..], b"mdta", name].concat();
+        let keys = boxed(b"keys", &[&n(0), &n(1), &key]);
+        let data = boxed(b"data", &[&n(1), &n(0), text]);
+        let item = [&n(data.len() as u32 + 8)[..], &n(1), &data].concat();
+        let meta = boxed(b"meta", &[&keys, &boxed(b"ilst", &[&item])]);
+        assert_eq!(movie(&[&meta]), here());
+        assert_eq!(movie(&[&boxed(b"udta", &[])]), Located::Nowhere);
+        assert_eq!(movie(&[&meta[..meta.len() - 1]]), Located::Unclear, "damaged");
     }
 
     #[test]

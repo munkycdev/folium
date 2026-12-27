@@ -242,6 +242,7 @@ const NO_FACTS: MediaFacts = MediaFacts {
     embedded_image: None,
     live_photo: None,
     duration: None,
+    located: folium_domain::Located::Nowhere,
 };
 
 mod browse {
