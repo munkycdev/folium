@@ -52,7 +52,7 @@ struct DepartedTests {
         #expect(model.details?.deleted == nil)
 
         await model.show(.all)
-        let lake = try await files("Lake", in: model).sorted { $0.name > $1.name }
+        let lake = try await files("Lake.JPG", in: model).sorted { $0.name > $1.name }
         #expect(lake.map(\.archived) == [false, true] && lake[0].places.contains { $0.state == .deleted })
         #expect(model.item(at: 0)?.archived == true, "what is gone is no gap")
         #expect(model.item(at: 0)?.copies == "Verified" && model.details?.deleted == "Lake.RAF was deleted at its source.")

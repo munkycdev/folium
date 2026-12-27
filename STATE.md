@@ -203,6 +203,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   In their first run on GitHub's Mac one failed: its expected value was a wrong calculation, by 14 points at the edge of the map, and
   the same calculation done again agrees with the app. Three checks came with the repairs. The sample library now has a photo in Ocean
   Shores and one beside it, in place of two at Pacific Beach, so that two places lie on one spot.
+  A search for *lake* now finds the photos at Lake Crescent too, so ten checks that looked for the file of that name type *Lake.jpg*.
   **Known limits:** close in, the map shows little more than land. A name can be that of a larger town across a river or a border,
   and nobody can correct it yet. The catalog and its recovery points hold exact positions, and Folium does not encrypt
   them: Dave has to know that before real photos are read.
