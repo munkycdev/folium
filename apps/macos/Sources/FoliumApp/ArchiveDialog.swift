@@ -11,6 +11,8 @@ struct ArchiveDialog: View {
     @State private var height: CGFloat?
     /// Photos whose files are known nowhere but on the drive.
     @State private var onlyHere: Int?
+    /// Verified files that were on the drive before Folium.
+    @State private var found: UInt64 = 0
 
     private var library: LibraryModel { models.library }
     private var sources: SourcesModel { models.sources }
@@ -36,7 +38,10 @@ struct ArchiveDialog: View {
             .frame(height: min(height ?? limit, limit))
         }
         .part("archive-page")
-        .task(id: report) { onlyHere = await library.photosOnlyOnArchive() }
+        .task(id: report) {
+            onlyHere = await library.photosOnlyOnArchive()
+            found = await library.filesFoundOnArchive()
+        }
     }
 
     private func close() { asking = nil }
@@ -72,8 +77,9 @@ struct ArchiveDialog: View {
             Text(report?.known ?? "").font(.ui(15, .semibold)).monospacedDigit().frame(height: 19.5)
                 .accessibilityAddTraits(.isHeader)
                 .part("archive-known")
-            if let ended = report?.scanned() {
-                Text(ended).font(.ui(12)).foregroundStyle(Palette.quiet).frame(height: 16.8)
+            if let ended = report?.scanned(isReading: models.importer.isReadingDrive) {
+                Text(ended).font(.ui(12)).foregroundStyle(Palette.quiet).frame(minHeight: 16.8)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             ForEach((report?.gaps ?? []) + [library.message].compactMap { $0 }, id: \.self) { gap in
                 Text(gap).font(.ui(12)).foregroundStyle(Palette.copper).frame(minHeight: 16.8)
@@ -98,7 +104,7 @@ struct ArchiveDialog: View {
         // With some of a card's photos in the catalog, those that were not read yet lack a copy too.
         let unarchived = max(missing, Int((report?.underway ?? 0) + (report?.trouble ?? 0)))
         return VStack(spacing: 0) {
-            row(0, "Verified", "Read back and matched", counted(Int(report?.verified ?? 0), "file"),
+            row(0, "Verified", ArchiveReport.verified(found: found), counted(Int(report?.verified ?? 0), "file"),
                 "archive-verified", isOff: report?.verified ?? 0 == 0) {
                 var view = LibraryView()
                 view.filters.archive = .verified
@@ -214,7 +220,7 @@ struct ArchiveDialog: View {
             .part("source-\(index)")
         }
         if let report, let scan = report.scan {
-            Line(title: report.name, detail: report.scanned() ?? "Folium has not seen all of this drive yet.") {
+            Line(title: report.name, detail: report.scanned(isReading: models.importer.isReadingDrive) ?? "Folium has not seen all of this drive yet.") {
                 Text(counted(Int(scan.media), "file")).font(.ui(13)).monospacedDigit()
             } more: {
                 ForEach(report.remarks, id: \.self) { remark($0, Palette.quiet) }
@@ -237,7 +243,7 @@ struct ArchiveDialog: View {
             Button {
                 Task {
                     await library.scanArchive()
-                    // What the scan found can be missing in a source, or bring something back.
+                    // What the scan found is read, can be missing in a source, or bring something back.
                     models.importer.startWork()
                 }
             } label: {
@@ -245,7 +251,7 @@ struct ArchiveDialog: View {
             }
             .buttonStyle(.folium)
             .disabled(library.isScanning || report?.connected != true)
-            .help("Reads the drive. Nothing on it changes.")
+            .help("Looks for files that are new on the drive. Nothing on it changes.")
             .part("archive-scan")
             Button("Done", action: close).buttonStyle(.foliumPrimary).part("archive-done")
         }

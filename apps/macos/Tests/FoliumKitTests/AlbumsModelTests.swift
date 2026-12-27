@@ -11,7 +11,7 @@ struct AlbumsModelTests {
         folium.simulateSampleLibrary()
         folium.simulateArchive(volume: "field")
         let library = LibraryModel(folium: folium, shrink: { $0 })
-        await library.scanArchive()
+        await library.scanAndRead()
         await library.confirmPairs()
         folium.simulateArchive(volume: nil)
         let model = AlbumsModel(folium: folium, today: { DayOfYear(month: month, day: day) })

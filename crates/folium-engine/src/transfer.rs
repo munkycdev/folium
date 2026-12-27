@@ -250,9 +250,10 @@ where
         if let Some(mut reading) = read.take() {
             match reading.step(&mut self.archive, &self.designated, &mut self.buffer) {
                 Ok(None) => *read = Some(reading),
+                Ok(Some(Finding::Gone)) if self.went() => return Ok(()),
                 // What cannot be read is no copy, even if it was one once.
                 Ok(Some(finding)) => {
-                    self.catalog.record_read(look, &reading.file, &finding)?;
+                    self.catalog.record_read(look, &reading.file, &finding, true)?;
                     if !matches!(&finding, Finding::Read(found, _) if found.digest == digest) {
                         self.lost_copies = true;
                         self.ask()?;
@@ -280,7 +281,7 @@ where
             return self.verify(OpenCopy { id, path, digest, written: true, item: t.item });
         }
         if let Some(file) = self.catalog.next_unread(look, &wanted)? {
-            *read = Some(Box::new(FileRead::new(file, &wanted)));
+            *read = Some(Box::new(FileRead::new(file, Some(content.head))));
             self.transfer = Some(t);
             return Ok(());
         }

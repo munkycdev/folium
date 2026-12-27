@@ -107,6 +107,21 @@ struct Acceptance {
             case "report": await settle(); report()
             case "picture": Snapshot.draw(window)
             case "wait": await settle()
+            // What comes by itself can take longer than anything that somebody clicks for.
+            case "wait-for":
+                for _ in 0..<200 where Parts.frames[words[0]] == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            case "wait-for-drive":
+                let (importer, library) = (models.importer, models.library)
+                repeat {
+                    await importer.settleDrive()
+                    try? await Task.sleep(for: .milliseconds(300))
+                } while library.isScanning || importer.isWorking || importer.isReadingDrive
+                    || ((try? library.folium.archiveReport())?.scan?.unread ?? 0) > 0
+                // The window has to notice by itself what is new.
+                for _ in 0..<100 where library.revision != library.folium.libraryRevision() {
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
+                await settle()
             case "click": await click(words[0], words.dropFirst().first)
             case "double-click":
                 await click(words[0], nil, count: 2)

@@ -71,11 +71,14 @@ next three features.
 | Trusting the drive | Unlogged choices | 13, most of them where the written record was wrong or silent | 1 | 3 minutes, 171,000 tokens |
 | Trusting the drive | One look at the repairs | 6, four of them ways past the question about a damaged drive | 1 | 15 minutes, 206,000 tokens |
 | Quieter Share and Edit | One review at the end | 0. It asked for one more check | 1 | Half a minute, 72,000 tokens |
-
 | Reading a card ahead, and pictures by day | Challenge to the design, before code | 14 weak points, settled in ADR 018 | 0 | not recorded |
 | Reading a card ahead, and pictures by day | Quality of the code | 6, among them photos of earlier evenings left out after a clock shift | 2 | 7 minutes, 209,000 tokens |
 | Reading a card ahead, and pictures by day | Unlogged choices | 15, among them a sentence before the import that no longer said what an approval does | 0 | 4 minutes, 193,000 tokens |
 | Reading a card ahead, and pictures by day | One look at the repairs | 3, among them a repair that lost the same file in another way | 4 | 3 minutes, 156,000 tokens |
+| The drive is read by itself | Challenge to the design, before code | 10 weak points, settled in ADR 018 | 2 | 2 minutes, 169,000 tokens |
+| The drive is read by itself | Quality of the code | 3, among them a *Scan* that read a drive which may be damaged, and a test that passed without what it tests | 5, all repaired but one | 4 minutes, 156,000 tokens |
+| The drive is read by itself | Unlogged choices | 7, most of them sentences that were not true in every state | 3 | 2 minutes, 138,000 tokens |
+| The drive is read by itself | One look at the repairs | 3, among them a damaged copy that would have been "to check" for ever, and two window checks that could fail by chance | 3 | 3 minutes, 160,000 tokens |
 
 Both found four of the same: what happens at the end of Compare, twice, a camera's JPEG that passed for
 the actual size, and a step back that did not return each file's own mark. All 18 window checks had

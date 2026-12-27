@@ -10,6 +10,28 @@ use rusqlite::{OptionalExtension, Transaction, params};
 /// them, because a repair of the drive puts photos there.
 const SYSTEM: [&str; 2] = ["System Volume Information", "$RECYCLE.BIN"];
 
+/// Folders that macOS shows as one file, in which other photo programs keep a library. They
+/// hold small pictures and edited versions next to the originals. What is entered stays in the
+/// catalog for ever, so nothing in them is, until somebody decides about it (ADR 018).
+const LIBRARIES: [&str; 4] = ["photoslibrary", "photolibrary", "migratedphotolibrary", "aplibrary"];
+
+/// Where Lightroom keeps small pictures of photos that are somewhere else, and its notes.
+const PREVIEWS: [&str; 2] = ["lrdata", "lrcat-data"];
+
+/// The outermost folder around a file, or the folder itself, whose name ends in one of `kinds`.
+fn around<'a>(path: &'a str, kinds: &[&str]) -> Option<&'a str> {
+    let mut end = 0;
+    for part in path.split('/') {
+        end += part.len();
+        let kind = part.rsplit_once('.').map(|(_, kind)| kind.to_ascii_lowercase());
+        if kind.is_some_and(|kind| kinds.contains(&kind.as_str())) {
+            return Some(&path[..end]);
+        }
+        end += 1;
+    }
+    None
+}
+
 /// The date of a file whose date nobody has seen. No file has it, so the next look
 /// asks for another reading.
 const NO_DATE: i64 = i64::MIN;
@@ -39,6 +61,8 @@ pub struct ScanReport {
     pub incomplete: u64,
     /// Files and folders that could not be examined, with the reason.
     pub unreadable: Vec<(String, String)>,
+    /// Libraries of other programs, which are left out as a whole.
+    pub libraries: Vec<String>,
     /// Files whose copy is lost, and whose content is nowhere else on the drive.
     pub missing: u64,
     /// Files that were lost within the last 30 days, and copied to the drive again.
@@ -78,6 +102,7 @@ impl SqliteCatalog {
                         other: r.get(4)?,
                         incomplete: r.get(5)?,
                         unreadable: Vec::new(),
+                        libraries: Vec::new(),
                         missing: r.get(6)?,
                         unread: r.get(7)?,
                         restored: r.get(8)?,
@@ -88,14 +113,41 @@ impl SqliteCatalog {
             )?
             .pop();
         let Some((id, mut report)) = found else { return Ok(None) };
-        report.unreadable = self.all(
+        for (path, why) in self.all(
             "SELECT path, reason FROM scan_problems WHERE scan_id = ?1 ORDER BY id",
             [id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )? {
+            if why == LEFT_OUT {
+                report.libraries.push(path);
+            } else {
+                report.unreadable.push((path, why));
+            }
+        }
         Ok(Some(report))
     }
+
+    /// How many files have a verified copy on a volume and were never seen on a card or in a
+    /// source. They were read in full, and there was nothing to compare them with.
+    pub fn files_found_on(&self, volume: &VolumeId) -> Result<u64> {
+        self.db
+            .prepare_cached(
+                "SELECT count(DISTINCT c.asset_id) FROM archive_copies c
+                 WHERE c.volume = ?1 AND c.state = 'verified' AND NOT c.created
+                 AND NOT EXISTS (SELECT 1 FROM batch_items i WHERE i.asset_id = c.asset_id)
+                 AND NOT EXISTS (SELECT 1 FROM feed_files f WHERE f.asset_id = c.asset_id)",
+            )
+            .and_then(|mut s| s.query_row([volume.as_str()], |r| r.get(0)))
+            .map_err(failed)
+    }
 }
+
+/// The file after a size and a path that nobody has read, the smallest first.
+pub(crate) const NEXT_UNKNOWN: &str = "SELECT path, size, modified FROM drive_files
+     WHERE volume = (SELECT volume FROM scans WHERE id = ?1)
+     AND asset_id IS NULL AND problem IS NULL AND NOT incomplete AND look >= ?1
+     AND (size, path) > (?2, ?3)
+     ORDER BY size, path LIMIT 1";
 
 /// A file at `path` that this look has met. `?1` is the look.
 const MET: &str = "drive_files f WHERE f.volume = archive_copies.volume
@@ -117,8 +169,28 @@ fn problem(tx: &Transaction<'_>, look: i64, path: &str, why: &str, listed: bool)
     count(tx, look, "unreadable", 1)
 }
 
+/// Says once that a library of another program was left out.
+fn left_out(tx: &Transaction<'_>, look: i64, library: &str) -> Result<()> {
+    let said = tx
+        .prepare_cached("SELECT 1 FROM scan_problems WHERE scan_id = ?1 AND path = ?2")
+        .and_then(|mut s| s.exists(params![look, library]))
+        .map_err(failed)?;
+    if said { Ok(()) } else { problem(tx, look, library, LEFT_OUT, false) }
+}
+
+const LEFT_OUT: &str = "a library of another program, left out";
+
 fn volume_of(tx: &Transaction<'_>, look: i64) -> Result<String> {
     tx.query_row("SELECT volume FROM scans WHERE id = ?1", [look], |r| r.get(0)).map_err(failed)
+}
+
+/// Whether a known copy was missing at this place, and may be back.
+fn was_missing(tx: &Transaction<'_>, volume: &str, path: &str) -> Result<bool> {
+    tx.prepare_cached(
+        "SELECT 1 FROM archive_copies WHERE volume = ?1 AND path = ?2 AND state = 'missing'",
+    )
+    .and_then(|mut s| s.exists([volume, path]))
+    .map_err(failed)
 }
 
 /// Records one listed file, unless it is nothing that Folium keeps track of.
@@ -134,7 +206,17 @@ fn list(tx: &Transaction<'_>, look: i64, volume: &str, path: &str, now: Revision
         .and_then(|mut s| s.query_row([volume, path], |r| r.get(0)).optional())
         .map_err(failed)?;
     // A known copy is followed whatever its name says.
-    if whole.is_none() && (is_system(path) || MediaKind::of(path) == MediaKind::Unrecognised) {
+    if whole.is_none()
+        && let Some(library) = around(path, &LIBRARIES)
+        && !was_missing(tx, volume, path)?
+    {
+        return left_out(tx, look, library);
+    }
+    if whole.is_none()
+        && (is_system(path)
+            || around(path, &PREVIEWS).is_some()
+            || MediaKind::of(path) == MediaKind::Unrecognised)
+    {
         return count(tx, look, "other", 1);
     }
     let incomplete = whole == Some(false);
@@ -169,7 +251,11 @@ impl DriveStore for SqliteCatalog {
             match found {
                 Ok(revision) => list(&tx, look, &volume, path, *revision)?,
                 Err(_) if is_system(path) => count(&tx, look, "other", 1)?,
-                Err(why) => problem(&tx, look, path, why, true)?,
+                // What is left out anyway raises no question. Known copies in it stay in doubt.
+                Err(why) => {
+                    let matters = around(path, &LIBRARIES).or(around(path, &PREVIEWS)).is_none();
+                    problem(&tx, look, path, why, matters)?;
+                }
             }
         }
         tx.commit().map_err(failed)
@@ -196,9 +282,12 @@ impl DriveStore for SqliteCatalog {
             "volume = ?2 AND state IN ('verified', 'found-identical', 'changed', 'missing')";
         const LOST: &str = "loss = coalesce(loss, 'open'), lost_in = coalesce(lost_in, ?1)";
         // A copy inside a folder that could not be opened is neither lost nor confirmed.
-        let closed = "EXISTS (SELECT 1 FROM scan_problems p WHERE p.scan_id = ?1
-             AND (archive_copies.path = p.path
-                 OR substr(archive_copies.path, 1, length(p.path) + 1) = p.path || '/'))";
+        // A library that was left out was open.
+        let closed = format!(
+            "EXISTS (SELECT 1 FROM scan_problems p WHERE p.scan_id = ?1
+             AND p.reason <> '{LEFT_OUT}' AND (archive_copies.path = p.path
+                 OR substr(archive_copies.path, 1, length(p.path) + 1) = p.path || '/'))"
+        );
         for (set, when) in [
             // It is back, or what was read says that it is still right.
             (
@@ -287,14 +376,6 @@ impl DriveStore for SqliteCatalog {
             Ok(DriveFile { path: r.get(0)?, revision })
         };
         let found = match wanted {
-            Wanted::Unknown => self.all(
-                &format!(
-                    "{FOUND} drive_files f WHERE f.volume = {VOLUME} AND {UNREAD}
-                     ORDER BY f.path LIMIT 1"
-                ),
-                [look],
-                read,
-            ),
             // A lost copy that was made good again is not read a second time.
             Wanted::Doubtful => self.all(
                 &format!(
@@ -334,7 +415,22 @@ impl DriveStore for SqliteCatalog {
         Ok(found.into_iter().next())
     }
 
-    fn record_read(&mut self, look: i64, file: &DriveFile, finding: &Finding) -> Result<()> {
+    fn next_unknown(&self, look: i64, after: Option<&DriveFile>) -> Result<Option<DriveFile>> {
+        let (size, path) = after.map_or((-1, ""), |f| (f.revision.size.cast_signed(), &*f.path));
+        let found = self.all(NEXT_UNKNOWN, params![look, size, path], |r| {
+            let revision = Revision { size: r.get(1)?, modified: r.get(2)? };
+            Ok(DriveFile { path: r.get(0)?, revision })
+        })?;
+        Ok(found.into_iter().next())
+    }
+
+    fn record_read(
+        &mut self,
+        look: i64,
+        file: &DriveFile,
+        finding: &Finding,
+        proves: bool,
+    ) -> Result<()> {
         if matches!(finding, Finding::Read(..)) {
             self.previews.start_again();
         }
@@ -356,25 +452,38 @@ impl DriveStore for SqliteCatalog {
                     doubt(&tx, &volume, path, None)?;
                 }
             }
-            Finding::Unreadable(why) => {
+            Finding::Unreadable(_) | Finding::Gone => {
+                let why = match finding {
+                    Finding::Unreadable(why) => why,
+                    _ => "it was moved or changed while Folium read the drive",
+                };
                 // Being listed again does not make it readable, so its content is not known.
-                if note("asset_id = NULL, problem = ?5", why)? == 1 {
-                    // What cannot be read cannot be a backup.
-                    doubt(&tx, &volume, path, Some(look))?;
+                if note("asset_id = NULL, problem = ?5", &why)? == 1 {
+                    // What cannot be read cannot be a backup. What is gone may be somewhere
+                    // else on the drive, and only the next look can tell.
+                    let lost = matches!(finding, Finding::Unreadable(_)).then_some(look);
+                    doubt(&tx, &volume, path, lost)?;
                     problem(&tx, look, path, why, false)?;
                     count(&tx, look, "media", -1)?;
                 }
             }
             Finding::Read(content, facts) => {
-                let captured = facts.captured.map(|t| t.to_string());
-                let asset = upsert_asset(&tx, content.digest, now.size, path, captured.as_deref())?;
-                describe(&tx, asset, facts)?;
-                if note("asset_id = ?5", &asset)? == 0 {
-                    // Listed again in the meantime, and not the same any more.
+                if note("head = ?5", &content.head.to_string())? == 0 {
+                    // Listed again in the meantime, and not the same any more. Nothing in the
+                    // catalog is ever removed, so nothing without a place may enter it.
                     return tx.commit().map_err(failed);
                 }
-                note("head = ?5", &content.head.to_string())?;
-                note("proven = ?5", &look)?;
+                let captured = facts.captured.map(|t| t.to_string());
+                let newest = newest_photo(&tx)?;
+                let asset = upsert_asset(&tx, content.digest, now.size, path, captured.as_deref())?;
+                if newest_photo(&tx)? != newest {
+                    arrived(&tx, look, path)?;
+                }
+                describe(&tx, asset, facts)?;
+                note("asset_id = ?5", &asset)?;
+                if proves {
+                    note("proven = ?5", &look)?;
+                }
                 pairing::relate_on_volume(&tx, &volume, path, asset, self.join_exact_pairs)?;
                 has_copy(&tx, &volume, path, asset, now, look)?;
             }
@@ -404,6 +513,29 @@ impl SqliteCatalog {
             .and_then(|mut s| s.query_row([look], |r| r.get(0)))
             .map_err(failed)
     }
+}
+
+fn newest_photo(tx: &Transaction<'_>) -> Result<Option<i64>> {
+    tx.prepare_cached("SELECT max(id) FROM captures")
+        .and_then(|mut s| s.query_row([], |r| r.get(0)))
+        .map_err(failed)
+}
+
+/// The newest photo came with everything else that this look finds, from this place.
+fn arrived(tx: &Transaction<'_>, look: i64, path: &str) -> Result<()> {
+    tx.prepare_cached(
+        "UPDATE scans SET arrival = (SELECT max(id) FROM captures)
+         WHERE id = ?1 AND arrival IS NULL",
+    )
+    .and_then(|mut s| s.execute([look]))
+    .map_err(failed)?;
+    tx.prepare_cached(
+        "UPDATE captures SET arrival = (SELECT arrival FROM scans WHERE id = ?1), found_at = ?2
+         WHERE id = (SELECT max(id) FROM captures)",
+    )
+    .and_then(|mut s| s.execute(params![look, path]))
+    .map_err(failed)?;
+    Ok(())
 }
 
 /// A known copy at this place does not count any more, and is lost if a look says so.

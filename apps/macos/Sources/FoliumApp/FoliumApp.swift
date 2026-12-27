@@ -88,6 +88,8 @@ enum Showcase: String {
     case sources, explore, gear, edit, shared
     /// A drive full of photos that Folium has listed and not read.
     case unread
+    /// The same drive, read in full. Then another program puts a photo on it.
+    case added
     /// A drive that has lost most of what Folium knows.
     case lostMany = "lost-many"
     case quickLook = "quick-look"
@@ -118,7 +120,7 @@ enum Showcase: String {
     /// What the window asks from the start.
     var asks: Asking? {
         switch self {
-        case .sources, .unread, .lostMany: .archive(coverage: false)
+        case .sources, .unread, .added, .lostMany: .archive(coverage: false)
         case .sourcesFilled: .archive(coverage: true)
         default: nil
         }
@@ -148,6 +150,14 @@ enum Showcase: String {
             await play(models.importer)
         default: await play(in: models)
         }
+    }
+
+    /// Looks at the drive and reads it, as the app does when the drive is connected.
+    @MainActor
+    private func readDrive(_ models: Models) async {
+        models.importer.startWork()
+        await models.importer.settleDrive()
+        await models.library.reload()
     }
 
     /// What a check looks at large. All previews would take seconds at each start.
@@ -184,19 +194,26 @@ enum Showcase: String {
         guard self != .empty else { return }
         library.folium.simulateSampleLibrary()
         if self == .unread {
+            // So slow that the reading can be seen.
+            library.folium.simulateSlowDriveReads(milliseconds: 60)
             models.importer.startWork()
             await models.importer.settle()
             return await library.reload()
         }
-        await library.scanArchive()
+        await readDrive(models)
         repeat {
             await library.makeThumbnails()
             try? await Task.sleep(for: .milliseconds(20))
         } while library.isMakingThumbnails
+        if self == .added {
+            let photo = library.item(at: 0).flatMap { try? library.folium.thumbnail(capture: $0.capture) }
+            library.folium.simulateFileOnArchive(path: "From another program/new.JPG", bytes: photo ?? Data())
+            return
+        }
         await prepareLargePictures(models)
         if self == .gap {
             library.folium.simulateFileVanished(path: "2026/2026-12-20/DSCF6069.RAF")
-            await library.scanArchive()
+            await readDrive(models)
         }
         if self == .lostMany {
             await library.look(at: 0..<30)

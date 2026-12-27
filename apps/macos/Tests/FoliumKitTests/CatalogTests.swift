@@ -10,7 +10,7 @@ struct CatalogTests {
         folium.simulateSampleLibrary()
         folium.simulateArchive(volume: "field")
         let model = LibraryModel(folium: folium, shrink: { $0 })
-        await model.scanArchive()
+        await model.scanAndRead()
         return model
     }
 

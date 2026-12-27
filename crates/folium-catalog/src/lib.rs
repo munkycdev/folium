@@ -56,6 +56,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/008_sorting.sql"),
     include_str!("../migrations/009_drive.sql"),
     include_str!("../migrations/010_ahead.sql"),
+    include_str!("../migrations/011_background.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.
@@ -94,6 +95,8 @@ pub struct SqliteCatalog {
     verified: Option<Notify>,
     join_exact_pairs: bool,
     thumbnail_changes: u64,
+    /// Changes that the window is told about later, together with others.
+    held_changes: u64,
     previews: previews::Progress,
 }
 
@@ -165,6 +168,7 @@ impl SqliteCatalog {
             verified: None,
             join_exact_pairs: true,
             thumbnail_changes: 0,
+            held_changes: 0,
             previews: previews::Progress::default(),
         })
     }
@@ -172,7 +176,20 @@ impl SqliteCatalog {
     /// Changes whenever anything in this catalog does, except thumbnails. For
     /// noticing, and only within one session.
     pub fn revision(&self) -> u64 {
-        self.db.total_changes() - self.thumbnail_changes
+        self.db.total_changes() - self.thumbnail_changes - self.held_changes
+    }
+
+    /// Does something that `revision` leaves out until `release` is called.
+    pub fn hold<T>(&mut self, work: impl FnOnce(&mut Self) -> T) -> T {
+        let before = self.db.total_changes();
+        let done = work(self);
+        self.held_changes += self.db.total_changes() - before;
+        done
+    }
+
+    /// Lets `revision` tell of everything that was held.
+    pub fn release(&mut self) {
+        self.held_changes = 0;
     }
 
     /// Records copies that are already verified on a volume.

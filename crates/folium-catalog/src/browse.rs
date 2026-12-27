@@ -254,7 +254,7 @@ fn sorting(order: Order) -> String {
     match order {
         Order::Newest => "c.captured DESC, c.id DESC".into(),
         Order::Oldest => "c.captured = '', c.captured, c.id".into(),
-        Order::Added => "c.id DESC".into(),
+        Order::Added => "coalesce(c.arrival, c.id) DESC, c.found_at DESC, c.id DESC".into(),
         Order::Rating => "c.rating DESC, c.captured DESC, c.id DESC".into(),
         Order::Name => {
             "folium_base((SELECT name FROM assets WHERE capture_id = c.id ORDER BY id LIMIT 1)),
@@ -688,15 +688,19 @@ impl SqliteCatalog {
     pub fn place(&self, filter: &Filter, order: Order, capture: i64) -> Result<Option<u64>> {
         let found = self.all(
             "SELECT c.id, c.captured, c.rating,
-                 (SELECT name FROM assets WHERE capture_id = c.id ORDER BY id LIMIT 1)
+                 (SELECT name FROM assets WHERE capture_id = c.id ORDER BY id LIMIT 1),
+                 coalesce(c.arrival, c.id), c.found_at
              FROM captures m JOIN captures c ON c.id = coalesce(m.lead_id, m.id) WHERE m.id = ?1",
             [capture],
             |r| {
                 let (id, captured): (i64, String) = (r.get(0)?, r.get(1)?);
-                Ok((id, captured, r.get::<_, u8>(2)?, r.get::<_, Option<String>>(3)?))
+                let added: (i64, String) = (r.get(4)?, r.get(5)?);
+                Ok((id, captured, r.get::<_, u8>(2)?, r.get::<_, Option<String>>(3)?, added))
             },
         )?;
-        let Some((id, captured, rating, name)) = found.into_iter().next() else { return Ok(None) };
+        let Some((id, captured, rating, name, added)) = found.into_iter().next() else {
+            return Ok(None);
+        };
         let mut conditions = Conditions::new(self, filter, true)?;
         let (this, wanted) = (safety("c.id"), safety(":id"));
         let safety = format!(
@@ -706,7 +710,9 @@ impl SqliteCatalog {
         conditions.sql.push_str(match order {
             Order::Newest => " AND (c.captured, c.id) > (:at, :id)",
             Order::Oldest => " AND (c.captured = '', c.captured, c.id) < (:at = '', :at, :id)",
-            Order::Added => " AND c.id > :id",
+            Order::Added => {
+                " AND (coalesce(c.arrival, c.id), c.found_at, c.id) > (:arrival, :found, :id)"
+            }
             Order::Rating => " AND (c.rating, c.captured, c.id) > (:stars, :at, :id)",
             Order::Name => {
                 " AND (folium_base((SELECT name FROM assets WHERE capture_id = c.id
@@ -722,7 +728,10 @@ impl SqliteCatalog {
                 conditions.bind(":stars", rating);
             }
             Order::Name => conditions.bind(":called", name),
-            Order::Added => {}
+            Order::Added => {
+                conditions.bind(":arrival", added.0);
+                conditions.bind(":found", added.1);
+            }
         }
         let sql = format!("SELECT count(*) FROM captures c WHERE {}", conditions.sql);
         Ok(conditions.fetch(self, &sql, |r| r.get(0))?.into_iter().next())

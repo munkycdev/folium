@@ -9,7 +9,7 @@ use folium_catalog::{
 };
 use folium_domain::{ItemId, MediaKind, MountId, VolumeId};
 use folium_engine::inventory::{
-    DriveEntry, DriveFile, DriveReader, DriveStore, Finding, ScanEnd, Wanted, scan,
+    DriveEntry, DriveFile, DriveReader, DriveStore, Finding, ScanEnd, Wanted, read_rest, scan,
 };
 use folium_engine::ports::{ArchiveError, Asset, CatalogError, Revision, SourceError};
 use folium_engine::{CardFile, EngineError};
@@ -17,6 +17,8 @@ use folium_testkit::library::sample_library;
 use std::ops::Range;
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
+use std::thread;
+use std::time::{Duration, Instant};
 
 /// What to show. The default shows everything.
 #[derive(Clone, Debug, Default, uniffi::Record)]
@@ -355,6 +357,8 @@ pub struct ScanAccount {
     pub other: u64,
     /// What it could not examine.
     pub unreadable: Vec<String>,
+    /// Libraries of other programs, which are left out as a whole.
+    pub libraries: Vec<String>,
     /// Known copies that were not where they should be.
     pub missing: u64,
     /// Files that were lost within the last 30 days, and copied to the drive again.
@@ -508,14 +512,27 @@ fn period(bucket: Bucket) -> LibraryDay {
     }
 }
 
-/// Lets a scan share the catalog. Each call holds it briefly, so browsing goes
-/// on while a large drive is read.
-struct SharedCatalog<'a>(&'a Folium);
+/// Lets a look at the drive, and the reading after it, share the catalog. Each call holds it
+/// briefly, so browsing goes on while a large drive is read.
+struct SharedCatalog<'a> {
+    folium: &'a Folium,
+    /// Whether anything was read.
+    has_read: bool,
+    /// When the window hears of what was read. That makes it count the whole catalog, so it
+    /// becomes rarer the longer this goes on.
+    tell: Instant,
+    pause: Duration,
+}
 
-impl SharedCatalog<'_> {
+impl<'a> SharedCatalog<'a> {
+    fn new(folium: &'a Folium) -> Self {
+        let pause = Duration::from_secs(2);
+        Self { folium, has_read: false, tell: Instant::now() + pause, pause }
+    }
+
     fn with<T>(&self, work: impl FnOnce(&mut SqliteCatalog) -> T) -> T {
-        self.0.give_way();
-        work(self.0.engine.lock().unwrap_or_else(PoisonError::into_inner).catalog_mut())
+        self.folium.give_way();
+        work(self.folium.engine.lock().unwrap_or_else(PoisonError::into_inner).catalog_mut())
     }
 }
 
@@ -529,8 +546,8 @@ impl DriveStore for SharedCatalog<'_> {
     }
 
     fn complete_look(&mut self, look: i64) -> Result<bool, CatalogError> {
-        self.0.give_way();
-        let mut engine = self.0.engine.lock().unwrap_or_else(PoisonError::into_inner);
+        self.folium.give_way();
+        let mut engine = self.folium.engine.lock().unwrap_or_else(PoisonError::into_inner);
         let ended = engine.catalog_mut().complete_look(look)?;
         // Reading can take hours. Nothing may be written meanwhile if something is odd.
         match engine.drive_was_scanned(ended.then_some(look)) {
@@ -555,15 +572,33 @@ impl DriveStore for SharedCatalog<'_> {
         self.with(|catalog| catalog.next_unread(look, wanted))
     }
 
+    fn next_unknown(
+        &self,
+        look: i64,
+        after: Option<&DriveFile>,
+    ) -> Result<Option<DriveFile>, CatalogError> {
+        self.with(|catalog| catalog.next_unknown(look, after))
+    }
+
     fn record_read(
         &mut self,
         look: i64,
         file: &DriveFile,
         finding: &Finding,
+        proves: bool,
     ) -> Result<(), CatalogError> {
-        self.0.give_way();
-        let mut engine = self.0.engine.lock().unwrap_or_else(PoisonError::into_inner);
-        engine.catalog_mut().record_read(look, file, finding)?;
+        self.folium.give_way();
+        let mut engine = self.folium.engine.lock().unwrap_or_else(PoisonError::into_inner);
+        self.has_read = true;
+        if *finding == Finding::Gone && engine.went() {
+            return Ok(());
+        }
+        engine.catalog_mut().hold(|catalog| catalog.record_read(look, file, finding, proves))?;
+        if Instant::now() > self.tell {
+            engine.catalog_mut().release();
+            self.pause = (self.pause * 2).min(Duration::from_secs(60));
+            self.tell = Instant::now() + self.pause;
+        }
         match engine.drive_was_read() {
             Err(EngineError::Catalog(error)) => Err(error),
             _ => Ok(()),
@@ -741,6 +776,7 @@ impl Folium {
             media: report.media,
             unread: report.unread,
             other: report.other,
+            libraries: report.libraries,
             unreadable: report
                 .unreadable
                 .into_iter()
@@ -763,25 +799,66 @@ impl Folium {
         })
     }
 
-    /// Reads what the archive drive holds, without changing it. Call it away
-    /// from the main thread. What an interrupted scan has read stays known.
+    /// How many verified files are known only from the archive. They were read in full, and
+    /// there was nothing to compare them with.
+    pub fn files_found_on_archive(&self) -> Result<u64, FoliumError> {
+        self.engine().catalog().files_found_on(&VolumeId::new(ARCHIVE)).map_err(refused)
+    }
+
+    /// Looks at the archive drive again. It lists the files and reads none of them: that is for
+    /// `read_drive`, which waits for everything else. Call it away from the main thread.
     pub fn scan_archive(&self) -> Result<ScanOutcome, FoliumError> {
         let volume = VolumeId::new(ARCHIVE);
         let connections = || self.connections.load(Ordering::SeqCst);
         let before = connections();
         self.scanning.store(true, Ordering::SeqCst);
-        let end = scan(&mut self.mac.clone(), &mut SharedCatalog(self), &volume, || {
+        let end = scan(&mut self.mac.clone(), &mut SharedCatalog::new(self), &volume, || {
             connections() != before
         });
         self.scanning.store(false, Ordering::SeqCst);
         Ok(match end.map_err(refused)? {
-            ScanEnd::Complete => ScanOutcome::Finished,
+            ScanEnd::Listed(_) | ScanEnd::Complete => ScanOutcome::Finished,
             ScanEnd::Stopped => ScanOutcome::NoArchive,
             ScanEnd::LooksEmpty => ScanOutcome::LooksEmpty,
             ScanEnd::Drive(ArchiveError::Unavailable) => ScanOutcome::NoArchive,
             ScanEnd::Drive(ArchiveError::WrongVolume) => ScanOutcome::WrongDrive,
             ScanEnd::Drive(_) => ScanOutcome::Failed,
         })
+    }
+
+    /// Reads the files on the archive drive that nobody has read, without changing them, and
+    /// waits whenever something else reads or writes. Call it away from the main thread, each
+    /// time that `work` has ended. Returns whether `work` has to run again. It ends when the
+    /// drive leaves or is looked at anew, and what it has read stays known.
+    pub fn read_drive(&self) -> Result<bool, FoliumError> {
+        let connection = self.connections.load(Ordering::SeqCst);
+        let Some(look) = self.engine().look_to_read() else { return Ok(false) };
+        if self.reading.swap(true, Ordering::SeqCst) {
+            return Ok(false);
+        }
+        let ended = || {
+            self.connections.load(Ordering::SeqCst) != connection
+                || self.scanning.load(Ordering::SeqCst)
+                || self.engine().look_to_read() != Some(look)
+        };
+        let mut shared = SharedCatalog::new(self);
+        let end =
+            read_rest(&mut self.mac.clone(), &mut shared, &VolumeId::new(ARCHIVE), look, || {
+                loop {
+                    if ended() {
+                        return true;
+                    }
+                    if self.busy.load(Ordering::SeqCst) == 0 {
+                        return false;
+                    }
+                    thread::sleep(Duration::from_millis(5));
+                }
+            });
+        let has_read = shared.has_read;
+        self.engine().catalog_mut().release();
+        self.reading.store(false, Ordering::SeqCst);
+        end.map_err(refused)?;
+        Ok(has_read)
     }
 
     /// The stored picture for a photo, as a JPEG.
@@ -952,6 +1029,7 @@ impl Folium {
 
     /// Part of a video, at most 4 MB. A video can be larger than the memory.
     pub fn read_movie(&self, movie: Movie, at: u64, length: u32) -> Result<Vec<u8>, FoliumError> {
+        let _busy = self.busy();
         let mut part = vec![0; usize::try_from(length).unwrap_or(MAX_PART).min(MAX_PART)];
         let read = match movie.card {
             Some(MovieCard::Import { batch, modified }) => {
@@ -1046,6 +1124,7 @@ impl Folium {
 
     /// Reads a drive without holding the catalog, and a card in parts.
     fn read_image(&self, job: &ThumbnailJob) -> Image {
+        let _busy = self.busy();
         if job.part.end.saturating_sub(job.part.start) > MAX_IMAGE {
             return Image::TooLarge;
         }

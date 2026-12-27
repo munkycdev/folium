@@ -1,7 +1,7 @@
 use super::*;
 use folium_domain::{Criterion, MediaKind, Rule};
 use folium_engine::feeds::*;
-use folium_engine::inventory::{DriveEntry, DriveStore};
+use folium_engine::inventory::{Content, DriveEntry, DriveStore, Finding};
 
 fn volume() -> VolumeId {
     VolumeId::new("field")
@@ -774,7 +774,7 @@ mod scanning {
     use super::browse::names;
     use super::*;
     use crate::ScanReport;
-    use folium_engine::inventory::{DriveEntry, DriveReader, ScanEnd, scan};
+    use folium_engine::inventory::{DriveEntry, DriveReader, ScanEnd, read_rest, scan};
     use folium_engine::ports::ArchiveError;
     use std::collections::BTreeMap;
 
@@ -830,6 +830,17 @@ mod scanning {
             Ok(entries)
         }
 
+        fn revision(
+            &mut self,
+            volume: &VolumeId,
+            path: &str,
+        ) -> std::result::Result<Revision, ArchiveError> {
+            self.request(volume)?;
+            let (content, modified) = self.files.get(path).ok_or(ArchiveError::NotFound)?;
+            let size = content.len() as u64 + u64::from(*modified < 0);
+            Ok(Revision { size, modified: *modified })
+        }
+
         fn read_at(
             &mut self,
             volume: &VolumeId,
@@ -865,7 +876,10 @@ mod scanning {
     }
 
     fn run(drive: &mut Drive, catalog: &mut SqliteCatalog) -> ScanEnd {
-        scan(drive, catalog, &volume(), || false).unwrap()
+        match scan(drive, catalog, &volume(), || false).unwrap() {
+            ScanEnd::Listed(look) => read_rest(drive, catalog, &volume(), look, || false).unwrap(),
+            end => end,
+        }
     }
 
     fn state(catalog: &SqliteCatalog) -> Vec<(String, String, String)> {
@@ -930,6 +944,142 @@ mod scanning {
             let (a, b) = (report(&catalog), report(&expected));
             assert_eq!((a.media, a.other, a.unreadable), (b.media, b.other, b.unreadable));
         }
+    }
+
+    #[test]
+    fn the_library_of_another_program_is_left_out_and_named_once() {
+        let mut drive = Drive {
+            files: [
+                ("Mac/Old.photoslibrary/originals/1.HEIC", ("an original", 1)),
+                ("Mac/Old.photoslibrary/resources/derivatives/1.jpeg", ("a small one", 1)),
+                // Small pictures of photos that are somewhere else. Nobody misses them.
+                ("Mac/Previews.LRDATA/1.jpg", ("a preview", 1)),
+                ("Mac/seen.JPG", ("a photo", 1)),
+                ("Mac/single.photoslibrary.jpg", ("another photo", 1)),
+            ]
+            .into(),
+            ..Drive::default()
+        };
+        let mut catalog = SqliteCatalog::in_memory().unwrap();
+        assert_eq!(run(&mut drive, &mut catalog), ScanEnd::Complete);
+        let found = report(&catalog);
+        assert_eq!(found.libraries, ["Mac/Old.photoslibrary"]);
+        assert_eq!((found.media, found.other, found.unreadable.len()), (2, 1, 0));
+        assert_eq!(catalog.coverage(&volume()).unwrap().files, 2, "nothing in them has entered");
+        assert_eq!(catalog.files_found_on(&volume()).unwrap(), 2, "read, and never compared");
+        let look: i64 = catalog.all("SELECT max(id) FROM scans", [], |r| r.get(0)).unwrap()[0];
+        assert_eq!(catalog.closed_places(look).unwrap(), 0, "nobody is asked about them");
+    }
+
+    #[test]
+    fn a_known_copy_in_a_library_is_followed() {
+        let inside = "Mac/Old.photoslibrary/originals/1.HEIC";
+        for closed in [false, true] {
+            let mut catalog = SqliteCatalog::in_memory().unwrap();
+            let path = ArchivePath::new(inside).unwrap();
+            let known = KnownCopy { path, digest: ContentDigest::of(b"an original"), size: 11 };
+            catalog.record_verified(&volume(), &[known]).unwrap();
+            let files = [(inside, ("an original", 1)), ("Mac/seen.JPG", ("a photo", 1))];
+            let mut drive = Drive { files: files.into(), ..Drive::default() };
+            run(&mut drive, &mut catalog);
+            assert_eq!(catalog.coverage(&volume()).unwrap().verified, 2);
+            drive.files.remove(inside);
+            drive.files.insert("Mac/Old.photoslibrary/originals/2.HEIC", ("another", 1));
+            drive.blocked = closed.then_some("Mac/Old.photoslibrary");
+            run(&mut drive, &mut catalog);
+            // In a folder that did not open nothing is lost. In one that was left out it is.
+            assert_eq!(report(&catalog).missing, u64::from(!closed));
+            assert_eq!(catalog.coverage(&volume()).unwrap().verified, 1);
+            let look: i64 = catalog.all("SELECT max(id) FROM scans", [], |r| r.get(0)).unwrap()[0];
+            assert_eq!(catalog.closed_places(look).unwrap(), 0, "nobody is asked about it");
+            drive.blocked = None;
+            drive.files.insert(inside, ("an original", 1));
+            run(&mut drive, &mut catalog);
+            assert_eq!(report(&catalog).missing, 0);
+            assert_eq!(catalog.coverage(&volume()).unwrap().verified, 2, "it is back");
+        }
+    }
+
+    #[test]
+    fn the_next_file_comes_from_the_index_alone() {
+        let catalog = SqliteCatalog::in_memory().unwrap();
+        let steps = catalog
+            .all(
+                &format!("EXPLAIN QUERY PLAN {}", crate::scans::NEXT_UNKNOWN),
+                rusqlite::params![1, 5, "a.JPG"],
+                |r| r.get::<_, String>(3),
+            )
+            .unwrap();
+        assert!(!steps.iter().any(|step| step.contains("TEMP B-TREE")), "{steps:?}");
+    }
+
+    #[test]
+    fn small_files_are_read_before_long_videos() {
+        let long = "x".repeat(100);
+        let long: &'static str = Box::leak(long.into_boxed_str());
+        let files = [("a.MOV", (long, 1)), ("b.RAF", ("0123456789", 1)), ("c.JPG", ("01234", 1))];
+        let mut drive = Drive { files: files.into(), ..Drive::default() };
+        drive.files.insert("d.JPG", ("56789", 1));
+        run(&mut drive, &mut SqliteCatalog::in_memory().unwrap());
+        assert_eq!(drive.reads, ["c.JPG", "d.JPG", "b.RAF", "a.MOV"]);
+    }
+
+    #[test]
+    fn date_added_does_not_tell_how_large_the_files_of_a_drive_are() {
+        let mut catalog = SqliteCatalog::in_memory().unwrap();
+        let mut drive = Drive {
+            files: [
+                ("2024/a.RAF", ("0123456789", 1)),
+                ("2025/b.JPG", ("01", 1)),
+                ("2026/c.MOV", ("012345", 1)),
+            ]
+            .into(),
+            ..Drive::default()
+        };
+        let added = |catalog: &SqliteCatalog| -> Vec<String> {
+            let page = catalog.page_in_order(&Filter::default(), Order::Added, 0, 9).unwrap();
+            for (index, entry) in page.iter().enumerate() {
+                let place = catalog.place(&Filter::default(), Order::Added, entry.capture).unwrap();
+                assert_eq!(place, Some(index as u64));
+            }
+            page.into_iter().map(|entry| entry.name).collect()
+        };
+        run(&mut drive, &mut catalog);
+        assert_eq!(
+            added(&catalog),
+            ["2026/c.MOV", "2025/b.JPG", "2024/a.RAF"],
+            "as the folders of the drive"
+        );
+        // What a later look finds is newer, wherever it lies.
+        drive.files.insert("2023/late.JPG", ("0123456", 1));
+        drive.files.insert("2022/later.JPG", ("012345678", 1));
+        run(&mut drive, &mut catalog);
+        assert_eq!(added(&catalog)[..3], ["2023/late.JPG", "2022/later.JPG", "2026/c.MOV"]);
+    }
+
+    #[test]
+    fn what_was_listed_anew_meanwhile_leaves_no_photo_without_a_place() {
+        let (mut drive, mut catalog) = (drive(), SqliteCatalog::in_memory().unwrap());
+        let look = catalog.open_look(&volume()).unwrap();
+        let page = drive.list(&volume(), None, 2).unwrap();
+        catalog.record_listing(look, &page).unwrap();
+        assert!(catalog.complete_look(look).unwrap());
+        let mut file = catalog.next_unknown(look, None).unwrap().unwrap();
+        file.revision.modified += 1;
+        let digest = ContentDigest::of(b"what was there before");
+        let read = Finding::Read(Content { digest, head: digest }, Box::default());
+        catalog.record_read(look, &file, &read, false).unwrap();
+        assert_eq!(catalog.coverage(&volume()).unwrap().files, 0);
+    }
+
+    #[test]
+    fn what_is_held_is_told_in_the_end() {
+        let mut catalog = SqliteCatalog::in_memory().unwrap();
+        let before = catalog.revision();
+        let end = catalog.hold(|catalog| run(&mut drive(), catalog));
+        assert_eq!((end, catalog.revision()), (ScanEnd::Complete, before));
+        catalog.release();
+        assert!(catalog.revision() > before);
     }
 
     #[test]

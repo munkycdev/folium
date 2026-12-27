@@ -20,7 +20,7 @@ use folium_domain::{
     CardDesk, CardId, Denied, ItemId, MediaFacts, MediaKind, MountId, ShootCount, Standing,
     VolumeId, count_shoot, read_facts,
 };
-use inventory::{DriveReader, DriveStore, FileRead, MANY, PAGE, Question, Wanted};
+use inventory::{DriveReader, DriveStore, FileRead, Finding, MANY, PAGE, Question, Wanted};
 use ports::*;
 use transfer::{Opened, Transfer};
 
@@ -221,6 +221,8 @@ pub struct Engine<S: CardSource, A: ArchiveVolume, C, F: FeedSource = NoFeeds> {
     lost_copies: bool,
     /// How many closed places the photographer accepted in this connection.
     accepted: u64,
+    /// Whether a file was not where the look saw it, in this connection.
+    went: bool,
     picked: Option<Picked<S::Stream>>,
     /// Set whenever attempts may be open that this run is not writing.
     reconcile: bool,
@@ -275,6 +277,7 @@ where
             glance: None,
             lost_copies: false,
             accepted: 0,
+            went: false,
             picked: None,
             reconcile: true,
             full: None,
@@ -323,6 +326,7 @@ where
     fn drive_left(&mut self) {
         self.look_again();
         self.accepted = 0;
+        self.went = false;
     }
 
     fn look_again(&mut self) {
@@ -374,6 +378,29 @@ where
                 self.look_again();
                 Ok(())
             }
+        }
+    }
+
+    /// A file is not where the look has seen it, or not the same. Then the look is worth
+    /// nothing any more, and a new one begins. That happens once in a connection, so that
+    /// somebody who tidies up on the drive does not keep Folium listing it. Returns whether
+    /// it happened.
+    pub fn went(&mut self) -> bool {
+        let first = !self.went;
+        if first {
+            self.went = true;
+            self.look_again();
+        }
+        first
+    }
+
+    /// The look whose files may be read while nothing else is to be done. There is none as
+    /// long as many copies are missing: the drive may be damaged, and must be spared.
+    pub fn look_to_read(&self) -> Option<i64> {
+        match (&self.look, self.question) {
+            (_, Some(Question::ManyGone(_))) => None,
+            (Look::Done(look), _) => Some(*look),
+            _ => None,
         }
     }
 
@@ -443,14 +470,15 @@ where
         let mut read = match self.reading.take() {
             Some(read) => read,
             None => match self.catalog.next_unread(look, &Wanted::Doubtful)? {
-                Some(file) => FileRead::new(file, &Wanted::Doubtful),
+                Some(file) => FileRead::new(file, None),
                 None => return Ok(false),
             },
         };
         match read.step(&mut self.archive, &self.designated, &mut self.buffer) {
             Ok(None) => self.reading = Some(read),
+            Ok(Some(Finding::Gone)) if self.went() => {}
             Ok(Some(finding)) => {
-                self.catalog.record_read(look, &read.file, &finding)?;
+                self.catalog.record_read(look, &read.file, &finding, true)?;
                 // It may have been found, or be one more that is lost.
                 self.ask()?;
             }
