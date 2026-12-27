@@ -242,6 +242,26 @@ struct Picture: View {
     }
 }
 
+/// The small picture of a photo that need not be in the grid. It appears as soon as it was made.
+struct SmallPicture: View {
+    let library: LibraryModel
+    let capture: Int64
+    @State private var found: Data?
+
+    var body: some View {
+        let data = library.thumbnails[capture] ?? found
+        Picture(data: data)
+            .part(data == nil ? "picture-missing" : nil)
+            .onAppear(perform: look)
+            .onChange(of: capture) { found = nil; look() }
+            .onChange(of: library.picturesMade) { if found == nil { look() } }
+    }
+
+    private func look() {
+        found = (try? library.folium.thumbnail(capture: capture)).flatMap { $0 }
+    }
+}
+
 /// Puts views in rows and starts a new one when a row is full.
 struct Flow: Layout {
     var spacing: CGFloat = 6

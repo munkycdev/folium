@@ -127,12 +127,13 @@ struct ImportModelTests {
     @Test func stopTakesEffectWhileFilesAreMoving() async throws {
         let folium = try Folium.synthetic(catalogPath: nil)
         folium.simulateArchive(volume: "field")
-        // Slow enough that a busy Mac cannot finish it before this test gets its turn to stop it.
-        folium.simulateSlowDrive(milliseconds: 100)
+        // Slow enough that a busy Mac cannot finish it before this test gets its turn to stop it. All
+        // other tests want the main thread too, and once that took 27 seconds.
+        folium.simulateSlowDrive(milliseconds: 1000)
         let model = ImportModel(folium: folium, paceMilliseconds: 1)
         model.simulateCardInserted()
         model.importNew()
-        while folium.simulatedFilesOn(volume: "field") < 5 {
+        while folium.simulatedFilesOn(volume: "field") < 2 {
             try await Task.sleep(for: .milliseconds(1))
         }
         model.leaveAlone()

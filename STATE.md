@@ -132,8 +132,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   with a test that was seen to fail without it, and as agreed they are not reviewed again. All 30 checks of the pages
   passed on GitHub's Mac at 23328c0, at their first run, so they were never seen to fail. A separate Claude then looked at
   the pictures and found 9 faults, most of them sentences that promise too much, and checks whose picture does not show
-  what they claim. They are repaired and there are 36 checks now. **UI NOT VERIFIED** since then, until the full run on
-  the pull request. No check covers *Stop* while files move. No adapter for a real drive exists.
+  what they claim. They are repaired and there are 36 checks now. The full run at ae98353 passed 319 of 323. It found
+  a real fault: letters typed right after Command-K could rate or open a photo before the search field had the
+  keys. They wait for the field now. Small pictures were missing on these pages until something changed. One colour was
+  looked for beside the page, and one check expected a button too many. **UI NOT VERIFIED** for these repairs. No check covers *Stop* while files move. No adapter for a real drive exists.
 - **Two window checks failed by chance** on GitHub's Mac, and both causes are repaired. `timeline-steps` looks for a
   mark that is shown for 0.87 seconds, and that Mac was slower: in a check it now stays for five, and the check waits
   until it is gone. `other-drive` clicked beside its row, because the sidebar grew while the real pointer was on its
