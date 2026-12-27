@@ -27,7 +27,7 @@ jobs:
         run: |
           python3 -B tools/app.py
           failed=0
-          python3 -B tools/look.py --keep shots --only search-at-once identical-look undated-look add-date-time colours names $(python3 -c "import json;print(*[c[\"id\"] for c in json.load(open(\"docs/acceptance/departed.json\"))[\"checks\"] if c[\"id\"]!=\"departed-names\"])") departed-names || failed=1
+          python3 -B tools/look.py --keep shots --only search-at-once search-at-once-slash identical-look undated-look add-date-time colours names $(python3 -c "import json;print(*[c[\"id\"] for c in json.load(open(\"docs/acceptance/departed.json\"))[\"checks\"] if c[\"id\"]!=\"departed-names\"])") departed-names || failed=1
           echo BEFORE
           git show 3b11e5a:apps/macos/Sources/FoliumApp/MainWindow.swift > apps/macos/Sources/FoliumApp/MainWindow.swift
           (cd apps/macos && swift build --quiet)
