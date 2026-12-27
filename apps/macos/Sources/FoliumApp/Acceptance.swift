@@ -81,6 +81,7 @@ struct Acceptance {
             print("FOLIUM-PROBLEM there is no window")
             exit(1)
         }
+        stamp("window")
         window.acceptsMouseMovedEvents = true
         window.makeKeyAndOrderFront(nil)
         // tools/look.py starts it as a bundle where it should come to the front.
@@ -92,8 +93,10 @@ struct Acceptance {
         // So that nothing that belongs to coming to the front happens during the first step.
         try? await Task.sleep(for: .milliseconds(200))
         watchMenus()
+        stamp("front")
         await Acceptance(models: models, window: window).play(steps)
         // Without this line the app stopped on the way.
+        stamp("done")
         print("FOLIUM-DONE all steps")
         exit(0)
     }
@@ -101,8 +104,10 @@ struct Acceptance {
     private func play(_ steps: [[Any]]) async {
         models.library.markLasts = .seconds(5)
         await settle()
+        Self.stamp("settled")
         for step in steps {
             guard let name = step.first as? String else { continue }
+            defer { Self.stamp("step-" + name) }
             let words = step.dropFirst().compactMap { $0 as? String }
             let numbers = step.compactMap { $0 is String ? nil : ($0 as? NSNumber)?.doubleValue }
             switch name {
@@ -201,6 +206,7 @@ struct Acceptance {
         }
     }
 
+    static func stamp(_ name: String) { print("FOLIUM-TIME \(name) \(Date().timeIntervalSince1970)") }
     private func problem(_ text: String) { print("FOLIUM-PROBLEM " + text) }
 
     /// Waits until the library has answered and the window has been drawn.

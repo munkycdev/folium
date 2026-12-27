@@ -95,6 +95,8 @@ def once(screen, steps):
         if needs_front:
             return [], [], [NOT_DONE + "the screen is locked"]
         is_front = False
+    import time
+    began = time.time()
     if is_front:
         said = in_front(options)
     else:
@@ -103,6 +105,12 @@ def once(screen, steps):
                                   timeout=90).stdout
         except subprocess.TimeoutExpired:
             said = "FOLIUM-PROBLEM the app did not finish within 90 seconds"
+    ended, at = time.time(), began
+    stamps = [line.split()[1:] for line in said.splitlines() if line.startswith("FOLIUM-TIME ")]
+    parts = []
+    for name, when in stamps + [["ended", ended]]:
+        parts.append("%s %.2f" % (name, float(when) - at)); at = float(when)
+    print("      TIME %.2f: %s" % (ended - began, ", ".join(parts)), flush=True)
     tagged = [line.split(" ", 1) for line in said.splitlines()
               if line.startswith("FOLIUM-") and " " in line]
     problems = [text for tag, text in tagged if tag == "FOLIUM-PROBLEM"]
@@ -172,7 +180,10 @@ def misplaced(spec, report):
 
 
 def miscoloured(spec, picture):
+    import time
+    began = time.time()
     width, height, colour = pixels(picture)
+    print("      PIXELS %dx%d %.2f" % (width, height, time.time() - began), flush=True)
     scale = width / spec["window"][0]
     if height < spec["window"][1] * scale:
         yield "the picture is cut off at %d of %d" % (height / scale, spec["window"][1])
