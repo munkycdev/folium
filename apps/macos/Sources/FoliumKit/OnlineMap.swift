@@ -277,12 +277,12 @@ extension MapFrame {
         return found.sorted { $0.away < $1.away }.map(\.tile)
     }
 
-    /// Where a square lies on a map of this size, once for each world that is shown. The edges are on whole pixels
-    /// of a fine screen, so that no line shows between two of them.
+    /// Where a square lies on a map of this size, once for each world that is shown. The edges are on whole points,
+    /// so that no line shows between two of them on any screen.
     public func places(of tile: MapTile, in size: CGSize) -> [CGRect] {
         let side = scale / Double(1 << tile.zoom)
         let origin = origin(in: size)
-        func edge(_ start: Double, _ number: Int) -> Double { ((start + Double(number) * side) * 2).rounded() / 2 }
+        func edge(_ start: Double, _ number: Int) -> Double { (start + Double(number) * side).rounded() }
         let (top, bottom) = (edge(origin.y, tile.row), edge(origin.y, tile.row + 1))
         guard bottom > 0, top < size.height else { return [] }
         // The first world that reaches onto the map.

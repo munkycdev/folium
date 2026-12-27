@@ -224,7 +224,7 @@ struct OnlineMapTests {
         let place = try #require(frame.places(of: tile, in: size).first)
         // Its upper left corner.
         let corner = frame.point(Spot(atan(sinh(.pi * (1 - 2 * 355.0 / 1024))) * 180 / .pi, 158.0 / 1024 * 360 - 180), in: size)
-        #expect(abs(place.minX - corner.x) <= 0.25 && abs(place.minY - corner.y) <= 0.25 && place.width == 256)
+        #expect(abs(place.minX - corner.x) <= 0.5 && abs(place.minY - corner.y) <= 0.5 && place.width == 256)
     }
 
     #if canImport(Security)
