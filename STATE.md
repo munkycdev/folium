@@ -146,7 +146,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   found 14 weak points before the code, two reviews found 27 after it, and a look at the repairs 4
   more. Those with a consequence are repaired, each with a test, and the rest is listed in ADR 022. 22 engine tests and 3 Swift tests. Each safeguard was taken out once,
   and a test noticed. The 14 window checks were written before the pages. **UI NOT VERIFIED**: they have not run yet.
-  One question waits for Dave: whether a photo that is edited at OneDrive before it was archived keeps its stars and albums.
+  Dave decided on 26 December, 5:06 PM Pacific, that a photo edited at OneDrive before it was archived hands its stars, flag,
+  keywords and albums to the new version. It does, with 5 more tests. Its first design was replaced before the code,
+  because it could hide a photo, and a review after the code found three faults, all repaired.
 - **Edit builds on Greycard**, as Dave prefers (26 December). Evaluated with synthetic files outside this
   repository, and proposed in ADR 021. Dave chose GPL-3.0 for Folium, which it needs. A slider in a window on Dave's
   Mac shows its picture after about 60 ms, 95 of 100 times within 83. The same window without an engine needs 57 and

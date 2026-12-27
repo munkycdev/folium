@@ -67,6 +67,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/012_types.sql"),
     include_str!("../migrations/013_moves.sql"),
     include_str!("../migrations/014_departed.sql"),
+    include_str!("../migrations/015_words.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.
@@ -702,8 +703,9 @@ impl Catalog for SqliteCatalog {
         .map_err(failed)?;
         unsaved::replaced(&tx, item.id, id)?;
         feeds::observed(&tx, item.id, id)?;
-        pairing::relate_on_source(&tx, item.id, id, self.join_exact_pairs)?;
+        // An older version that is gone by now is no other match for this file.
         departed::after_reading(&tx, item.id, id)?;
+        pairing::relate_on_source(&tx, item.id, id, self.join_exact_pairs)?;
         tx.commit().map_err(failed)?;
         Ok(Asset { id, digest })
     }

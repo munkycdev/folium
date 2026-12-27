@@ -1,7 +1,7 @@
 //! Files that were deleted at their source and that no other place has (ADR 022).
 
 use crate::browse::PHOTO;
-use crate::{Result, SqliteCatalog, failed, scans};
+use crate::{Result, SqliteCatalog, collections, failed, marks, scans};
 use rusqlite::{Connection, OptionalExtension, Params, params};
 
 /// Somewhere lies a file of this size that nobody has read, so it may be any file of this size.
@@ -45,16 +45,58 @@ const GONE: &str =
 /// Judges again whether these files are gone. `which` is a question for their numbers. A file that
 /// is gone does not come back for one that only has its size, but for one that has its name too.
 fn judge(db: &Connection, which: &str, values: impl Params) -> Result<()> {
-    db.prepare_cached(&format!(
-        "UPDATE assets AS a SET departed = CASE WHEN a.departed IS NULL THEN unixepoch() END
+    let changed: Vec<i64> = db
+        .prepare_cached(&format!(
+            "UPDATE assets AS a SET departed = CASE WHEN a.departed IS NULL THEN unixepoch() END
          WHERE a.id IN ({which}) AND CASE WHEN a.departed IS NULL THEN {GONE} AND NOT {}
-             ELSE NOT {GONE} OR {} END",
-        may_be_there("a.size", ""),
-        may_be_there("a.size", "AND folium_base($path) = folium_base(a.name)"),
-    ))
-    .and_then(|mut s| s.execute(values))
-    .map(drop)
-    .map_err(failed)
+             ELSE NOT {GONE} OR {} END RETURNING id",
+            may_be_there("a.size", ""),
+            may_be_there("a.size", "AND folium_base($path) = folium_base(a.name)"),
+        ))
+        .and_then(|mut s| s.query_map(values, |r| r.get(0))?.collect())
+        .map_err(failed)?;
+    changed.into_iter().try_for_each(|asset| hand_on(db, asset))
+}
+
+/// If this file is gone and its source has a newer version of it, that one takes over what was said
+/// about its photo (Dave, ADR 022). A file with another capture time is another photo that has the
+/// name now, and what came before it has nothing to do with what comes after it. A photo that is
+/// still in view, such as the RAW beside an edited JPEG, goes its own way from then on.
+fn hand_on(db: &Connection, asset: i64) -> Result<()> {
+    let photos: Vec<(i64, i64, Option<i64>)> = db
+        .prepare_cached(
+            "WITH versions AS MATERIALIZED (
+                 SELECT b.source_id, i.remote, i.id AS item, g.id AS asset, g.photo_id AS photo,
+                     CASE WHEN EXISTS (SELECT 1 FROM given_dates d
+                         WHERE d.capture_id = c.id AND d.day IS NOT NULL)
+                     THEN '' ELSE c.captured END AS taken
+                 FROM batch_items h JOIN batches k ON k.id = h.batch_id
+                 JOIN batch_items i ON i.remote = h.remote
+                 JOIN batches b ON b.id = i.batch_id AND b.source_id = k.source_id
+                 JOIN assets g ON g.id = i.asset_id JOIN captures c ON c.id = g.capture_id
+                 WHERE h.asset_id = ?1)
+             SELECT DISTINCT o.photo, n.photo,
+                 CASE WHEN p.departed IS NULL THEN a.departed END
+             FROM assets a JOIN captures p ON p.id = a.photo_id
+             JOIN versions o ON o.asset = a.id
+             JOIN feed_files x ON x.source_id = o.source_id AND x.remote = o.remote AND x.available
+             JOIN versions n ON n.source_id = o.source_id AND n.remote = o.remote
+                 AND n.asset = x.asset_id
+             WHERE a.id = ?1 AND a.departed IS NOT NULL AND n.photo <> o.photo
+             AND (o.taken = n.taken AND o.taken <> '' OR '' IN (o.taken, n.taken)
+                 AND NOT EXISTS (SELECT 1 FROM versions v WHERE v.source_id = o.source_id
+                     AND v.remote = o.remote AND v.item > o.item
+                     AND v.taken NOT IN ('', max(o.taken, n.taken))))",
+        )
+        .and_then(|mut s| {
+            s.query_map([asset], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect()
+        })
+        .map_err(failed)?;
+    for (from, to, until) in photos {
+        marks::hand_on(db, from, to, until)?;
+        collections::hand_on(db, from, to, until)?;
+    }
+    Ok(())
 }
 
 /// A page of a source was about this file, by its name there. All of the page is known by now.
@@ -64,7 +106,16 @@ pub(crate) fn after_page(db: &Connection, source: i64, remote: &str) -> Result<(
         "SELECT i.asset_id FROM batch_items i JOIN batches b ON b.id = i.batch_id
          WHERE i.remote = ?2 AND i.asset_id IS NOT NULL AND b.source_id = ?1",
         params![source, remote],
-    )
+    )?;
+    // An earlier version may be gone for long, and the newer one only came back.
+    let versions: Vec<i64> = db
+        .prepare_cached(
+            "SELECT DISTINCT i.asset_id FROM batch_items i JOIN batches b ON b.id = i.batch_id
+             WHERE i.remote = ?2 AND i.asset_id IS NOT NULL AND b.source_id = ?1",
+        )
+        .and_then(|mut s| s.query_map(params![source, remote], |r| r.get(0))?.collect())
+        .map_err(failed)?;
+    versions.into_iter().try_for_each(|asset| hand_on(db, asset))
 }
 
 /// A file of this size appeared somewhere or went away, and nobody has read it. Those that are
@@ -152,6 +203,16 @@ pub(crate) const REPLACED: &str = "EXISTS (SELECT 1 FROM batch_items i
      JOIN batches b ON b.id = i.batch_id
      JOIN feed_files x ON x.source_id = b.source_id AND x.remote = i.remote
      WHERE i.asset_id = a.id AND x.available)";
+
+/// Whether this file is gone because its source has a newer version of it.
+pub(crate) fn older(asset: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM assets g JOIN batch_items gi ON gi.asset_id = g.id
+             JOIN batches gb ON gb.id = gi.batch_id
+             JOIN feed_files gx ON gx.source_id = gb.source_id AND gx.remote = gi.remote
+             WHERE g.id = {asset} AND g.departed IS NOT NULL AND gx.available)"
+    )
+}
 
 impl SqliteCatalog {
     /// Photos and files that were deleted at their source and that no other place has.
