@@ -4,7 +4,8 @@
 use crate::{Adjustments, Developed, Failure, Photo};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::io::{self, ErrorKind, Read, Write};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, Sender, channel};
 
 /// No JSON part is longer than this. Instructions with many masks are a few hundred kilobytes.
 const LONGEST: u32 = 16 << 20;
@@ -28,9 +29,19 @@ pub enum Want {
         /// Whether it is a RAW file, by the catalog's word.
         is_raw: bool,
     },
+    /// Say what to store for these values, without a picture.
+    Describe {
+        /// What the sliders say.
+        adjustments: Adjustments,
+        /// The instructions stored last, if there are any.
+        before: Option<String>,
+    },
     /// Show these values quickly. If more of these wait, only the last one is answered with a
     /// picture.
     Show(Look),
+    /// Show these values exactly, now that the slider rests. If more of these wait, only the last
+    /// one is answered with a picture. Sliders do not wait for it.
+    Settle(Look),
     /// Develop these values for good. This one is always answered.
     Finish(Look),
 }
@@ -70,6 +81,13 @@ pub enum Got {
         /// What to store with this state.
         instructions: String,
         /// The engine that made it.
+        release: String,
+    },
+    /// What to store with these values.
+    Described {
+        /// The words of the engine.
+        instructions: String,
+        /// The engine that understands them.
         release: String,
     },
     /// Newer values came before anybody looked at these.
@@ -113,8 +131,9 @@ pub fn receive<T: DeserializeOwned>(from: &mut impl Read) -> io::Result<Option<(
     Ok(Some((serde_json::from_slice(&head)?, body)))
 }
 
-/// Answers until Folium closes its side.
-pub fn serve(mut from: impl Read + Send + 'static, mut to: impl Write) -> io::Result<()> {
+/// Answers until Folium closes its side. A slider does not wait for exact pictures, which are
+/// made on a thread of their own. So answers can come in another order than their requests.
+pub fn serve(mut from: impl Read + Send + 'static, to: impl Write + Send) -> io::Result<()> {
     let (requests, waiting) = channel();
     // It listens while a photo is developed, to know what is wanted by then.
     std::thread::spawn(move || {
@@ -125,28 +144,94 @@ pub fn serve(mut from: impl Read + Send + 'static, mut to: impl Write) -> io::Re
             }
         }
     });
+    let to = Mutex::new(to);
+    std::thread::scope(|scope| {
+        let (jobs, work) = channel();
+        let exact = scope.spawn(|| develop_exactly(work, &to));
+        let quick = develop_quickly(waiting, &jobs, &to);
+        // What was asked for before the end is still answered.
+        drop(jobs);
+        quick.and(exact.join().unwrap_or_else(|_| Err(io::Error::other("it stopped"))))
+    })
+}
+
+/// What is left to the other thread.
+enum Job {
+    Open(Box<Option<Photo>>),
+    Make { number: u64, look: Look, is_final: bool },
+}
+
+fn develop_quickly(
+    waiting: Receiver<io::Result<(Request, Vec<u8>)>>,
+    jobs: &Sender<Job>,
+    to: &Mutex<impl Write>,
+) -> io::Result<()> {
+    // Threads of its own, or a slider would stand in line behind the many parts of an exact picture.
+    let threads = rayon::ThreadPoolBuilder::new().build().map_err(io::Error::other)?;
     let mut open: Option<Photo> = None;
     let mut next = Next { waiting, taken: None };
-    while let Some((request, body)) = next.take()? {
-        let is_old = matches!(request.want, Want::Show(_)) && next.shows_newer()?;
-        let (got, pixels) = match request.want {
-            _ if is_old => (Got::PassedOver, Vec::new()),
+    let is_show =
+        |r: &io::Result<(Request, _)>| r.as_ref().is_ok_and(|r| matches!(r.0.want, Want::Show(_)));
+    while let Some(message) = next.take() {
+        let (Request { number, want }, body) = message?;
+        let is_final = matches!(want, Want::Finish(_));
+        let answer = match want {
+            Want::Show(_) if next.peek().is_some_and(is_show) => (Got::PassedOver, Vec::new()),
+            Want::Show(look) => threads.install(|| picture(open.as_mut(), look, Photo::sketch)),
             Want::Open { is_raw } => {
-                open = None;
-                match Photo::open(&body, is_raw) {
-                    Ok(photo) => {
-                        open = Some(photo);
-                        (Got::Opened, Vec::new())
-                    }
-                    Err(failure) => (Got::Failed(failure), Vec::new()),
-                }
+                // The one before goes first, to make room.
+                drop(open.take());
+                let (got, photo) = match Photo::open(&body, is_raw) {
+                    Ok(photo) => (Got::Opened, Some(photo)),
+                    Err(failure) => (Got::Failed(failure), None),
+                };
+                // The other thread ends only after this one.
+                let _ = jobs.send(Job::Open(Box::new(photo.as_ref().map(Photo::twin))));
+                open = photo;
+                (got, Vec::new())
             }
-            Want::Show(look) => picture(open.as_mut(), look, Photo::sketch),
-            Want::Finish(look) => picture(open.as_mut(), look, Photo::develop),
+            Want::Describe { adjustments, before } => {
+                (describe(open.as_ref(), adjustments, before.as_deref()), Vec::new())
+            }
+            Want::Settle(look) | Want::Finish(look) => {
+                let _ = jobs.send(Job::Make { number, look, is_final });
+                continue;
+            }
         };
-        send(&mut to, &Answer { number: request.number, got }, &pixels)?;
+        reply(to, number, answer)?;
     }
     Ok(())
+}
+
+fn develop_exactly(waiting: Receiver<Job>, to: &Mutex<impl Write>) -> io::Result<()> {
+    let mut open = None;
+    let mut next = Next { waiting, taken: None };
+    let is_settle = |job: &Job| matches!(job, Job::Make { is_final: false, .. });
+    while let Some(job) = next.take() {
+        match job {
+            Job::Open(photo) => open = *photo,
+            Job::Make { number, is_final: false, .. } if next.peek().is_some_and(is_settle) => {
+                reply(to, number, (Got::PassedOver, Vec::new()))?;
+            }
+            Job::Make { number, look, .. } => {
+                reply(to, number, picture(open.as_mut(), look, Photo::develop))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn reply(to: &Mutex<impl Write>, number: u64, (got, pixels): (Got, Vec<u8>)) -> io::Result<()> {
+    let mut to = to.lock().map_err(|_| io::Error::other("it stopped"))?;
+    send(&mut *to, &Answer { number, got }, &pixels)
+}
+
+fn describe(open: Option<&Photo>, set: Adjustments, before: Option<&str>) -> Got {
+    let nothing = || Failure::NotDeveloped("no photo is open".into());
+    match open.ok_or_else(nothing).and_then(|photo| photo.instructions(set, before)) {
+        Ok(instructions) => Got::Described { instructions, release: crate::RELEASE.into() },
+        Err(failure) => Got::Failed(failure),
+    }
 }
 
 type Develop = fn(&mut Photo, &str, Option<u32>) -> Result<Developed, Failure>;
@@ -168,27 +253,21 @@ fn try_picture(
     Ok((got, picture.rgb))
 }
 
-type Message = (Request, Vec<u8>);
-
-/// The requests in their order, with a look at the one that follows.
-struct Next {
-    waiting: Receiver<io::Result<Message>>,
-    taken: Option<Message>,
+/// What waits, in its order, with a look at the one that follows.
+struct Next<T> {
+    waiting: Receiver<T>,
+    taken: Option<T>,
 }
 
-impl Next {
-    fn take(&mut self) -> io::Result<Option<Message>> {
-        match self.taken.take() {
-            Some(message) => Ok(Some(message)),
-            None => self.waiting.recv().ok().transpose(),
-        }
+impl<T> Next<T> {
+    fn take(&mut self) -> Option<T> {
+        self.taken.take().or_else(|| self.waiting.recv().ok())
     }
 
-    /// Whether the next request is for a picture that takes the place of this one.
-    fn shows_newer(&mut self) -> io::Result<bool> {
+    fn peek(&mut self) -> Option<&T> {
         if self.taken.is_none() {
-            self.taken = self.waiting.try_recv().ok().transpose()?;
+            self.taken = self.waiting.try_recv().ok();
         }
-        Ok(self.taken.as_ref().is_some_and(|(request, _)| matches!(request.want, Want::Show(_))))
+        self.taken.as_ref()
     }
 }

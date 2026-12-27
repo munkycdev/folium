@@ -29,6 +29,8 @@ pub struct Edit {
     pub id: i64,
     /// The file that it belongs to.
     pub asset: i64,
+    /// The photo of that file.
+    pub photo: i64,
     /// The version of Folium's own values.
     pub format: u32,
     /// Folium's own values.
@@ -60,7 +62,8 @@ pub struct Draft {
 
 const EDIT: &str = "SELECT e.id, e.asset_id, e.format, e.adjustments, e.instructions, e.release,
      e.made_at, (SELECT v.name FROM versions v WHERE v.edit_id = coalesce(e.same_as, e.id)
-         ORDER BY v.id DESC LIMIT 1) AS name, e.plain, coalesce(e.same_as, e.id) FROM edits e";
+         ORDER BY v.id DESC LIMIT 1) AS name, e.plain, coalesce(e.same_as, e.id),
+     (SELECT a.photo_id FROM assets a WHERE a.id = e.asset_id) FROM edits e";
 
 fn edit(row: &Row<'_>) -> rusqlite::Result<Edit> {
     Ok(Edit {
@@ -74,6 +77,7 @@ fn edit(row: &Row<'_>) -> rusqlite::Result<Edit> {
         name: row.get(7)?,
         is_plain: row.get(8)?,
         version: row.get(9)?,
+        photo: row.get(10)?,
     })
 }
 

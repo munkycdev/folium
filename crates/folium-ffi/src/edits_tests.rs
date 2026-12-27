@@ -57,6 +57,7 @@ fn a_photo_is_edited_from_its_raw_file_and_no_file_is_touched() {
     let first = PhotoEdit { name: Some("Print".into()), ..first };
     folium.prefer_edit(raw.asset, Some(first.id)).unwrap();
     assert_eq!(folium.unfinished_edits().unwrap(), folium.edit_versions(raw.asset).unwrap());
+    assert_eq!(folium.awaited_edit(photo).unwrap(), Some(first.clone()));
     let picture = FinishedPicture {
         edit: first.id,
         release: "greycard 0".into(),
@@ -66,6 +67,8 @@ fn a_photo_is_edited_from_its_raw_file_and_no_file_is_touched() {
     };
     folium.keep_finished(picture).unwrap();
     assert!(folium.unfinished_edits().unwrap().is_empty());
+    assert_eq!(folium.awaited_edit(photo).unwrap(), None);
+    assert_eq!(folium.preferred_edit(photo).unwrap(), Some(first));
     assert_eq!(folium.preview(photo).unwrap().unwrap(), b"finished");
 
     assert_eq!(folium.mac.contents_of(ARCHIVE), before);

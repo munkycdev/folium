@@ -19,6 +19,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::Arc;
+use std::time::Instant;
 
 /// The release of the engine that developed a picture. Stored with every edit.
 pub const RELEASE: &str = "greycard 0.15.0";
@@ -49,24 +50,41 @@ pub struct Developed {
 
 /// A photo in memory, ready to be developed again and again.
 pub struct Photo {
+    shot: Arc<Shot>,
+    kept: Kept,
+    /// The same for sketches, which start from fewer pixels.
+    kept_small: Kept,
+    /// The latest ones, for the page and for the presets beside it.
+    small: Vec<Small>,
+    /// How long a sketch takes here for each of its pixels, in seconds.
+    pace: f64,
+}
+
+/// What does not change while a photo is open.
+struct Shot {
     /// Where every edit of it starts: what its camera meant by the samples, and for a picture
     /// nothing at all.
     start: Edit,
     input: Input,
     facts: Facts,
-    kept: Kept,
-    /// The same for sketches, which start from fewer pixels.
-    kept_small: Kept,
-    small: Option<Small>,
 }
 
 /// A photo at the size of its sketches, before any of the light and colour that a slider changes.
 struct Small {
     /// What it was made from. The walk hands out the same one until a step before it changes.
     from: Arc<WorkingImage>,
-    long_side: Option<u32>,
+    /// The longest side that was asked for, and the one that it got.
+    asked: u32,
+    side: u32,
     picture: WorkingImage,
 }
+
+/// A slider feels attached to the picture as long as a step takes no longer than this, in seconds.
+const STEP: f64 = 0.022;
+/// What a MacBook Air with an M5 needs for each pixel. Another Mac finds its own pace.
+const PACE: f64 = 40e-9;
+/// With fewer pixels nobody could judge a picture, however slow the processor is.
+const FEWEST: f64 = 500.0;
 
 impl Photo {
     /// Reads a photo that Folium has in memory.
@@ -92,14 +110,17 @@ impl Photo {
 
     fn new(input: Input, start: Edit) -> Self {
         let facts = input.facts(0);
-        Self {
-            start,
-            input,
-            facts,
-            kept: Kept::default(),
-            kept_small: Kept::default(),
-            small: None,
-        }
+        Self::of_shot(Arc::new(Shot { start, input, facts }))
+    }
+
+    fn of_shot(shot: Arc<Shot>) -> Self {
+        let (kept, kept_small) = Default::default();
+        Self { shot, kept, kept_small, small: Vec::new(), pace: PACE }
+    }
+
+    /// The same photo for another thread. It is in memory once, but each keeps its own steps.
+    pub fn twin(&self) -> Self {
+        Self::of_shot(self.shot.clone())
     }
 
     /// The instructions of the engine for these values, as text to store. `before` is what was
@@ -108,9 +129,9 @@ impl Photo {
         let unknown = |e: serde_json::Error| Failure::UnknownInstructions(e.to_string());
         let mut edit = match before {
             Some(text) => read(text)?,
-            None => self.start.clone(),
+            None => self.shot.start.clone(),
         };
-        let light = match &self.facts.input {
+        let light = match &self.shot.facts.input {
             InputKind::Raw { white, .. } => *white,
             InputKind::Picture { .. } => None,
         };
@@ -132,7 +153,7 @@ impl Photo {
         let edit = read(instructions)?;
         let settings = settings(long_side);
         let purpose = Purpose::Export(Box::new(settings.clone()));
-        let (picture, input) = walked(&self.input, &self.facts, &edit, &purpose, &mut self.kept)?;
+        let (picture, input) = walked(&self.shot, &edit, &purpose, &mut self.kept)?;
         made(
             finish::render(&picture, &edit, &input, &settings)
                 .map_err(|e| Failure::NotDeveloped(e.to_string()))?,
@@ -141,7 +162,7 @@ impl Photo {
 
     /// The same quickly, while a slider moves: from a quarter or a ninth of the pixels of a RAW
     /// file, without the sharpening, and made small before the light and the colours instead of
-    /// after them.
+    /// after them. Where the processor is too slow for a slider it has fewer pixels than asked for.
     pub fn sketch(
         &mut self,
         instructions: &str,
@@ -150,14 +171,10 @@ impl Photo {
         let mut edit = read(instructions)?;
         // The engine balances the colours early on. Doing that last keeps all steps before it.
         let wanted = std::mem::replace(&mut edit.white_balance, WhiteBalance::AsShot);
-        let (from, input) =
-            walked(&self.input, &self.facts, &edit, &Purpose::Reduced, &mut self.kept_small)?;
-        let is_same = |s: &Small| Arc::ptr_eq(&s.from, &from) && s.long_side == long_side;
-        if !self.small.as_ref().is_some_and(is_same) {
-            let picture = fit(&from, long_side).unwrap_or_else(|| (*from).clone());
-            self.small = Some(Small { from, long_side, picture });
-        }
-        let small = &self.small.as_ref().expect("it was made just now").picture;
+        let (from, input) = walked(&self.shot, &edit, &Purpose::Reduced, &mut self.kept_small)?;
+        let place = self.small(from, long_side);
+        let small = &self.small[place].picture;
+        let started = Instant::now();
         let balanced = balanced(small, input.white.as_ref(), &wanted);
         // What was measured on the photo, such as where its shadows are, goes by the pixels it had.
         let (width, height) = (input.source.0 as f32, input.source.1 as f32);
@@ -166,7 +183,7 @@ impl Photo {
             .map_err(|e| Failure::NotDeveloped(e.to_string()))?;
         let framed = edit.geometry.frame(width, height, None).size.0;
         let loader = ForFrame { stores: &NoStores, own_curve: input.own_curve.clone() };
-        made(export::render_framed(
+        let sketch = made(export::render_framed(
             &cut,
             framed,
             framed,
@@ -180,7 +197,34 @@ impl Photo {
             input.kind,
             input.white.as_ref(),
             None,
-        ))
+        ));
+        let pixels = (small.width * small.height) as f64;
+        // One that was slow by chance changes little.
+        self.pace += (started.elapsed().as_secs_f64() / pixels - self.pace) / 4.0;
+        sketch
+    }
+
+    /// Where the small photo for a sketch of this size is. It is made if there is none.
+    fn small(&mut self, from: Arc<WorkingImage>, long_side: Option<u32>) -> usize {
+        let (long, short) = (from.width.max(from.height), from.width.min(from.height));
+        let asked = long_side.unwrap_or(u32::MAX).min(long as u32);
+        let in_time = (STEP / self.pace * long as f64 / short as f64).sqrt();
+        let side = in_time.max(FEWEST).min(f64::from(asked)) as u32;
+        // Making another one takes longer than a step, so it has to be worth it.
+        let is_good = |s: &Small| {
+            let change = f64::from(side) / f64::from(s.side);
+            Arc::ptr_eq(&s.from, &from) && s.asked == asked && (0.75..1.35).contains(&change)
+        };
+        if let Some(place) = self.small.iter().position(is_good) {
+            return place;
+        }
+        self.small.retain(|s| Arc::ptr_eq(&s.from, &from) && s.asked != asked);
+        if self.small.len() == 2 {
+            self.small.remove(0);
+        }
+        let picture = fit(&from, Some(side)).unwrap_or_else(|| (*from).clone());
+        self.small.push(Small { from, asked, side, picture });
+        self.small.len() - 1
     }
 }
 
@@ -197,18 +241,17 @@ fn settings(long_side: Option<u32>) -> Settings {
 
 /// The photo after all steps before its light and colours, and what those have to know of it.
 fn walked(
-    photo: &Input,
-    facts: &Facts,
+    shot: &Shot,
     edit: &Edit,
     purpose: &Purpose,
     kept: &mut Kept,
 ) -> Result<(Arc<WorkingImage>, FinishInput), Failure> {
-    let steps = stages(edit, purpose, facts, None);
+    let steps = stages(edit, purpose, &shot.facts, None);
     let places = plan(&steps, purpose, false);
-    let walked = walk(&steps, &places, photo, kept, &mut NoModels, &mut None, &NoHold)
+    let walked = walk(&steps, &places, &shot.input, kept, &mut NoModels, &mut None, &NoHold)
         .map_err(|e| Failure::NotDeveloped(format!("{e:?}")))?;
     let mut input = walked.finish_input();
-    input.camera = facts.camera();
+    input.camera = shot.facts.camera();
     match walked.buf {
         Buf::Working(picture) => Ok((picture, input)),
         _ => Err(Failure::NotDeveloped("the engine stopped before the picture".into())),

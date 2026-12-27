@@ -151,7 +151,8 @@ struct DarkroomTests {
     }
 }
 
-private let helper: Darkroom.Helper? = ProcessInfo.processInfo.environment["FOLIUM_HELPER"].map {
+/// Nil if `tools/app.py` has not said where it is.
+let helper: Darkroom.Helper? = ProcessInfo.processInfo.environment["FOLIUM_HELPER"].map {
     .init(program: URL(filePath: $0), sandbox: URL(filePath: #filePath).deletingLastPathComponent()
         .appending(path: "../../../../develop/src/helper.sb").standardizedFileURL)
 }

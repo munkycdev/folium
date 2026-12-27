@@ -131,6 +131,19 @@ impl SqliteCatalog {
         Ok(())
     }
 
+    /// Whether the folder has the finished picture of a state. The picture itself is not read.
+    pub fn is_finished(&self, edit: i64) -> Result<bool> {
+        let kept: Vec<(String, u64)> = self
+            .db
+            .prepare_cached(
+                "SELECT file, size FROM renditions
+                 WHERE edit_id = coalesce((SELECT same_as FROM edits WHERE id = ?1), ?1)",
+            )
+            .and_then(|mut s| s.query_map([edit], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+            .map_err(failed)?;
+        Ok(kept.iter().any(|(file, size)| self.renditions.size(file) == Some(*size)))
+    }
+
     /// The finished picture of a state, if there is one that is still what it was.
     pub fn rendition(&self, edit: i64) -> Result<Option<Vec<u8>>> {
         let kept: Vec<(String, String)> = self

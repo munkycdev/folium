@@ -2,5 +2,5 @@
 //! and output.
 
 fn main() -> std::io::Result<()> {
-    folium_develop::talk::serve(std::io::stdin(), std::io::stdout().lock())
+    folium_develop::talk::serve(std::io::stdin(), std::io::stdout())
 }

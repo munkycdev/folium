@@ -58,24 +58,42 @@ fn it_answers_each_request_with_its_number_and_ends_with_folium() {
     assert_eq!((number, width, height, pixels.len()), (4, 8, 8, 8 * 8 * 3));
     assert!(pixels[0] > 105, "brighter than 90: {}", pixels[0]);
     assert!(instructions.contains("exposure") && release == folium_develop::RELEASE);
+    let adjustments = look(100).adjustments;
+    helper.ask(Want::Describe { adjustments, before: Some(instructions.clone()) }, &[]);
+    assert_eq!(helper.answer(), (5, Got::Described { instructions, release }, vec![]));
     drop(helper.to);
     assert!(helper.serving.join().unwrap().is_ok());
 }
 
 #[test]
 fn values_that_nobody_waits_for_are_passed_over_and_the_last_ones_are_shown() {
-    let mut helper = Helper::start();
-    helper.ask(Want::Open { is_raw: false }, &photo(1500));
-    for exposure in 1..=20 {
-        helper.ask(Want::Show(look(exposure)), &[]);
+    for (want, least) in
+        [(Want::Show as fn(Look) -> Want, 15), (Want::Settle, 15), (Want::Finish, 0)]
+    {
+        let mut helper = Helper::start();
+        helper.ask(Want::Open { is_raw: false }, &photo(1500));
+        for exposure in 1..=20 {
+            helper.ask(want(look(exposure)), &[]);
+        }
+        let answers: Vec<_> = (0..21).map(|_| helper.answer()).collect();
+        assert!(answers.iter().map(|a| a.0).eq(1..=21), "in their order");
+        assert!(matches!(answers[20].1, Got::Picture { .. }), "the last look");
+        let passed = answers.iter().filter(|a| a.1 == Got::PassedOver).count();
+        assert!((least..=least * 20 / 15).contains(&passed), "{passed} of 20 were passed over");
     }
-    helper.ask(Want::Finish(look(50)), &[]);
-    let answers: Vec<_> = (0..22).map(|_| helper.answer()).collect();
-    assert!(answers.iter().map(|a| a.0).eq(1..=22), "in their order");
-    let shown = |at: usize| matches!(answers[at].1, Got::Picture { .. });
-    assert!(shown(20) && shown(21), "the last look and the finished picture");
-    let passed = answers.iter().filter(|a| a.1 == Got::PassedOver).count();
-    assert!(passed >= 15, "{passed} of 20 were passed over");
+}
+
+/// An exact picture can take seconds, and somebody may move the slider again meanwhile.
+#[test]
+fn a_slider_does_not_wait_for_an_exact_picture() {
+    let mut helper = Helper::start();
+    helper.ask(Want::Open { is_raw: false }, &photo(3000));
+    helper.ask(Want::Finish(look(10)), &[]);
+    let mut quick = look(20);
+    quick.long_side = Some(100);
+    helper.ask(Want::Show(quick), &[]);
+    let numbers: Vec<_> = (0..3).map(|_| helper.answer().0).collect();
+    assert_eq!(numbers, [1, 3, 2]);
 }
 
 #[test]

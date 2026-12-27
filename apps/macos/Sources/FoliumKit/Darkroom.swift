@@ -37,6 +37,14 @@ public struct Developed: Equatable, Sendable {
     public let pixels: Data
 }
 
+/// What to store with a state.
+public struct Described: Equatable, Sendable {
+    /// The words of the engine.
+    public let instructions: String
+    /// The engine that understands them.
+    public let release: String
+}
+
 /// Why there is no picture.
 public enum DarkroomError: Error, Equatable {
     /// The helper could not be started, or stopped twice with the same photo.
@@ -89,7 +97,7 @@ public actor Darkroom {
         var isFinish: Bool { if case .finish = want { true } else { false } }
     }
 
-    private let helper: Helper
+    private var helper: Helper
     private var line: Line?
     private var number: UInt64 = 0
     private var waiting: [UInt64: Waiting] = [:]
@@ -120,9 +128,23 @@ public actor Darkroom {
         guard case .opened = try await ask(.open(isRaw: isRaw), photo).0 else { throw DarkroomError.interrupted }
     }
 
-    /// Shows these values, or returns nil if newer ones came before they could be seen.
+    /// What to store with these values.
+    public func describe(_ set: Adjustments, over before: String? = nil) async throws -> Described {
+        let (got, _) = try await ask(.describe(Look(adjustments: set, before: before, longSide: nil)))
+        guard case .described(let words) = got else { throw DarkroomError.interrupted }
+        return Described(instructions: words.instructions, release: words.release)
+    }
+
+    /// Shows these values quickly, or returns nil if newer ones came before they could be seen.
     public func show(_ set: Adjustments, over before: String? = nil, longSide: Int? = nil) async throws -> Developed? {
         let (got, pixels) = try await ask(.show(Look(adjustments: set, before: before, longSide: longSide)))
+        return Self.picture(got, pixels)
+    }
+
+    /// Shows these values exactly, now that the slider rests. A slider that moves again does not wait
+    /// for it. Returns nil if newer ones came first.
+    public func settle(_ set: Adjustments, over before: String? = nil, longSide: Int? = nil) async throws -> Developed? {
+        let (got, pixels) = try await ask(.settle(Look(adjustments: set, before: before, longSide: longSide)))
         return Self.picture(got, pixels)
     }
 
@@ -140,6 +162,9 @@ public actor Darkroom {
         line = nil
         giveUp()
     }
+
+    /// For checks: another program takes its place the next time it starts.
+    func use(_ helper: Helper) { self.helper = helper }
 
     /// For tests: whether it has something to do, and what happens if it stops by itself.
     var isAsked: Bool { !waiting.isEmpty }
@@ -229,15 +254,19 @@ private struct Look: Encodable {
 
 private enum Want: Encodable {
     case open(isRaw: Bool)
+    case describe(Look)
     case show(Look)
+    case settle(Look)
     case finish(Look)
 
-    private enum Key: String, CodingKey { case open, show, finish }
+    private enum Key: String, CodingKey { case open, describe, show, settle, finish }
 
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: Key.self)
         switch self {
         case .open(let isRaw): try container.encode(["is_raw": isRaw], forKey: .open)
+        case .describe(let look): try container.encode(look, forKey: .describe)
+        case .settle(let look): try container.encode(look, forKey: .settle)
         case .show(let look): try container.encode(look, forKey: .show)
         case .finish(let look): try container.encode(look, forKey: .finish)
         }
@@ -256,12 +285,18 @@ private struct Made: Decodable {
     let release: String
 }
 
+private struct Words: Decodable {
+    let instructions: String
+    let release: String
+}
+
 private enum Got: Decodable {
     case opened, passedOver
     case picture(Made)
+    case described(Words)
     case failed(DarkroomError)
 
-    private enum Key: String, CodingKey { case picture, failed }
+    private enum Key: String, CodingKey { case picture, described, failed }
     private enum Reason: String, CodingKey {
         case unreadable
         case unknownInstructions = "unknown-instructions"
@@ -276,6 +311,10 @@ private enum Got: Decodable {
         let container = try decoder.container(keyedBy: Key.self)
         if let made = try container.decodeIfPresent(Made.self, forKey: .picture) {
             self = .picture(made)
+            return
+        }
+        if let words = try container.decodeIfPresent(Words.self, forKey: .described) {
+            self = .described(words)
             return
         }
         let reasons = try container.nestedContainer(keyedBy: Reason.self, forKey: .failed)

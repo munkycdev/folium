@@ -19,7 +19,7 @@ use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MediaKind, Mount
 use folium_engine::inventory::Question;
 use folium_engine::ports::{Attention, SourceError};
 use folium_engine::{Decision, Engine, Step};
-use folium_testkit::library::{mixed_card, photo_after_the_trip, trip_card};
+use folium_testkit::library::{RAMP, mixed_card, photo_after_the_trip, trip_card};
 use folium_testkit::providers::SyntheticServices;
 use folium_testkit::synthetic::{SyntheticFile, SyntheticMac, contract_shoot};
 use library::{CARD_PART, FileKind, Movie, MovieCard, read_whole};
@@ -647,6 +647,11 @@ impl Folium {
     /// Synthetic: another program puts a file on the archive, and nobody tells Folium.
     pub fn simulate_file_on_archive(&self, path: String, bytes: Vec<u8>) {
         self.mac.place_on_archive(ARCHIVE, &path, bytes);
+    }
+
+    /// Synthetic: puts a RAW file on the archive that can really be developed.
+    pub fn simulate_raw_photo(&self) {
+        self.mac.place_on_archive(ARCHIVE, "2026/2026-12-21/DSCF6072.DNG", RAMP.to_vec());
     }
 
     /// Synthetic: pulls the archive when the next finished copy is checked.

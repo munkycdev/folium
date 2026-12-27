@@ -70,6 +70,8 @@ pub struct PhotoEdit {
     pub id: i64,
     /// The file.
     pub asset: i64,
+    /// The photo of that file.
+    pub capture: i64,
     /// What it is.
     pub state: NewPhotoEdit,
     /// The version that was opened here. The number of the state itself if it is none.
@@ -119,6 +121,7 @@ fn edit(edit: Edit) -> PhotoEdit {
     PhotoEdit {
         id: edit.id,
         asset: edit.asset,
+        capture: edit.photo,
         state: NewPhotoEdit {
             format: edit.format,
             adjustments: edit.adjustments,
@@ -254,6 +257,16 @@ impl Folium {
     /// The state that the Catalog shows for a photo, or nothing for the original.
     pub fn preferred_edit(&self, capture: i64) -> Result<Option<PhotoEdit>, FoliumError> {
         Ok(self.engine().catalog().preferred(capture).map_err(refused)?.map(edit))
+    }
+
+    /// The state that the Catalog would show for a photo if its picture were finished. Until then
+    /// it shows the original.
+    pub fn awaited_edit(&self, capture: i64) -> Result<Option<PhotoEdit>, FoliumError> {
+        let engine = self.engine();
+        let catalog = engine.catalog();
+        let Some(chosen) = catalog.preferred(capture).map_err(refused)? else { return Ok(None) };
+        let is_finished = catalog.is_finished(chosen.id).map_err(refused)?;
+        Ok((!is_finished).then(|| edit(chosen)))
     }
 
     /// The states that still need a finished picture, the latest first.
