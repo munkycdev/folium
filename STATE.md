@@ -213,11 +213,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   closed: among them that the key could have got into a log. The key is typed in a dialog and kept in the Keychain once a picture has come with
   it. The offline map lies below and is back, with the reason, when MapTiler says no or cannot be reached. 11 window checks
   use painted squares, never the network. They were written first, and all failed without the code. A review found 9 faults with a
-  consequence and one look at the repairs 6 more, all repaired but one, which `guard/README.md` tells: on GitHub a change of the guard
-  passes with a warning. The Keychain and the refusal to follow an answer elsewhere were tried on GitHub's Mac. **NOT VERIFIED:** Dave's map with a
+  consequence and one look at the repairs 6 more, all repaired. The Keychain and the refusal to follow an answer elsewhere were tried on GitHub's Mac. **NOT VERIFIED:** Dave's map with a
   real key, and what macOS asks when Folium is built anew.
-- **A rule on `main`** since 27 December, 12:21 PM Pacific, asks for a check named `build`, which Folium did not have. The workflow now has
-  one that is green only when all others are. How to go on is a question to Dave.
+- **A rule on `main`** since 27 December, 12:21 PM Pacific, asks for a check named `build`, which Folium does not have. Dave
+  changes the rule himself. Until then nothing can be merged.
 - **Not proven:** RAW files of a real camera, a real source, a real drive, VoiceOver and real scrolling.
 - **Next.** The full window runs and the merges of the map and of Dave's MapTiler map. Then export of edited versions.
 
