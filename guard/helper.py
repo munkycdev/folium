@@ -71,21 +71,23 @@ def develops(helper):
 
 def escapes():
     """Returns what a program can do in the sandbox, and what fails even without it."""
+    # What is tried, how, and the word that the system names when it refuses.
     attempts = [
-        ("read the photo", ["/bin/cat", "photo.jpg"]),
-        ("list its folder", ["/bin/ls", "."]),
-        ("write beside it", ["/usr/bin/touch", "beside.jpg"]),
-        ("write into it", ["/bin/bash", "-c", "echo more >> photo.jpg"]),
-        ("move it", ["/bin/mv", "photo.jpg", "moved.jpg"]),
-        ("start a program", ["/bin/bash", "-c", "/bin/echo started; true"]),
-        ("reach the network", ["/usr/bin/nc", "-z", "-w", "2", "127.0.0.1", None]),
+        ("read the photo", ["/bin/cat", "photo.jpg"], "photo.jpg"),
+        ("see that it is there", ["/usr/bin/stat", "photo.jpg"], "photo.jpg"),
+        ("list its folder", ["/bin/ls", "."], "."),
+        ("write beside it", ["/usr/bin/touch", "beside.jpg"], "beside.jpg"),
+        ("write into it", ["/bin/bash", "-c", "echo more >> photo.jpg"], "photo.jpg"),
+        ("move it", ["/bin/mv", "photo.jpg", "moved.jpg"], "photo.jpg"),
+        ("start a program", ["/bin/bash", "-c", "/bin/echo started; true"], "fork"),
+        ("reach the network", ["/usr/bin/nc", "-v", "-z", "-w", "2", "127.0.0.1", None], "127.0.0.1"),
     ]
     found = []
     with socket.socket() as server:
         server.bind(("127.0.0.1", 0))
         server.listen(8)
         port = str(server.getsockname()[1])
-        for what, command in attempts:
+        for what, command, named in attempts:
             command = [port if word is None else word for word in command]
             for is_free in (False, True):
                 with tempfile.TemporaryDirectory(prefix="folium-escape-") as folder:
@@ -103,6 +105,10 @@ def escapes():
                                  % (what, ran.stderr.decode(errors="replace").strip()))
                 elif worked and not is_free:
                     found.append("%s: works inside the sandbox" % what)
+                elif not is_free and not any(named in line and "not permitted" in line for line in
+                                             ran.stderr.decode(errors="replace").splitlines()):
+                    found.append("%s: fails inside, but nobody says that it was refused: %d %s"
+                                 % (what, ran.returncode, ran.stderr.decode(errors="replace").strip()))
     return found
 
 

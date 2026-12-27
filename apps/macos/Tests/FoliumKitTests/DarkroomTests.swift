@@ -26,7 +26,7 @@ struct DarkroomTests {
 
     private func exposure(_ value: Int) -> Adjustments {
         var set = Adjustments()
-        (set.exposure, set.ratio) = (value, .fiveFour)
+        (set.exposure, set.ratio) = (value, .fourFive)
         return set
     }
 
@@ -37,7 +37,7 @@ struct DarkroomTests {
         #expect((plain.width, plain.height, plain.pixels.count) == (50, 50, 7500))
         #expect(abs(Int(plain.pixels[0]) - 90) <= 1)
         let bright = try await darkroom.finish(exposure(100), over: plain.instructions, longSide: 25)
-        #expect((bright.width, bright.height) == (25, 20) && bright.pixels[0] > 105)
+        #expect((bright.width, bright.height) == (20, 25) && bright.pixels[0] > 105)
         #expect(bright.release.hasPrefix("greycard "))
         // What was stored makes the same picture again.
         #expect(try await darkroom.finish(exposure(100), over: bright.instructions, longSide: 25) == bright)
@@ -86,6 +86,43 @@ struct DarkroomTests {
         #expect(try await darkroom.finish(Adjustments()).width == 8)
         await darkroom.close()
     }
+
+    @Test func aHelperThatHangsMakesWayAndIsGone() async throws {
+        let darkroom = Darkroom(try #require(helper))
+        try await darkroom.open(grey(8), isRaw: false)
+        let hanging = try #require(await darkroom.process)
+        await darkroom.stopHelper(SIGSTOP)
+        let shown = Task { try await darkroom.show(exposure(50)) }
+        while await !darkroom.isAsked { await Task.yield() }
+        try await darkroom.open(grey(12), isRaw: false)
+        #expect(try await shown.value == nil)
+        #expect(try await darkroom.finish(Adjustments()).width == 12)
+        let last = try #require(await darkroom.process)
+        await darkroom.close()
+        for _ in 0..<100 where hanging.isRunning || last.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(!hanging.isRunning && !last.isRunning)
+    }
+
+    @Test func aDarkroomThatNobodyClosesLeavesNoHelperBehind() async throws {
+        var darkroom: Darkroom? = Darkroom(try #require(helper))
+        try await darkroom?.open(grey(8), isRaw: false)
+        let left = try #require(await darkroom?.process)
+        darkroom = nil
+        for _ in 0..<100 where left.isRunning { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(!left.isRunning)
+    }
+
+    #if os(macOS)
+        /// `guard/helper.py` proves what the sandbox stops, and this that Folium uses it.
+        @Test func theHelperIsStartedInItsSandbox() async throws {
+            let helper = try #require(helper)
+            let process = helper.process()
+            #expect(process.executableURL?.path == "/usr/bin/sandbox-exec")
+            let program = helper.program.resolvingSymlinksInPath().path
+            #expect(process.arguments == ["-D", "HELPER=" + program, "-f", helper.sandbox.path, program])
+            #expect(helper.sandbox.lastPathComponent == "helper.sb" && process.environment == [:])
+        }
+    #endif
 
     @Test func aHelperThatIsNotThereIsSaid() async throws {
         let nowhere = URL(filePath: "/nowhere/folium-develop")

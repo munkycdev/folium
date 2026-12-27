@@ -1,11 +1,17 @@
 ;; What the helper may do on a Mac: compute, and talk over the pipes that it was started with.
-;; It opens no photo, writes nothing, reaches no network and starts no other program.
+;; It opens no photo and cannot see that there is one, writes nothing, reaches no network and starts
+;; no other program.
 (version 1)
 (deny default)
 (allow process-exec (literal (param "HELPER")))
 (allow sysctl-read)
-(allow file-read-metadata)
-(allow file-read-data
+(allow file-read-metadata
+    (path-ancestors (param "HELPER"))
+    (path-ancestors "/usr/lib")
+    (path-ancestors "/System/Library")
+    (path-ancestors "/private/var/db/dyld")
+    (path-ancestors "/System/Volumes/Preboot/Cryptexes"))
+(allow file-read*
     (literal "/")
     (literal (param "HELPER"))
     (subpath "/usr/lib")

@@ -91,8 +91,7 @@ impl Photo {
             InputKind::Raw { white, .. } => *white,
             InputKind::Picture { .. } => None,
         };
-        let (across, down) = self.facts.full();
-        set.lay_over(&mut edit, light, across < down);
+        set.lay_over(&mut edit, light);
         let mut text = serde_json::to_value(&edit).map_err(unknown)?;
         if let Some(before) = before {
             let known = serde_json::to_value(read(before)?).map_err(unknown)?;

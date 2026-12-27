@@ -2,61 +2,10 @@
 
 use folium_develop::{Adjustments, Developed, Failure, Photo, Ratio};
 use greycard_core::decode::{Decoder, RawlerDecoder};
-use greycard_core::dng::{CfaMosaic, write_cfa_dng};
-use greycard_core::raw::*;
 use std::io::Cursor;
+use synthetic::raw;
 
-/// How much the camera has to amplify each colour in this light. With the plain colour matrix below
-/// that is a warm light, a little on the green side.
-const WHITE: [f32; 3] = [1.05, 1.0, 1.2];
-
-/// A RAW file with a grey ramp from dark to bright, six stops wide, as a DNG with a Bayer pattern.
-fn raw(width: usize, height: usize) -> Vec<u8> {
-    let pattern = CfaPattern::rggb();
-    let light = |x: usize| (6.0 * x as f32 / width as f32 - 6.5).exp2();
-    let samples: Vec<f32> = (0..width * height)
-        .map(|at| {
-            let (x, y) = (at % width, at / width);
-            light(x)
-                * match pattern.color_at(y, x) {
-                    CfaColor::Red => 1.0 / WHITE[0],
-                    CfaColor::Blue => 1.0 / WHITE[2],
-                    _ => 1.0,
-                }
-        })
-        .collect();
-    let matrix = greycard_core::color::WORKING_SPACE.from_xyz_matrix().unwrap();
-    let frame = RawFrame {
-        make: "Synthetic".into(),
-        model: "Ramp".into(),
-        other_names: Vec::new(),
-        width,
-        height,
-        channels: 1,
-        layout: SensorLayout::Cfa(pattern.clone()),
-        samples: Samples::U16(Vec::new()),
-        levels: Levels {
-            black: LevelPattern::uniform(0.0, 1),
-            white: LevelPattern::uniform(65535.0, 1),
-            black_deltas: None,
-            saturation: None,
-        },
-        as_shot_coefficients: Some(WHITE.map(Into::into)),
-        calibrations: vec![Calibration {
-            illuminant: 21,
-            color_matrix: matrix.rows.iter().flatten().map(|v| *v as f32).collect(),
-            forward_matrix: None,
-        }],
-        crop: None,
-        orientation: Orientation::Normal,
-        shot: Default::default(),
-        dng: Default::default(),
-    };
-    let mut file = Cursor::new(Vec::new());
-    let mosaic = CfaMosaic { samples: &samples, width, height, pattern: &pattern };
-    write_cfa_dng(&mut file, &frame, &mosaic, WHITE, &Default::default()).unwrap();
-    file.into_inner()
-}
+mod synthetic;
 
 /// A picture that is grey on the left and red on the right.
 fn png(width: u32, height: u32) -> Vec<u8> {
@@ -134,7 +83,7 @@ fn each_value_does_what_its_name_says() {
             assert!((red[0] - red[1]).abs() < 2.0, "{name}: no colour, {red:?}");
         }
         for (ratio, shape) in
-            [(Ratio::Square, 1.0), (Ratio::FiveFour, 1.25), (Ratio::Wide, 16.0 / 9.0)]
+            [(Ratio::Square, 1.0), (Ratio::FourFive, 0.8), (Ratio::Wide, 16.0 / 9.0)]
         {
             let cut = to(Adjustments { ratio, ..none });
             let found = cut.width as f32 / cut.height as f32;
@@ -191,12 +140,16 @@ fn a_picture_is_not_sharpened_again() {
     assert_eq!((beside(30), beside(31)), (beside(55), beside(55)));
 }
 
-/// A photo that stands gets the standing shape.
+/// The shape is the one that its button names, whichever way the camera was held.
 #[test]
-fn a_photo_that_stands_stays_standing() {
+fn a_photo_that_stands_gets_the_same_shapes() {
     let mut photo = Photo::open(&png(40, 60), false).unwrap();
-    let cut = develop(&mut photo, Adjustments { ratio: Ratio::FiveFour, ..Default::default() });
-    assert_eq!((cut.width, cut.height), (40, 50));
+    let mut cut = |ratio| {
+        let cut = develop(&mut photo, Adjustments { ratio, ..Default::default() });
+        (cut.width, cut.height)
+    };
+    assert_eq!((cut(Ratio::FourFive), cut(Ratio::Square)), ((40, 50), (40, 40)));
+    assert_eq!(cut(Ratio::Wide).0, 40);
 }
 
 #[test]

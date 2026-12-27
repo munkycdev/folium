@@ -98,6 +98,8 @@ next three features.
 | Photos deleted at their source | A look at the pages in the running app | 10, among them a copy on the drive that the page named and that never existed, an archived photo whose details spoke of a damaged copy, and a search for such a photo that led nowhere. All 14 window checks had passed | 6 | 2 minutes, 154,000 tokens |
 | Photos deleted at their source | One look at the repairs of the pages | 7, among them a RAW with an edited JPEG that was called *Partly gone* although nothing was lost, and a copy that never was if the drive leaves at the wrong moment | 3 | 3 minutes, 204,000 tokens |
 | The first edit | Challenge to the design, before code | 11, among them finished pictures that a recovery point promised and did not hold, and a chosen version that would have vanished when a RAW joined its JPEG | 11 | 2 minutes, 131,000 tokens |
+| The first edit | Review of the code | 11, among them warmth that stayed on a JPEG after its slider was back at nothing, a look at an old version that left hours of later work behind, and a sandbox check that would also have passed if its programs had not started at all | 10 | 3 minutes, 162,000 tokens |
+| The first edit | Search for unlogged decisions | 15, among them photos of a Fujifilm at DR200 or DR400 that would have started one or two stops too dark for ever, a JPEG that was sharpened twice, and colours that a Mac shows and the kept pictures did not | 8, and 7 written down | 2 minutes, 174,000 tokens |
 
 Both found four of the same: what happens at the end of Compare, twice, a camera's JPEG that passed for
 the actual size, and a step back that did not return each file's own mark. All 18 window checks had

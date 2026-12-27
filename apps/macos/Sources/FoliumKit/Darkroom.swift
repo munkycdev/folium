@@ -16,7 +16,9 @@ public struct Adjustments: Codable, Hashable, Sendable {
     public enum Ratio: String, Codable, Sendable {
         case asShot = "as-shot"
         case square
-        case fiveFour = "five-four"
+        /// 4:5, always upright.
+        case fourFive = "four-five"
+        /// 16:9, always wide.
         case wide
     }
 
@@ -31,7 +33,7 @@ public struct Developed: Equatable, Sendable {
     public let instructions: String
     /// The engine that made it.
     public let release: String
-    /// Red, green and blue in 8 bits each, from the top.
+    /// Red, green and blue in 8 bits each, from the top. The colours are those of Display P3.
     public let pixels: Data
 }
 
@@ -87,10 +89,18 @@ public actor Darkroom {
 
     public init(_ helper: Helper) { self.helper = helper }
 
-    /// Opens a photo in place of the one before.
+    deinit { line?.end() }
+
+    /// Opens a photo in place of the one before. A helper that still works on that one, or hangs at
+    /// it, makes way for another.
     public func open(_ photo: Data, isRaw: Bool) async throws {
+        if !waiting.isEmpty {
+            line?.end()
+            line = nil
+            for one in letGo() { one.answered.resume(returning: (.passedOver, Data())) }
+        }
         (open, mayStartAgain) = ((photo, isRaw), true)
-        _ = try await ask(.open(isRaw: isRaw), photo)
+        guard case .opened = try await ask(.open(isRaw: isRaw), photo).0 else { throw CancellationError() }
     }
 
     /// Shows these values, or returns nil if newer ones came before they could be seen.
@@ -117,7 +127,8 @@ public actor Darkroom {
     /// For tests: whether it has something to do, and what happens if it stops by itself.
     var isAsked: Bool { !waiting.isEmpty }
     private(set) var starts = 0
-    func stopHelper() { if let line { kill(line.process.processIdentifier, SIGKILL) } }
+    func stopHelper(_ signal: Int32 = SIGKILL) { if let line { kill(line.process.processIdentifier, signal) } }
+    var process: Process? { line?.process }
 
     // MARK: The conversation
 
@@ -172,9 +183,12 @@ public actor Darkroom {
     }
 
     private func giveUp() {
-        let left = waiting.values
-        waiting = [:]
-        for one in left { one.answered.resume(throwing: DarkroomError.stopped) }
+        for one in letGo() { one.answered.resume(throwing: DarkroomError.stopped) }
+    }
+
+    private func letGo() -> [Waiting] {
+        defer { waiting = [:] }
+        return Array(waiting.values)
     }
 }
 
@@ -296,10 +310,14 @@ private final class Line: Sendable {
         }
     }
 
-    /// The helper ends as soon as nobody asks any more.
+    /// The helper ends as soon as nobody asks any more. One that hangs is stopped. It has nothing
+    /// that could be lost.
     func end() {
-        let to = requests.fileHandleForWriting
+        let (to, process) = (requests.fileHandleForWriting, process)
         sending.async { try? to.close() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+        }
     }
 
     private static func receive(_ from: FileHandle) -> (Answer, Data)? {

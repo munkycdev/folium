@@ -1160,7 +1160,8 @@ public final class LibraryModel {
         noteShapes()
     }
 
-    /// Makes the small pictures of finished edits, for a drive or a card is not needed for them.
+    /// Makes the small pictures of finished edits. They need no drive and no card, and go before
+    /// everything else, because somebody has just chosen them.
     public func makeSmallEdits() async {
         let (folium, shrink) = (folium, shrink)
         while !Task.isCancelled {
@@ -1189,8 +1190,8 @@ public final class LibraryModel {
         guard !isMakingThumbnails else { return }
         isMakingThumbnails = true
         defer { isMakingThumbnails = false }
-        await makeSmallEdits()
         while !Task.isCancelled {
+            await makeSmallEdits()
             let (folium, shrink, poster, visible) = (folium, shrink, poster, visibleCaptures)
             let made: Result<Bool, any Error> = await Task.detached {
                 do {
@@ -1256,6 +1257,7 @@ extension LibraryModel {
     public func makePreviews() async {
         let (folium, enlarge) = (folium, enlarge)
         while !Task.isCancelled {
+            await makeSmallEdits()
             let made: Result<Bool, any Error> = await Task.detached(priority: .utility) {
                 Result {
                     guard try folium.nextThumbnail(visible: []) == nil,

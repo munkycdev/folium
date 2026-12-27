@@ -1,6 +1,6 @@
 # ADR 023 · The first edit
 
-**26 December 2026** · Proposed, before any code. Builds on ADR 003, 004 and 021. The page follows the mockup. What is stored, and the helper, are described here because they are hard to change later.
+**26 December 2026** · The helper and what is stored are built, the page is not. Builds on ADR 003, 004 and 021. The page follows the mockup. What is stored, and the helper, are described here because they are hard to change later.
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. No edit writes into a photo, beside it or onto the archive drive.
 
@@ -15,9 +15,9 @@ Everything is in the catalog. Rows are only added, never changed or removed.
 | Table | One row is | Notes |
 | --- | --- | --- |
 | `edits` | A state of the adjustments of one file | Its main file, the state it came from, Folium's own values with the version of their format, the engine's instructions word for word, the engine's release, the time |
-| `drafts` | A step of the work on a file | Where it stands, and the tip of the branch. The latest row counts. *Undo* goes to the state before, *Redo* follows the tip. A change after an undo starts a new branch with a new tip |
+| `drafts` | A step of the work on a file | Where it stands, and the tip of the branch. The latest row counts. *Undo* goes to the state before, *Redo* follows the tip. A change after an undo starts a new branch with a new tip. Opening a version is a step like any other: it stores a state that is the *same as* the version, so *Undo* leads back to the work that was there |
 | `versions` | A name for a state | A version can get another name or be put away. That is a new row |
-| `renditions` | A finished picture of a state | State, release, size, what it is for, checksum, time. One state can have several |
+| `renditions` | A finished picture of a state | State, release, size, checksum, time. One state can have several |
 | `preferences` | What the Catalog shows | A state, or the original, for **one file**. A name is not needed |
 
 1. **An edit belongs to a file, not to a photo**, and so does the preference, as stars do. A photo shows the latest preference among its files. One for a file that was deleted still counts, because its finished picture is there. One for a file that its source replaced by a newer version does not. So pairing and parting lose nothing. For a RAW and its JPEG a new edit starts from the RAW if that can be read. The page says which of the two is open.
@@ -25,7 +25,7 @@ Everything is in the catalog. Rows are only added, never changed or removed.
 3. **Folium's own values are what counts for its sliders.** They are never read back from the engine's text, where a rounded number would move a slider that nobody touched. What the text has besides them survives every edit.
 4. **The Catalog changes only when Dave chooses.** Until then the grid shows what it shows now, with a sign that there is an edit. In the mockup the grid follows every edit at once. ADR 003 says otherwise and counts.
 5. **One function answers which picture shows a photo**, for the grid, the large view, album covers and zoom. The picture has an identity, so that the window notices another choice without a restart. Zoom develops the chosen version, or says that it cannot.
-6. **Finished pictures are files of their own**, named by their checksum, in a folder beside the catalog that is no cache. The picture is written first and its row after it. A version without one, or whose file is gone, is finished again as soon as the original can be read, and says until then that it is not finished. A recovery point lists the pictures it needs and says which are missing. It does not contain them, because every recovery point would then be gigabytes large (ADR 009).
+6. **Finished pictures are files of their own**, named by their checksum, in a folder beside the catalog that is no cache. The picture is written first and its row after it. A version without one, or whose file is gone, is finished again as soon as the original can be read, and says until then that it is not finished. A recovery point says how many of the pictures it needs are missing. It does not contain them, because every recovery point would then be gigabytes large (ADR 009).
 7. **States and steps do not count as a change of the library**, so that no slider makes the whole window ask again. A preference and the first edit of a photo do.
 
 ## The helper
@@ -33,7 +33,7 @@ Everything is in the catalog. Rows are only added, never changed or removed.
 1. Folium starts it when Edit opens and ends it when Edit closes. If it stops, the page says so, keeps the state and starts it once more.
 2. **It gets bytes, not a file.** Folium reads the photo once through the same port as every other reader, compares the checksum of what it read with the catalog, and sends the helper a copy through a pipe. So the drive can be ejected while Edit is open, no file can change under the edit, and the recording storage adapter sees every request.
 3. It understands four requests: *open*, *show these adjustments at this size*, *finish at this size*, *close*. Each has a number. An answer to an older number is dropped, so a fast slider never shows a stale picture. *Finish* waits until every value is exact.
-4. Folium's names and ranges for the adjustments are its own, and one adapter turns them into the engine's. An instruction that Folium does not know stays, and the page says that the photo has adjustments it cannot show.
+4. Folium's names and ranges for the adjustments are its own, and one adapter turns them into the engine's. An instruction that the engine does not know stays. The page has to say that a photo has adjustments it cannot show, before a second release of the engine or of Folium's values can bring any.
 5. The sandbox denies the network, every other program and every write. It may read only itself and the system's libraries. `guard/helper.py` tries all of these from inside the sandbox, and each has to fail. If the graphics processor needs a folder for compiled shaders later, only that folder is added.
 
 ## For Dave
@@ -46,6 +46,17 @@ Chosen by Claude, and to be told to Dave in plain words:
 - Edit needs the original: on the archive drive or on a card that Dave let Folium read. Without it the page says so. Editing on the road is a later step (ADR 004).
 - If the RAW is gone and the JPEG is left, the version that was made from the RAW still shows, from its kept picture.
 - Edits of a RAW do not appear when its JPEG is opened.
+- A RAW starts the way Greycard develops it: as bright as the camera meant it (DR200 and DR400 at Fujifilm), sharpened, and with the lens corrected. So it looks a little different from the camera's JPEG before anything is set. A JPEG starts exactly as it is.
+- Exposure reaches two stops either way. *Temperature* and *Tint* are relative to the light of the photo and not in kelvin, so a white balance that is far off cannot be put right completely. A wider exposure needs no conversion later, another white balance does.
+- There are four shapes, cut around the middle: as shot, 1:1, 4:5 upright and 16:9 wide, however the camera was held. The crop cannot be moved, and nothing can be straightened yet.
+- Finished pictures have the colours of Display P3, which is what a Mac and an iPhone show, in 8 bits.
+- The sign *edited* stands on a photo that has something set now, or that shows a version. With every slider back at nothing it goes away.
+- A version that is put away stays in the Catalog if it was chosen there. *Original* counts for the whole photo, also for its other file.
+- A state that has a name already becomes a second version when it is saved again. Two versions may have the same name. They are listed by the time of their state.
+- The file that is edited opens first, and otherwise the RAW. All types of pictures are offered, and Folium says after a try which it cannot develop.
+- A photo on a card can be edited while its import runs, until it is copied. After that it needs the drive.
+
+**Has to come with the page**, and its checks say so first: the page and the large view say when a chosen version has no finished picture yet instead of showing the original without a word, a large view that is open follows another choice, and zoom develops the version or says that it shows the original.
 
 ## What the challenge changed
 
@@ -53,8 +64,8 @@ A separate Claude read the first draft and found eleven weak points. Six would h
 
 ## Order
 
-1. The helper and its adapter with synthetic RAW and JPEG files, without a window. Pixels compared with stored numbers, the sandbox case, a file that is damaged, a helper that stops.
-2. The tables and their questions, with tests for undo over a restart, two versions from one state, a change after two undos, a pair that is made and parted, a failed store in the middle, and a recovery point with a picture missing.
+1. Done: the helper and its adapter with synthetic RAW and JPEG files, without a window. Pixels compared with stored numbers, the sandbox case, a file that is damaged, a helper that stops.
+2. Done: the tables and their questions, with tests for undo over a restart, two versions from one state, a change after two undos, a pair that is made and parted, a failed store in the middle, and a recovery point with a picture missing.
 3. The checks of the page from the mockup, seen to fail. Then the page.
 
 ## Checks before the code
@@ -63,4 +74,5 @@ A separate Claude read the first draft and found eleven weak points. Six would h
 - A finished picture is the same as the settled one in the window, and as an independent reference with known values. The same twice is not enough.
 - *Undo* after a restart leads back to the start, and *Redo* forward again.
 - Choosing a version changes the grid, the large view and nothing else. Choosing the original brings the old picture back. Both without a restart.
+- A slider step in the helper takes less than 25 ms in 95 of 100 cases on Dave's Mac. ADR 021 measured another path, so this is **NOT VERIFIED**.
 - With a million photos and 10,000 edits no view is slower, and a hundred slider steps make no view ask again.

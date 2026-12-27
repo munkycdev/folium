@@ -44,9 +44,9 @@ pub enum Ratio {
     AsShot,
     /// As wide as high.
     Square,
-    /// 5:4, or 4:5 for a photo that stands.
-    FiveFour,
-    /// 16:9, or 9:16 for a photo that stands.
+    /// 4:5, always upright.
+    FourFive,
+    /// 16:9, always wide.
     Wide,
 }
 
@@ -66,9 +66,9 @@ impl Adjustments {
         }
     }
 
-    /// Lays the values over `edit`, for a photo of this shape that was shot in this light. What
+    /// Lays the values over `edit`, for a photo that was shot in this light. What
     /// they do not know in it stays as it is.
-    pub fn lay_over(self, edit: &mut Edit, light: Option<TempTint>, stands: bool) {
+    pub fn lay_over(self, edit: &mut Edit, light: Option<TempTint>) {
         let set = self.held();
         let share = |value: i32| value as f32 / 100.0;
         edit.light.enabled = true;
@@ -84,10 +84,10 @@ impl Adjustments {
         edit.geometry.aspect = match set.ratio {
             Ratio::AsShot => Aspect::Free,
             Ratio::Square => Aspect::Ratio { w: 1.0, h: 1.0 },
-            Ratio::FiveFour => Aspect::Ratio { w: 5.0, h: 4.0 },
+            Ratio::FourFive => Aspect::Ratio { w: 5.0, h: 4.0 },
             Ratio::Wide => Aspect::Ratio { w: 16.0, h: 9.0 },
         };
-        edit.geometry.portrait = stands && set.ratio != Ratio::AsShot;
+        edit.geometry.portrait = set.ratio == Ratio::FourFive;
         edit.geometry.crop = None;
     }
 }
