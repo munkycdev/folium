@@ -1,6 +1,6 @@
 # ADR 023 · The first edit
 
-**26 December 2026** · The helper and what is stored are built, the page is not. Builds on ADR 003, 004 and 021. The page follows the mockup. What is stored, and the helper, are described here because they are hard to change later.
+**26 December 2026** · Built with synthetic media. The page follows a separate review. Builds on ADR 003, 004 and 021. The page follows the mockup. What is stored, and the helper, are described here because they are hard to change later.
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. No edit writes into a photo, beside it or onto the archive drive.
 
@@ -21,20 +21,29 @@ Everything is in the catalog. Rows are only added, never changed or removed.
 | `preferences` | What the Catalog shows | A state, or the original, for **one file**. A name is not needed |
 
 1. **An edit belongs to a file, not to a photo**, and so does the preference, as stars do. A photo shows the latest preference among its files. One for a file that was deleted still counts, because its finished picture is there. One for a file that its source replaced by a newer version does not. So pairing and parting lose nothing. For a RAW and its JPEG a new edit starts from the RAW if that can be read. The page says which of the two is open.
-2. **A state is stored when the slider is let go**, together with the step, in one transaction. If that fails, the page says so, keeps the states and stores them in their order before any newer one. Opening and closing a photo stores nothing.
+2. **A state is stored when the slider is let go**, together with the step, in one transaction. If that fails, the page says so and keeps the latest values in memory until Folium quits. They come back, and are stored, when the photo is opened again. Opening and closing a photo stores nothing.
 3. **Folium's own values are what counts for its sliders.** They are never read back from the engine's text, where a rounded number would move a slider that nobody touched. What the text has besides them survives every edit.
 4. **The Catalog changes only when Dave chooses.** Until then the grid shows what it shows now, with a sign that there is an edit. In the mockup the grid follows every edit at once. ADR 003 says otherwise and counts.
-5. **One function answers which picture shows a photo**, for the grid, the large view, album covers and zoom. The picture has an identity, so that the window notices another choice without a restart. Zoom develops the chosen version, or says that it cannot.
+5. **One function answers which picture shows a photo**, for the grid, the large view, album covers and zoom. The picture has an identity, so that the window notices another choice without a restart. *Actual size* shows the original and says that it is without the changes. Developing a version for that is a later step.
 6. **Finished pictures are files of their own**, named by their checksum, in a folder beside the catalog that is no cache. The picture is written first and its row after it. A version without one, or whose file is gone, is finished again as soon as the original can be read, and says until then that it is not finished. A recovery point says how many of the pictures it needs are missing or too short. It does not read them, because together they can be many gigabytes, so one that is damaged inside is noticed when it is looked at. It does not contain them, because every recovery point would then be gigabytes large (ADR 009).
 7. **States and steps do not count as a change of the library**, so that no slider makes the whole window ask again. A preference and the first edit of a photo do.
 
 ## The helper
 
-1. Folium starts it when Edit opens and ends it when Edit closes. If it stops, the page says so, keeps the state and starts it once more.
+1. Folium starts it with the first photo of Edit and ends it when Edit closes. If it stops, it starts once more with the same photo and values. If it stops again, the page says so, keeps the values and offers to try again. Finished pictures are made by a helper of their own while Edit is closed, so that the two never share the memory of a Mac.
 2. **It gets bytes, not a file.** Folium reads the photo once through the same port as every other reader, compares the checksum of what it read with the catalog, and sends the helper a copy through a pipe. So the drive can be ejected while Edit is open, no file can change under the edit, and the recording storage adapter sees every request.
-3. It understands four requests: *open*, *show these adjustments at this size*, *finish at this size*, *close*. Each has a number. An answer to an older number is dropped, so a fast slider never shows a stale picture. *Finish* waits until every value is exact.
-4. Folium's names and ranges for the adjustments are its own, and one adapter turns them into the engine's. An instruction that the engine does not know stays. The page has to say that a photo has adjustments it cannot show, before a second release of the engine or of Folium's values can bring any.
-5. The sandbox denies the network, every other program and every write. It may read only itself and the system's libraries. `guard/helper.py` tries all of these from inside the sandbox, and each has to fail. If the graphics processor needs a folder for compiled shaders later, only that folder is added.
+3. It understands five requests, each with a number: *open*, *describe* (what to store for these values, without a picture), *show* (quickly), *settle* (exactly, now that the slider rests) and *finish* (exactly, for the Catalog). A *show* or a *settle* that newer values have overtaken is not made, so a fast slider never waits for old pictures. *Show* and *describe* have a thread of their own and do not wait for an exact picture. The end of the pipe closes the helper.
+4. **While a slider moves the picture has fewer pixels.** The helper develops the photo once at a small size, keeps that, and takes each step from there. It chooses the size so that a step takes about 22 milliseconds: about 900 pixels across on Dave's MacBook Air. White balance is corrected afterwards by a matrix, and not where the sensor's colours are put together. A test holds each slider to within 3 of 255 levels of the exact picture, which follows when the slider rests. This needs no graphics processor, so the sandbox stays as closed as it is. ADR 021 measured the way over the graphics processor, which would have needed an exception.
+5. Folium's names and ranges for the adjustments are its own, and one adapter turns them into the engine's. An instruction that the engine does not know stays. The page has to say that a photo has adjustments it cannot show, before a second release of the engine or of Folium's values can bring any.
+6. The sandbox denies the network, every other program and every write. It may read only itself and the system's libraries. `guard/helper.py` tries all of these from inside the sandbox, and each has to fail.
+
+## The page
+
+1. **What was done last counts, however fast.** The values are on the page at once. Storing, undo, versions and the choice for the Catalog wait in one line, in the order in which they were done. Pictures come when they are ready, and one that belongs to other values is not shown.
+2. **A photo that is left is stored first**, also when its slider is still held. Holding an arrow key passes photos without opening them.
+3. *Before* has the crop of *After*, so that both lie exactly over each other in *Split*.
+4. The strip, the arrow keys and *Done* belong to the view that the page was opened from. *Done* leads back to the Catalog or to Explore.
+5. Finished pictures are made as soon as Edit is closed, one after another, the latest first. A file whose drive is away waits for it. One that cannot be finished is tried again when Folium starts.
 
 ## For Dave
 
@@ -51,8 +60,14 @@ Chosen by Claude, and to be told to Dave in plain words:
 - There are four shapes, cut around the middle: as shot, 1:1, 4:5 upright and 16:9 wide, however the camera was held. The crop cannot be moved, and nothing can be straightened yet.
 - Finished pictures have the colours of Display P3, which is what a Mac and an iPhone show, in 8 bits.
 - The sign *edited* stands on a photo that has something set now, or that shows a version. With every slider back at nothing it goes away.
-- A version that is put away stays in the Catalog if it was chosen there. *Original* counts for the whole photo, also for its other file.
-- A state that has a name already becomes a second version when it is saved again. Two versions may have the same name. They are listed by the time of their state.
+- A version that the Catalog shows cannot be put away. Another one has to be chosen first. *Original* counts for the whole photo, also for its other file.
+- A state that is a version already is not saved a second time, and a photo that nobody changed is not saved at all. The page says so. Two versions may have the same name. They are listed by the time of their state.
+- *Reset* takes back everything, also the crop, in one step that *Undo* brings back. In the mockup it saves a version first.
+- Every click and every slider that is let go is one step of *Undo*. They stay after a restart. *Redo* has a key, ⇧⌘Z, and no button.
+- The Catalog shows a chosen version only once its picture is finished, after Edit has closed. Until then it shows the original, and the large view says so.
+- Presets are the five of the mockup. They set light and colour and leave the crop.
+- Values are set with the pointer, or by VoiceOver in steps of 5. They cannot be typed yet.
+- A video in the strip below the photo is dim, and says that it cannot be edited.
 - The file that is edited opens first, and otherwise the RAW. All types of pictures are offered, and Folium says after a try which it cannot develop.
 - A photo on a card can be edited while its import runs, until it is copied. After that it needs the drive.
 
@@ -66,7 +81,7 @@ A separate Claude read the first draft and found eleven weak points. Six would h
 
 1. Done: the helper and its adapter with synthetic RAW and JPEG files, without a window. Pixels compared with stored numbers, the sandbox case, a file that is damaged, a helper that stops.
 2. Done: the tables and their questions, with tests for undo over a restart, two versions from one state, a change after two undos, a pair that is made and parted, a failed store in the middle, and a recovery point with a picture missing.
-3. The checks of the page from the mockup, seen to fail. Then the page.
+3. Done: the checks of the page from the mockup in `docs/acceptance/edit.json`, seen to fail. Then the page.
 
 ## Checks before the code
 
@@ -74,5 +89,5 @@ A separate Claude read the first draft and found eleven weak points. Six would h
 - A finished picture is the same as the settled one in the window, and as an independent reference with known values. The same twice is not enough.
 - *Undo* after a restart leads back to the start, and *Redo* forward again.
 - Choosing a version changes the grid, the large view and nothing else. Choosing the original brings the old picture back. Both without a restart.
-- A slider step in the helper takes less than 25 ms in 95 of 100 cases on Dave's Mac. ADR 021 measured another path, so this is **NOT VERIFIED**.
+- A slider step in the helper takes less than 25 ms in 95 of 100 cases on Dave's Mac. ADR 021 measured another path, so it was measured again on 26 December: 16 to 23 milliseconds for each slider at 800 pixels across, and 28 in the slowest 5 of 100. The size that the helper chooses by itself is **NOT VERIFIED** there yet.
 - With a million photos and 10,000 edits no view is slower, and a hundred slider steps make no view ask again.

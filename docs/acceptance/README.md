@@ -14,7 +14,7 @@ part with Control and a click, and does what one of its entries does, and `pick`
 button that has a menu. `hold` presses a key and stays on it. `at-once` types faster than any window can answer, and `wait-for-menu` waits until a menu is open. `drag-to`
 drags one part onto another. macOS gives a drop to whatever window lies there, so the window
 first moves to a free place. Without one, or while somebody uses the Mac, the result is
-`NOT VERIFIED`. `drive` connects or removes the archive drive. The fact `in-NAME` is how many photos an album holds, and `first-photo` is the
+`NOT VERIFIED`. `drive` connects or removes the archive drive. `helper` lets the program that develops photos `stop`, stop each time it starts (`broken`), or work again (`repaired`), and `wait-for-edits` waits until the pictures of chosen versions are finished. `drive-changes` counts everything but reading that was ever asked of the drive. The fact `in-NAME` is how many photos an album holds, and `first-photo` is the
 name of the first one. `moved`, `in-duplicates` and `in-undated` count what has moved on the drive and what lies
 in its two folders.
 
@@ -38,7 +38,8 @@ screen on GitHub's Mac showed that it is.
 | Photos deleted at their source | `departed.json`: 17 checks of the line in Archive status, the view behind it, and what the Catalog leaves out. The mockup has none of this |
 | Album details | `albums.json`: 18 checks, two of them with positions, one with colours |
 | Rule editor | `rules.json`: 8 positions, 3 colours, 12 checks of what clicks and keys do. The mockup has no such dialog, so the numbers come from its others |
-| Edit, Shared | Not built. Each page says so |
+| Edit | `edit.json`: 45 positions, 16 colours, 35 checks of what clicks and keys do, from opening a photo to the version that the Catalog shows |
+| Shared | Not built. The page says so |
 
 ## PRODUCT.md, line by line
 
@@ -119,5 +120,8 @@ that it does not exist.
 | An import that stops, waits or goes wrong says so | Checked: `importing/wrong-drive`, `needs-card`, `resume`, `problem` |
 | Archive coverage apart from source coverage | Checked: `archive/coverage`, `archive/waiting`, `archive/attention` |
 | Start a catalog, or restore one | Missing in the window |
-| Edit: RAW, masks, versions, exports | Missing |
+| Edit: adjustments, presets, crop, before and after, undo, versions | Checked: `edit/edit-slide`, `edit-preset`, `edit-crop`, `edit-split`, `edit-save`, `edit-choose` |
+| Edit: RAW | Checked with a synthetic DNG: `edit/edit-raw`. No RAW file of a real camera was tried. **NOT VERIFIED** |
+| Edit: the camera's JPEG at hand for comparison | Built in part: the title opens the other file. Not side by side |
+| Edit: masks, exports | Missing |
 | Shared: editions, invitations, preview | Missing |
