@@ -62,16 +62,17 @@ Reviews grow with the risk, because each one costs time and tokens.
 
 | Change | Before it merges |
 | --- | --- |
-| Screens that nothing else shares | All checks of the screens it reaches, and every other screen opened once and compared with the mockup |
-| The engine, stored data, import, the archive, the guard, these tools, or code that several screens share | The full run |
+| One screen or dialog that stores nothing | All its checks, those of other screens that use a part of it, and every other screen opened once and compared with the mockup |
+| The engine, stored data and the models that write it, import, the archive, the guard, these tools, or code that several screens share | The full run |
 | Text only | No window checks |
 | `main` | One full run every night. If it fails, that is repaired before anything else merges |
 
-- **`tools/reach.py` decides, not whoever wrote the change.** On GitHub it comes from the base revision. What its table does not name gets the full run. Its self-test fails when another file starts to use one from the table, until somebody has looked at which screens that reaches.
+- **`tools/reach.py` decides, not whoever wrote the change.** On GitHub it comes from the base revision. What its table does not name gets the full run. For what it names, it finds the checks by the parts that the file draws. Its self-test fails when another file starts to use one from the table, until somebody has looked at what that reaches. A new use in a file that is already named is not noticed before the night.
+- **A failed night stops merges.** The job `night` of each pull request fails until the last full run of `main` has passed. Only a branch called `claude/repair-…` goes around it, and after its merge a full run is started by hand.
 - **The price:** a fault in a screen that seemed out of reach can be on `main` until the morning. That is accepted while all media is synthetic.
 - **Before Folium opens a real photo, the exact version that opens it has passed a full run.** It is started by hand on GitHub, on the branch or tag of that version.
 - **Up to three Macs share the checks**, so that a full run takes about 40 minutes instead of 90. No check was left out for that.
-- The engine's own checks, the guard, the helper's sandbox and the app's tests run for every change, as before. So do the reviews by a separate agent.
+- The engine's own checks, the guard and the helper's sandbox run for every change, and the app's tests for every change that is more than text. After a merge all of them run once more, without the window checks. The reviews by a separate agent stay.
 
 ## Choices that nobody asked for
 

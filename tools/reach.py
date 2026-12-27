@@ -3,9 +3,10 @@
   python3 -B tools/reach.py --since REV   what differs from REV, as options for tools/look.py
   python3 -B tools/reach.py --self-test   whether the table below still fits the source
 
-A file in the table reaches only the screens it names. All their checks run, and every other screen is
-opened once. Whatever is not in the table reaches everything: the engine, stored data, import, the
-archive, the guard, these tools and all code that several screens share.
+A file in the table draws one screen or dialog and stores nothing. All checks of that screen run, so do
+those of others that use a part of the file, and every other screen is opened once. Whatever is not in
+the table reaches everything: the engine, stored data and the models that write it, import, the archive,
+the guard, these tools and all code that several screens share.
 """
 from __future__ import annotations
 
@@ -23,42 +24,65 @@ SPECS = "docs/acceptance"
 SOURCES = "apps/macos/Sources"
 APP, KIT = SOURCES + "/FoliumApp/", SOURCES + "/FoliumKit/"
 
-# Each file with the screens it reaches, and every other file that uses it. A new user can carry a fault
-# to another screen, so the self-test fails until somebody has looked at both.
+# Each file with its screens, every other file that uses it, and the scenes and buttons that lead to it.
+# A new user can carry a fault to another screen, so the self-test fails until somebody has looked.
 TABLE = {
-    APP + "EditScreen.swift": ("edit catalog", "Inspector MainWindow"),
-    KIT + "EditModel.swift": ("edit catalog", "Acceptance Dialogs EditScreen EditWording FoliumApp Inspector "
-                                              "MainWindow Overlays"),
-    KIT + "EditSettings.swift": ("edit catalog", "Acceptance EditModel EditScreen"),
-    KIT + "Darkroom.swift": ("edit catalog", "Acceptance EditModel EditScreen EditSettings FoliumApp"),
-    APP + "ExploreScreen.swift": ("explore", "MainWindow"),
-    KIT + "Anniversary.swift": ("explore", "ExploreScreen"),
-    APP + "Albums.swift": ("albums catalog", "Inspector"),
-    KIT + "AlbumsModel.swift": ("albums catalog explore rules",
-                                "Albums Anniversary Dialogs ExploreScreen Facet FoliumApp LastChange MainWindow "
-                                "RuleEditor Sidebar"),
-    APP + "RuleEditor.swift": ("albums rules", "Dialogs"),
-    APP + "MonthPicker.swift": ("catalog", "Dialogs"),
+    APP + "EditScreen.swift": ("edit", "Inspector MainWindow", "edit edit-raw rail-edit"),
+    APP + "ExploreScreen.swift": ("explore", "MainWindow", "explore gear rail-explore"),
+    KIT + "Anniversary.swift": ("explore", "ExploreScreen", ""),
+    APP + "Albums.swift": ("albums", "Inspector", "smart-album"),
+    APP + "RuleEditor.swift": ("rules", "Dialogs", "rule-editor edit-rule"),
+    APP + "MonthPicker.swift": ("catalog", "Dialogs", ""),
 }
 # On GitHub so many Macs share the checks. Its limit is five at once, and two do something else.
 MOST, EACH = 3, 60
 
 
-def reached(paths):
-    """The screens a change reaches: None for all of them, and False if no app has to run at all."""
+def reached(paths, found):
+    """The names of the checks a change reaches: None for all of them, and False if no app has to run."""
     paths = [path for path in paths if not is_text(path)]
     if not paths:
         return False
-    screens = set()
+    names = set()
     for path in paths:
         name, kind = os.path.splitext(os.path.basename(path))
-        if path in TABLE:
-            screens |= set(TABLE[path][0].split())
-        elif os.path.dirname(path) == SPECS and kind == ".json" and os.path.exists(os.path.join(TREE, path)):
-            screens.add(name)
+        if path in TABLE and os.path.exists(os.path.join(TREE, path)):
+            screens, _, ways = TABLE[path]
+            names |= {id_of(unit) for unit in units(found) if unit[1] and unit[0] in screens.split()}
+            names |= uses(found, path, ways.split())
+        elif os.path.dirname(path) == SPECS and kind == ".json" and name in found:
+            names |= {id_of(unit) for unit in units(found) if unit[1] and unit[0] == name}
         elif not path.startswith("apps/macos/Tests/"):
             return None
-    return screens
+    return names
+
+
+def uses(found, path, ways):
+    """The checks that use a part which this file draws, or one of the ways to it."""
+    with open(os.path.join(TREE, path)) as f:
+        source = f.read()
+    whole, begun = set(ways), set()
+    for word, more in re.findall(r'"([a-z][a-z0-9]*(?:-[a-z0-9]+)*-?)("|\\\()', source):
+        (whole if more == '"' else begun).add(word)
+    # A name that is handed on gets longer: `rule` becomes `rule-name`.
+    begun |= {word + "-" for word in re.findall(r'\bpart: "([a-z-]+)"', source)}
+    begun = tuple(word for word in begun if word.endswith("-"))
+    return {id_of((name, check)) for name, check in units(found) if check
+            for said in strings(check) if said in whole or begun and said.startswith(begun)}
+
+
+def strings(value):
+    """Every word of a check except what it is called and what it says to people."""
+    if isinstance(value, str):
+        yield value.partition(":")[2] or value
+    elif isinstance(value, dict):
+        for key, inner in value.items():
+            if key not in ("id", "says"):
+                yield from strings(key)
+                yield from strings(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from strings(inner)
 
 
 def is_text(path):
@@ -73,10 +97,15 @@ def specs():
     return found
 
 
-def units(found, screens=None):
-    """What there is to do: each screen opened once and compared, and the checks of those reached."""
-    return [(name, check) for name, spec in found.items()
-            for check in [None] + (spec["checks"] if screens is None or name in screens else [])]
+def units(found, only=None):
+    """What there is to do: each screen opened once and compared, and its checks, or those named only."""
+    every = [(name, check) for name, spec in found.items() for check in [None] + spec["checks"]]
+    return [unit for unit in every if only is None or unit[1] is None or id_of(unit) in only]
+
+
+def id_of(unit):
+    name, check = unit
+    return name + "/" + (check["id"] if check else "")
 
 
 def share(all_units, part):
@@ -87,13 +116,13 @@ def share(all_units, part):
     return all_units[number - 1::count]
 
 
-def plan(screens):
+def plan(names, found):
     """The parts, and the options for tools/look.py that go with each."""
-    if screens is False:
+    if names is False:
         return [], ""
-    count = min(MOST, math.ceil(len(units(specs(), screens)) / EACH))
+    count = min(MOST, math.ceil(len(units(found, names)) / EACH))
     return (["%d/%d" % (number, count) for number in range(1, count + 1)],
-            "" if screens is None else " ".join(["--screens"] + sorted(screens)))
+            "" if names is None else " ".join(["--reached"] + sorted(names)))
 
 
 def changed(revision):
@@ -127,11 +156,11 @@ def users(sources, path):
 def self_test():
     sources = {}
     for folder in (APP, KIT):
-        for path in glob.glob(os.path.join(TREE, folder, "*.swift")):
+        for path in glob.glob(os.path.join(TREE, folder, "**", "*.swift"), recursive=True):
             with open(path) as f:
-                sources[folder + os.path.basename(path)] = re.sub(r"//.*", "", f.read())
+                sources[os.path.relpath(path, TREE)] = re.sub(r"//.*", "", f.read())
     wrong, found = [], specs()
-    for path, (screens, known) in TABLE.items():
+    for path, (screens, known, _) in TABLE.items():
         if path not in sources:
             wrong.append("%s is in the table and does not exist" % path)
             continue
@@ -145,32 +174,32 @@ def self_test():
         if value != wanted:
             wrong.append("%s: %r, not %r" % (what, value, wanted))
 
-    explore = APP + "ExploreScreen.swift"
-    expect("text only", reached(["STATE.md", "docs/decisions/ADR-001.md"]), False)
-    expect("nothing", reached([]), False)
-    expect("one screen", reached([explore, "STATE.md"]), {"explore"})
-    expect("a test", reached(["apps/macos/Tests/FoliumKitTests/EditModelTests.swift"]), set())
-    expect("a screen's checks", reached([SPECS + "/rules.json"]), {"rules"})
-    expect("two screens", reached([explore, SPECS + "/rules.json"]), {"explore", "rules"})
+    explore, rules = APP + "ExploreScreen.swift", {id_of(unit) for unit in units(found) if unit[0] == "rules"}
+    expect("text only", reached(["STATE.md", "docs/decisions/ADR-001.md"], found), False)
+    expect("nothing", reached([], found), False)
+    expect("a test", reached(["apps/macos/Tests/FoliumKitTests/EditModelTests.swift"], found), set())
+    expect("a screen's checks", reached([SPECS + "/rules.json"], found), rules - {"rules/"})
+    few = reached([explore, "STATE.md"], found)
+    for name in ("explore/feature", "albums/smart", "albums/trouble", "catalog/module"):
+        expect("Explore reaches " + name, name in few, True)
+    expect("Explore reaches import", any(name.startswith("import") for name in few), False)
+    expect("two screens", reached([explore, SPECS + "/rules.json"], found), few | rules - {"rules/"})
     for path in ("crates/folium-catalog/src/edits.rs", KIT + "ImportModel.swift", KIT + "LibraryModel.swift",
+                 KIT + "EditModel.swift", KIT + "Darkroom.swift", KIT + "AlbumsModel.swift",
                  APP + "ArchiveDialog.swift", APP + "NobodyKnows.swift", "guard/boundaries.py", "guard/README.md",
                  "checks/import_contract.py", "tools/reach.py", ".github/workflows/checks.yml", "Cargo.lock",
                  "develop/src/helper.sb", SPECS + "/gone.json", "apps/macos/Package.swift"):
-        expect(path, reached([explore, path]), None)
-    for screens in (None, set(), {"explore"}, {"catalog", "edit"}):
-        whole, (parts, _) = units(found, screens), plan(screens)
+        expect(path, reached([explore, path], found), None)
+    for names in (None, set(), few):
+        whole, (parts, _) = units(found, names), plan(names, found)
         shared = [unit for part in parts for unit in share(whole, part)]
-        expect("the parts of %s" % screens, sorted(map(id_of, shared)), sorted(map(id_of, whole)))
+        expect("the parts together", sorted(map(id_of, shared)), sorted(map(id_of, whole)))
         expect("each screen opened", {name for name, check in whole if check is None}, set(found))
+        expect("nothing reached is lost", (names or set()) <= {id_of(unit) for unit in whole}, True)
     expect("everything", len(units(found)), sum(len(spec["checks"]) + 1 for spec in found.values()))
     if wrong:
         sys.exit("\n".join(["The choice of window checks does not fit:"] + ["  " + line for line in wrong]))
     print("The choice of window checks fits the source.")
-
-
-def id_of(unit):
-    name, check = unit
-    return name + "/" + (check["id"] if check else "")
 
 
 def main():
@@ -183,7 +212,8 @@ def main():
         return self_test()
     if not args.since and not args.all:
         parser.error("--since, --all or --self-test")
-    parts, options = plan(None if args.all else reached(changed(args.since)))
+    found = specs()
+    parts, options = plan(None if args.all else reached(changed(args.since), found), found)
     # In the form that a step on GitHub hands to the next one.
     print("parts=" + json.dumps(parts))
     print("options=" + options)

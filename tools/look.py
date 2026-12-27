@@ -3,7 +3,7 @@ and what real clicks and key presses do.
 
   python3 -B tools/look.py               every screen
   python3 -B tools/look.py --only sort   some checks, by their names
-  python3 -B tools/look.py --screens edit   the checks of some screens, and each other screen opened once
+  python3 -B tools/look.py --reached rules/save   checks by their full names, and every screen opened once
   python3 -B tools/look.py --part 2/3    every third check, when several Macs share them
   python3 -B tools/look.py --behind      leave the front to somebody who is working
   python3 -B tools/look.py --keep D      keep what each check ends with in the new folder D
@@ -292,7 +292,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--only", metavar="CHECK", nargs="+")
-    parser.add_argument("--screens", metavar="SCREEN", nargs="*")
+    parser.add_argument("--reached", metavar="SCREEN/CHECK", nargs="*")
     parser.add_argument("--part", metavar="I/N", default="1/1")
     parser.add_argument("--behind", action="store_true")
     parser.add_argument("--keep", metavar="FOLDER")
@@ -305,11 +305,11 @@ def main():
         print("UI NOT VERIFIED. This needs macOS.")
         return
     specs = reach.specs()
-    unknown = set(args.screens or []) - set(specs)
+    unknown = set(args.reached or []) - {reach.id_of(unit) for unit in reach.units(specs)}
     if unknown:
-        sys.exit("UI NOT VERIFIED. No such screen: " + " ".join(sorted(unknown)))
+        sys.exit("UI NOT VERIFIED. No such check: " + " ".join(sorted(unknown)))
     # The names of all checks, where the first look at a screen goes by "places" or "colours".
-    todo = [(name, check) for name, check in reach.units(specs, args.screens)
+    todo = [(name, check) for name, check in reach.units(specs, args.reached)
             if args.only is None or set(args.only) & ({check["id"]} if check else {"places", "colours"})]
     results = [problems for name, check in reach.share(todo, args.part)
                for problems in judge(name, specs[name], check)]
@@ -322,7 +322,7 @@ def main():
                  % (failed, len(results), missed))
     if missed:
         sys.exit("UI NOT VERIFIED: %d of %d checks could not be done" % (missed, len(results)))
-    whole = "" if len(todo) == len(reach.units(specs)) else ", for the screens that were asked for only"
+    whole = "" if len(todo) == len(reach.units(specs)) else ", of those that were asked for only"
     print("UI VERIFIED%s: %d checks pass%s"
           % ("" if args.part == "1/1" else " in part " + args.part, len(results), whole))
 

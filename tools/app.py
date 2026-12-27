@@ -4,7 +4,7 @@
   python3 -B tools/app.py --run      then open the app (macOS)
   python3 -B tools/app.py --shots D  then draw each screen into the new folder D (macOS)
   python3 -B tools/app.py --look     then use the app and compare it with docs/acceptance (macOS)
-  --part 2/3 and --screens edit go on to tools/look.py. Only the first part tests and draws.
+  --part 2/3 and --reached rules/save go on to tools/look.py. Only the first part tests and draws.
 
 On Linux this covers everything except the SwiftUI views. The first build of the helper that develops
 photos takes some minutes, because it compiles Greycard.
@@ -73,7 +73,7 @@ def main():
     parser.add_argument("--shots", metavar="FOLDER")
     parser.add_argument("--look", action="store_true")
     parser.add_argument("--part", metavar="I/N", default="1/1")
-    parser.add_argument("--screens", metavar="SCREEN", nargs="*")
+    parser.add_argument("--reached", metavar="SCREEN/CHECK", nargs="*")
     args = parser.parse_args()
     is_first = args.part.startswith("1/")
     run(["cargo", "build", "--locked", "--quiet", "-p", "folium-ffi", "-p", "folium-bindgen"],
@@ -92,15 +92,19 @@ def main():
             shoot(os.path.abspath(args.shots))
         if args.look:
             keep = ["--keep", os.path.join(os.path.abspath(args.shots), "checks")] if args.shots else []
-            screens = [] if args.screens is None else ["--screens"] + args.screens
-            run([sys.executable, "-B", os.path.join(TREE, "tools", "look.py"), "--part", args.part] + keep + screens)
+            reached = [] if args.reached is None else ["--reached"] + args.reached
+            run([sys.executable, "-B", os.path.join(TREE, "tools", "look.py"), "--part", args.part] + keep + reached)
         if args.run:
             run(["swift", "run", "--quiet", "FoliumApp"], cwd=PACKAGE)
     else:
         print("SwiftUI views: NOT BUILT. They need macOS.")
     # A window that nobody looked at must not read as a pass.
-    print("APP CHECKS PASSED" + ("" if args.part == "1/1" else " in part %s" % args.part) if args.look and sys.platform == "darwin"
-          else "BUILD AND TESTS PASSED. UI NOT VERIFIED: nothing looked at the running app.")
+    if args.look and sys.platform == "darwin":
+        print("APP CHECKS PASSED" + ("" if args.part == "1/1" else " in part " + args.part)
+              + ("" if args.reached is None else ", as far as the change reaches") + ".", end=" ")
+    else:
+        print("BUILD PASSED. UI NOT VERIFIED: nothing looked at the running app.", end=" ")
+    print("TESTS PASSED." if is_first else "TESTS NOT RUN: they belong to the first part.")
 
 
 if __name__ == "__main__":
