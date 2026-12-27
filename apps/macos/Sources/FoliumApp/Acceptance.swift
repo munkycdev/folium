@@ -113,6 +113,12 @@ struct Acceptance {
             // What comes by itself can take longer than anything that somebody clicks for.
             case "wait-for":
                 for _ in 0..<200 where Parts.frames[words[0]] == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            // Nobody types into a menu before it is there. On a slow Mac that takes a moment, and what
+            // is typed too early goes to the window.
+            case "wait-for-menu":
+                for _ in 0..<50 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                if Self.menu == nil { problem("no menu has opened") }
+                try? await Task.sleep(for: .milliseconds(200))
             case "wait-for-drive":
                 let (importer, library) = (models.importer, models.library)
                 repeat {
