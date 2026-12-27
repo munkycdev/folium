@@ -6,7 +6,7 @@ use folium_domain::VolumeId;
 use folium_engine::Step;
 use folium_engine::feeds::{FeedId, FeedScope, FeedStore};
 use folium_testkit::providers::{
-    deleted_files, edited_file, fill_sample_gaps, open_sample_services, unread_file,
+    RemoteFile, deleted_files, edited_file, fill_sample_gaps, open_sample_services, unread_file,
 };
 
 /// Something a source did not provide, or that did not reach the archive.
@@ -186,8 +186,8 @@ impl Folium {
         for file in deleted_files() {
             services.put(&drive, file);
         }
-        // A bad cable spoils every copy, so the photos are known and not archived.
-        mac.corrupt_read_back(true);
+        // The drive has its lock on, so the photos are known and not archived.
+        mac.write_protect(true);
         check(false)?;
         services.withdraw(&drive, "Pictures/Bridge.jpg");
         services.withdraw(&drive, "Pictures/Lake.RAF");
@@ -199,7 +199,7 @@ impl Folium {
         check(false)?;
         services.withdraw(&drive, "Pictures/Ferry.jpg");
         check(false)?;
-        mac.corrupt_read_back(false);
+        mac.write_protect(false);
         mac.attach_archive(Some(ARCHIVE));
         check(true)?;
         let filter = Filter { departed: true, name: Some("Bridge".into()), ..Default::default() };
@@ -208,11 +208,15 @@ impl Folium {
         engine.catalog_mut().mark(&photos, Mark::Rating(4)).map(drop).map_err(refused)
     }
 
-    /// Synthetic: a photo that was deleted is at OneDrive again. Follow with `check_sources`.
-    pub fn simulate_back_at_source(&self) {
+    /// Synthetic: a photo that was deleted is at OneDrive again, or everything that was. Follow
+    /// with `check_sources`.
+    pub fn simulate_back_at_source(&self, all: bool) {
         let [_, _, drive] = sample_feeds();
-        if let Some(file) = deleted_files().into_iter().next() {
-            self.services.put(&drive, file);
+        for file in deleted_files().into_iter().take(if all { usize::MAX } else { 1 }) {
+            // The newer version stays, so the older one comes back beside it.
+            let edited = file.remote == edited_file().remote;
+            let remote = if edited { "before".into() } else { file.remote.clone() };
+            self.services.put(&drive, RemoteFile { remote, ..file });
         }
     }
 

@@ -4,29 +4,39 @@ use crate::browse::PHOTO;
 use crate::{Result, SqliteCatalog, failed};
 use rusqlite::{Connection, OptionalExtension, Params, params};
 
+/// Somewhere lies a file of this size that nobody has read, so it may be any file of this size.
+/// A source may have given it another identity, and on the drive it may be a copy that Folium did
+/// not make, or one that was read back wrong. A type that Folium never reads is no reason to wait.
+const MAY_BE_THERE: &str = "(EXISTS (SELECT 1 FROM feed_files x WHERE x.size = $size
+         AND x.asset_id IS NULL AND x.available AND folium_kind(x.path) <> 16)
+     OR EXISTS (SELECT 1 FROM drive_files d WHERE d.size = $size AND d.asset_id IS NULL
+         AND d.look >= coalesce((SELECT max(z.id) FROM scans z
+             WHERE z.volume = d.volume AND z.ended IS NOT NULL), 0)))";
+
 /// The file `a` is gone: the archive never had it, no card and no source has it, and a source
-/// that once had it said so. Whatever is not certain counts as there.
+/// that once had it said so. Whatever is not certain counts as there. An export only speaks for
+/// what it brings, so what one has brought is never gone (ADR 014).
 const GONE: &str =
     "(EXISTS (SELECT 1 FROM source_copies s JOIN feeds f ON f.source_id = s.source_id
          WHERE s.asset_id = a.id)
+     AND NOT EXISTS (SELECT 1 FROM source_copies s JOIN feeds f ON f.source_id = s.source_id
+         WHERE s.asset_id = a.id AND f.scope <> 'whole')
      AND NOT EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = a.id
-         AND v.state NOT IN ('never-created', 'name-taken', 'interrupted', 'damaged'))
+         AND v.state NOT IN ('never-created', 'name-taken', 'interrupted'))
      AND NOT EXISTS (SELECT 1 FROM source_copies s WHERE s.asset_id = a.id AND s.available
          AND s.source_id NOT IN (SELECT source_id FROM feeds))
      AND NOT EXISTS (SELECT 1 FROM feed_files x WHERE x.asset_id = a.id AND x.available)
      -- It changed there, and nobody has read it since.
      AND NOT EXISTS (SELECT 1 FROM batch_items i JOIN batches b ON b.id = i.batch_id
          JOIN feed_files x ON x.source_id = b.source_id AND x.remote = i.remote
-         WHERE i.asset_id = a.id AND x.available AND x.asset_id IS NULL)
-     -- A source may have given the same file another identity.
-     AND NOT EXISTS (SELECT 1 FROM feed_files x WHERE x.size = a.size
-         AND x.asset_id IS NULL AND x.available))";
+         WHERE i.asset_id = a.id AND x.available AND x.asset_id IS NULL))";
 
 /// Judges again whether these files are gone. `which` is a question for their numbers.
 fn judge(db: &Connection, which: &str, values: impl Params) -> Result<()> {
     db.prepare_cached(&format!(
         "UPDATE assets AS a SET departed = CASE WHEN a.departed IS NULL THEN unixepoch() END
-         WHERE a.id IN ({which}) AND (a.departed IS NULL) = {GONE}"
+         WHERE a.id IN ({which}) AND (a.departed IS NULL) = ({GONE} AND NOT {})",
+        MAY_BE_THERE.replace("$size", "a.size")
     ))
     .and_then(|mut s| s.execute(values))
     .map(drop)
@@ -49,12 +59,20 @@ pub(crate) fn after_page(db: &Connection, source: i64, remote: &str) -> Result<(
 pub(crate) fn after_size(db: &Connection, size: u64) -> Result<()> {
     judge(
         db,
-        "SELECT id FROM assets WHERE size = ?1 AND departed IS NOT NULL
-         UNION ALL SELECT id FROM assets WHERE size = ?1 AND archived_on IS NULL
-             AND NOT EXISTS (SELECT 1 FROM feed_files WHERE size = ?1 AND asset_id IS NULL
-                 AND available)",
+        &format!(
+            "SELECT id FROM assets WHERE size = ?1 AND archived_on IS NULL
+                 AND departed IS NOT NULL
+             UNION ALL SELECT id FROM assets WHERE size = ?1 AND archived_on IS NULL
+                 AND NOT {}",
+            MAY_BE_THERE.replace("$size", "?1")
+        ),
         [size],
     )
+}
+
+/// A drive was listed to its end, so other files may lie there unread than before.
+pub(crate) fn after_look(db: &Connection) -> Result<()> {
+    judge(db, "SELECT id FROM assets WHERE archived_on IS NULL", [])
 }
 
 /// The content of an item is known now. Others may have waited for that.
@@ -84,7 +102,7 @@ pub(crate) fn after_card(db: &Connection, batch: i64) -> Result<()> {
         db,
         "SELECT s.asset_id FROM source_copies s JOIN assets g ON g.id = s.asset_id
              WHERE s.source_id = (SELECT source_id FROM batches WHERE id = ?1)
-             AND NOT s.available AND g.archived_on IS NULL",
+             AND g.archived_on IS NULL",
         [batch],
     )
 }
@@ -92,32 +110,67 @@ pub(crate) fn after_card(db: &Connection, batch: i64) -> Result<()> {
 /// What is known and nowhere any more.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Departed {
-    /// Photos of which no file is left.
+    /// Photos with a file that is gone.
     pub photos: u64,
+    /// Those of them that still have another file, and are shown as before.
+    pub in_part: u64,
+    /// Those of them where the source has a newer version of each file that is gone.
+    pub replaced: u64,
     /// Files that were deleted before anybody had read them. The report of their source has
     /// their names.
     pub unread: u64,
 }
 
-/// The item `i` was deleted at its source before it was read.
+/// The item `i` was deleted at its source before it was read, so nothing can be done about it.
 pub(crate) const DELETED_UNREAD: &str = "(i.remote IS NOT NULL AND i.asset_id IS NULL
      AND i.state = 'attention:source-missing' AND EXISTS (SELECT 1 FROM batches b
          JOIN feed_files x ON x.source_id = b.source_id AND x.remote = i.remote
          WHERE b.id = i.batch_id AND NOT x.available))";
+
+/// The item `i` has not only another identity now, because no file of its name and size is known.
+const NOT_MOVED: &str = "(NOT EXISTS (SELECT 1 FROM assets g WHERE g.size = i.size
+         AND folium_base(g.name) = folium_base(i.path))
+     AND NOT EXISTS (SELECT 1 FROM feed_files y WHERE y.size = i.size AND y.asset_id IS NULL
+         AND y.available AND folium_base(y.path) = folium_base(i.path)))";
+
+/// The source has another version of the file `a` now, and has not only given it another name.
+pub(crate) const REPLACED: &str = "EXISTS (SELECT 1 FROM batch_items i
+     JOIN batches b ON b.id = i.batch_id
+     JOIN feed_files x ON x.source_id = b.source_id AND x.remote = i.remote
+     WHERE i.asset_id = a.id AND x.available)";
 
 impl SqliteCatalog {
     /// Photos and files that were deleted at their source and that no other place has.
     pub fn departed(&self) -> Result<Departed> {
         self.db
             .prepare_cached(&format!(
-                "SELECT (SELECT count(*) FROM captures c WHERE c.departed IS NOT NULL AND {PHOTO}),
+                "SELECT count(*), coalesce(sum(c.departed IS NULL), 0),
+                     coalesce(sum(NOT EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id
+                         AND a.departed IS NOT NULL AND NOT {REPLACED})), 0),
                      (SELECT count(*) FROM (SELECT DISTINCT h.source_id, i.remote
                          FROM batch_items i JOIN batches h ON h.id = i.batch_id
-                         WHERE {DELETED_UNREAD}))"
+                         WHERE {DELETED_UNREAD} AND {NOT_MOVED}))
+                 FROM captures c WHERE {WITH_DEPARTED} AND {PHOTO}"
             ))
             .and_then(|mut s| {
-                s.query_row([], |r| Ok(Departed { photos: r.get(0)?, unread: r.get(1)? }))
+                s.query_row([], |r| {
+                    Ok(Departed {
+                        photos: r.get(0)?,
+                        in_part: r.get(1)?,
+                        replaced: r.get(2)?,
+                        unread: r.get(3)?,
+                    })
+                })
             })
             .map_err(failed)
     }
 }
+
+/// The photo `c` has a file that is gone.
+pub(crate) const WITH_DEPARTED: &str =
+    "c.id IN (SELECT photo_id FROM assets WHERE departed IS NOT NULL)";
+
+/// The captures of photos of which nothing is left, also those that joined another.
+pub(crate) const OUT_OF_VIEW: &str = "(SELECT id FROM captures WHERE departed IS NOT NULL
+     UNION ALL SELECT m.id FROM captures l CROSS JOIN captures m ON m.lead_id = l.id
+         WHERE l.departed IS NOT NULL)";

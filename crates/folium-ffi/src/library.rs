@@ -56,7 +56,8 @@ pub struct LibraryFilter {
     /// Photos from this import.
     #[uniffi(default = None)]
     pub import: Option<i64>,
-    /// Photos that were deleted at their source and are nowhere else, in place of all others.
+    /// Photos with a file that was deleted at its source and is nowhere else, in place of all
+    /// others.
     #[uniffi(default = false)]
     pub departed: bool,
 }
@@ -188,6 +189,9 @@ pub struct GridPhoto {
     pub archived: bool,
     /// Whether one of its files has no lasting place besides the archive.
     pub single: bool,
+    /// Whether it was deleted at its source and is nowhere else.
+    #[uniffi(default = false)]
+    pub departed: bool,
 }
 
 /// The picture of a photo in its actual size, or why there is none now.
@@ -356,9 +360,15 @@ pub struct ArchiveReport {
     pub unchecked: u64,
     /// Files that stopped on their way.
     pub attention: u64,
-    /// Photos that were deleted at their source and are nowhere else.
+    /// Photos with a file that was deleted at its source and is nowhere else.
     #[uniffi(default = 0)]
     pub departed: u64,
+    /// Those of them that still have another file, and are shown as before.
+    #[uniffi(default = 0)]
+    pub departed_in_part: u64,
+    /// Those of them that have a newer version at their source.
+    #[uniffi(default = 0)]
+    pub replaced: u64,
     /// Files that were deleted at their source before Folium could read them.
     #[uniffi(default = 0)]
     pub deleted_unread: u64,
@@ -484,6 +494,7 @@ fn item(entry: GridEntry) -> GridPhoto {
         in_lightbox: entry.gathered,
         archived: entry.archived_on.as_deref() == Some(ARCHIVE),
         single: entry.single,
+        departed: entry.departed,
         source: entry.source.or(entry.archived_on.map(storage)).unwrap_or_default(),
     }
 }
@@ -831,6 +842,8 @@ impl Folium {
             unchecked: outlook.unchecked,
             attention: outlook.attention,
             departed: departed.photos,
+            departed_in_part: departed.in_part,
+            replaced: departed.replaced,
             deleted_unread: departed.unread,
             name: ARCHIVE_NAME.into(),
             connected,

@@ -149,8 +149,10 @@ struct ArchiveDialog: View {
                     "archive-undated", isOff: false) { asking = .undated }
             }
             if let gone = report?.gone {
-                row(7, "Deleted at source", gone.detail, gone.count, "archive-departed",
-                    isOff: report?.departed == 0) { show(LibraryView(.section(.departed))) }
+                row(7, "Deleted at source", gone.detail, gone.count, "archive-departed", isOff: false) {
+                    // Files that nobody had read never became photos. Their source has their names.
+                    if report?.departed == 0 { showCoverage(way) } else { show(LibraryView(.section(.departed))) }
+                }
             }
         }
     }

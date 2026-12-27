@@ -474,7 +474,7 @@ struct PhotoGrid<Head: View>: View {
         } else {
             if library.scope == .section(.lightbox) { LightboxBar(models: models, asking: $asking).padding(.bottom, 2.4) }
             if library.scope == .section(.departed) {
-                Text("Deleted or replaced at their source before the archive had them. Folium has no copy of these photos. One comes back by itself as soon as a source, a card or the drive has it.")
+                Text("Deleted or replaced at their source before the archive had them. Folium has no copy of what is gone, only the small pictures. A photo comes back when Folium reads the file again: at a source, on the drive, or from a card that you import.")
                     .font(.ui(12)).foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 620, alignment: .leading)

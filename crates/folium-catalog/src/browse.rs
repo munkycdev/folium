@@ -1,6 +1,6 @@
 //! Finding things without the drive. Every query here reads the catalog only.
 
-use crate::departed::DELETED_UNREAD;
+use crate::departed::{DELETED_UNREAD, WITH_DEPARTED};
 use crate::unsaved::NEVER_SAVED;
 use crate::{Result, SqliteCatalog, failed, rules};
 use folium_domain::{Criterion, MediaKind, Rule, VolumeId, YearDay};
@@ -29,7 +29,8 @@ pub struct Filter {
     pub only_on: Option<VolumeId>,
     /// Captures with a file that this batch read.
     pub batch: Option<i64>,
-    /// Captures that were deleted at their source and are nowhere else, in place of all others.
+    /// Captures with a file that was deleted at its source and is nowhere else, in place of all
+    /// others. No other view has those of which nothing is left.
     pub departed: bool,
 }
 
@@ -121,6 +122,8 @@ pub struct GridEntry {
     pub archived_on: Option<String>,
     /// Whether one of its files has no lasting place besides the archive.
     pub single: bool,
+    /// Whether none of its files is anywhere any more (ADR 022).
+    pub departed: bool,
 }
 
 /// How finely the date strip divides time.
@@ -390,7 +393,7 @@ struct Conditions {
 impl Conditions {
     fn new(catalog: &SqliteCatalog, filter: &Filter, everything: bool) -> Result<Self> {
         // This is the one place that leaves out what is gone from everywhere.
-        let gone = if filter.departed { "c.departed IS NOT NULL" } else { "c.departed IS NULL" };
+        let gone = if filter.departed { WITH_DEPARTED } else { "c.departed IS NULL" };
         let mut new = Self { sql: format!("c.lead_id IS NULL AND {gone}"), values: Vec::new() };
         // A companion is no photo. It can be asked for, and is never left out where copies
         // lack or where the drive has the only one.
@@ -795,8 +798,10 @@ impl SqliteCatalog {
         let sql = format!(
             "SELECT c.id, c.captured, c.kinds,
                  (SELECT name FROM assets WHERE capture_id = c.id ORDER BY id LIMIT 1),
-                 (SELECT name FROM assets WHERE photo_id = c.id AND kind = 2 ORDER BY id LIMIT 1),
-                 (SELECT max(duration) FROM assets WHERE photo_id = c.id AND kind = 4),
+                 (SELECT name FROM assets WHERE photo_id = c.id AND kind = 2
+                      AND (departed IS NULL OR c.departed IS NOT NULL) ORDER BY id LIMIT 1),
+                 (SELECT max(duration) FROM assets WHERE photo_id = c.id AND kind = 4
+                      AND (departed IS NULL OR c.departed IS NOT NULL)),
                  c.rating, c.flagged, c.rejected, c.gathered,
                  (SELECT o.label FROM assets a JOIN source_copies s ON s.asset_id = a.id
                   JOIN sources o ON o.id = s.source_id
@@ -804,7 +809,8 @@ impl SqliteCatalog {
                  (SELECT CASE count(*) WHEN count(archived_on) THEN min(archived_on) END
                   FROM assets WHERE photo_id = c.id AND departed IS NULL),
                  EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id AND a.departed IS NULL
-                     AND NOT {ELSEWHERE})
+                     AND NOT {ELSEWHERE}),
+                 c.departed IS NOT NULL
              FROM captures c WHERE {} ORDER BY {order} LIMIT :limit OFFSET :skip",
             conditions.sql
         );
@@ -827,6 +833,7 @@ impl SqliteCatalog {
                 source: row.get(10)?,
                 archived_on: row.get(11)?,
                 single: row.get(12)?,
+                departed: row.get(13)?,
                 cursor: Cursor { captured, id: capture },
             })
         })
@@ -982,7 +989,9 @@ impl SqliteCatalog {
                     "SELECT o.label, s.path, CASE s.available WHEN 1 THEN 'seen' ELSE 'gone' END,
                          s.last_seen, s.source_id IN (SELECT source_id FROM feeds),
                          -- One that only has another name now is still there.
-                         CASE WHEN s.available OR EXISTS (SELECT 1 FROM feed_files x
+                         CASE WHEN s.available OR NOT EXISTS (SELECT 1 FROM feeds f
+                                 WHERE f.source_id = s.source_id AND f.scope = 'whole')
+                             OR EXISTS (SELECT 1 FROM feed_files x
                                  WHERE x.source_id = s.source_id AND x.asset_id = ?1 AND x.available)
                              THEN NULL
                          ELSE (SELECT max(x.available) FROM batch_items i

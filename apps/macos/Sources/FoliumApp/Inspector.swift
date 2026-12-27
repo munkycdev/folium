@@ -464,7 +464,9 @@ private struct DetailsTab: View {
     }
 
     private var locations: some View {
-        let places = Self.places(details.files)
+        // What is left speaks for the photo. The files say for themselves what is gone.
+        let left = details.files.filter { $0.departed == nil }
+        let places = Self.places(left.isEmpty ? details.files : left)
         return VStack(alignment: .leading, spacing: 0) {
             SectionTitle("File locations").frame(height: 15).padding(.bottom, 10)
             ForEach(Array(places.enumerated()), id: \.element.name) { index, place in

@@ -48,6 +48,7 @@ struct World {
     hidden: Vec<(String, Vec<u8>)>,
     mounted: Option<String>,
     corrupt_read_back: bool,
+    write_protected: bool,
     room: Option<u64>,
     unplug_after: Option<usize>,
     leave_at_read_back: bool,
@@ -152,6 +153,11 @@ impl SyntheticMac {
         if let Some(bytes) = world.volumes.get_mut(volume).and_then(|files| files.remove(path)) {
             world.hidden.push((path.to_owned(), bytes));
         }
+    }
+
+    /// Lets the drive refuse every new file, as one with its lock on does.
+    pub fn write_protect(&self, protect: bool) {
+        self.world().write_protected = protect;
     }
 
     /// Makes read-back return a digest that cannot be right.
@@ -326,6 +332,9 @@ impl ArchiveVolume for SyntheticMac {
         }
         let mut world = self.world();
         let volume = world.designated(volume)?.to_owned();
+        if world.write_protected {
+            return Err(ArchiveError::Failed("the drive is write-protected".into()));
+        }
         let files = world.volumes.entry(volume.clone()).or_default();
         if files.contains_key(path.as_str()) {
             return Err(ArchiveError::Exists);

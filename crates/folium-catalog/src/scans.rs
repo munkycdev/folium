@@ -1,6 +1,6 @@
 //! What each look at a drive covered, and what it learned (ADR 018).
 
-use crate::{Result, SqliteCatalog, describe, failed, pairing, upsert_asset};
+use crate::{Result, SqliteCatalog, departed, describe, failed, pairing, upsert_asset};
 use folium_domain::{MediaKind, VolumeId, is_aside};
 use folium_engine::inventory::{DriveEntry, DriveFile, DriveStore, Finding, Wanted};
 use folium_engine::ports::{Asset, CatalogError, Revision};
@@ -372,6 +372,7 @@ impl DriveStore for SqliteCatalog {
         if ended != 1 {
             return Err(CatalogError("a look can end once".into()));
         }
+        departed::after_look(&tx)?;
         tx.commit().map_err(failed)?;
         Ok(true)
     }
@@ -524,6 +525,7 @@ impl DriveStore for SqliteCatalog {
                 }
                 pairing::relate_on_volume(&tx, &volume, path, asset, self.join_exact_pairs)?;
                 has_copy(&tx, &volume, path, asset, now, look)?;
+                departed::after_size(&tx, now.size)?;
             }
         }
         tx.commit().map_err(failed)

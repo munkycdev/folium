@@ -141,9 +141,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Photos deleted at their source**, on `claude/deleted-at-source` (ADR 022), on the moves. A photo that the archive
   never had, that no card and no source has, and of which a source said that it is gone, leaves every view and count.
   Its entry stays, *Archive status* leads to a list of such photos, and any of its files brings it back. A challenge
-  found 14 weak points before the code. 12 engine tests and 2 Swift tests. Each safeguard was taken out once, and a test
-  noticed. The 13 window checks were written before the pages. **UI NOT VERIFIED**: they have not run yet.
-- **Next.** The full window run with the moves, then the two reviews of photos deleted at their source. A first real source for M3 still needs Dave's choice.
+  found 14 weak points before the code, and two reviews found 27 after it. Those with a consequence are repaired, each
+  with a test, and the rest is listed in ADR 022. 18 engine tests and 3 Swift tests. Each safeguard was taken out once,
+  and a test noticed. The 14 window checks were written before the pages. **UI NOT VERIFIED**: they have not run yet.
+  One question waits for Dave: whether a photo that is edited at OneDrive before it was archived keeps its stars and albums.
+- **Next.** The window run of the moves, then the one of photos deleted at their source. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

@@ -811,7 +811,7 @@ impl Catalog for SqliteCatalog {
                  JOIN assets a ON a.id = c.asset_id
                  JOIN batch_items i ON i.id = c.batch_item_id
                  WHERE c.volume = ?1 AND c.state IN ('planned', 'copying', 'written')
-                 AND i.state NOT LIKE 'attention:%'
+                 AND (i.state NOT LIKE 'attention:%' OR i.state = 'attention:source-missing')
                  ORDER BY c.id"
             ),
             [volume.as_str()],

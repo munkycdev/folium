@@ -4,17 +4,13 @@
 //! and match nothing else, are one photo at once (ADR 013 item 1, decided by Dave).
 //! With more than two candidates the photographer is asked.
 
+use crate::departed::OUT_OF_VIEW;
 use crate::{Result, SqliteCatalog, failed};
 use folium_engine::ports::CatalogError;
 use rusqlite::{Connection, OptionalExtension, Params, params};
 
 /// The evidence for a RAW and an image, in the words the inspector shows.
 const EXACT: &str = "same place, name and capture time";
-
-/// A pairing that waits for an answer. Nothing is asked about a photo that is out of view (ADR 022).
-const WAITING: &str = "decision = 'suggested'
-     AND lead_id NOT IN (SELECT id FROM captures WHERE departed IS NOT NULL)
-     AND other_id NOT IN (SELECT id FROM captures WHERE departed IS NOT NULL)";
 
 /// Two captures that look like one shutter release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -167,13 +163,21 @@ fn regroup(db: &Connection, capture: i64) -> Result<i64> {
     Ok(lead)
 }
 
-/// The grid shows the kinds of all the files a capture holds.
+/// A pairing that waits for an answer. Nothing is asked about a photo that is out of view (ADR 022).
+fn waiting() -> String {
+    format!(
+        "decision = 'suggested' AND lead_id NOT IN {OUT_OF_VIEW} AND other_id NOT IN {OUT_OF_VIEW}"
+    )
+}
+
+/// The grid shows the kinds of all the files a capture holds, without those that are gone.
 fn count_kinds(db: &Connection, lead: i64) -> Result<()> {
     db.prepare_cached(
         "UPDATE captures AS c SET kinds =
              coalesce((SELECT max(a.kind & 1) + max(a.kind & 2) + max(a.kind & 4)
                   + max(a.kind & 8) + max(a.kind & 16) FROM captures m JOIN assets a ON a.capture_id = m.id
-                  WHERE m.id = c.id OR m.lead_id = c.id), 0)
+                  WHERE (m.id = c.id OR m.lead_id = c.id)
+                  AND (a.departed IS NULL OR c.departed IS NOT NULL)), 0)
          WHERE c.id = ?1",
     )
     .and_then(|mut s| s.execute([lead]))
@@ -226,7 +230,8 @@ impl SqliteCatalog {
         self.all(
             &format!(
                 "SELECT id, lead_id, other_id FROM pairings
-                 WHERE {WAITING} ORDER BY id LIMIT ?1"
+                 WHERE {} ORDER BY id LIMIT ?1",
+                waiting()
             ),
             [limit],
             |r| Ok(Suggestion { id: r.get(0)?, lead: r.get(1)?, other: r.get(2)? }),
@@ -268,7 +273,7 @@ impl SqliteCatalog {
     /// that arrives while the photographer decides is not swept along.
     pub fn confirm_suggestions(&mut self, last: i64) -> Result<u32> {
         let waiting: Vec<i64> = self.all(
-            &format!("SELECT id FROM pairings WHERE {WAITING} AND id <= ?1"),
+            &format!("SELECT id FROM pairings WHERE {} AND id <= ?1", waiting()),
             [last],
             |r| r.get(0),
         )?;
@@ -284,7 +289,8 @@ impl SqliteCatalog {
     pub fn waiting_suggestions(&self) -> Result<(u32, i64)> {
         self.db
             .prepare_cached(&format!(
-                "SELECT count(*), coalesce(max(id), 0) FROM pairings WHERE {WAITING}"
+                "SELECT count(*), coalesce(max(id), 0) FROM pairings WHERE {}",
+                waiting()
             ))
             .and_then(|mut s| s.query_row([], |r| Ok((r.get(0)?, r.get(1)?))))
             .map_err(failed)

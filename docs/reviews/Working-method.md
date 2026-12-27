@@ -90,6 +90,8 @@ next three features.
 | Moves on the archive drive | One look at the repairs | 10, among them a date that was taken back and still moved its file, and a drive that fails after it moved a file and before it says so. The guard held in 150,000 random runs | 5 | 30 minutes, 246,000 tokens |
 | Moves on the archive drive | A look at the pages in the running app | 9, among them "every move can be put back" right below the advice to clean up, and a hint at another drive format that did not say that changing it erases the archive. All 30 window checks had passed | 7, three repaired | 2 minutes, 136,000 tokens |
 | Photos deleted at their source | Challenge to the design, before code | 14 weak points, among them a photo whose copy was lost and that would have left the view as if Dave had deleted it, and a file that a source had only moved | 1 | 4 minutes, 209,000 tokens |
+| Photos deleted at their source | Quality of the code | 12, among them a good copy on the drive that was read back wrong once and would have been called gone, a file on the drive that nobody had read yet, and window checks that clicked a grid where the list was open | 9 | 12 minutes, 328,000 tokens |
+| Photos deleted at their source | Unlogged choices | 15, among them a photo that has lost its RAW and still said RAW, and an edited photo that leaves its albums without a word | 8 | 3 minutes, 174,000 tokens |
 
 Both found four of the same: what happens at the end of Compare, twice, a camera's JPEG that passed for
 the actual size, and a step back that did not return each file's own mark. All 18 window checks had

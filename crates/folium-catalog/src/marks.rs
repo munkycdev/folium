@@ -1,6 +1,7 @@
 //! Stars, flags, keywords, the Lightbox and pinned views. They belong to captures
 //! and live in the catalog only, so no file is ever changed for them.
 
+use crate::departed::OUT_OF_VIEW;
 use crate::{Result, SqliteCatalog, failed};
 use folium_domain::VolumeId;
 use folium_engine::ports::CatalogError;
@@ -277,7 +278,9 @@ impl SqliteCatalog {
                 "SELECT count(*), coalesce(sum(EXISTS (SELECT 1 FROM archive_copies v
                      WHERE v.asset_id = a.id AND v.volume = ?2
                          AND v.state IN ('verified', 'found-identical'))), 0)
-                 FROM assets a WHERE a.photo_id IN (SELECT value FROM json_each(?1))",
+                 -- A file that is gone is no gap. Where nothing is left there is nothing to say.
+                 FROM assets a WHERE a.photo_id IN (SELECT value FROM json_each(?1))
+                 AND a.departed IS NULL",
             )
             .and_then(|mut s| {
                 s.query_row([these.as_str(), archive.as_str()], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -298,10 +301,11 @@ impl SqliteCatalog {
     /// Every keyword in use, the most used first.
     pub fn known_keywords(&self) -> Result<Vec<String>> {
         self.all(
-            "SELECT k.name FROM keywords k JOIN capture_keywords h
-             ON h.keyword_id = k.id AND h.present
-             AND h.capture_id NOT IN (SELECT id FROM captures WHERE departed IS NOT NULL)
-             GROUP BY k.id ORDER BY count(*) DESC, k.name",
+            &format!(
+                "SELECT k.name FROM keywords k JOIN capture_keywords h
+                 ON h.keyword_id = k.id AND h.present AND h.capture_id NOT IN {OUT_OF_VIEW}
+                 GROUP BY k.id ORDER BY count(*) DESC, k.name"
+            ),
             [],
             |r| r.get(0),
         )

@@ -1,7 +1,7 @@
 # ADR 022 · Photos that were deleted at their source
 
 **26 December 2026** · Under ADR 011
-**Status** · Dave decided what happens. How it is done, and the defaults below, are Claude's. A separate Claude challenged the design before the code and found 14 weak points. All are settled here.
+**Status** · Dave decided what happens. How it is done, and the defaults below, are Claude's. A separate Claude challenged the design before the code and found 14 weak points. Two more reviewed the result and found 27. All are settled here or listed at the end.
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. Nothing in this record deletes, moves or writes a media file.
 
@@ -19,28 +19,28 @@ So a photo with a copy on the archive drive stays, whatever happens elsewhere. A
 
 Each file is judged by itself. It is gone if all of this holds:
 
-1. **The archive never had it.** Any copy that was ever good, is in doubt, was lost, is in `Duplicates` or was removed from there keeps it in view. So does one that was written and not read back yet. A copy that never came to exist, stopped halfway or was damaged does not.
+1. **The archive never had it.** Any copy that was ever good, is in doubt, was lost, is in `Duplicates` or was removed from there keeps it in view. So does one that was written and not read back yet, and one that was read back wrong: the reading may have been wrong and not the file. A copy that never came to exist or stopped halfway does not.
 2. **No card has it**, as far as the card said when it was last read.
 3. **No source has it, as far as the last word of each says.** A source that Dave disconnected, that is away or that failed has said nothing new, so what it had counts as still there. The same holds for a file that a source lists and cannot give, and for one that changed there and was not read again.
-4. **No source lists a file of the same size that nobody has read yet.** OneDrive can give a file that was moved a new identity. It may be the same one.
-5. **A source that Folium follows once had it, and reported that it is gone or replaced**, or finished a whole listing without it (ADR 014). Silence, an empty listing and an ejected card say nothing.
+4. **No file of the same size lies unread at a source or on the drive.** OneDrive can give a file that was moved a new identity, and somebody may have copied it to the drive by hand. Files of a type that Folium never reads do not count.
+5. **A source that Folium follows as a whole once had it, and reported that it is gone or replaced**, or finished a whole listing without it (ADR 014). Silence, an empty listing and an ejected card say nothing. An export speaks only for what it brings, so what an export has brought is never gone.
 
-**A photo is out of view** if every picture, RAW and video of it is gone. Settings beside it have an entry of their own (ADR 019) and do not keep it. If one of its files is left the photo stays, and the file that is gone is no gap in the archive any more.
+**A photo is out of view** if every picture, RAW and video of it is gone. Settings beside it have an entry of their own (ADR 019) and do not keep it. If one of its files is left the photo stays, as what it is now: without its RAW it is no RAW photo. The file that is gone is no gap in the archive any more.
 
 **It is back at once** when any place has one of its files again, with its rating, flag, keywords and albums, because it is the same entry.
 
 ## What that means in the window
 
 - Out of view means: not in the grid, the list, the timeline, search, Explore, albums, Smart Albums, the Lightbox, pinned views, the suggestions of cameras, lenses and keywords, and the counts of all of these.
-- *Archive status* has a line, only if there is something: **Deleted at source**, with the number of photos. It leads to a view of them, with the small pictures that Folium still has. The inspector says at which source each file was, and that it was *deleted* or *replaced* there.
-- Files that were deleted before Folium could read them never became photos. The line counts them too, and *Sources* names them. They no longer count as *needs attention*, because nothing can be done about them.
+- *Archive status* has a line, only if there is something: **Deleted at source**, with the number of photos that have lost a file this way, how many of them still have another one, and how many have a newer version at the source. It leads to a view of them, with the small pictures that Folium still has. The inspector says at which source each file was, and that it was *deleted* or *replaced* there.
+- Files that were deleted before Folium could read them never became photos. The line counts them too, unless a file of that name and size is known elsewhere, and *Source coverage* names them. They no longer count as *needs attention*, because nothing can be done about them.
 - Files that are gone are not counted as *not archived*, for the same reason.
 
 ## How
 
 `assets.departed` has the time at which Folium noticed that a file is gone, or nothing. `captures.departed` follows from it by a trigger whenever a file or its photo changes, as `photo_id` does. Asking all places for each photo in each question would take too long with a million photos.
 
-- **One function judges**, by all five conditions, and it both sets and clears. It runs in the same transaction as the news: after each page of a source for the files that the page is about, after a file was read, after a copy came to its end, and after a card was listed.
+- **One function judges**, by all five conditions, and it both sets and clears. It runs in the same transaction as the news: after each page of a source for the files that the page is about, after a file was read, after a copy came to its end, after a card was listed, and after the drive was listed.
 - **A good copy on any drive clears it by a trigger**, whoever writes that down.
 - The indexes that every view uses leave out these photos, so nothing gets slower.
 - The condition is in the one place that builds the question for every view. What does not go through it asks by itself: the counts in the sidebar, coverage, outlook, only copies, cards to keep, and the names of cameras, lenses and keywords.
@@ -49,14 +49,23 @@ Each file is judged by itself. It is gone if all of this holds:
 
 | When | Folium does | What follows | Can it be changed later? |
 | --- | --- | --- | --- |
-| You delete a photo at OneDrive that Folium has read and not archived | Takes it out of view | Folium has no file of it. The small picture and the entry stay in *Deleted at source* | It is back when any source has the file again |
+| You delete a photo at OneDrive that Folium has read and not archived, such as while the drive was away | Takes it out of view | Folium has no file of it. The small picture and the entry stay in *Deleted at source* | It is back when any source has the file again |
 | You delete one that Folium has only seen in a list | Counts it in the same line | There never was a picture of it in Folium | The same |
-| You delete the RAW and keep the JPEG | Shows the photo as before | The inspector says that the RAW is gone. The photo counts as archived once the JPEG is | Easy |
-| You disconnect OneDrive | Keeps showing its photos | They were not deleted, but nobody has a copy. They stay *not archived* | Easy |
+| You delete the RAW and keep the JPEG | Shows the photo as a JPEG, and lists it in *Deleted at source* as well | The inspector says that the RAW is gone. The photo counts as archived once the JPEG is | Easy |
+| You disconnect OneDrive | Keeps showing its photos | They were not deleted, but Folium cannot get them. They stay *not archived*. "Active source" could also mean that they leave | Easy |
 | You remove a file from the archive drive by hand, also from `Duplicates` | Keeps showing the photo | Folium cannot tell your hand from a failing drive | Easy |
-| You edit a photo at the source before it was copied | Takes the old version out of view once the new one was read, and calls it *replaced* | Its rating does not go to the new version, because that is another file (ADR 014) | Easy |
-| A source loses many files by an error | Takes those out of view that were never archived, and says how many | Nothing is asked. No file changes, and they return with the source | Easy |
-| You delete photos in the camera or format a card | Changes nothing | They are still shown as *not archived yet* | **Open question to Dave** |
+| You edit a photo at the source before it was copied | Takes the old version out of view once the new one was read, and calls it *replaced* | The new version starts without stars and keywords and is in no album, because it is another file (ADR 014). What you said about the old one stays with the old one | **Open question to Dave** |
+| A source loses many files by an error | Takes those out of view that were never archived, and says how many in *Archive status* | Nothing is asked, and no notice appears. No file changes, and they return with the source | Easy |
+| You delete photos in the camera or format a card | Changes nothing if only the card had them | They are still shown as *not archived yet*. One that OneDrive also had, and that was deleted there, leaves once the card is listed without it | **Open question to Dave** |
+| You delete a photo in Apple Photos or Google Photos | Notices nothing | Folium only gets exports from there. They cannot say what was deleted | With another way to read them |
+| You delete a photo of which the drive has only a copy that was read back wrong | Keeps showing it and says to keep that copy | Folium does not read such a copy again by itself | Easy |
+| A file that Folium has not read has the same size as one that was deleted | Keeps the deleted one in view until it was read | With cameras that write every RAW at one size that can take a while | Easy |
+
+## Known and left
+
+- *Try again* at a source is also offered if only deleted files are left there. It does no harm.
+- A Live Photo of which only the motion was deleted does not say that it lacks one.
+- What a card has is only as new as its last listing. That can keep a photo in view for too long, never too short.
 
 ## Checks before the code
 
