@@ -58,6 +58,9 @@ public final class OnlineMap<Picture: Sendable> {
 
     @ObservationIgnored private var key: String?
     @ObservationIgnored private var hasRead = false
+    /// The question to the Keychain while macOS thinks about it, or asks somebody.
+    @ObservationIgnored private var reading: Task<Void, Never>?
+    @ObservationIgnored private var isKept = true
     /// The last work on the Keychain. One waits for the other, so that what was removed is not written back.
     @ObservationIgnored private var keyWork: Task<Void, Never>?
     /// Whether the key that is being tried was typed, and what was wrong before somebody typed a wrong one.
@@ -89,7 +92,15 @@ public final class OnlineMap<Picture: Sendable> {
     /// Asks the Keychain until it has answered. macOS may ask back, so this is not done before the map is looked at.
     public func readKey() async {
         guard !hasRead else { return }
+        // Whoever comes while it is asked waits for the same answer, so that macOS asks once.
+        let question = reading ?? Task { await askKeychain() }
+        reading = question
+        await question.value
+    }
+
+    private func askKeychain() async {
         let answer = await atKeychain { try $0.read() }
+        reading = nil
         guard !hasRead else { return }
         switch answer {
         case .success(let found):
@@ -116,16 +127,21 @@ public final class OnlineMap<Picture: Sendable> {
     @discardableResult
     public func use(_ typed: String = "") async -> Bool {
         let typed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-        if typed.isEmpty { await readKey() }
+        if typed.isEmpty {
+            let before = attempt
+            await readKey()
+            // Another key was typed meanwhile, and that one counts.
+            guard before == attempt else { return false }
+        }
         guard let key = typed.isEmpty ? key : typed else { return false }
-        if !typed.isEmpty, !earlier.known { earlier = (true, problem) }
+        if typed.isEmpty { earlier = (false, nil) } else if !earlier.known { earlier = (true, problem) }
         isTyped = !typed.isEmpty
         guard await start(key) else { return false }
         earlier = (false, nil)
         settings.set(false, forKey: Self.isOffline)
-        guard key != self.key else { return true }
-        (self.key, hasKey, hasRead) = (key, true, true)
-        if case .failure = await atKeychain({ try $0.keep(key) }), self.key == key { problem = .notKept }
+        guard key != self.key || !isKept else { return true }
+        (self.key, hasKey, hasRead, isKept) = (key, true, true, true)
+        if case .failure = await atKeychain({ try $0.keep(key) }), self.key == key { (isKept, problem) = (false, .notKept) }
         return true
     }
 
@@ -138,7 +154,7 @@ public final class OnlineMap<Picture: Sendable> {
     /// Removes the key, and with it the map of MapTiler.
     public func forget() async {
         stop(nil)
-        (key, hasKey, hasRead) = (nil, false, true)
+        (key, hasKey, hasRead, isKept) = (nil, false, true, true)
         // Should macOS not remove it, Folium still does not use it after a restart.
         settings.set(true, forKey: Self.isOffline)
         if case .failure = await atKeychain({ try $0.forget() }), key == nil { problem = .notForgotten }
@@ -153,7 +169,12 @@ public final class OnlineMap<Picture: Sendable> {
         }
         if earlier.known, hasKey || problem == .notAKey { problem = earlier.problem }
         earlier = (false, nil)
+        // The Keychain may have been opened for the dialog.
+        if isReady { Task { await use() } }
     }
+
+    /// Whether the map could be shown and nobody has tried.
+    private var isReady: Bool { problem == nil && key != nil && !isOn && !isTrying && !settings.bool(forKey: Self.isOffline) }
 
     // MARK: On and off
 
@@ -194,6 +215,8 @@ public final class OnlineMap<Picture: Sendable> {
         (run, attempt) = (run + 1, attempt + 1)
         leave()
         (isOn, isTrying, self.problem, lastTry) = (false, false, problem, .now)
+        // What was said before is out of date.
+        earlier = (false, nil)
         (pictures, stored, order) = ([:], [:], [])
     }
 
@@ -215,10 +238,10 @@ public final class OnlineMap<Picture: Sendable> {
         failed = []
         if isOn { return fill() }
         guard !settings.bool(forKey: Self.isOffline), !isTrying else { return }
-        if problem == nil, !hasRead {
+        if problem == nil {
             await readKey()
-            // Somebody may have typed another key meanwhile.
-            if key != nil, !isTrying, !isOn { await use() }
+            // Meanwhile somebody may have typed another key or left the page.
+            if isReady, !wanted.isEmpty { await use() }
         } else if problem == .service(.away), let lastTry, lastTry.duration(to: .now) > Self.pause {
             await use()
         }

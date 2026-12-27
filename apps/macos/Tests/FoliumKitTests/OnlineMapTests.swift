@@ -36,6 +36,8 @@ private final class Pocket: MapKeyPlace {
     let reads = Mutex(0)
     /// How long the Keychain takes, in milliseconds.
     let pause: Int
+    /// While it is closed, macOS asks somebody.
+    let gate = Mutex(true)
 
     init(_ key: String? = nil, isLocked: Bool = false, pause: Int = 0) {
         self.key = Mutex(key)
@@ -45,6 +47,7 @@ private final class Pocket: MapKeyPlace {
 
     private var isLocked: Bool {
         usleep(UInt32(pause * 1000))
+        while !gate.withLock({ $0 }) { usleep(1000) }
         return locked.withLock { $0 }
     }
 
@@ -64,7 +67,9 @@ private final class Pocket: MapKeyPlace {
     var kept: String? { key.withLock { $0 } }
 }
 
+/// One after the other, because a Keychain that waits holds a thread, and there are few.
 @MainActor
+@Suite(.serialized)
 struct OnlineMapTests {
     private let size = CGSize(width: 1093, height: 292.4)
     private let frame = MapFrame(middle: Spot(47.96, -124.02), zoom: 9.93)
@@ -303,12 +308,15 @@ struct OnlineMapTests {
 
     @Test func aTypedKeyWinsOverTheKeychain() async {
         let (old, new) = (Painter(), Painter())
-        let pocket = Pocket("goodkey1", pause: 40)
+        let pocket = Pocket("goodkey1")
+        pocket.gate.withLock { $0 = false }
         let map = OnlineMap<Data>(place: pocket, settings: settings, connect: { $0 == "goodkey1" ? old : new }, decode: { $0 })
         let page = Task { await map.show(frame, in: size) }
         await settle(map) { pocket.reads.withLock { $0 } == 1 }
         new.gate.withLock { $0 = false }
         let dialog = Task { await map.use("otherkey1") }
+        await settle(map) { map.isTrying }
+        pocket.gate.withLock { $0 = true }
         await page.value
         new.gate.withLock { $0 = true }
         #expect(await dialog.value)
@@ -321,6 +329,89 @@ struct OnlineMapTests {
         page.cancel()
         await page.value
         #expect(map.isOn && map.problem == nil)
+    }
+
+    // MARK: Found by the look at the repairs
+
+    @Test func theKeychainIsAskedOnceAtATime() async {
+        for isLocked in [true, false] {
+            let pocket = Pocket("goodkey1", isLocked: isLocked)
+            pocket.gate.withLock { $0 = false }
+            let map = map(pocket, Painter())
+            let page = Task { await map.show(frame, in: size) }
+            await settle(map) { pocket.reads.withLock { $0 } == 1 }
+            let (moved, dialog) = (Task { await map.show(frame, in: size) }, Task { await map.readKey() })
+            // Both have come to the question, because this comes after them.
+            try? await Task.sleep(for: .milliseconds(30))
+            pocket.gate.withLock { $0 = true }
+            for task in [page, moved, dialog] { await task.value }
+            #expect(pocket.reads.withLock { $0 } == 1, "locked \(isLocked)")
+            #expect(map.isOn == !isLocked, "locked \(isLocked) \(String(describing: map.problem)) \(map.isTrying)")
+        }
+    }
+
+    @Test func aNewReasonIsNotReplacedByTheOldOne() async {
+        let good = Painter { number, _ in number > 12 ? .failure(.tooMany) : .success(Data([1])) }
+        let bad = Painter { _, _ in .failure(.refused) }
+        let map = OnlineMap<Data>(place: Pocket("goodkey1"), settings: settings, connect: { $0 == "goodkey1" ? good : bad }, decode: { $0 })
+        await map.show(frame, in: size)
+        await settle(map) { !map.isBusy }
+        #expect(await !map.use("otherkey1"))
+        await map.show(MapFrame(middle: Spot(10, 10), zoom: 9), in: size)
+        await settle(map) { !map.isOn }
+        map.endTyping()
+        #expect(map.problem == .service(.tooMany))
+    }
+
+    @Test func aKeychainOpenedForTheDialogBringsTheMap() async {
+        let pocket = Pocket("goodkey1", isLocked: true)
+        let map = map(pocket, Painter())
+        await map.show(frame, in: size)
+        pocket.locked.withLock { $0 = false }
+        await map.readKey()
+        #expect(!map.isOn && map.problem == nil)
+        map.endTyping()
+        await settle(map) { map.isOn }
+        #expect(map.isOn)
+    }
+
+    @Test func aKeyTypedWhileMacOSAsksCounts() async {
+        let (old, new) = (Painter(), Painter())
+        let pocket = Pocket("goodkey1")
+        pocket.gate.withLock { $0 = false }
+        let map = OnlineMap<Data>(place: pocket, settings: settings, connect: { $0 == "goodkey1" ? old : new }, decode: { $0 })
+        let first = Task { await map.use() }
+        await settle(map) { pocket.reads.withLock { $0 } == 1 }
+        let typed = Task { await map.use("otherkey1") }
+        await settle(map) { map.isOn }
+        pocket.gate.withLock { $0 = true }
+        #expect(await typed.value)
+        #expect(await !first.value)
+        #expect(map.isOn && old.count == 0 && pocket.kept == "otherkey1")
+    }
+
+    @Test func aPageLeftWhileMacOSAsksAsksForNothing() async {
+        let (pocket, painter) = (Pocket("goodkey1"), Painter())
+        pocket.gate.withLock { $0 = false }
+        let map = map(pocket, painter)
+        let page = Task { await map.show(frame, in: size) }
+        await settle(map) { pocket.reads.withLock { $0 } == 1 }
+        map.hide()
+        pocket.gate.withLock { $0 = true }
+        await page.value
+        #expect(painter.count == 0 && !map.isOn)
+        await map.show(frame, in: size)
+        #expect(map.isOn)
+    }
+
+    @Test func aKeyThatWasNotKeptIsKeptTheNextTime() async {
+        let pocket = Pocket(isLocked: true)
+        let map = map(pocket, Painter())
+        #expect(await map.use("goodkey1"))
+        #expect(map.problem == .notKept)
+        pocket.locked.withLock { $0 = false }
+        #expect(await map.use("goodkey1"))
+        #expect(map.problem == nil && pocket.kept == "goodkey1")
     }
 
     // MARK: Squares
