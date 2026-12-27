@@ -16,6 +16,9 @@ greycard-core = { git = "https://github.com/jessolmstead/greycard", tag = "v0.15
 greycard-edit = { git = "https://github.com/jessolmstead/greycard", tag = "v0.15.0" }
 greycard-engine = { git = "https://github.com/jessolmstead/greycard", tag = "v0.15.0" }
 greycard-render = { git = "https://github.com/jessolmstead/greycard", tag = "v0.15.0" }
+# Greycard's colour engine, built in. Otherwise it is linked with the one of Homebrew wherever that is
+# installed, and the helper does not start on any other Mac.
+lcms2-sys = { version = "4", features = ["static"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 

@@ -551,6 +551,7 @@ dependencies = [
  "greycard-engine",
  "greycard-render",
  "image",
+ "lcms2-sys",
  "serde",
  "serde_json",
 ]
