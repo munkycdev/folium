@@ -153,17 +153,17 @@ final class PaintedMap: MapPictures {
         guard let unused = MapTiler(key: key) else { return nil }
         unused.close()
         switch key {
-        case "refusedkey": (trouble, left) = (.refused, Mutex(0))
-        case "usedupkey": (trouble, left) = (.tooMany, Mutex(6))
+        case "refusedkey": trouble = .refused
+        case "usedupkey": trouble = .tooMany
         case "unreachable":
             // The second try works.
-            let isAway = Self.wasAway.withLock { was in
+            trouble = Self.wasAway.withLock { was in
                 defer { was = true }
-                return !was
+                return was ? nil : .away
             }
-            (trouble, left) = (isAway ? .away : nil, Mutex(0))
-        default: (trouble, left) = (nil, Mutex(0))
+        default: trouble = nil
         }
+        left = Mutex(key == "usedupkey" ? 6 : 0)
     }
 
     func close() {}
