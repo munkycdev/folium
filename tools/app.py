@@ -5,7 +5,8 @@
   python3 -B tools/app.py --shots D  then draw each screen into the new folder D (macOS)
   python3 -B tools/app.py --look     then use the app and compare it with docs/acceptance (macOS)
 
-On Linux this covers everything except the SwiftUI views.
+On Linux this covers everything except the SwiftUI views. The first build of the helper that develops
+photos takes some minutes, because it compiles Greycard.
 """
 from __future__ import annotations
 
@@ -18,6 +19,7 @@ import tempfile
 
 TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKAGE = os.path.join(TREE, "apps", "macos")
+HELPER = os.path.join(TREE, "develop", "target", "debug", "folium-develop")
 CONTRACT = [sys.executable, "-B", os.path.join(TREE, "checks", "import_contract.py")]
 
 
@@ -57,6 +59,7 @@ def main():
     args = parser.parse_args()
     run(["cargo", "build", "--locked", "--quiet", "-p", "folium-ffi", "-p", "folium-bindgen"],
         cwd=TREE)
+    run(["cargo", "build", "--locked", "--quiet"], cwd=os.path.join(TREE, "develop"))
     generate = [os.path.join(TREE, "target/debug/folium-bindgen"),
                 os.path.join(TREE, "target/debug/libfolium_ffi.a")]
     sources = os.path.join(PACKAGE, "Sources")
@@ -69,7 +72,7 @@ def main():
         # One after the other. They all want the main thread, so that together they end no sooner,
         # and on a slow Mac a test then waits for more than a minute in the middle of its work.
         tested = run(["swift", "test", "--quiet", "--no-parallel"], cwd=PACKAGE, stdout=subprocess.PIPE, text=True,
-                     env=dict(os.environ, FOLIUM_CASES=cases))
+                     env=dict(os.environ, FOLIUM_CASES=cases, FOLIUM_HELPER=HELPER))
         lines = tested.stdout.splitlines()
         traces = [line.split(" ", 1)[1] for line in lines if line.startswith("FOLIUM-TRACES ")]
         print("\n".join(line for line in lines if not line.startswith("FOLIUM-TRACES ")))

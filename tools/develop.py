@@ -15,14 +15,13 @@ HELPER = os.path.join(TREE, "develop")
 
 
 def main():
-    target = os.environ.get("CARGO_TARGET_DIR") or os.path.join(HELPER, "target")
     steps = [
         ["cargo", "fmt", "--check"],
         ["cargo", "clippy", "--all-targets", "--locked", "--quiet", "--", "-D", "warnings"],
         ["cargo", "test", "--locked", "--quiet"],
         ["cargo", "build", "--locked", "--quiet"],
         [sys.executable, "-B", os.path.join(TREE, "guard", "helper.py"),
-         os.path.join(target, "debug", "folium-develop")],
+         os.path.join(HELPER, "target", "debug", "folium-develop")],
     ]
     for step in steps:
         print("== " + " ".join(step).replace(sys.executable, "python3").replace(TREE + "/", ""), flush=True)
