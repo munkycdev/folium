@@ -110,6 +110,7 @@
     {"id": "search", "says": "Command-K finds a photo by its name",
       "do": [["key", "k", "command"], ["type", "harbour"], ["wait"]],
       "expect": {"total": 2}},
+    {"id": "search-at-once", "says": "What is typed right after Command-K is searched, and does nothing to a photo", "do": [["click", "cell-5"], ["at-once", "k", "dscf6068"], ["wait"]], "expect": {"total": 1, "first-photo": "DSCF6068", "count-unrated": 93, "count-flagged": 0, "count-rejected": 0, "part:quick-look": false}},
     {"id": "search-words", "says": "A search finds a kind of file, and needs every word",
       "do": [["key", "k", "command"], ["type", "video"], ["wait"], ["expect", {"total": {"at-least": 1}, "part:cell-0": true}], ["type", " harbour raw"], ["wait"]],
       "expect": {"total": 0}},
