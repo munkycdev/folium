@@ -17,39 +17,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: format
-        if: ${{ !cancelled() }}
-        run: python3 -B tools/limit.py 120 cargo fmt --all --check
-      - name: lint
-        if: ${{ !cancelled() }}
-        run: python3 -B tools/limit.py 600 cargo clippy --workspace --all-targets --locked --quiet -- -D warnings
-      - name: test build
-        if: ${{ !cancelled() }}
-        run: python3 -B tools/limit.py 600 cargo test --workspace --locked --quiet --no-run
-      - name: test catalog
-        if: ${{ !cancelled() }}
-        run: python3 -B tools/limit.py 480 cargo test -p folium-catalog --locked -- --show-output
-      - name: test the others
-        if: ${{ !cancelled() }}
-        run: python3 -B tools/limit.py 480 cargo test --workspace --exclude folium-catalog --locked
-      - name: build
-        if: ${{ !cancelled() }}
-        run: python3 -B tools/limit.py 300 cargo build --workspace --locked --quiet
-      - name: contract
-        if: ${{ !cancelled() }}
-        run: python3 -B tools/limit.py 120 python3 -B checks/import_contract.py
-      - name: boundaries
-        if: ${{ !cancelled() }}
-        run: python3 -B tools/limit.py 300 python3 -B guard/boundaries.py --self-test
-      - name: reach
-        if: ${{ !cancelled() }}
-        run: python3 -B tools/limit.py 120 python3 -B tools/reach.py --self-test
-      - name: guard
-        if: ${{ !cancelled() }}
-        run: python3 -B tools/limit.py 300 python3 -B guard/verify.py --controls target/debug/folium-control --product target/debug/folium-headless
-      - name: scenarios
-        if: ${{ !cancelled() }}
-        run: python3 -B tools/limit.py 400 python3 -B scenarios/import_scenarios.py target/debug/folium-headless
+      - name: dev limited
+        if: ${{ matrix.copy != 4 }}
+        run: python3 -B tools/limit.py 1080 python3 -B tools/dev.py
+      - name: All checks
+        if: ${{ matrix.copy == 4 }}
+        run: python3 -B tools/dev.py
       - if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
