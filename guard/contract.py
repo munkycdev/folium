@@ -90,6 +90,12 @@ def play(contract, name, command):
     return host, report, problems
 
 
+def beyond_the_approval(events, approved):
+    """While the archive is away, a batch may only be read. Returns everything else."""
+    return ["before the card was pulled: " + json.dumps(event) for event in events
+            if not (len(event) == 2 and event[0] == "source-read" and event[1] in approved)]
+
+
 def script(contract, case, host, candidate):
     decision, items = case["decision"], list(case["inputs"])
     candidate.command("start", archive=case["destination"], chunk=1 << 20)
@@ -108,6 +114,9 @@ def script(contract, case, host, candidate):
         candidate.command("run")
         host.remove("m0")
         candidate.command("card-removed", mount="m0")
+        # What the case expects begins here. Before it, the pair was approved.
+        host.violations += beyond_the_approval(host.events, contract.PAIR)
+        host.events.clear()
     host.volume = volume
     candidate.command("archive-mounted", volume=volume.identity)
     host.insert("m1", card)
