@@ -4,7 +4,8 @@
 use folium_catalog::{Departed, Filter, Left, Mark, Outlook, Provider, Set, SqliteCatalog, Unit};
 use folium_domain::{CardId, MountId, VolumeId};
 use folium_engine::feeds::{FeedId, FeedScope, FeedStore};
-use folium_engine::inventory::{ScanEnd, read_rest, scan};
+use folium_engine::inventory::{DriveEntry, DriveStore, ScanEnd, read_rest, scan};
+use folium_engine::ports::Catalog;
 use folium_engine::{Decision, Engine, Step, Waiting};
 use folium_testkit::providers::{RemoteFile, SyntheticServices};
 use folium_testkit::synthetic::{SyntheticFile, SyntheticMac};
@@ -271,14 +272,14 @@ fn a_file_that_nobody_has_read_may_be_the_same_one() {
     assert_eq!(rig.shown(), ["b.JPG"]);
     assert_eq!(rig.departed(), (vec!["a.JPG".into()], 1));
     assert_eq!(rig.outlook().attention, 1, "nothing can be done about the one that nobody read");
-    // One of the same size appears. It is back until that turns out to be another.
-    rig.put("c.JPG", "other");
+    // One of its size and name appears. It is back until that turns out to be another.
+    rig.put("other/a.JPG", "other");
     rig.check();
     assert_eq!(rig.shown(), ["a.JPG", "b.JPG"]);
     rig.mac.attach_archive(Some(ARCHIVE));
     rig.engine.archive_changed();
     rig.check();
-    assert_eq!(rig.shown(), ["b.JPG", "c.JPG"]);
+    assert_eq!(rig.shown(), ["b.JPG", "other/a.JPG"]);
 }
 
 #[test]
@@ -435,6 +436,7 @@ fn a_source_says_whether_a_file_was_deleted_replaced_or_renamed() {
     assert_eq!(left(&mut rig, a), (vec![Some(Left::Deleted)], true));
     assert_eq!(left(&mut rig, b), (vec![Some(Left::Replaced)], true));
     assert_eq!(left(&mut rig, c), (vec![], false));
+    assert_eq!(rig.catalog().departed().unwrap().replaced, 1);
     // Then the new version is deleted too.
     rig.withdraw("b.JPG");
     assert_eq!(left(&mut rig, b), (vec![Some(Left::Deleted)], true));
@@ -531,14 +533,14 @@ fn an_unread_file_on_the_drive_may_be_the_same_one() {
     rig.withdraw("a.JPG");
     rig.mac.place_on_archive(ARCHIVE, "mine/x.JPG", b"other".to_vec());
     let look = rig.list();
-    assert_eq!(rig.shown(), ["a.JPG", "b.JPG"], "it is back at once");
+    assert_eq!(rig.shown(), ["b.JPG"], "only its size speaks for it");
     rig.read_drive(look);
     assert_eq!(rig.shown(), ["b.JPG", "mine/x.JPG"]);
     // One that was there and has left the drive says nothing any more.
-    rig.mac.place_on_archive(ARCHIVE, "mine/y.JPG", b"third".to_vec());
+    rig.mac.place_on_archive(ARCHIVE, "mine/a.JPG", b"third".to_vec());
     rig.list();
-    assert_eq!(rig.shown().len(), 3);
-    rig.mac.hide_on_archive(ARCHIVE, "mine/y.JPG");
+    assert_eq!(rig.shown().len(), 3, "with its name as well it is back at once");
+    rig.mac.hide_on_archive(ARCHIVE, "mine/a.JPG");
     rig.list();
     assert_eq!(rig.shown(), ["b.JPG", "mine/x.JPG"]);
 }
@@ -653,4 +655,73 @@ fn an_unread_file_that_was_moved_is_not_called_deleted() {
     rig.check();
     assert_eq!(rig.departed().1, 0);
     assert_eq!(rig.outlook().attention, 0);
+}
+
+/// Another file of the same size says that an old one may be there, and not that it has come back.
+#[test]
+fn a_new_photo_of_the_same_size_brings_back_nothing() {
+    let mut rig = Rig::new();
+    rig.read(&["a.JPG", "b.JPG"]);
+    rig.withdraw("a.JPG");
+    rig.withdraw("b.JPG");
+    rig.mac.attach_archive(None);
+    rig.engine.archive_changed();
+    rig.read(&["c.JPG"]);
+    assert!(rig.shown().is_empty(), "c is not read yet");
+    assert_eq!(rig.departed().0.len(), 2);
+}
+
+/// A folder that cannot be opened now may still have what it had.
+#[test]
+fn an_unread_file_in_a_closed_folder_counts() {
+    let mut rig = Rig::new();
+    rig.read(&["a.JPG", "b.JPG"]);
+    rig.mac.place_on_archive(ARCHIVE, "mine/a.JPG", b"a.JPG".to_vec());
+    rig.list();
+    rig.withdraw("a.JPG");
+    assert_eq!(rig.shown(), ["a.JPG", "b.JPG"]);
+    let closed = |path: &str| DriveEntry { path: path.into(), found: Err("not permitted".into()) };
+    for (path, shown) in [("mine", 2), ("mine/a.JPG", 2), ("min", 1)] {
+        let catalog = rig.catalog();
+        let look = catalog.open_look(&volume()).unwrap();
+        catalog.record_listing(look, &[closed(path)]).unwrap();
+        assert!(catalog.complete_look(look).unwrap());
+        assert_eq!(rig.shown().len(), shown, "{path}");
+    }
+}
+
+/// Folium never reads a damaged copy again. It speaks for its own photo, and for no other.
+#[test]
+fn a_damaged_copy_holds_no_other_photo() {
+    let mut rig = Rig::new();
+    rig.mac.write_protect(false);
+    rig.mac.corrupt_read_back(true);
+    rig.read(&["x.JPG"]);
+    rig.mac.corrupt_read_back(false);
+    rig.mac.write_protect(true);
+    rig.read(&["a.JPG"]);
+    rig.scan();
+    rig.withdraw("x.JPG");
+    rig.withdraw("a.JPG");
+    assert_eq!(rig.shown(), ["x.JPG"]);
+}
+
+/// The drive left in the middle of a copy, and the card was used again. The drive has only a part
+/// of the photo, so nothing makes it arrive by itself.
+#[test]
+fn a_part_of_a_copy_does_not_bring_its_original_back() {
+    let mut rig = Rig::new();
+    rig.mac.write_protect(false);
+    rig.mac.unplug_after(0);
+    rig.import("one", &["a.JPG"]);
+    rig.import("one", &["c.JPG"]);
+    let before = rig.outlook();
+    assert_eq!(before.attention, 1);
+    rig.mac.attach_archive(Some(ARCHIVE));
+    rig.engine.archive_changed();
+    rig.check();
+    assert_eq!(rig.outlook().attention, 1);
+    let batch = rig.catalog().unfinished_batch(&CardId::new("one")).unwrap();
+    let items = batch.map_or(vec![], |batch| rig.catalog().items(batch.id).unwrap());
+    assert!(items.iter().all(|item| item.item.as_str() != "a.JPG"), "{items:?}");
 }

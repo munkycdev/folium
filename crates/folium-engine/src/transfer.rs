@@ -462,17 +462,20 @@ where
     /// Reads a written file back from the drive and records what it holds.
     fn verify(&mut self, open: OpenCopy) -> Result<(), EngineError> {
         let OpenCopy { id, path, digest, written, item } = open;
+        // Without its original it cannot be copied again.
+        let missing = ItemState::NeedsAttention(Attention::SourceMissing);
+        let again = if item.state == missing { missing } else { ItemState::Pending };
         let (copy, state) = match self.archive.read_back(&self.designated, &path) {
             Ok(found) if found == digest => (CopyState::Verified, ItemState::Verified),
             Ok(_) if written => {
                 (CopyState::Damaged, ItemState::NeedsAttention(Attention::ChecksumMismatch))
             }
-            Ok(_) => (CopyState::Interrupted, ItemState::Pending),
+            Ok(_) => (CopyState::Interrupted, again),
             Err(ArchiveError::NotFound) if written => {
                 // It was there. Its absence is news, not permission to forget it.
                 (CopyState::Damaged, ItemState::NeedsAttention(Attention::ArchiveFailed))
             }
-            Err(ArchiveError::NotFound) => (CopyState::NeverCreated, ItemState::Pending),
+            Err(ArchiveError::NotFound) => (CopyState::NeverCreated, again),
             Err(ArchiveError::Unavailable | ArchiveError::WrongVolume) => {
                 self.reconcile = true;
                 self.lost = true;

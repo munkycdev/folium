@@ -1,17 +1,28 @@
 //! Files that were deleted at their source and that no other place has (ADR 022).
 
 use crate::browse::PHOTO;
-use crate::{Result, SqliteCatalog, failed};
+use crate::{Result, SqliteCatalog, failed, scans};
 use rusqlite::{Connection, OptionalExtension, Params, params};
 
 /// Somewhere lies a file of this size that nobody has read, so it may be any file of this size.
 /// A source may have given it another identity, and on the drive it may be a copy that Folium did
-/// not make, or one that was read back wrong. A type that Folium never reads is no reason to wait.
-const MAY_BE_THERE: &str = "(EXISTS (SELECT 1 FROM feed_files x WHERE x.size = $size
-         AND x.asset_id IS NULL AND x.available AND folium_kind(x.path) <> 16)
-     OR EXISTS (SELECT 1 FROM drive_files d WHERE d.size = $size AND d.asset_id IS NULL
-         AND d.look >= coalesce((SELECT max(z.id) FROM scans z
-             WHERE z.volume = d.volume AND z.ended IS NOT NULL), 0)))";
+/// not make. What lies in a folder that cannot be opened now is still there. A type or a damaged
+/// copy that Folium never reads is no reason to wait. `more` narrows it down.
+fn may_be_there(size: &str, more: &str) -> String {
+    let (at_a_source, on_the_drive) =
+        (more.replace("$path", "x.path"), more.replace("$path", "d.path"));
+    format!(
+        "(EXISTS (SELECT 1 FROM feed_files x WHERE x.size = {size} AND x.asset_id IS NULL
+             AND x.available AND folium_kind(x.path) <> 16 {at_a_source})
+         OR EXISTS (SELECT 1 FROM drive_files d WHERE d.size = {size} AND d.asset_id IS NULL
+             AND NOT d.incomplete {on_the_drive}
+             AND NOT EXISTS (SELECT 1 FROM scans z WHERE z.id = (SELECT max(id) FROM scans
+                     WHERE volume = d.volume AND ended IS NOT NULL)
+                 AND z.id > d.look AND NOT EXISTS (SELECT 1 FROM scan_problems p
+                     WHERE p.scan_id = z.id AND {}))))",
+        scans::closed("d.path")
+    )
+}
 
 /// The file `a` is gone: the archive never had it, no card and no source has it, and a source
 /// that once had it said so. Whatever is not certain counts as there. An export only speaks for
@@ -31,12 +42,15 @@ const GONE: &str =
          JOIN feed_files x ON x.source_id = b.source_id AND x.remote = i.remote
          WHERE i.asset_id = a.id AND x.available AND x.asset_id IS NULL))";
 
-/// Judges again whether these files are gone. `which` is a question for their numbers.
+/// Judges again whether these files are gone. `which` is a question for their numbers. A file that
+/// is gone does not come back for one that only has its size, but for one that has its name too.
 fn judge(db: &Connection, which: &str, values: impl Params) -> Result<()> {
     db.prepare_cached(&format!(
         "UPDATE assets AS a SET departed = CASE WHEN a.departed IS NULL THEN unixepoch() END
-         WHERE a.id IN ({which}) AND (a.departed IS NULL) = ({GONE} AND NOT {})",
-        MAY_BE_THERE.replace("$size", "a.size")
+         WHERE a.id IN ({which}) AND CASE WHEN a.departed IS NULL THEN {GONE} AND NOT {}
+             ELSE NOT {GONE} OR {} END",
+        may_be_there("a.size", ""),
+        may_be_there("a.size", "AND folium_base($path) = folium_base(a.name)"),
     ))
     .and_then(|mut s| s.execute(values))
     .map(drop)
@@ -64,7 +78,7 @@ pub(crate) fn after_size(db: &Connection, size: u64) -> Result<()> {
                  AND departed IS NOT NULL
              UNION ALL SELECT id FROM assets WHERE size = ?1 AND archived_on IS NULL
                  AND NOT {}",
-            MAY_BE_THERE.replace("$size", "?1")
+            may_be_there("?1", "")
         ),
         [size],
     )

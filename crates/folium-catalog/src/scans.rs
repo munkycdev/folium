@@ -189,6 +189,15 @@ fn left_out(tx: &Transaction<'_>, look: i64, library: &str) -> Result<()> {
 }
 
 const LEFT_OUT: &str = "a library of another program, left out";
+
+/// The problem `p` of a look kept it from seeing what is at this path. A library that was left out
+/// was open.
+pub(crate) fn closed(path: &str) -> String {
+    format!(
+        "p.reason <> '{LEFT_OUT}'
+         AND ({path} = p.path OR substr({path}, 1, length(p.path) + 1) = p.path || '/')"
+    )
+}
 /// Such a file is never read. In the folder for duplicates it is named, because that folder is
 /// there to be cleaned and nobody knows whether this one is anywhere else.
 const NOT_KNOWN: &str = "Folium does not know this type of file";
@@ -302,11 +311,9 @@ impl DriveStore for SqliteCatalog {
                  WHERE m.copy_id = archive_copies.id AND m.state = 'planned')";
         const LOST: &str = "loss = coalesce(loss, 'open'), lost_in = coalesce(lost_in, ?1)";
         // A copy inside a folder that could not be opened is neither lost nor confirmed.
-        // A library that was left out was open.
         let closed = format!(
-            "EXISTS (SELECT 1 FROM scan_problems p WHERE p.scan_id = ?1
-             AND p.reason <> '{LEFT_OUT}' AND (archive_copies.path = p.path
-                 OR substr(archive_copies.path, 1, length(p.path) + 1) = p.path || '/'))"
+            "EXISTS (SELECT 1 FROM scan_problems p WHERE p.scan_id = ?1 AND {})",
+            closed("archive_copies.path")
         );
         for (set, when) in [
             // It is back, or what was read says that it is still right.

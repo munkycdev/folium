@@ -111,7 +111,7 @@ extension LibraryFile {
             && !places.contains(where: { [.seen, .inProgress, .missing, .unchecked].contains($0.state) }) {
             return places.contains { $0.state == .unusable }
                 ? "No source has it any more. Keep the unfinished or damaged copy on the archive: it may be all that is left."
-                : "No source has it any more. A file that Folium has not read yet may be the same one."
+                : "No source has it any more. It stays in view because Folium is not sure that it is gone."
         }
         guard needsItsCard else { return nil }
         let cards = places.filter { !$0.onArchive && !$0.lasting }

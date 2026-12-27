@@ -92,6 +92,7 @@ next three features.
 | Photos deleted at their source | Challenge to the design, before code | 14 weak points, among them a photo whose copy was lost and that would have left the view as if Dave had deleted it, and a file that a source had only moved | 1 | 4 minutes, 209,000 tokens |
 | Photos deleted at their source | Quality of the code | 12, among them a good copy on the drive that was read back wrong once and would have been called gone, a file on the drive that nobody had read yet, and window checks that clicked a grid where the list was open | 9 | 12 minutes, 328,000 tokens |
 | Photos deleted at their source | Unlogged choices | 15, among them a photo that has lost its RAW and still said RAW, and an edited photo that leaves its albums without a word | 8 | 3 minutes, 174,000 tokens |
+| Photos deleted at their source | One look at the repairs | 4, among them a photo that left the view because a folder on the drive could not be opened, and one damaged copy that kept every photo of its size in view. Two came from the repairs themselves | 5, four repaired | 6 minutes, 223,000 tokens |
 
 Both found four of the same: what happens at the end of Compare, twice, a camera's JPEG that passed for
 the actual size, and a step back that did not return each file's own mark. All 18 window checks had
