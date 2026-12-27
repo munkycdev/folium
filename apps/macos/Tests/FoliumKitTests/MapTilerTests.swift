@@ -41,6 +41,22 @@ struct MapTilerTests {
         }
     #endif
 
+    @Test func nothingIsKeptAndNothingElseIsTold() {
+        let settings = MapTiler.settings()
+        #expect(settings.urlCache == nil && settings.httpCookieStorage == nil && !settings.httpShouldSetCookies && settings.urlCredentialStorage == nil)
+        #expect(settings.httpAdditionalHeaders as? [String: String] == ["User-Agent": "Folium", "Accept-Language": "en"])
+    }
+
+    @Test func theKeyIsNeverPrinted() throws {
+        let service = try #require(MapTiler(key: "not-a-real-key_1"))
+        var dumped = ""
+        dump(service, to: &dumped)
+        dump([Optional(service)], to: &dumped)
+        for text in ["\(service)", "\([service])", String(reflecting: service), dumped] {
+            #expect(!text.contains("not-a-real"), "\(text)")
+        }
+    }
+
     @Test func eachKindOfTroubleHasAName() async {
         for (status, problem) in [(401, MapTilerProblem.refused), (403, .refused), (402, .tooMany), (429, .tooMany), (404, .nothingThere), (204, .nothingThere), (500, .away)] {
             #expect(await ask(.init(status: status)).0 == .failure(problem), "\(status)")

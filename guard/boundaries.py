@@ -35,19 +35,28 @@ STARTS = re.compile(
     r"\b(Process|posix_spawnp?|NSTask|NSUser\w*Task|NSAppleScript|NSWorkspace|NSRunningApplication|exec[lv]\w*|"
     r"fork)\b|((?<![.\w])|(Darwin|Glibc)\.)(system|popen|dlopen)\s*\(")
 # The one file that may go online, and only to MapTiler (Dave, 27 December 2026, ADR 025). Its content is
-# kept in boundaries.json, so nobody changes it without changing the guard. Its test stands in for the network.
+# kept in boundaries.json, so nobody changes it without changing the guard. So is that of its test, which stands in
+# for the network.
 ONLINE = "apps/macos/Sources/FoliumKit/MapTiler.swift"
 ONLINE_TEST = "apps/macos/Tests/FoliumKitTests/MapTilerTests.swift"
-# Every other file has no address but that of a file: the ways to make a `URL` are listed, not the ways to use one.
+# Every other file makes no address but that of a file, and reads from no address but in the places of READERS.
 NETWORK = re.compile(
     r"\b(URLSession|URLRequest|URLProtocol|URLComponents|URLConnection|NSURL|NSURL(?!s?ession)\w+|CFURL\w*|CFNetwork\w*|CFHTTP\w*|"
     r"CFSocket\w*|CFStream\w*|CF(Read|Write)Stream\w*|NW[A-Z]\w+|NetService\w*|AsyncImage|WK[A-Z]\w+|WebView|WebPage|MK[A-Z]\w+|"
     r"CL(Geocoder|Location)\w*|CK[A-Z]\w+|MCSession|AVAssetDownload\w*|CFHost\w*|getStreamsToHost\w*|getaddrinfo|gethostby\w+|"
-    r"dlsym|_silgen_name|_extern|NSClassFromString|objc_\w+)\b|"
+    r"NSUbiquitous\w*|kSecAttrSynchronizable|NSDataDetector|dlsym|_silgen_name|_extern|NSClassFromString|objc_\w+)\b|"
     r"\bURL\s*(\.\s*(init|self)\b|\.\s*ParseStrategy|\((?!\s*(filePath|fileURLWithPath)\s*:|\s*string\s*:\s*\"folium-archive:///))|"
     r"\.init\s*\(\s*(string|dataRepresentation)\s*:|typealias\s+\w+\s*=[^\n;]*\bURL\b|"
     r"((?<![.\w])|(Darwin|Glibc)\.)(socket|sendto|sendmsg|syscall)\s*\(|"
     r"\b(https?|wss?|ftp)://")
+READ = re.compile(
+    r"\b[A-Z]\w*\s*(\.\s*init\s*)?\(\s*(contentsOf|url)\s*:|\.init\s*\(\s*(contentsOf|url)\s*:|\b(resourceBytes|AV(URL)?Asset|AVPlayer\w*|"
+    r"CGImageSourceCreateWithURL|CGDataProviderCreateWithURL|documentType)\b|\bmarkdown\s*:|\.html\b")
+READERS = {
+    "apps/macos/Sources/FoliumApp/Hand.swift": "Data(contentsOf:",
+    "apps/macos/Sources/FoliumApp/Poster.swift": "AVURLAsset(url:",
+    "apps/macos/Tests/FoliumKitTests/ContractTests.swift": "Data(contentsOf:",
+}
 IMPORT = re.compile(
     r"(?:^|;)[ \t]*(?:(?:@\w+(?:\([^)\n]*\))?|public|package|internal|fileprivate|private)\s+)*"
     r"import\s+(?:(?:struct|class|enum|protocol|func|var|let|typealias)\s+)?(\w+)", re.M)
@@ -136,11 +145,13 @@ def check(tree, policy):
             found += scan(path, code, SWIFT, "forbidden call")
             if path != STARTER:
                 found += scan(path, code, STARTS, "starts a program")
-            if path == ONLINE:
-                if hashlib.sha256(read(tree, path).encode()).hexdigest() != policy["online"]:
+            if path in (ONLINE, ONLINE_TEST):
+                if hashlib.sha256(read(tree, path).encode()).hexdigest() != policy["online"].get(path):
                     found.append(path + ": goes online and is not the file that was checked")
-            elif path != ONLINE_TEST:
+            else:
                 found += scan(path, code, NETWORK, "reaches the network")
+                found += [f for f in scan(path, code, READ, "reads from an address")
+                          if not f.endswith(": " + READERS.get(path, "-"))]
             for name in IMPORT.findall(code):
                 if name not in policy["imports"] and not (name == "FoundationNetworking" and path in (ONLINE, ONLINE_TEST)):
                     found.append("%s: import not allowed: %s" % (path, name))
@@ -218,6 +229,16 @@ MUTATIONS = [
      edit(ONLINE, lambda s: s.replace("api.maptiler.com", "api.example.com"))),
     ("the one file online follows an answer", "not the file that was checked",
      edit(ONLINE, lambda s: s.replace("completionHandler(nil)", "completionHandler(request)"))),
+    ("the test that stands in goes online", "not the file that was checked",
+     edit(ONLINE_TEST, lambda s: s.replace("wasRedirectedTo", "didLoad"))),
+    ("the app reads from an address it was given", "reads from an address: NSImage(contentsOf:",
+     edit("apps/macos/X.swift", lambda _: "let i = NSImage(contentsOf: style.sprite)\n")),
+    ("the app reads a page with pictures", "reads from an address: documentType",
+     edit("apps/macos/X.swift", lambda _: "let a = try NSAttributedString(data: d, options: [.documentType: t])\n")),
+    ("the app plays from an address", "reads from an address: AVPlayer",
+     edit("apps/macos/X.swift", lambda _: "let p = AVPlayer(url: page)\n")),
+    ("the app keeps something in iCloud", "reaches the network: NSUbiquitousKeyValueStore",
+     edit("apps/macos/X.swift", lambda _: "NSUbiquitousKeyValueStore.default.set(1, forKey: k)\n")),
     ("the app brings in a package", "brings in other code: .package(",
      edit("apps/macos/Package.swift", lambda s: s + '\npackage.dependencies = [.package(path: "x")]\n')),
     ("the app has code in C", "only Swift is looked at here",

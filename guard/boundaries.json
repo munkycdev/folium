@@ -17,7 +17,10 @@
     },
     "folium-control": { "kind": "test", "dependencies": ["folium-domain", "folium-testkit", "serde_json"] }
   },
-  "online": "bcd1b3b396b2c105c4ede83c46fc3d2ca5f01895675341ea12813963b408c2f5",
+  "online": {
+    "apps/macos/Sources/FoliumKit/MapTiler.swift": "0e46a4d852a80818ee075e8e959341f6fc3d1c96d491c89eaa64a0ac088e5f88",
+    "apps/macos/Tests/FoliumKitTests/MapTilerTests.swift": "efbbd8a1d2fb482256ee88068dfce34815575cf0e4d51e4c8d2fe60eb69ba7c5"
+  },
   "imports": [
     "AppKit", "AVFoundation", "CoreGraphics", "FoliumBindings", "FoliumKit", "Foundation", "ImageIO", "Observation", "PackageDescription",
     "Security", "SwiftUI", "Synchronization", "Testing", "UniformTypeIdentifiers", "folium_ffiFFI"

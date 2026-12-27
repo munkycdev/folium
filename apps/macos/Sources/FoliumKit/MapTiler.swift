@@ -35,11 +35,18 @@ public struct MapTiler: Sendable {
     /// More than any picture of 512 by 512 needs.
     private static let largest = 2_000_000
 
-    /// Pages that the browser opens when somebody clicks on them. Folium does not ask for them.
-    public static let page = URL(string: "https://www.maptiler.com/")!
-    public static let copyright = URL(string: "https://www.maptiler.com/copyright/")!
-    public static let openStreetMap = URL(string: "https://www.openstreetmap.org/copyright")!
-    public static let keys = URL(string: "https://cloud.maptiler.com/account/keys/")!
+    /// Pages for the browser. Folium itself never asks for them.
+    public enum Page: String, Sendable {
+        case maker = "https://www.maptiler.com/"
+        case copyright = "https://www.maptiler.com/copyright/"
+        case openStreetMap = "https://www.openstreetmap.org/copyright"
+        case keys = "https://cloud.maptiler.com/account/keys/"
+    }
+
+    /// Hands a page to the browser, once somebody has clicked on it.
+    public static func open(_ page: Page, inBrowser: (URL) -> Void) {
+        if let url = URL(string: page.rawValue) { inBrowser(url) }
+    }
 
     private let key: String
     private let session: URLSession
@@ -48,16 +55,21 @@ public struct MapTiler: Sendable {
     public init?(key: String, answering: [AnyClass] = []) {
         guard (8...128).contains(key.utf8.count), key.utf8.allSatisfy(Self.isInKey) else { return nil }
         self.key = key
-        // Nothing of it is written to the disk: no pictures, no addresses, no cookies.
+        let settings = Self.settings()
+        if !answering.isEmpty { settings.protocolClasses = answering }
+        session = URLSession(configuration: settings, delegate: StaysThere(), delegateQueue: nil)
+    }
+
+    /// Nothing is written to the disk: no pictures, no addresses, no cookies. The languages of the Mac stay here too.
+    static func settings() -> URLSessionConfiguration {
         let settings = URLSessionConfiguration.ephemeral
         settings.urlCache = nil
         settings.httpCookieStorage = nil
         settings.httpShouldSetCookies = false
         settings.urlCredentialStorage = nil
         settings.timeoutIntervalForRequest = 15
-        settings.httpAdditionalHeaders = ["User-Agent": "Folium"]
-        if !answering.isEmpty { settings.protocolClasses = answering }
-        session = URLSession(configuration: settings, delegate: StaysThere(), delegateQueue: nil)
+        settings.httpAdditionalHeaders = ["User-Agent": "Folium", "Accept-Language": "en"]
+        return settings
     }
 
     private static func isInKey(_ byte: UInt8) -> Bool {
@@ -89,6 +101,13 @@ public struct MapTiler: Sendable {
 
     /// Ends what is under way. Afterwards every question ends with `away`.
     public func close() { session.invalidateAndCancel() }
+}
+
+/// The key is in no log and in no report of a crash, however somebody prints this.
+extension MapTiler: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public var description: String { "MapTiler" }
+    public var debugDescription: String { "MapTiler" }
+    public var customMirror: Mirror { Mirror(self, children: []) }
 }
 
 /// Follows no answer that leads to another address, and hands the key to nobody else.
