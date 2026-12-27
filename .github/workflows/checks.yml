@@ -148,5 +148,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: What Greycard needs to find fonts on Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y libfontconfig1-dev
       - name: Checks of the helper and of its sandbox
         run: python3 -B tools/develop.py
