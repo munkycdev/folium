@@ -195,7 +195,7 @@ fn finished_pictures_are_kept_beside_the_catalog_and_missed_by_name() {
     let a = add(&catalog, "a.RAF");
     let one = catalog.store_edit(a, new("1")).unwrap();
     let two = catalog.store_edit(a, new("2")).unwrap();
-    let next = |catalog: &SqliteCatalog| catalog.next_rendition().unwrap().map(|e| e.id);
+    let next = |catalog: &SqliteCatalog| catalog.unfinished().unwrap().first().map(|e| e.id);
     assert_eq!(next(&catalog), None, "a state on the way needs none");
     catalog.name_version(one, "Print").unwrap();
     catalog.prefer(a, Some(two)).unwrap();
@@ -231,7 +231,7 @@ fn finished_pictures_are_kept_beside_the_catalog_and_missed_by_name() {
     assert_eq!(catalog.thumbnail(a).unwrap().unwrap(), b"small original", "until there is one");
     let before = catalog.revision();
     while let Some((edit, picture)) = catalog.next_edit_thumbnail().unwrap() {
-        catalog.store_edit_thumbnail(edit, &[b"small ", &*picture].concat()).unwrap();
+        catalog.store_edit_thumbnail(edit, Some(&[b"small ", &*picture].concat())).unwrap();
     }
     assert_eq!(catalog.revision(), before);
     let shown = |catalog: &SqliteCatalog| {

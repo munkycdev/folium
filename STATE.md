@@ -156,6 +156,12 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   repository, and proposed in ADR 021. Dave chose GPL-3.0 for Folium, which it needs. A slider in a window on Dave's
   Mac shows its picture after about 60 ms, 95 of 100 times within 83. The same window without an engine needs 57 and
   66. Not proven: real RAF files.
+- **The first step of Edit**, on `claude/edit-helper` (ADR 023). A program of its own, `develop/`, develops a photo with
+  Greycard. It gets bytes and gives pixels, and its sandbox lets it read no photo, write nothing, reach no network and
+  start nothing. Folium stores each state with undo, redo, named versions, the version that the Catalog shows and
+  finished pictures, and nothing of it is ever changed or removed. The grid and the large view show the chosen
+  version. A photo is read once, and only if its content is still what Folium has checked. No page uses it yet.
+  **UI NOT VERIFIED**. The two reviews of what is stored come next, then the checks of the page, then the page.
 - **Next.** The window run of the moves, then the one of photos deleted at their source. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source

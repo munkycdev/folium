@@ -38,6 +38,13 @@ impl Store {
         }
     }
 
+    fn size(&self, name: &str) -> Option<u64> {
+        match self {
+            Self::Folder(folder) => fs::metadata(folder.join(name)).ok().map(|file| file.len()),
+            Self::Memory(files) => files.get(name).map(|file| file.len() as u64),
+        }
+    }
+
     /// Writes a new file and returns its name. One that was left unfinished stays as it is, and
     /// the picture gets another name.
     fn keep(&mut self, digest: ContentDigest, picture: &[u8]) -> Result<String> {
@@ -76,10 +83,10 @@ impl Store {
 }
 
 /// States that need a finished picture: those with a name, and those that the Catalog shows.
-const NEEDED: &str = "SELECT e.id FROM edits e WHERE
-     (SELECT v.name FROM versions v WHERE v.edit_id = e.id ORDER BY v.id DESC LIMIT 1) IS NOT NULL
-     OR e.id = (SELECT p.edit_id FROM preferences p WHERE p.asset_id = e.asset_id
-                ORDER BY p.id DESC LIMIT 1)";
+const NEEDED: &str = "SELECT v.edit_id AS id FROM versions v WHERE v.name IS NOT NULL
+         AND v.id = (SELECT max(w.id) FROM versions w WHERE w.edit_id = v.edit_id)
+     UNION SELECT p.edit_id FROM preferences p WHERE p.edit_id IS NOT NULL
+         AND p.id = (SELECT max(q.id) FROM preferences q WHERE q.asset_id = p.asset_id)";
 
 /// The pictures that a catalog needs and that are not in its folder, or not as they were.
 pub(crate) fn missing(db: &Connection, store: &Store) -> Result<u64> {
@@ -140,22 +147,32 @@ impl SqliteCatalog {
         }))
     }
 
-    /// The latest state that needs a finished picture and never got one.
-    pub fn next_rendition(&self) -> Result<Option<Edit>> {
-        let next: Option<i64> = self
-            .db
-            .prepare_cached(&format!(
-                "SELECT max(id) FROM ({NEEDED}) n
-                 WHERE NOT EXISTS (SELECT 1 FROM renditions r WHERE r.edit_id = n.id)"
-            ))
-            .and_then(|mut s| s.query_row([], |r| r.get(0)).optional())
-            .map_err(failed)?
-            .flatten();
-        next.map(|id| self.edit(id)).transpose().map(Option::flatten)
+    /// The states that need a finished picture and have none, or whose picture is gone from its
+    /// folder. The latest first.
+    pub fn unfinished(&self) -> Result<Vec<Edit>> {
+        let pictures = self.all(
+            &format!(
+                "SELECT n.id, r.file, r.size FROM ({NEEDED}) n
+                 LEFT JOIN renditions r ON r.edit_id = n.id ORDER BY n.id DESC"
+            ),
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let mut unfinished = vec![];
+        for states in pictures.chunk_by(|a: &(i64, Option<String>, Option<u64>), b| a.0 == b.0) {
+            let is_there = states.iter().any(|(_, file, size)| {
+                file.as_deref().is_some_and(|file| self.renditions.size(file) == *size)
+            });
+            if !is_there {
+                unfinished.extend(self.edit(states[0].0)?);
+            }
+        }
+        Ok(unfinished)
     }
 
-    /// Keeps the small picture of a finished one, for the grid. It can be made again.
-    pub fn store_edit_thumbnail(&mut self, edit: i64, jpeg: &[u8]) -> Result<()> {
+    /// Keeps the small picture of a finished one, for the grid, or that none can be made of it.
+    /// It can be made again.
+    pub fn store_edit_thumbnail(&mut self, edit: i64, jpeg: Option<&[u8]>) -> Result<()> {
         let before = self.db.total_changes();
         self.run(
             "INSERT INTO thumbnails.edits (edit_id, sha256, jpeg)
@@ -172,7 +189,7 @@ impl SqliteCatalog {
     pub(crate) fn edit_thumbnail(&self, edit: i64) -> Result<Option<Vec<u8>>> {
         self.db
             .prepare_cached(
-                "SELECT t.jpeg FROM thumbnails.edits t WHERE t.edit_id = ?1
+                "SELECT t.jpeg FROM thumbnails.edits t WHERE t.edit_id = ?1 AND t.jpeg IS NOT NULL
                  AND t.sha256 IN (SELECT sha256 FROM renditions WHERE edit_id = ?1)",
             )
             .and_then(|mut s| s.query_row([edit], |r| r.get(0)).optional())

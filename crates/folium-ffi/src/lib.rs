@@ -6,6 +6,9 @@
 #[cfg(test)]
 mod background_tests;
 mod collections;
+mod edits;
+#[cfg(test)]
+mod edits_tests;
 mod library;
 mod marks;
 mod moves;

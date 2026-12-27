@@ -38,6 +38,8 @@ public final class LibraryModel {
     public private(set) var sum: PhotoSum?
     /// Small pictures by photo. A photo that has none is absent.
     public private(set) var thumbnails: [Int64: Data] = [:]
+    /// The edit that each of them shows, or would show if its picture were finished.
+    private var picturedEdits: [Int64: Int64] = [:]
     /// How many small pictures were made since the start, for those who wait for one.
     public private(set) var picturesMade = 0
     /// Width divided by height of each of them.
@@ -1134,23 +1136,44 @@ public final class LibraryModel {
     public var visibleCaptures: [Int64] { visible.compactMap { item(at: $0)?.capture } }
 
     private func showThumbnails() async {
-        let wanted = visibleCaptures.filter { thumbnails[$0] == nil }
+        // Another version of a photo is another picture.
+        let wanted = visible.compactMap { item(at: $0) }.filter {
+            thumbnails[$0.capture] == nil || picturedEdits[$0.capture] != $0.shows
+        }
         guard !wanted.isEmpty else { return noteShapes() }
         let folium = folium
         let found = await Task.detached {
-            wanted.compactMap { capture in
-                (try? folium.thumbnail(capture: capture)).flatMap { $0 }.map { (capture, $0) }
+            wanted.compactMap { photo in
+                (try? folium.thumbnail(capture: photo.capture)).flatMap { $0 }.map { (photo, $0) }
             }
         }.value
         if thumbnails.count > Self.thumbnailsHeld {
             let near = Set(visibleCaptures)
             thumbnails = thumbnails.filter { near.contains($0.key) }
+            picturedEdits = picturedEdits.filter { near.contains($0.key) }
         }
-        for (capture, picture) in found {
-            thumbnails[capture] = picture
-            shapes[capture] = shape(ofJPEG: picture)
+        for (photo, picture) in found {
+            thumbnails[photo.capture] = picture
+            picturedEdits[photo.capture] = photo.shows
+            shapes[photo.capture] = shape(ofJPEG: picture)
         }
         noteShapes()
+    }
+
+    /// Makes the small pictures of finished edits, for a drive or a card is not needed for them.
+    public func makeSmallEdits() async {
+        let (folium, shrink) = (folium, shrink)
+        while !Task.isCancelled {
+            let made: Int64? = await Task.detached {
+                guard let edit = (try? folium.nextLargeEdit()).flatMap({ $0 }),
+                      (try? folium.storeSmallEdit(edit: edit.edit, jpeg: shrink(edit.jpeg))) != nil else { return nil }
+                return edit.edit
+            }.value
+            guard let made else { return }
+            picturedEdits = picturedEdits.filter { $0.value != made }
+            picturesMade += 1
+            await showThumbnails()
+        }
     }
 
     private func noteShapes() {
@@ -1166,6 +1189,7 @@ public final class LibraryModel {
         guard !isMakingThumbnails else { return }
         isMakingThumbnails = true
         defer { isMakingThumbnails = false }
+        await makeSmallEdits()
         while !Task.isCancelled {
             let (folium, shrink, poster, visible) = (folium, shrink, poster, visibleCaptures)
             let made: Result<Bool, any Error> = await Task.detached {

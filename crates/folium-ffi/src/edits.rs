@@ -1,0 +1,272 @@
+//! Edits (ADR 023). The app develops a photo in a program of its own, and here it gets the bytes
+//! for that and keeps what was done. No file of a photo is ever written.
+
+use crate::library::{Image, file_name};
+use crate::{ARCHIVE, Folium, FoliumError, refused};
+use folium_catalog::{Draft, Edit, EditableFile, NewEdit};
+use folium_domain::{ContentDigest, VolumeId};
+
+/// Where a file can be read now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum EditableAt {
+    /// On the archive drive, or on a card during its import.
+    Here,
+    /// On the archive drive, which is away.
+    DriveAway,
+    /// Neither of them has it.
+    Nowhere,
+}
+
+/// A file of a photo that can be edited.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct EditablePhoto {
+    /// Identifies the file. Every edit belongs to one.
+    pub asset: i64,
+    /// File name without its folder.
+    pub name: String,
+    /// Whether it is a RAW file.
+    pub is_raw: bool,
+    /// Whether anybody worked on it.
+    pub has_edits: bool,
+    /// Where it can be read.
+    pub at: EditableAt,
+}
+
+/// The content of a file for editing.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum EditableContent {
+    /// Exactly what Folium knows this file to be.
+    Read {
+        /// All of it.
+        photo: Vec<u8>,
+    },
+    /// The drive or the card is away.
+    Away,
+    /// It could not be read, or is too large.
+    Unreadable,
+    /// It is not the file any more that Folium has checked.
+    Changed,
+}
+
+/// The next state of a file.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct NewPhotoEdit {
+    /// The version of Folium's own values.
+    pub format: u32,
+    /// Folium's own values.
+    pub adjustments: String,
+    /// The words of the engine, as it wrote them.
+    pub instructions: String,
+    /// The release of the engine.
+    pub release: String,
+}
+
+/// A stored state of a file.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PhotoEdit {
+    /// Identifies it.
+    pub id: i64,
+    /// The file.
+    pub asset: i64,
+    /// What it is.
+    pub state: NewPhotoEdit,
+    /// When it was stored, in seconds since 1970.
+    pub made: i64,
+    /// Its name, if it is a version.
+    pub name: Option<String>,
+}
+
+/// Where the work on a file stands.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PhotoDraft {
+    /// The state, or nothing for the original.
+    pub edit: Option<PhotoEdit>,
+    /// Whether there is a step to go back.
+    pub can_undo: bool,
+    /// Whether there is a step to go forward.
+    pub can_redo: bool,
+}
+
+/// A finished picture.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct FinishedPicture {
+    /// The state that it shows.
+    pub edit: i64,
+    /// The release of the engine that made it.
+    pub release: String,
+    /// Pixels across.
+    pub width: u32,
+    /// Pixels down.
+    pub height: u32,
+    /// The picture.
+    pub jpeg: Vec<u8>,
+}
+
+/// A finished picture that the grid has no small one of.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct LargeEdit {
+    /// The state that it shows.
+    pub edit: i64,
+    /// The picture.
+    pub jpeg: Vec<u8>,
+}
+
+fn edit(edit: Edit) -> PhotoEdit {
+    PhotoEdit {
+        id: edit.id,
+        asset: edit.asset,
+        state: NewPhotoEdit {
+            format: edit.format,
+            adjustments: edit.adjustments,
+            instructions: edit.instructions,
+            release: edit.release,
+        },
+        made: edit.made,
+        name: edit.name,
+    }
+}
+
+fn draft(draft: Draft) -> PhotoDraft {
+    PhotoDraft { edit: draft.edit.map(edit), can_undo: draft.can_undo, can_redo: draft.can_redo }
+}
+
+impl Folium {
+    fn editable(&self, capture: i64) -> Result<Vec<EditableFile>, FoliumError> {
+        let engine = self.engine();
+        engine
+            .catalog()
+            .editable_files(&VolumeId::new(ARCHIVE), &engine.approved(), capture)
+            .map_err(refused)
+    }
+}
+
+#[uniffi::export]
+impl Folium {
+    /// The files of a photo that can be edited. The one that was worked on last comes first, and
+    /// among the others the RAW file.
+    pub fn files_to_edit(&self, capture: i64) -> Result<Vec<EditablePhoto>, FoliumError> {
+        let is_mounted = self.mac.is_mounted(ARCHIVE);
+        Ok(self
+            .editable(capture)?
+            .into_iter()
+            .map(|file| EditablePhoto {
+                asset: file.asset,
+                name: file_name(&file.name),
+                is_raw: file.is_raw,
+                has_edits: file.has_edits,
+                at: match (file.archived, file.on_card) {
+                    (Some(_), _) if is_mounted => EditableAt::Here,
+                    (_, Some(_)) => EditableAt::Here,
+                    (Some(_), None) => EditableAt::DriveAway,
+                    (None, None) => EditableAt::Nowhere,
+                },
+            })
+            .collect())
+    }
+
+    /// Reads one of those files once and completely, and compares it with what Folium knows of
+    /// it, so that nothing is ever developed in the name of another file.
+    pub fn read_to_edit(&self, capture: i64, asset: i64) -> Result<EditableContent, FoliumError> {
+        let file = self.editable(capture)?.into_iter().find(|file| file.asset == asset);
+        let Some(file) = file else { return Ok(EditableContent::Away) };
+        let archived = file.archived.filter(|_| self.mac.is_mounted(ARCHIVE));
+        let Some(job) = archived.or(file.on_card) else { return Ok(EditableContent::Away) };
+        Ok(match self.read_image(&job) {
+            Image::Read(photo) if ContentDigest::of(&photo).to_string() == file.sha256 => {
+                EditableContent::Read { photo }
+            }
+            Image::Read(_) => EditableContent::Changed,
+            Image::Away => EditableContent::Away,
+            Image::TooLarge | Image::Unreadable => EditableContent::Unreadable,
+        })
+    }
+
+    /// Where the work on a file stands.
+    pub fn edit_draft(&self, asset: i64) -> Result<PhotoDraft, FoliumError> {
+        self.engine().catalog().draft(asset).map(draft).map_err(refused)
+    }
+
+    /// Stores the next state of a file.
+    pub fn store_edit(&self, asset: i64, state: NewPhotoEdit) -> Result<PhotoDraft, FoliumError> {
+        let mut engine = self.engine();
+        let catalog = engine.catalog_mut();
+        let new = NewEdit {
+            format: state.format,
+            adjustments: &state.adjustments,
+            instructions: &state.instructions,
+            release: &state.release,
+        };
+        catalog
+            .store_edit(asset, new)
+            .and_then(|_| catalog.draft(asset))
+            .map(draft)
+            .map_err(refused)
+    }
+
+    /// Goes to the state before.
+    pub fn undo_edit(&self, asset: i64) -> Result<PhotoDraft, FoliumError> {
+        self.engine().catalog_mut().undo_edit(asset).map(draft).map_err(refused)
+    }
+
+    /// Goes one state forward again.
+    pub fn redo_edit(&self, asset: i64) -> Result<PhotoDraft, FoliumError> {
+        self.engine().catalog_mut().redo_edit(asset).map(draft).map_err(refused)
+    }
+
+    /// Goes to a stored state, such as a version, or to the original.
+    pub fn go_to_edit(&self, asset: i64, edit: Option<i64>) -> Result<PhotoDraft, FoliumError> {
+        self.engine().catalog_mut().go_to_edit(asset, edit).map(draft).map_err(refused)
+    }
+
+    /// The versions of a file, the oldest first.
+    pub fn edit_versions(&self, asset: i64) -> Result<Vec<PhotoEdit>, FoliumError> {
+        let versions = self.engine().catalog().versions(asset).map_err(refused)?;
+        Ok(versions.into_iter().map(edit).collect())
+    }
+
+    /// Makes a state a version with this name, or gives the version another one.
+    pub fn name_edit_version(&self, edit: i64, name: String) -> Result<(), FoliumError> {
+        self.engine().catalog_mut().name_version(edit, &name).map_err(refused)
+    }
+
+    /// Takes a version off the list. The state stays.
+    pub fn put_edit_version_away(&self, edit: i64) -> Result<(), FoliumError> {
+        self.engine().catalog_mut().put_version_away(edit).map_err(refused)
+    }
+
+    /// Chooses what the Catalog shows for a file: a state, or the original.
+    pub fn prefer_edit(&self, asset: i64, edit: Option<i64>) -> Result<(), FoliumError> {
+        self.engine().catalog_mut().prefer(asset, edit).map_err(refused)
+    }
+
+    /// The state that the Catalog shows for a photo, or nothing for the original.
+    pub fn preferred_edit(&self, capture: i64) -> Result<Option<PhotoEdit>, FoliumError> {
+        Ok(self.engine().catalog().preferred(capture).map_err(refused)?.map(edit))
+    }
+
+    /// The states that still need a finished picture, the latest first.
+    pub fn unfinished_edits(&self) -> Result<Vec<PhotoEdit>, FoliumError> {
+        let unfinished = self.engine().catalog().unfinished().map_err(refused)?;
+        Ok(unfinished.into_iter().map(edit).collect())
+    }
+
+    /// Keeps a finished picture for good.
+    pub fn keep_finished(&self, picture: FinishedPicture) -> Result<(), FoliumError> {
+        let size = (picture.width, picture.height);
+        self.engine()
+            .catalog_mut()
+            .keep_rendition(picture.edit, &picture.release, size, &picture.jpeg)
+            .map_err(refused)
+    }
+
+    /// The next finished picture to make a small one of for the grid.
+    pub fn next_large_edit(&self) -> Result<Option<LargeEdit>, FoliumError> {
+        let next = self.engine().catalog().next_edit_thumbnail().map_err(refused)?;
+        Ok(next.map(|(edit, jpeg)| LargeEdit { edit, jpeg }))
+    }
+
+    /// Keeps the small picture, or notes that none can be made.
+    pub fn store_small_edit(&self, edit: i64, jpeg: Option<Vec<u8>>) -> Result<(), FoliumError> {
+        self.engine().catalog_mut().store_edit_thumbnail(edit, jpeg.as_deref()).map_err(refused)
+    }
+}

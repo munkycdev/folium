@@ -45,7 +45,7 @@ pub(crate) fn attach(db: &Connection, catalog: Option<&Path>) -> Result<()> {
              CREATE TABLE IF NOT EXISTS thumbnails.edits (
                  edit_id INTEGER PRIMARY KEY,
                  sha256  TEXT NOT NULL,
-                 jpeg    BLOB NOT NULL
+                 jpeg    BLOB
              ) STRICT;",
         )
     };

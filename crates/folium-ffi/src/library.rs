@@ -192,6 +192,13 @@ pub struct GridPhoto {
     /// What it has lost at its source, where nothing else had it.
     #[uniffi(default = None)]
     pub loss: Option<PhotoLoss>,
+    /// Whether one of its files is edited in Folium.
+    #[uniffi(default = false)]
+    pub edited: bool,
+    /// The edit that the Catalog shows, or nothing for the original. Another number means another
+    /// picture.
+    #[uniffi(default = None)]
+    pub shows: Option<i64>,
 }
 
 /// What became of a photo of which something was deleted at its source.
@@ -513,6 +520,8 @@ fn item(entry: GridEntry) -> GridPhoto {
             Loss::Replaced => PhotoLoss::Replaced,
             Loss::Gone => PhotoLoss::Gone,
         }),
+        edited: entry.edited,
+        shows: entry.shows,
         source: entry.source.or(entry.archived_on.map(storage)).unwrap_or_default(),
     }
 }
@@ -1184,7 +1193,7 @@ impl Folium {
 const MAX_IMAGE: u64 = 256 << 20;
 
 /// What came of reading an image.
-enum Image {
+pub(crate) enum Image {
     Read(Vec<u8>),
     TooLarge,
     /// The drive or the card left, or nobody allows reading the card any more.
@@ -1215,7 +1224,7 @@ impl Folium {
     }
 
     /// Reads a drive without holding the catalog, and a card in parts.
-    fn read_image(&self, job: &ThumbnailJob) -> Image {
+    pub(crate) fn read_image(&self, job: &ThumbnailJob) -> Image {
         let _busy = self.busy();
         if job.part.end.saturating_sub(job.part.start) > MAX_IMAGE {
             return Image::TooLarge;
