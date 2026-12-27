@@ -31,6 +31,7 @@ screen on GitHub's Mac showed that it is.
 | --- | --- |
 | Catalog | `catalog.json`: 65 positions, 18 colours, 124 checks of what clicks and keys do |
 | Explore | `explore.json`: 60 positions, 11 colours, 30 checks of what clicks and keys do |
+| Places | `places.json`: 10 positions, 5 colours, 23 checks of what clicks, keys and drags do. The land is drawn by Folium, so it has the colours of the mockup and not its lines |
 | Import | `import.json`: 5 positions, 2 colours, 13 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 23 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
 | A card without the drive | `trip.json`: 11 checks that its photos can be seen and rated, and that Folium says which card to keep. They use the page Import and the Catalog, so their places are checked there |
 | Choosing items from a card | `choosing.json`: 1 position, 14 checks that its photos stand under their days and what clicks and keys choose. The mockup has no such dialog |
@@ -38,7 +39,7 @@ screen on GitHub's Mac showed that it is.
 | Identical pictures, Undated, Add date | `moves.json`: 36 checks. The mockup has no such dialogs, so they follow its others |
 | Photos deleted at their source | `departed.json`: 17 checks of the line in Archive status, the view behind it, and what the Catalog leaves out. The mockup has none of this |
 | Album details | `albums.json`: 18 checks, two of them with positions, one with colours |
-| Rule editor | `rules.json`: 8 positions, 3 colours, 12 checks of what clicks and keys do. The mockup has no such dialog, so the numbers come from its others |
+| Rule editor | `rules.json`: 8 positions, 3 colours, 13 checks of what clicks and keys do. The mockup has no such dialog, so the numbers come from its others |
 | Edit | `edit.json`: 45 positions, 16 colours, 37 checks of what clicks and keys do, from opening a photo to the version that the Catalog shows |
 | Shared | Not built. The page says so |
 
@@ -77,7 +78,7 @@ that it does not exist.
 | Quick Look | Checked: `quick-look`, `quick-look-place`, `quick-look-keys`, `sharp`. It shows the large preview until Z asks for the original |
 | Pinned views | Checked: `pin` |
 | Search for names, keywords, cameras, lenses, dates and kinds | Checked: `search`, `search-words`, `tag`, engine tests |
-| Search for places | Missing. Folium reads no positions |
+| Search for places | Checked: `places/search`, engine tests |
 | Filters for format, camera, rating and archive | Built |
 | Filters by colour label | Missing. The mockup's swatches are left out |
 | Keyboard for everything in the grid | Checked: `arrows`, and the keys above |
@@ -107,8 +108,10 @@ that it does not exist.
 | Suggestions that wait for a decision | Checked: `suggestion` |
 | Time, seasons, time of day, cameras, lenses, keywords | Checked: `timeline-look`, `timeline-choose`, `seasons`, `hours`, `gear`, `subjects` |
 | Photos of this day in other years | Checked: `anniversary` |
-| Places and the map, people and pets, trips, colours | Missing. Each page says why: `honest` |
-| A way to items without a position | Missing, with the map |
+| Places on a map | Checked: `places/pins`, `choose`, `together`, `world`, `outside`. The map is drawn by Folium and needs no network |
+| Dave's MapTiler map | Missing. It needs Dave's yes, because Folium cannot go online |
+| A way to items without a position | Checked: `places/no-gps`, `inspector-none` |
+| People and pets, trips, colours | Missing. Each page says why: `honest` |
 | Combining filters, and saving them as a rule | Checked: `combine`, `smart-album` |
 | Keeping what was chosen on the way to the Catalog | Checked: `to-catalog` |
 
