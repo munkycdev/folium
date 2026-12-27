@@ -17,6 +17,7 @@ mod marks;
 mod marks_tests;
 mod moves;
 mod pairing;
+mod places;
 mod previews;
 mod recovery;
 mod renditions;
