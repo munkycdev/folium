@@ -2,7 +2,8 @@
 
 -- A place with a name from the list inside the app, or a square of a tenth of a degree without
 -- one. The position is that of the place and not of any photo. "Forks" and "Near Forks" are two.
--- `version` is that of the list and rule that gave the name, and `words` is what a search reads.
+-- `version` is that of the list and rule that gave the name. `words` is what a search reads, in
+-- small letters without accents, with a space before and after each word.
 CREATE TABLE places (
     id        INTEGER PRIMARY KEY,
     name      TEXT NOT NULL,
@@ -44,6 +45,7 @@ CREATE INDEX captures_without_place ON captures (captured DESC, id DESC)
 CREATE TRIGGER note_place AFTER UPDATE OF located, latitude, longitude, place_id, departed, photo_id
     ON assets
 WHEN new.located IS NOT NULL OR old.located IS NOT NULL OR new.photo_id IS NOT old.photo_id
+    OR new.departed IS NOT old.departed
 BEGIN
     UPDATE captures SET (latitude, longitude, place_id) = (
             SELECT a.latitude, a.longitude, a.place_id FROM assets a

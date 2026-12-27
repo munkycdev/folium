@@ -1,6 +1,6 @@
 //! Where photos were taken, against ADR 025.
 
-use crate::located::record;
+use crate::located::{UNPLACED, record};
 use crate::{Filter, Set, SqliteCatalog, Whereabouts, Within};
 use folium_domain::{Criterion, Located, Position, Rule, VolumeId};
 use folium_engine::inventory::{
@@ -93,6 +93,16 @@ fn a_photo_is_where_its_own_file_says_and_else_where_a_companion_does() {
     assert_eq!(name(&catalog, own), "Rialto Beach");
     set(&catalog, &format!("UPDATE assets SET departed = NULL WHERE id = {own_file}"));
     assert_eq!(name(&catalog, own), "Paris");
+
+    // One that nobody read keeps the photo in doubt only while it is at hand.
+    let (doubted, unread) = file(&catalog, "2026-05-03T10:00:00", 1, None);
+    let (_, silent) = file(&catalog, "2026-05-03T10:00:00", 2, Some(doubted));
+    record(&catalog.db, silent, Located::Nowhere).unwrap();
+    assert_eq!(name(&catalog, doubted), "Unknown");
+    set(&catalog, &format!("UPDATE assets SET departed = 1 WHERE id = {unread}"));
+    assert_eq!(name(&catalog, doubted), "Nowhere");
+    set(&catalog, &format!("UPDATE assets SET departed = NULL WHERE id = {unread}"));
+    assert_eq!(name(&catalog, doubted), "Unknown");
 }
 
 #[test]
@@ -174,6 +184,9 @@ fn places_are_counted_once_and_near_is_another_place() {
     // The best photo stands for the place, and a filter counts for it too.
     catalog.mark(&beach[..1], crate::Mark::Rating(4)).unwrap();
     assert_eq!(catalog.places(&Filter::default()).unwrap().places[0].capture, beach[0]);
+    catalog.mark(&beach[..1], crate::Mark::Judged(crate::Verdict::Reject)).unwrap();
+    assert_eq!(catalog.places(&Filter::default()).unwrap().places[0].capture, beach[2]);
+    catalog.mark(&beach[..1], crate::Mark::Judged(crate::Verdict::None)).unwrap();
     let before = Filter { before: Some("2026-05-03".into()), ..Filter::default() };
     let early = catalog.places(&before).unwrap().places;
     assert_eq!(early.iter().map(|p| p.photos).collect::<Vec<_>>(), [2]);
@@ -206,6 +219,15 @@ fn a_word_finds_places_regions_and_countries_and_stays_a_rule() {
     assert_eq!(search("united"), [beach]);
     assert_eq!(search("france"), [paris]);
     assert_eq!(search("atlantis"), []);
+    // A word may be unfinished, and it begins where a word does.
+    assert_eq!(search("fran"), [paris]);
+    assert_eq!(search("ranc"), []);
+    assert_eq!(search("ILE-DE"), [paris], "the region is Île-de-France");
+    let whole = |text: &str| found(&catalog, asked(Criterion::PlaceNamed(text.into()), false));
+    assert_eq!(
+        (whole("fran"), whole("fran*"), whole("France")),
+        (vec![], vec![paris], vec![paris])
+    );
     let elsewhere = Rule::None(vec![Rule::Is(Criterion::PlaceNamed("rialto".into()))]);
     let within = |undecided| {
         let set = Set::Rule(elsewhere.clone());
@@ -214,6 +236,25 @@ fn a_word_finds_places_regions_and_countries_and_stays_a_rule() {
     let not_there = |undecided| Filter { within: within(undecided), ..Filter::default() };
     assert_eq!(found(&catalog, not_there(false)), [paris]);
     assert_eq!(found(&catalog, not_there(true)), [nowhere], "nobody knows where it was");
+    let between = photo(&catalog, "2026-05-04T10:00:00", at((47.86, -124.25)));
+    assert_eq!(search("near"), [between]);
+}
+
+#[test]
+fn a_place_that_a_rule_is_about_keeps_its_name_without_photos() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let paris = photo(&catalog, "2026-05-02T10:00:00", at(PARIS));
+    let beach = photo(&catalog, "2026-05-01T10:00:00", at(RIALTO));
+    let known = |catalog: &SqliteCatalog| {
+        catalog.known_places().unwrap().into_iter().map(|p| p.name).collect::<Vec<_>>()
+    };
+    assert_eq!(known(&catalog), ["Paris", "Rialto Beach"]);
+    set(&catalog, &format!("UPDATE captures SET departed = 1 WHERE id IN ({paris}, {beach})"));
+    assert!(known(&catalog).is_empty());
+    let Whereabouts::At(_, place) = catalog.whereabouts(beach).unwrap() else { panic!() };
+    let rule = Rule::Is(Criterion::Place(place.id));
+    catalog.create_smart_album("By the sea", &rule, None).unwrap();
+    assert_eq!(known(&catalog), ["Rialto Beach"]);
 }
 
 #[test]
@@ -283,6 +324,17 @@ fn only_files_on_this_drive_that_no_reader_of_today_read_are_read_again() {
     assert_eq!((path.as_str(), revision.size, revision.modified), ("a/9", 1, 7));
     let again = catalog.next_unplaced(3, None).unwrap();
     assert_eq!(again.iter().map(|f| f.asset).collect::<Vec<_>>(), [20]);
+}
+
+#[test]
+fn the_next_files_are_found_without_looking_at_the_whole_drive() {
+    // A catalog has no statistics at first, and then SQLite guesses.
+    let catalog = SqliteCatalog::in_memory().unwrap();
+    let steps: Vec<String> = catalog
+        .all(&format!("EXPLAIN QUERY PLAN {UNPLACED}"), params![1, 0, 0, 1, 64], |r| r.get(3))
+        .unwrap();
+    assert!(steps[0].contains("SEARCH a USING INDEX assets_by_reader"), "{steps:?}");
+    assert!(!steps.iter().any(|step| step.starts_with("SCAN")), "{steps:?}");
 }
 
 /// A synthetic drive that can fail, change a file while it is read, or leave.

@@ -56,9 +56,14 @@ fn every_photo_of_the_drive_is_at_a_place_or_says_none() {
             ("Paris", "France"),
             // In the open sea nothing has a name.
             ("", ""),
-            ("Pacific Beach State Park", "United States"),
+            ("Ocean Shores", "United States"),
+            ("Ocean Shores", "United States"),
         ]
     );
+    // One was taken in the town, and the other just outside of it.
+    let [town, near] = &found.pins[10..] else { panic!("two places have the same name") };
+    assert_eq!((town.place.is_near, near.place.is_near), (false, true));
+    assert_eq!(town.place.latitude, near.place.latitude);
     let there: u32 = found.pins.iter().map(|pin| pin.photos).sum();
     assert_eq!(found.unknown, 0);
     assert_eq!(there + found.without, photos(&folium, all()));

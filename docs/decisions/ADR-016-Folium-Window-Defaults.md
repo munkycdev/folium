@@ -23,7 +23,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 ## Finding
 
-- **A search needs every word, in any order.** A word can be in a name, a folder, a keyword, the camera or the lens. It can also be a month, a date such as `2026-07`, or a kind such as `raw` or `video`. Places are not known yet.
+- **A search needs every word, in any order.** A word can be in a name, a folder, a keyword, the camera or the lens. It can also be a month, a date such as `2026-07`, or a kind such as `raw` or `video`. Names of places, regions and countries count since ADR 025, by the beginning of a word.
 - **A search that is saved as a Smart Album keeps the names of today.** A camera that turns up later and has the word in its name does not join by itself.
 - **Review shoot shows one import**, together with the files that the drive already had.
 - **Headings of the list sort**, where the catalog has an order for them: Name, Captured, Rating and Archive. A second click on Captured turns the order round.
@@ -55,7 +55,6 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 | Mockup | Folium |
 | --- | --- |
 | Colour swatches among the filters | Left out. There are no colour labels, and a control that does nothing would mislead |
-| A map in the inspector and in Explore | A note that positions are not read yet |
 | Edit and Shared work | Each page says that it is not built |
 | The browser's own font | San Francisco, as PRODUCT.md asks for system typography. Widths of text differ by a few points |
 | The timeline of Explore has a tile for each day | A tile for each month, with a heading for each year. Once a month is chosen, only its year stays above the photos |

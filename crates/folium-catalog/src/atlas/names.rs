@@ -1,8 +1,8 @@
 //! Names for places, from a list inside the app (ADR 025).
 //!
-//! No position leaves the Mac to get a name. `names.bin` has a header, the regions with their countries, where each square degree starts, and
-//! then the places of each. A place is two parts of a degree, its region, its kind, the length
-//! of its name and the name.
+//! No position leaves the Mac to get a name. `names.bin` has a header, the regions with their
+//! countries, where each square degree starts, and then the places of each. A place is two parts of
+//! a degree, its region, its kind, the length of its name and the name.
 
 use folium_domain::Position;
 
@@ -34,8 +34,10 @@ const REACH: [f64; 16] = [
 const TOWN_REACH: [f64; 7] = [1.2, 2.0, 3.0, 5.0, 7.0, 9.0, 13.0];
 /// Settlements have the numbers from here on.
 const SETTLEMENT: u8 = 32;
-/// From here on, a town of 50,000, whoever is inside is in the town and nowhere smaller.
+/// From here on, a town of 50,000, whoever is inside is in no park and no village.
 const LARGE: u8 = SETTLEMENT + 4;
+/// A settlement of 1,000 is large enough to say in which country and state its surroundings are.
+const TOWN: u8 = SETTLEMENT + 2;
 /// How far a settlement can be for a photo to be near it.
 const NEAR: f64 = 25.0;
 const KM_PER_DEGREE: f64 = 111.2;
@@ -57,26 +59,35 @@ pub struct Named {
 
 /// What to call the place at this position. `None` where nothing on the list is near.
 pub fn name(at: Position) -> Option<Named> {
-    let mut large = None;
-    let mut within = None;
-    let mut near = None;
-    for entry in around(at) {
-        let distance = entry.distance;
-        let reach = match entry.kind.checked_sub(SETTLEMENT) {
-            Some(step) => TOWN_REACH.get(usize::from(step)),
-            None => REACH.get(usize::from(entry.kind)),
-        };
-        let Some(&reach) = reach else { continue };
-        let share = distance / reach;
+    let nearby: Vec<Entry> = around(at).filter(|entry| entry.distance < NEAR).collect();
+    // The list knows no borders. The town that this is closest to for its size says in which
+    // country and state it is, and no town of another one gives its name.
+    let mut home = None;
+    for entry in nearby.iter().filter(|entry| entry.kind >= TOWN) {
+        closest(&mut home, entry.share(), entry);
+    }
+    let is_here = |entry: &&Entry| {
+        entry.kind < SETTLEMENT || home.is_none_or(|(_, home)| entry.area == home.area)
+    };
+    let (mut large, mut within, mut near) = (None, None, None);
+    for entry in nearby.iter().filter(is_here) {
+        let share = entry.share();
         if share < 1.0 {
-            closest(&mut within, share, &entry);
+            closest(&mut within, share, entry);
             if entry.kind >= LARGE {
-                closest(&mut large, share, &entry);
+                closest(&mut large, share, entry);
             }
-        } else if entry.kind >= SETTLEMENT && distance < NEAR {
+        } else if entry.kind >= SETTLEMENT {
             // One whose inhabitants nobody has counted may be a farm.
             let farther = if entry.kind == SETTLEMENT { NEAR } else { 0.0 };
-            closest(&mut near, distance + farther, &entry);
+            closest(&mut near, entry.distance + farther, entry);
+        }
+    }
+    if let Some((_, city)) = large {
+        // A town beside it that is hardly smaller is no part of it. A park or a village there is.
+        let hardly_smaller = |entry: &&Entry| entry.kind + 1 >= city.kind;
+        for entry in nearby.iter().filter(is_here).filter(hardly_smaller) {
+            closest(&mut large, entry.share(), entry);
         }
     }
     let (entry, near) = match (large.or(within), near) {
@@ -103,6 +114,17 @@ struct Entry {
     kind: u8,
     area: u16,
     name: &'static str,
+}
+
+impl Entry {
+    /// How far away it is, where 1 is as far as its name reaches.
+    fn share(&self) -> f64 {
+        let reach = match self.kind.checked_sub(SETTLEMENT) {
+            Some(step) => TOWN_REACH.get(usize::from(step)),
+            None => REACH.get(usize::from(self.kind)),
+        };
+        reach.map_or(f64::INFINITY, |reach| self.distance / reach)
+    }
 }
 
 fn number(at: usize) -> usize {

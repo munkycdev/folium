@@ -18,7 +18,7 @@ struct PlacesPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            WorldMap(places: places, chosen: filters.place) { choose(.at($0.place)) }
+            WorldMap(places: places, library: library, chosen: filters.place) { choose(.at($0.place)) }
                 .frame(height: min(max(height * 0.34, 224), 430))
             days.padding(.top, 10)
             foot.padding(.top, 6)
@@ -68,14 +68,15 @@ struct PlacesPage: View {
                 .help("Names of places from GeoNames (geonames.org), CC BY 4.0. Coasts, lakes and borders from Natural Earth. Nothing is sent or asked for.")
                 .part("map-credit")
             if places.unknown > 0 {
-                Text("· \(counted(places.unknown, "photo")) not read for this yet")
+                Text("· Not known for \(counted(places.unknown, "photo"))")
                     .font(.ui(12)).foregroundStyle(Palette.copper)
-                    .help("Folium reads where they were taken once the archive drive is connected.")
+                    .help(PlacesModel.whyUnknown)
                     .part("map-unread")
             }
             Spacer(minLength: 10)
-            ForEach(Array(places.outside.enumerated()), id: \.element.id) { index, pin in
-                Button { choose(.at(pin.place)) } label: { word(pin.place.title) }
+            ForEach(Array(places.outside(chosen: filters.place).enumerated()), id: \.element.id) { index, pin in
+                let isChosen = pin.id == filters.place
+                Button { if isChosen { places.reveal(pin.id) } else { choose(.at(pin.place)) } } label: { word(pin.place.title, isOn: isChosen) }
                     .help("\(pin.place.fullTitle), \(counted(pin.photos, "photo"))")
                     .part("map-outside-\(index)")
             }
@@ -94,8 +95,8 @@ struct PlacesPage: View {
         .part("map-foot")
     }
 
-    private func word(_ title: String) -> some View {
-        Text(title).lineLimit(1).frame(maxWidth: 190).fixedSize(horizontal: true, vertical: false).modifier(Word(isOn: false))
+    private func word(_ title: String, isOn: Bool) -> some View {
+        Text(title).lineLimit(1).frame(maxWidth: 190).fixedSize(horizontal: true, vertical: false).modifier(Word(isOn: isOn))
     }
 
     private struct Word: ViewModifier {
@@ -191,6 +192,7 @@ private struct DayColumn: View {
 /// The map with a label for each place. It can be dragged, and it comes closer with a pinch, a double click or the buttons.
 private struct WorldMap: View {
     let places: PlacesModel
+    let library: LibraryModel
     let chosen: Int64?
     let choose: (MapPin) -> Void
     @State private var size = CGSize.zero
@@ -205,13 +207,12 @@ private struct WorldMap: View {
                 .gesture(drag.simultaneously(with: pinch))
                 .onTapGesture(count: 2, coordinateSpace: .local) { place in places.zoom(by: 1, at: place) }
             ForEach(labels) { label in
-                PinLabel(label: label, isChosen: label.pins[0].id == chosen, picture: places.pictures[label.pins[0].capture]) {
-                    if label.pins.count > 1 { places.open(label) } else { choose(label.pins[0]) }
-                }
+                PinLabel(label: label, chosen: chosen, library: library, choose: choose,
+                         open: label.pins.count > 1 && places.canOpen(label) ? { places.open(label) } : nil)
                 .position(label.middle)
             }
             if places.hasAnswer && places.pins.isEmpty {
-                Text(places.unknown > 0 ? "Folium has not read yet where these photos were taken." : "No photo says where it was taken.")
+                Text(places.unknown > 0 ? "Folium does not know where these photos were taken." : "No photo says where it was taken.")
                     .font(.ui(13)).foregroundStyle(Palette.ivory)
                     .padding(.horizontal, 12).padding(.vertical, 8)
                     .background(Color(0x151E1A).opacity(0.95), in: .rect(cornerRadius: 6))
@@ -283,47 +284,72 @@ extension MapFrame {
 /// A photo and the name of the place, over that place.
 private struct PinLabel: View {
     let label: MapLabel
-    let isChosen: Bool
-    let picture: Data?
-    let action: () -> Void
+    let chosen: Int64?
+    let library: LibraryModel
+    let choose: (MapPin) -> Void
+    /// Takes several places apart, or nil if they cannot stand apart.
+    let open: (() -> Void)?
     @State private var isHovered = false
     @Environment(\.accessibilityReduceMotion) private var isCalm
 
+    private var isChosen: Bool { label.pins[0].id == chosen }
+    private var part: String { "pin-\(label.pins[0].number)" }
+    /// A place without photos in this view leads nowhere, but the choice of one can be taken back.
+    private var isOff: Bool { label.pins.count == 1 && label.photos == 0 && !isChosen }
+
     var body: some View {
-        let part = "pin-\(label.pins[0].number)"
-        Button(action: action) {
-            VStack(spacing: -2) {
-                Picture(data: picture)
-                    .frame(width: 46, height: 37)
-                    .clipShape(.rect(cornerRadius: 6))
-                    .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(isChosen ? Palette.copper : Color(0xE9E9DB), lineWidth: 2) }
-                    .shadow(color: .black.opacity(0.4), radius: 3, y: 4)
-                    .offset(y: isHovered && !isCalm ? -4 : 0)
-                    .part(part + "-picture")
-                Text(label.title)
-                    .font(.ui(11)).monospacedDigit().lineLimit(1)
-                    .foregroundStyle(isChosen ? Color(0x1D211C) : Color(0xF5F4E8))
-                    .padding(.horizontal, 7)
-                    .frame(maxWidth: label.width)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .frame(height: 21.4)
-                    .background(isChosen ? Color(0xE7A069) : Color(0x151E1A).opacity(0.95), in: .rect(cornerRadius: 4))
-                    .shadow(color: .black.opacity(0.2), radius: 3, y: 2)
-                    .part(part + "-name")
-            }
-            .contentShape(.rect)
+        control
+            .buttonStyle(Undimmed())
+            .disabled(isOff)
+            .compositingGroup()
+            .opacity(label.photos == 0 && !isChosen && !isHovered ? 0.57 : 1)
+            .onHover { isHovered = $0 }
+            .animation(isCalm ? nil : .easeOut(duration: 0.15), value: isHovered)
+            .help(label.pins.map(\.place.fullTitle).prefix(12).joined(separator: "\n"))
+            .accessibilityLabel(label.account)
+            .accessibilityHint(open != nil ? "Comes closer, so that they stand apart" : "")
+            .accessibilityAddTraits(isChosen ? .isSelected : [])
+            .zIndex(isHovered ? 1 : 0)
+            .part(part)
+    }
+
+    @ViewBuilder private var control: some View {
+        if label.pins.count > 1 && open == nil {
+            Menu {
+                ForEach(label.pins) { pin in
+                    Toggle("\(pin.place.title) · \(pin.photos.formatted())", isOn: Binding { pin.id == chosen } set: { _ in choose(pin) })
+                        .disabled(pin.photos == 0 && pin.id != chosen)
+                }
+            } label: { face }
+                .menuStyle(.button)
+                .menuIndicator(.hidden)
+                .fixedSize()
+        } else {
+            Button { if let open { open() } else { choose(label.pins[0]) } } label: { face }
         }
-        .buttonStyle(Undimmed())
-        .compositingGroup()
-        .opacity(label.photos == 0 && !isChosen && !isHovered ? 0.57 : 1)
-        .onHover { isHovered = $0 }
-        .animation(isCalm ? nil : .easeOut(duration: 0.15), value: isHovered)
-        .help(label.pins.map(\.place.fullTitle).prefix(12).joined(separator: "\n"))
-        .accessibilityLabel(label.account)
-        .accessibilityHint(label.pins.count > 1 ? "Comes closer, so that they stand apart" : "")
-        .accessibilityAddTraits(isChosen ? .isSelected : [])
-        .zIndex(isHovered ? 1 : 0)
-        .part(part)
+    }
+
+    private var face: some View {
+        VStack(spacing: -2) {
+            SmallPicture(library: library, capture: label.pins[0].capture)
+                .frame(width: 46, height: 37)
+                .clipShape(.rect(cornerRadius: 6))
+                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(isChosen ? Palette.copper : Color(0xE9E9DB), lineWidth: 2) }
+                .shadow(color: .black.opacity(0.4), radius: 3, y: 4)
+                .offset(y: isHovered && !isCalm && !isOff ? -4 : 0)
+                .part(part + "-picture")
+            Text(label.title)
+                .font(.ui(11)).monospacedDigit().lineLimit(1)
+                .foregroundStyle(isChosen ? Color(0x1D211C) : Color(0xF5F4E8))
+                .padding(.horizontal, 7)
+                .frame(maxWidth: label.width)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(height: 21.4)
+                .background(isChosen ? Color(0xE7A069) : Color(0x151E1A).opacity(0.95), in: .rect(cornerRadius: 4))
+                .shadow(color: .black.opacity(0.2), radius: 3, y: 2)
+                .part(part + "-name")
+        }
+        .contentShape(.rect)
     }
 }
 
@@ -396,7 +422,10 @@ final class MapInk {
         guard !missing.isEmpty else { return }
         let found = await Task.detached { missing.map { ($0, Self.lines($0)) } }.value
         // Enough for a long way around the world. What was dropped is read again.
-        if cells.count > 600 { cells = [:] }
+        if cells.count > 600 {
+            let present = Set(frame.cells(in: size, fine: frame.isFine).map(\.cell))
+            cells = cells.filter { present.contains($0.key) }
+        }
         cells.merge(found) { $1 }
         revision += 1
     }
@@ -435,7 +464,10 @@ final class MapInk {
 
         let (origin, scale) = (frame.origin(in: size), frame.scale)
         var all = Lines()
-        for (cell, world) in frame.cells(in: size, fine: frame.isFine) {
+        var shown = frame.cells(in: size, fine: frame.isFine)
+        // Until the first of the finer lines are read, the map keeps the others.
+        if frame.isFine, !shown.contains(where: { cells[$0.cell] != nil }) { shown = frame.cells(in: size, fine: false) }
+        for (cell, world) in shown {
             guard let lines = cells[cell] else { continue }
             let place = CGAffineTransform(translationX: origin.x + Double(world) * scale, y: origin.y).scaledBy(x: scale, y: scale)
             all.land.addPath(lines.land, transform: place)
@@ -469,8 +501,7 @@ struct PhotoLocation: View {
             case .here(let latitude, let longitude, let place): map(Spot(latitude, longitude), place)
             case .nowhere: words("No recorded coordinates")
             case .unknown:
-                words("Not read for this yet")
-                    .help("Folium reads where a photo was taken once the archive drive is connected.")
+                words("Not known").help(PlacesModel.whyUnknown)
             case nil: Color.clear.frame(height: 80)
             }
         }
@@ -482,7 +513,12 @@ struct PhotoLocation: View {
     }
 
     private func map(_ spot: Spot, _ place: PlaceInfo) -> some View {
-        Button { Task { await models.navigator.showOnMap(place) } } label: {
+        Button {
+            Task {
+                await models.navigator.showOnMap(place)
+                models.places.reveal(place.id)
+            }
+        } label: {
             MapGround(frame: MapFrame(middle: spot, zoom: 8.5), hasNames: false)
                 .overlay { Icon(.place, 19, isFilled: true).foregroundStyle(Color(0xEBB077)).shadow(color: Color(0x151815), radius: 1, x: 1, y: 2).offset(y: -9) }
                 .overlay(alignment: .bottom) {

@@ -38,6 +38,11 @@ extension MapLabel {
     }
 }
 
+extension PlacesModel {
+    /// The same everywhere, because nobody can tell from a file that was not understood whether it says a place.
+    public static let whyUnknown = "Folium has not read yet where this was taken, or could not. It reads new files by itself while the archive drive is connected."
+}
+
 extension MapDay {
     /// "Oct 10, 2025, 5 of 12 photos".
     public var account: String { "\(title), \(found.formatted()) of \(counted(all, "photo"))" }

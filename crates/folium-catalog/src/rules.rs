@@ -6,7 +6,7 @@
 
 use crate::browse::kind_bit;
 use crate::{Result, failed};
-use folium_domain::{Bounds, Criterion, MediaKind, Rule, VolumeId, YearDay};
+use folium_domain::{Bounds, Criterion, MediaKind, Rule, VolumeId, YearDay, wanted_words};
 use folium_engine::ports::CatalogError;
 use rusqlite::{Connection, ToSql, params};
 
@@ -161,8 +161,8 @@ impl Sql<'_> {
             Criterion::Place(id) => format!("(c.place_id = {})", self.bind(*id)),
             Criterion::PlaceNamed(text) => {
                 let mut words = String::new();
-                for word in text.split_whitespace() {
-                    let word = self.bind(word.to_lowercase());
+                for word in wanted_words(text) {
+                    let word = self.bind(word);
                     words.push_str(&format!(" AND instr(words, {word}) > 0"));
                 }
                 format!(

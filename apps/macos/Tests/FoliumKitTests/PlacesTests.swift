@@ -113,10 +113,9 @@ struct PlacesTests {
                                           "Sol Duc Falls, 8 photos", "Hoh Rain Forest, 4 photos"])
         let rialto = try label("Rialto Beach", in: labels).spot
         #expect(abs(rialto.x - 120.8) < 0.1 && abs(rialto.y - 190.8) < 0.1)
-        #expect(model.outside.map(\.place.title) == ["Near Qacavula Settlement", "Uluru National Park"])
-        #expect(model.pictures.count == model.pins.count)
+        #expect(model.outside(chosen: nil).map(\.place.title) == ["Near Qacavula Settlement", "Uluru National Park"])
         model.showAll()
-        #expect(abs((model.frame?.zoom ?? 0) - 1.5161) < 0.0001 && model.outside.isEmpty)
+        #expect(abs((model.frame?.zoom ?? 0) - 1.5161) < 0.0001 && model.outside(chosen: nil).isEmpty)
         #expect(model.labels(chosen: nil).map(\.account).contains("39.95° S, 119.95° W, 2 photos"))
     }
 
@@ -160,7 +159,7 @@ struct PlacesTests {
 
     @Test func aPlaceOutsideTheMapIsShown() async throws {
         let (model, library) = try await places()
-        let fiji = model.outside[0]
+        let fiji = model.outside(chosen: nil)[0]
         await library.narrow { $0.filters.choose(.at(fiji.place), on: .places) }
         await model.load(library.view)
         let middle = try #require(model.frame?.middle)
@@ -171,6 +170,35 @@ struct PlacesTests {
         let everything = model.frame
         await model.load(library.view)
         #expect(model.frame == everything)
+        // Moved off the map, it is the first below it, and the way back needs no new choice.
+        let start = try #require(model.frame)
+        model.zoom(from: start, by: 9)
+        #expect(model.outside(chosen: fiji.id).map(\.id) == [fiji.id, model.pins[0].id])
+        model.reveal(fiji.id)
+        #expect(model.frame.map { $0.contains(fiji.spot, in: Self.size) } == true)
+        #expect(model.outside(chosen: fiji.id).first?.id != fiji.id)
+    }
+
+    @Test func aTownAndWhatIsNearItCanBeToldApartInAMenu() async throws {
+        let (model, _) = try await places()
+        model.showAll()
+        let all = try #require(model.labels(chosen: nil).first)
+        #expect(all.pins.count == 8 && model.canOpen(all))
+        model.open(all)
+        let shores = try label("Ocean Shores", in: model.labels(chosen: nil))
+        #expect(shores.account == "Ocean Shores and 1 more place, 2 photos" && !model.canOpen(shores))
+        #expect(Set(shores.pins.map(\.place.title)) == ["Ocean Shores", "Near Ocean Shores"])
+    }
+
+    @Test func whatWasDeletedAtItsSourceHasPlacesOfItsOwn() async throws {
+        let (model, library) = try await places()
+        let everything = model.pins.count
+        await library.show(LibraryView(.section(.departed)))
+        await model.load(library.view)
+        #expect(model.hasAnswer && model.pins.isEmpty && model.days.isEmpty)
+        await library.show(LibraryView())
+        await model.load(library.view)
+        #expect(model.pins.count == everything)
     }
 
     @Test func aLibraryWithoutPositionsHasNoMapToOpenOn() async throws {
@@ -202,6 +230,8 @@ struct PlacesTests {
         let there = LibraryView(filtering: .condition(criterion: .place(id: place.id)), choices)
         #expect(there.filters.place == place.id && there.filters.chips.map(\.name) == ["Rialto Beach"])
         #expect(RuleCriterion.place(id: place.id).phrase(choices) == "Taken at Rialto Beach")
+        #expect(RuleCriterion.placeNamed(text: "wash*").phrase(choices) == "Place, region or country begins with “wash”")
+        #expect(RuleCriterion.placeNamed(text: "United States").phrase(choices) == "Place, region or country is “United States”")
         #expect(RuleCriterion.place(id: -1).phrase(choices) == "Taken at a place that Folium does not know")
         let none = LibraryView(filtering: .condition(criterion: .position(wanted: false)), choices)
         #expect(none.filters.finding(on: .places) == .withoutPosition)

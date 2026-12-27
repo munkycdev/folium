@@ -27,8 +27,6 @@ public final class PlacesModel {
     public var days: [MapDay] { answer?.days ?? [] }
     public var hasAnswer: Bool { answer != nil }
     public private(set) var isLoading = false
-    /// The small pictures of photos that stand for places.
-    public private(set) var pictures: [Int64: Data] = [:]
 
     /// What the map shows, or nil until it knows where to begin.
     public private(set) var frame: MapFrame?
@@ -39,8 +37,17 @@ public final class PlacesModel {
     private var asked = 0
     /// The place that the last answer was about.
     private var place: Int64?
-    /// All places of the library and the state that they were read from.
-    private var library: (revision: UInt64, places: LibraryPlaces)?
+    /// The place that the map goes to as soon as it can.
+    private var wanted: Int64?
+    /// The library of the last answer.
+    private var library: Whole?
+
+    /// All places of the library, or of what was deleted at its source.
+    private struct Whole: Sendable {
+        let revision: UInt64
+        let view: LibraryView
+        let places: LibraryPlaces
+    }
 
     public let folium: Folium
 
@@ -60,23 +67,22 @@ public final class PlacesModel {
         begin()
         // Whoever comes from a photo or from a name below the map wants to see the place.
         let chosen = view.filters.place
-        if let chosen, chosen != place, let pin = pins.first(where: { $0.id == chosen }),
-           let frame, !frame.contains(pin.spot, in: size) {
-            self.frame = MapFrame(middle: pin.spot, zoom: max(frame.zoom, Self.near))
-        }
+        if let chosen, chosen != place { reveal(chosen) } else { goToWanted() }
         place = chosen
-        await loadPictures()
     }
 
     /// Close enough to tell a place from its neighbours.
     private static let near = 8.0
 
     private nonisolated static func ask(_ folium: Folium, _ view: LibraryView,
-                                        _ known: (revision: UInt64, places: LibraryPlaces)?) -> (Answer, (UInt64, LibraryPlaces))? {
+                                        _ known: Whole?) -> (Answer, Whole)? {
         var open = view
         open.filters.choose(nil, on: .places)
+        // A photo that was deleted at its source is in no other view, and nor is its place.
+        let everything = view.scope == .section(.departed) ? LibraryView(.section(.departed)) : LibraryView()
         let revision = folium.libraryRevision()
-        guard let whole = known?.revision == revision ? known?.places : try? folium.libraryPlaces(filter: LibraryFilter()),
+        let isKnown = known?.revision == revision && known?.view == everything
+        guard let whole = isKnown ? known?.places : try? folium.libraryPlaces(filter: everything.filter),
               let here = open.isWhole ? whole : try? folium.libraryPlaces(filter: open.filter) else { return nil }
         var answer = Answer()
         let found = Dictionary(uniqueKeysWithValues: here.pins.map { ($0.place.id, $0) })
@@ -88,11 +94,11 @@ public final class PlacesModel {
         if let place = view.filters.place {
             answer.nearInTime = Int((try? folium.libraryCountByTime(filter: open.filter, place: place)) ?? 0)
         }
-        answer.days = days(folium, view)
-        return (answer, (revision, whole))
+        answer.days = days(folium, view, of: everything)
+        return (answer, Whole(revision: revision, view: everything, places: whole))
     }
 
-    private nonisolated static func days(_ folium: Folium, _ view: LibraryView) -> [MapDay] {
+    private nonisolated static func days(_ folium: Folium, _ view: LibraryView, of everything: LibraryView) -> [MapDay] {
         // A chosen day stays among its neighbours, and is taken back with a click.
         var around = view
         let chosen = view.filters.period.flatMap { $0.count == 10 ? $0 : nil }
@@ -104,20 +110,8 @@ public final class PlacesModel {
                 view.filters.period = day
                 return (try? folium.libraryHours(filter: view.filter)) ?? []
             }
-            return MapDay(day, all: hours(LibraryView()), found: chosen == nil || chosen == day ? hours(view) : [])
+            return MapDay(day, all: hours(everything), found: chosen == nil || chosen == day ? hours(view) : [])
         }
-    }
-
-    private func loadPictures() async {
-        let missing = pins.prefix(200).map(\.capture).filter { pictures[$0] == nil }
-        guard !missing.isEmpty else { return }
-        let folium = folium
-        let loaded = await Task.detached {
-            missing.compactMap { capture in
-                (try? folium.thumbnail(capture: capture)).flatMap { $0 }.map { (capture, $0) }
-            }
-        }.value
-        pictures.merge(loaded) { $1 }
     }
 
     // MARK: The map
@@ -126,6 +120,20 @@ public final class PlacesModel {
     public func place(in size: CGSize) {
         self.size = size
         begin()
+        goToWanted()
+    }
+
+    /// Moves the map to a place, unless that is on it.
+    public func reveal(_ place: Int64) {
+        wanted = place
+        goToWanted()
+    }
+
+    private func goToWanted() {
+        guard let wanted, let frame, let pin = pins.first(where: { $0.id == wanted }) else { return }
+        self.wanted = nil
+        guard !frame.contains(pin.spot, in: size) else { return }
+        self.frame = MapFrame(middle: pin.spot, zoom: max(frame.zoom, Self.near))
     }
 
     /// The map opens where most photos are.
@@ -152,7 +160,15 @@ public final class PlacesModel {
     }
 
     /// Takes the places of a label apart.
-    public func open(_ label: MapLabel) { show(label.pins, closest: 16) }
+    public func open(_ label: MapLabel) { show(label.pins, closest: Self.closest) }
+
+    private static let closest = 16.0
+
+    /// Whether the places of a label stand apart on a closer map. A town and what is near it do not.
+    public func canOpen(_ label: MapLabel) -> Bool {
+        guard let frame = MapFrame(around: label.pins.map(\.spot), in: size, closest: Self.closest) else { return false }
+        return MapLabel.arrange(label.pins, chosen: nil, on: frame, in: size).count > 1
+    }
 
     private func show(_ pins: [MapPin], closest: Double = 12) {
         if let frame = MapFrame(around: pins.map(\.spot), in: size, closest: closest) { self.frame = frame }
@@ -178,10 +194,12 @@ public final class PlacesModel {
         frame.map { MapLabel.arrange(pins, chosen: chosen, on: $0, in: size) } ?? []
     }
 
-    /// The largest places with photos that the map does not show.
-    public var outside: [MapPin] {
+    /// The chosen place and the largest ones with photos, as far as the map does not show them.
+    public func outside(chosen: Int64?) -> [MapPin] {
         guard let frame else { return [] }
-        return Array(pins.filter { $0.photos > 0 && !frame.contains($0.spot, in: size) }.sorted { ($0.photos, $1.number) > ($1.photos, $0.number) }.prefix(2))
+        func rank(_ pin: MapPin) -> (Int, Int, Int) { (pin.id == chosen ? 0 : 1, -pin.photos, pin.number) }
+        return Array(pins.filter { ($0.photos > 0 || $0.id == chosen) && !frame.contains($0.spot, in: size) }
+            .sorted { rank($0) < rank($1) }.prefix(2))
     }
 }
 

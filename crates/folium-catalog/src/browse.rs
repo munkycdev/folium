@@ -5,7 +5,7 @@ use crate::edits::{edited, shows};
 use crate::located::BY_TIME;
 use crate::unsaved::NEVER_SAVED;
 use crate::{Result, SqliteCatalog, failed, rules};
-use folium_domain::{Criterion, MediaKind, Rule, VolumeId, YearDay};
+use folium_domain::{Criterion, MediaKind, Rule, VolumeId, YearDay, wanted_words};
 use rusqlite::{Row, ToSql};
 
 /// Narrows what is shown. The default shows everything.
@@ -505,10 +505,12 @@ impl Conditions {
         ));
         self.bind(&format!(":word{n}"), word.to_owned());
         let word = word.to_lowercase();
-        found.push(format!(
-            "c.place_id IN (SELECT id FROM places WHERE instr(words, :small{n}) > 0)"
-        ));
-        self.bind(&format!(":small{n}"), word.clone());
+        for beginning in wanted_words(&format!("{word}*")) {
+            found.push(format!(
+                "c.place_id IN (SELECT id FROM places WHERE instr(words, :small{n}) > 0)"
+            ));
+            self.bind(&format!(":small{n}"), beginning);
+        }
         for column in ["camera", "lens"] {
             let mut names = Vec::new();
             for (i, name) in catalog.names_of(column)?.iter().enumerate() {
@@ -729,8 +731,9 @@ impl SqliteCatalog {
             any.extend(self.known_keywords()?.into_iter().filter(has).map(Criterion::Keyword));
             any.extend(self.names_of("camera")?.into_iter().filter(has).map(Criterion::Camera));
             any.extend(self.names_of("lens")?.into_iter().filter(has).map(Criterion::Lens));
-            if self.knows_place(&word)? {
-                any.push(Criterion::PlaceNamed(word.clone()));
+            let beginning = format!("{word}*");
+            if self.knows_place(&beginning)? {
+                any.push(Criterion::PlaceNamed(beginning));
             }
             for meaning in meanings(&word) {
                 match meaning {

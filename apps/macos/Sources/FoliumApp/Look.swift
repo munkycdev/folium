@@ -255,6 +255,11 @@ struct SmallPicture: View {
             .onAppear(perform: look)
             .onChange(of: capture) { found = nil; look() }
             .onChange(of: library.picturesMade) { if found == nil { look() } }
+            .task(id: library.picturesMade) {
+                // One may have been made again after an edit. While many are made, that can wait.
+                try? await Task.sleep(for: .milliseconds(500))
+                if !Task.isCancelled { look() }
+            }
     }
 
     private func look() {

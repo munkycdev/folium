@@ -3,7 +3,7 @@
 use crate::atlas::{LIST_VERSION, Named};
 use crate::browse::{Conditions, Filter};
 use crate::{Result, SqliteCatalog, failed};
-use folium_domain::{Located, POSITION_READER, PlaceFacts, Position};
+use folium_domain::{Located, POSITION_READER, PlaceFacts, Position, plain_words, wanted_words};
 use folium_engine::inventory::{DriveFile, PositionStore, UnplacedFile};
 use folium_engine::ports::Revision;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -43,7 +43,8 @@ pub struct PlaceCount {
     pub place: Place,
     /// How many were taken there.
     pub photos: u64,
-    /// The one that stands for them: the latest of those with the most stars.
+    /// The one that stands for them: the latest of those with the most stars, and a rejected one
+    /// only if all are.
     pub capture: i64,
 }
 
@@ -130,7 +131,7 @@ fn place_of(db: &Connection, position: Position) -> Result<i64> {
     if let Some(known) = known {
         return Ok(known);
     }
-    let words = [name, region, country].join(" ").to_lowercase();
+    let words = plain_words(&[name, region, country, if near { "near" } else { "" }].join(" "));
     db.execute(
         "INSERT INTO places (latitude, longitude, near, name, region, country, version, words)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -180,7 +181,7 @@ impl SqliteCatalog {
         let sql = format!(
             "SELECT {PLACE}, g.photos, g.capture, g.located FROM (
                  SELECT c.place_id AS place, c.located AS located, count(*) AS photos,
-                     c.id AS capture, max(c.rating || c.captured)
+                     c.id AS capture, max((NOT c.rejected) || c.rating || c.captured)
                  FROM captures c WHERE {} GROUP BY c.place_id, c.located) g
              LEFT JOIN places p ON p.id = g.place ORDER BY g.photos DESC, p.id",
             conditions.sql
@@ -235,9 +236,13 @@ impl SqliteCatalog {
         Ok(self.all(&sql, [id], place)?.into_iter().next())
     }
 
-    /// The places that have photos, by name.
+    /// The places that have photos or that a rule is about, by name.
     pub fn known_places(&self) -> Result<Vec<Place>> {
-        let sql = format!("SELECT {PLACE} FROM places p WHERE {IN_USE} ORDER BY p.words, p.id");
+        let sql = format!(
+            "SELECT {PLACE} FROM places p WHERE {IN_USE} OR p.id IN
+                 (SELECT CAST(text AS INTEGER) FROM rule_parts WHERE part = 'place')
+             ORDER BY p.words, p.id"
+        );
         self.all(&sql, [], place)
     }
 
@@ -256,32 +261,35 @@ impl SqliteCatalog {
             .map_err(failed)
     }
 
-    /// Whether a place that has photos has this word, in small letters, somewhere in its names.
+    /// Whether a place that has photos has this word in its names, or one that begins so if it
+    /// ends in `*`.
     pub(crate) fn knows_place(&self, word: &str) -> Result<bool> {
+        let Some(word) = wanted_words(word).pop() else { return Ok(false) };
         let sql = format!("SELECT 1 FROM places p WHERE instr(p.words, ?1) > 0 AND {IN_USE}");
         self.exists(&sql, [word])
     }
 }
 
+/// `CROSS JOIN` keeps the order of the two. Without statistics SQLite would begin with every file of
+/// the drive, for each batch again.
+pub(crate) const UNPLACED: &str =
+    "SELECT a.id, a.located_by, f.path, f.size, f.modified FROM assets a
+     CROSS JOIN drive_files f ON f.asset_id = a.id AND f.path =
+         (SELECT o.path FROM drive_files o WHERE o.asset_id = a.id AND o.look >= ?1
+              AND o.volume = (SELECT volume FROM scans WHERE id = ?1)
+              AND o.problem IS NULL AND NOT o.incomplete LIMIT 1)
+     WHERE a.located_by < ?4 AND (a.located_by, a.id) > (?2, ?3) AND a.kind & 7
+         AND f.volume = (SELECT volume FROM scans WHERE id = ?1)
+     ORDER BY a.located_by, a.id LIMIT ?5";
+
 impl PositionStore for SqliteCatalog {
     fn next_unplaced(&self, look: i64, after: Option<&UnplacedFile>) -> Result<Vec<UnplacedFile>> {
         let (reader, asset) = after.map_or((0, 0), |f| (f.reader, f.asset));
-        self.all(
-            "SELECT a.id, a.located_by, f.path, f.size, f.modified FROM assets a
-             JOIN drive_files f ON f.asset_id = a.id AND f.path =
-                 (SELECT o.path FROM drive_files o WHERE o.asset_id = a.id AND o.look >= ?1
-                      AND o.volume = (SELECT volume FROM scans WHERE id = ?1)
-                      AND o.problem IS NULL AND NOT o.incomplete LIMIT 1)
-             WHERE a.located_by < ?4 AND (a.located_by, a.id) > (?2, ?3) AND a.kind & 7
-                 AND f.volume = (SELECT volume FROM scans WHERE id = ?1)
-             ORDER BY a.located_by, a.id LIMIT ?5",
-            params![look, reader, asset, POSITION_READER, TOGETHER],
-            |r| {
-                let revision = Revision { size: r.get(3)?, modified: r.get(4)? };
-                let file = DriveFile { path: r.get(2)?, revision };
-                Ok(UnplacedFile { asset: r.get(0)?, reader: r.get(1)?, file })
-            },
-        )
+        self.all(UNPLACED, params![look, reader, asset, POSITION_READER, TOGETHER], |r| {
+            let revision = Revision { size: r.get(3)?, modified: r.get(4)? };
+            let file = DriveFile { path: r.get(2)?, revision };
+            Ok(UnplacedFile { asset: r.get(0)?, reader: r.get(1)?, file })
+        })
     }
 
     fn record_located(&mut self, files: &[(UnplacedFile, Located)]) -> Result<()> {

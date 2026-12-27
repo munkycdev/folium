@@ -110,7 +110,9 @@ extension RuleCriterion {
         case .rejected(let wanted): wanted ? "Rejected" : "Not rejected"
         case .keyword(let name): "Keyword is “\(name)”"
         case .place(let id): "Taken at \(choices.places.first { $0.id == id }?.title ?? "a place that Folium does not know")"
-        case .placeNamed(let text): "Place, region or country is “\(text)”"
+        case .placeNamed(let text):
+            text.last == "*" && !text.contains(" ")
+                ? "Place, region or country begins with “\(text.dropLast())”" : "Place, region or country is “\(text)”"
         case .position(let wanted): wanted ? "With GPS" : "Without GPS"
         }
     }

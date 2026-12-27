@@ -15,6 +15,7 @@ mod media;
 mod path;
 mod position;
 mod rules;
+mod words;
 
 pub use consent::{
     CardDesk, CardId, Denied, ItemId, ListingPass, MountId, ReadPass, Standing, VolumeId,
@@ -32,3 +33,4 @@ pub use rules::{
     Answer, Bounds, CaptureFacts, Criterion, FileFacts, PlaceFacts, Reason, Rule, RuleError,
     YearDay,
 };
+pub use words::{plain_words, wanted_words};

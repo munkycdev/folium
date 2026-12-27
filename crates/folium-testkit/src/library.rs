@@ -51,10 +51,12 @@ const EARLIER: [(u32, &str, u32, u32); 4] = [
 
 /// Where the photos from a number to another were taken, in degrees north and east. Around the
 /// Olympic Peninsula as in the mockup, and a few places far from it. One is in the open sea,
-/// where nothing has a name.
-const SPOTS: [(u32, u32, f64, f64); 12] = [
+/// where nothing has a name. Two are in a town and just outside of it, so both have the town's
+/// position.
+const SPOTS: [(u32, u32, f64, f64); 13] = [
     (6001, 6004, 49.31, -123.08),
-    (6005, 6007, 47.196, -124.2),
+    (6005, 6005, 46.972, -124.156),
+    (6006, 6007, 46.96, -124.202),
     (6008, 6014, 48.057, -123.81),
     (6015, 6025, 47.951, -123.816),
     (6026, 6030, 47.86, -123.934),
@@ -329,7 +331,7 @@ mod tests {
             Located::Unclear => panic!("{number} can be read"),
         };
         assert_eq!(place(6040, "2025-10-11T07:00:00"), Some((47.921, -124.638)));
-        assert_eq!(place(6005, "2025-09-14T07:00:00"), Some((47.196, -124.2)));
+        assert_eq!(place(6005, "2025-09-14T07:00:00"), Some((46.972, -124.156)));
         assert_eq!(place(6009, "2025-10-08T07:17:00"), None, "one in seven does not say it");
         assert_eq!(place(6070, "2026-12-20T07:00:00"), None);
         assert_eq!(place(5105, "2024-08-12T23:28:00"), Some((-40.0, -120.0)));

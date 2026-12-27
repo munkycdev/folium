@@ -5,6 +5,7 @@
 //! leaves that photo undecided instead of claiming it.
 
 use crate::MediaKind;
+use crate::words::wanted_words;
 use alloc::{string::String, vec::Vec};
 
 /// The result of asking something about a photo.
@@ -133,8 +134,9 @@ pub enum Criterion {
     Keyword(String),
     /// Taken at this place of the catalog. Without a position nobody knows.
     Place(i64),
-    /// Taken at a place with all of these words in its name, region or country, in any case.
-    /// Without a position nobody knows.
+    /// Taken at a place with all of these words in its name, region or country. Capitals and
+    /// accents do not matter, and `indi*` is a word that begins so. Without a position nobody
+    /// knows.
     PlaceNamed(String),
     /// Whether it says where it was taken. Not known until its files were read for this.
     Position(bool),
@@ -178,8 +180,8 @@ impl Criterion {
             | Self::Camera(text)
             | Self::Lens(text)
             | Self::Source(text)
-            | Self::PlaceNamed(text)
             | Self::Keyword(text) => !text.trim().is_empty(),
+            Self::PlaceNamed(text) => !wanted_words(text).is_empty(),
             Self::Iso(bounds)
             | Self::Aperture(bounds)
             | Self::FocalLength(bounds)
@@ -188,11 +190,8 @@ impl Criterion {
                 let most = bounds.high.or(bounds.low);
                 bounds.makes_sense() && most.is_some_and(|stars| stars <= 5.0)
             }
-            Self::Archived(_)
-            | Self::Flagged(_)
-            | Self::Rejected(_)
-            | Self::Place(_)
-            | Self::Position(_) => true,
+            Self::Archived(_) | Self::Flagged(_) | Self::Rejected(_) | Self::Position(_) => true,
+            Self::Place(id) => *id > 0,
             Self::Taken { from, before } => {
                 !(from.is_empty() && before.is_empty())
                     && (from.is_empty() || moment(from))
@@ -268,9 +267,9 @@ impl Criterion {
                 return place.map_or(Answer::Unknown, |place| Answer::known(place.id == *id));
             }
             Self::PlaceNamed(text) => {
-                let text = text.to_lowercase();
                 return place.map_or(Answer::Unknown, |place| {
-                    Answer::known(text.split_whitespace().all(|word| place.words.contains(word)))
+                    let has = |word: &String| place.words.contains(word.as_str());
+                    Answer::known(wanted_words(text).iter().all(has))
                 });
             }
             _ => {}
@@ -532,7 +531,7 @@ pub struct CaptureFacts {
 pub struct PlaceFacts {
     /// Which place of the catalog.
     pub id: i64,
-    /// Name, region and country in small letters.
+    /// Name, region and country as `plain_words`.
     pub words: String,
 }
 
