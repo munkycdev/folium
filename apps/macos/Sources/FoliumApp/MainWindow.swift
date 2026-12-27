@@ -746,7 +746,7 @@ private struct Keys: ViewModifier {
         case .command where key == "a": Task { await library.selectAll() }
         case .shift where key == "f": navigator.toggleFocus()
         case .shift where key == "t": Task { await navigator.steer() }
-        case []: return handlePlain(key)
+        case []: return handlePlain(key, in: event.window)
         default: return false
         }
         return true
@@ -836,13 +836,13 @@ private struct Keys: ViewModifier {
         return true
     }
 
-    private func handlePlain(_ key: String) -> Bool {
+    private func handlePlain(_ key: String, in window: NSWindow?) -> Bool {
         let library = models.library
         // These need the parts that Focus hides.
         if navigator.isFocused, ["f", "i"].contains(key) { navigator.toggleFocus() }
         if navigator.steersTimeline, navigator.hasTimeline, steer(key) { return true }
         switch key {
-        case "/": find()
+        case "/": find(in: window)
         case "c": Task { await navigator.toggleCompare() }
         case "d": if navigator.module == .catalog, library.total > 0 { asking = .date }
         case "e": if library.selection != nil { models.edit() }
