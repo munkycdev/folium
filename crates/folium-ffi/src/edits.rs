@@ -108,6 +108,15 @@ pub struct FinishedPicture {
     pub jpeg: Vec<u8>,
 }
 
+/// The edit that the Catalog shows for a photo.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ShownEdit {
+    /// Its state.
+    pub edit: PhotoEdit,
+    /// Its finished picture, in full size.
+    pub jpeg: Vec<u8>,
+}
+
 /// A finished picture that the grid has no small one of.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct LargeEdit {
@@ -257,6 +266,13 @@ impl Folium {
     /// The state that the Catalog shows for a photo, or nothing for the original.
     pub fn preferred_edit(&self, capture: i64) -> Result<Option<PhotoEdit>, FoliumError> {
         Ok(self.engine().catalog().preferred(capture).map_err(refused)?.map(edit))
+    }
+
+    /// The edit that the Catalog shows for a photo, with its picture. Nothing for the original,
+    /// and for an edit whose picture is not finished.
+    pub fn shown_edit(&self, capture: i64) -> Result<Option<ShownEdit>, FoliumError> {
+        let shown = self.engine().catalog().shown_edit(capture).map_err(refused)?;
+        Ok(shown.map(|(state, jpeg)| ShownEdit { edit: edit(state), jpeg }))
     }
 
     /// The state that the Catalog would show for a photo if its picture were finished. Until then

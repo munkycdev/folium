@@ -68,8 +68,9 @@ fn a_photo_is_edited_from_its_raw_file_and_no_file_is_touched() {
     folium.keep_finished(picture).unwrap();
     assert!(folium.unfinished_edits().unwrap().is_empty());
     assert_eq!(folium.awaited_edit(photo).unwrap(), None);
-    assert_eq!(folium.preferred_edit(photo).unwrap(), Some(first));
-    assert_eq!(folium.preview(photo).unwrap().unwrap(), b"finished");
+    assert_eq!(folium.preferred_edit(photo).unwrap(), Some(first.clone()));
+    let shown = folium.shown_edit(photo).unwrap().unwrap();
+    assert_eq!((shown.edit, shown.jpeg), (first, b"finished".to_vec()));
 
     assert_eq!(folium.mac.contents_of(ARCHIVE), before);
     assert_eq!(folium.mac.trace_json(), events, "nothing but reading was asked of the drive");

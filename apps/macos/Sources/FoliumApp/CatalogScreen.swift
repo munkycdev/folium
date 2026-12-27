@@ -825,7 +825,7 @@ struct PhotoMenu: View {
         let isOneOfSeveral = library.selected.count > 1 && item.map { library.selected.contains($0.capture) } == true
         entry("Quick Look", "Space") { library.select(index); navigator.toggleQuickLook() }
         entry("Compare", "C") { Task { await navigator.toggleCompare() } }
-        entry("Edit photo", "E") { models.edit() }.disabled(isOneOfSeveral || item?.isVideo == true)
+        entry("Edit photo", "E") { models.startEdit() }.disabled(isOneOfSeveral || item?.isVideo == true)
         Divider()
         entry((isOneOfSeveral ? library.isInLightbox : item?.inLightbox == true) ? "Remove from Lightbox" : "Add to Lightbox", "B") {
             Task { await library.toggleLightbox() }

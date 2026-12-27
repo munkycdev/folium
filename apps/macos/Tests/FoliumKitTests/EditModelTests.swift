@@ -177,7 +177,7 @@ struct EditModelTests {
         try await settle()
         #expect(edit.state == .closed && !edit.hasUnfinished)
         #expect(await edit.choice(for: photo) == .init(name: "Version 1", remark: nil))
-        let kept = String(decoding: try #require(try folium.preview(capture: photo)), as: UTF8.self)
+        let kept = String(decoding: try #require(try folium.shownEdit(capture: photo)).jpeg, as: UTF8.self)
         let sides = kept.split(separator: "x")
         #expect(sides.count == 2 && sides[0] == sides[1], "\(kept)")
         let listed = await edit.list(photo)
@@ -186,7 +186,7 @@ struct EditModelTests {
         try await settle()
         #expect(edit.notice?.text == "Original selected.")
         #expect(await edit.choice(for: photo) == nil)
-        #expect(try folium.preview(capture: photo) != Data(kept.utf8))
+        #expect(try folium.shownEdit(capture: photo) == nil)
     }
 
     @Test func aVersionWaitsForItsDrive() async throws {

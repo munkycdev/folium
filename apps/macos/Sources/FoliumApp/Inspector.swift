@@ -168,7 +168,7 @@ private struct InspectorHead: View {
             .frame(height: 33)
             .padding(.top, 7)
             Button {
-                if isSeveral { asking = .keywords } else { models.edit() }
+                if isSeveral { asking = .keywords } else { models.startEdit() }
             } label: {
                 Signed(isSeveral ? "Tag selection" : details.isVideo ? "View video still" : "Edit photo",
                        isSeveral ? .tag : details.isVideo ? .video : .adjust)

@@ -204,6 +204,7 @@ struct LibraryModelTests {
         await model.refresh()
         #expect(model.thumbnails[photo] == Data("first".utf8))
         #expect(await model.largePicture(photo)?.data == Data("first".utf8))
+        #expect(await model.actualSize(photo) == .version(Data("first".utf8), "The version that you chose"))
         try folium.preferEdit(asset: file, edit: nil)
         await model.refresh()
         #expect(model.thumbnails[photo] == original)

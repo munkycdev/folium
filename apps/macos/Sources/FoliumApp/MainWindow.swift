@@ -34,7 +34,7 @@ struct Models {
     }
 
     /// Opens the selected photo for editing. Of a video there is only a still to see.
-    @MainActor func edit() {
+    @MainActor func startEdit() {
         guard library.details?.isVideo == true else { return navigator.open(.edit) }
         if navigator.showsPhotos && navigator.overlay == nil {
             navigator.toggleQuickLook()
@@ -539,7 +539,7 @@ struct Rail: View {
                 ForEach(Module.allCases) { module in
                     RailButton(name: module.title, part: "rail-\(module.rawValue)",
                                isOn: navigator.module == module) {
-                        if module == .edit { models.edit() } else { navigator.open(module) }
+                        if module == .edit { models.startEdit() } else { navigator.open(module) }
                     } icon: { Icon(module.sign, 20) }
                         .disabled(module == .edit && navigator.library.total == 0)
                         .opacity(module == .edit && navigator.library.total == 0 ? 0.4 : 1)
@@ -815,7 +815,7 @@ private struct Keys: ViewModifier {
         case "z": navigator.zoom.toggle()
         case "\u{F702}": models.step(-1)
         case "\u{F703}": models.step(1)
-        case "e": models.edit()
+        case "e": models.startEdit()
         default: return handleMark(key)
         }
         return true
@@ -868,7 +868,7 @@ private struct Keys: ViewModifier {
         case "/": find(in: window)
         case "c": Task { await navigator.toggleCompare() }
         case "d": if navigator.module == .catalog, library.total > 0 { asking = .date }
-        case "e": if library.selection != nil { models.edit() }
+        case "e": if library.selection != nil { models.startEdit() }
         case "f": navigator.showsFilters.toggle()
         case "g": navigator.toggleGrid()
         case "i": navigator.showsInspector.toggle()

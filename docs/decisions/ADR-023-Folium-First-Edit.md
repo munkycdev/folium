@@ -24,7 +24,7 @@ Everything is in the catalog. Rows are only added, never changed or removed.
 2. **A state is stored when the slider is let go**, together with the step, in one transaction. If that fails, the page says so and keeps the latest values in memory until Folium quits. They come back, and are stored, when the photo is opened again. Opening and closing a photo stores nothing.
 3. **Folium's own values are what counts for its sliders.** They are never read back from the engine's text, where a rounded number would move a slider that nobody touched. What the text has besides them survives every edit.
 4. **The Catalog changes only when Dave chooses.** Until then the grid shows what it shows now, with a sign that there is an edit. In the mockup the grid follows every edit at once. ADR 003 says otherwise and counts.
-5. **One function answers which picture shows a photo**, for the grid, the large view, album covers and zoom. The picture has an identity, so that the window notices another choice without a restart. *Actual size* shows the original and says that it is without the changes. Developing a version for that is a later step.
+5. **One function answers which picture shows a photo**, for the grid, the large view, album covers and zoom. The picture has an identity, so that the window notices another choice without a restart. *Actual size* shows the finished version pixel by pixel, also without the drive. Until it is finished it shows the original and says that it is without the changes.
 6. **Finished pictures are files of their own**, named by their checksum, in a folder beside the catalog that is no cache. The picture is written first and its row after it. A version without one, or whose file is gone, is finished again as soon as the original can be read, and says until then that it is not finished. A recovery point says how many of the pictures it needs are missing or too short. It does not read them, because together they can be many gigabytes, so one that is damaged inside is noticed when it is looked at. It does not contain them, because every recovery point would then be gigabytes large (ADR 009).
 7. **States and steps do not count as a change of the library**, so that no slider makes the whole window ask again. A preference and the first edit of a photo do.
 
@@ -47,7 +47,7 @@ Everything is in the catalog. Rows are only added, never changed or removed.
 
 ## For Dave
 
-**Asked before the code: how large is the picture that Folium keeps of a finished edit?** For a large screen (up to 5,120 pixels, about 4 MB) or in full (about 15 MB for the X-T5). Recommended: for the screen. The full size is made at export. An export years later uses the engine of that time, and Folium says so if it differs from the kept picture.
+**Decided by Dave on 26 December 2026, 8:03 PM Pacific: the picture that Folium keeps of a finished edit has the full size**, about 15 MB each for the X-T5. It was asked before the code, and the size of a large screen (about 4 MB) was recommended. So a version can be exported years later exactly as it looked, whatever the engine of that time does. Quick Look gets a smaller copy, made each time.
 
 Chosen by Claude, and to be told to Dave in plain words:
 

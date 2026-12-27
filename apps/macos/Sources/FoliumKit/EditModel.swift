@@ -74,9 +74,8 @@ public final class EditModel {
     /// How many pixels the long side of the picture has on the screen.
     public var side = 1600 { didSet { if side > oldValue { rest() } } }
 
-    /// The long side of a picture on the page at most, and of one that is kept for the Catalog.
+    /// The long side of a picture on the page at most. One that is kept has all its pixels.
     static let largest = 2560
-    static let finishedSide = 5120
     private static let lookSide = 204
 
     private let folium: Folium
@@ -575,7 +574,7 @@ public final class EditModel {
             throw DarkroomError.unreadable("The file cannot be read.")
         }
         try await finisher.open(bytes, isRaw: isRaw)
-        let made = try await finisher.finish(set, over: edit.state.instructions, longSide: Self.finishedSide)
+        let made = try await finisher.finish(set, over: edit.state.instructions)
         let keep = Task.detached {
             guard let jpeg = encode(made) else { throw DarkroomError.notDeveloped("The picture cannot be written.") }
             try folium.keepFinished(picture: FinishedPicture(edit: edit.id, release: made.release, width: UInt32(made.width),

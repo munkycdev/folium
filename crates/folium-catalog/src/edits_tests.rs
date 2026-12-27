@@ -318,7 +318,12 @@ fn finished_pictures_are_kept_beside_the_catalog_and_missed_by_name() {
     assert_eq!(catalog.revision(), before);
     let shown = |catalog: &SqliteCatalog| {
         let entry = catalog.page(&Filter::default(), None, 9).unwrap().remove(0);
-        (entry.shows, catalog.thumbnail(a).unwrap().unwrap(), catalog.preview(a).unwrap())
+        let large = catalog.shown_edit(a).unwrap().map(|(edit, picture)| {
+            assert_eq!(Some(edit.id), entry.shows);
+            picture
+        });
+        assert_eq!(catalog.preview(a).unwrap(), None, "a preview is of the file alone");
+        (entry.shows, catalog.thumbnail(a).unwrap().unwrap(), large)
     };
     let choice = |edit, name: &[u8]| (Some(edit), [b"small ", name].concat(), Some(name.to_vec()));
     assert_eq!(shown(&catalog), choice(two, b"second"));

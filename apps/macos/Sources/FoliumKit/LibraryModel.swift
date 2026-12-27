@@ -1244,6 +1244,10 @@ extension LibraryModel {
     public func largePicture(_ capture: Int64) async -> LargePicture? {
         let (folium, enlarge) = (folium, enlarge)
         return await Task.detached {
+            // It is kept in full size, which is far more than a screen can show.
+            if let shown = (try? folium.shownEdit(capture: capture)).flatMap({ $0 }) {
+                return LargePicture(data: enlarge(shown.jpeg) ?? shown.jpeg, isSmall: false)
+            }
             if let kept = (try? folium.preview(capture: capture)).flatMap({ $0 }) {
                 return LargePicture(data: kept, isSmall: false)
             }

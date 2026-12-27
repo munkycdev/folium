@@ -113,7 +113,7 @@ struct QuickLook: View {
                     .part("quick-look-day")
                 Button { navigator.open(.shared) } label: { Signed("Share", .share) }.buttonStyle(.folium)
                 if library.details?.isVideo != true {
-                    Button { models.edit() } label: { Signed("Edit photo", .adjust) }
+                    Button { models.startEdit() } label: { Signed("Edit photo", .adjust) }
                         .buttonStyle(.foliumPrimary)
                 }
             }
@@ -391,7 +391,7 @@ struct LargePicture: View {
         let version = choice.flatMap { $0.capture == capture ? $0.version : nil }
         if isZoomed {
             guard let actual, actual.capture == capture else { return ("Reading the original…", "actual-reading") }
-            let original = version == nil ? "" : "The original without your changes. "
+            let original = version == nil || actual.answer.isVersion ? "" : "The original without your changes. "
             return (original + actual.answer.remark, actual.answer.picture == nil ? "actual-missing" : "actual-remark")
         }
         if let remark = version?.remark { return (remark, "version-unfinished") }
@@ -406,6 +406,8 @@ struct ActualPicture: View {
     struct Answer: @unchecked Sendable {
         // An image never changes once it is made.
         var picture: CGImage?
+        /// Whether it is the version that was chosen, and not the original.
+        var isVersion = false
         let remark: String
     }
 
@@ -452,16 +454,18 @@ struct ActualPicture: View {
     static func read(_ capture: Int64, _ library: LibraryModel) async -> Answer {
         switch await library.actualSize(capture) {
         case .preview(let reason): Answer(remark: reason)
-        case .picture(let data, let name): await draw(data, name)
+        case .picture(let data, let name): await draw(data) { name.words(shown: $0, whole: $1) }
+        case .version(let data, let name): await draw(data, isVersion: true) { _, _ in "Actual size · \(name)" }
         }
     }
 
     @concurrent
-    private nonisolated static func draw(_ data: Data, _ name: LibraryModel.ActualName) async -> Answer {
+    private nonisolated static func draw(_ data: Data, isVersion: Bool = false,
+                                         _ words: @Sendable (_ shown: (width: Int, height: Int), _ whole: (width: Int, height: Int)) -> String) async -> Answer {
         guard !Task.isCancelled, let (picture, whole) = decoded(data) else {
             return Answer(remark: "This is a preview. macOS cannot show the original.")
         }
-        return Answer(picture: picture, remark: name.words(shown: (picture.width, picture.height), whole: whole))
+        return Answer(picture: picture, isVersion: isVersion, remark: words((picture.width, picture.height), whole))
     }
 
     /// All pixels of an image, turned the right way up, and how many it says it has.
