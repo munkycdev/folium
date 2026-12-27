@@ -121,7 +121,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **The guard for the two moves** is on `claude/guard-moves` (ADR 020). It allows exactly the two that Dave
   confirmed. A separate Claude found five gaps in it, such as a video or the oldest copy that could be moved,
   and a second one found that a reading on one drive counted for another. All are closed, each with a check.
-  Dave gets one plain question about it before it merges.
+  **Dave accepted it on a card**, 26 December 2026, 5:06 PM Pacific: "Yes, accept these two moves". No approval for a real drive.
 - **The two moves**, on `claude/moves` (ADR 020): engine, catalog, and the pages *Identical pictures*, *Undated*
   and *Add date*. A move was interrupted at each of its requests in four ways, 37 and 27 of them, and always
   ended whole, with a catalog that says the same. That found two faults before any review. Two separate reviews found no way
