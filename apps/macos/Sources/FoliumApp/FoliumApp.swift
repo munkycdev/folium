@@ -39,6 +39,7 @@ struct FoliumApp: App {
                 .preferredColorScheme(.dark)
                 .defaultAppStorage(Snapshot.settings)
                 .task {
+                    if Acceptance.requested != nil { stamp("scene") }
                     if Acceptance.requested != nil || Snapshot.isRequested { Snapshot.fix() }
                     await (Showcase.requested ?? .library).play(on: models)
                     if let steps = Acceptance.requested { await Acceptance.play(steps, on: models) }

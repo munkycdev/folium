@@ -27,6 +27,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 import hand
 import reach
@@ -90,6 +91,7 @@ def once(screen, steps):
     options = CALM + ["--show", screen, "--accept", json.dumps(steps)]
     needs_front = any(step[0] in NEEDS_FRONT for step in steps)
     is_front = needs_front or not BEHIND
+    began = time.time()
     if is_front and is_locked():
         if needs_front:
             return [], [], [NOT_DONE + "the screen is locked"]
@@ -104,6 +106,8 @@ def once(screen, steps):
             said = "FOLIUM-PROBLEM the app did not finish within 90 seconds"
     tagged = [line.split(" ", 1) for line in said.splitlines()
               if line.startswith("FOLIUM-") and " " in line]
+    stamps = [text.split(" ", 1) for tag, text in tagged if tag == "FOLIUM-STAMP"] + [[str(time.time()), "gone"]]
+    print("      STAMPS " + " ".join("%s:%.2f" % (what, float(at) - began) for at, what in stamps), flush=True)
     problems = [text for tag, text in tagged if tag == "FOLIUM-PROBLEM"]
     if not any(tag == "FOLIUM-DONE" for tag, _ in tagged) and not problems:
         # What it said last can be cut off.

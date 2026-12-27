@@ -91,6 +91,7 @@ struct Acceptance {
             print("FOLIUM-PROBLEM there is no window")
             exit(1)
         }
+        stamp("window")
         window.acceptsMouseMovedEvents = true
         // Where the check before left the pointer must not matter. In the menu bar no window gets it.
         if CommandLine.arguments.contains("--pointer") { CGWarpMouseCursorPosition(CGPoint(x: 600, y: 2)) }
@@ -101,22 +102,26 @@ struct Acceptance {
             if NSApp.isActive { window.makeKeyAndOrderFront(nil) }
             try? await Task.sleep(for: .milliseconds(100))
         }
+        stamp("front")
         // So that nothing that belongs to coming to the front happens during the first step.
         try? await Task.sleep(for: .milliseconds(200))
         watchMenus()
         await Acceptance(models: models, window: window).play(steps)
         // Without this line the app stopped on the way.
         print("FOLIUM-DONE all steps")
+        stamp("done")
         exit(0)
     }
 
     private func play(_ steps: [[Any]]) async {
         models.library.markLasts = .seconds(5)
         await settle()
+        stamp("rest")
         // Whether nothing was done since the window came to rest.
         var isAtRest = true
         for step in steps {
             guard let name = step.first as? String else { continue }
+            stamp(name)
             let wasAtRest = isAtRest
             isAtRest = ["report", "wait", "wait-for-edits", "wait-for-drive"].contains(name)
             let words = step.dropFirst().compactMap { $0 as? String }
@@ -693,3 +698,6 @@ struct Acceptance {
         return (named, unnamed, texts)
     }
 }
+
+/// When a step began.
+func stamp(_ what: String) { print("FOLIUM-STAMP \(Date().timeIntervalSince1970) \(what)") }
