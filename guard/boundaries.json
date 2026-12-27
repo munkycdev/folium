@@ -17,6 +17,11 @@
     },
     "folium-control": { "kind": "test", "dependencies": ["folium-domain", "folium-testkit", "serde_json"] }
   },
+  "online": "bcd1b3b396b2c105c4ede83c46fc3d2ca5f01895675341ea12813963b408c2f5",
+  "imports": [
+    "AppKit", "AVFoundation", "CoreGraphics", "FoliumBindings", "FoliumKit", "Foundation", "ImageIO", "Observation", "PackageDescription",
+    "Security", "SwiftUI", "Synchronization", "Testing", "UniformTypeIdentifiers", "folium_ffiFFI"
+  ],
   "lint_exceptions": ["crates/folium-control/src/direct.rs"],
   "required_lints": [
     "std::fs::remove_file", "std::fs::remove_dir", "std::fs::remove_dir_all", "std::fs::rename",

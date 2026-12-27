@@ -9,6 +9,7 @@ are no_std, so they have no file, network or process API to call.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -26,13 +27,34 @@ RUST = re.compile(
     r"\.truncate\(true\)|\bunsafe\b(?!_code)")
 SWIFT = re.compile(
     r"\b(removeItem|trashItem|moveItem|replaceItem\w*|copyItem|unlink(at)?|rmdir|rename(at)?|renamex_np|renameatx_np|setResourceValues?|truncate\w*|recycle|"
-    r"createFile|forWritingTo|forUpdating|PHPhotoLibrary|deleteAssets|URLSession|NWConnection)\b|"
+    r"createFile|forWritingTo|forUpdating|PHPhotoLibrary|deleteAssets)\b|"
     r"\.write\(to")
 # The one place that may start a program, and only in its sandbox (ADR 021). `guard/helper.py` tries it.
 STARTER = "apps/macos/Sources/FoliumKit/Darkroom.swift"
 STARTS = re.compile(
     r"\b(Process|posix_spawnp?|NSTask|NSUser\w*Task|NSAppleScript|NSWorkspace|NSRunningApplication|exec[lv]\w*|"
     r"fork)\b|((?<![.\w])|(Darwin|Glibc)\.)(system|popen|dlopen)\s*\(")
+# The one file that may go online, and only to MapTiler (Dave, 27 December 2026, ADR 025). Its content is
+# kept in boundaries.json, so nobody changes it without changing the guard. Its test stands in for the network.
+ONLINE = "apps/macos/Sources/FoliumKit/MapTiler.swift"
+ONLINE_TEST = "apps/macos/Tests/FoliumKitTests/MapTilerTests.swift"
+# Every other file has no address but that of a file: the ways to make a `URL` are listed, not the ways to use one.
+NETWORK = re.compile(
+    r"\b(URLSession|URLRequest|URLProtocol|URLComponents|URLConnection|NSURL|NSURL(?!s?ession)\w+|CFURL\w*|CFNetwork\w*|CFHTTP\w*|"
+    r"CFSocket\w*|CFStream\w*|CF(Read|Write)Stream\w*|NW[A-Z]\w+|NetService\w*|AsyncImage|WK[A-Z]\w+|WebView|WebPage|MK[A-Z]\w+|"
+    r"CL(Geocoder|Location)\w*|CK[A-Z]\w+|MCSession|AVAssetDownload\w*|CFHost\w*|getStreamsToHost\w*|getaddrinfo|gethostby\w+|"
+    r"dlsym|_silgen_name|_extern|NSClassFromString|objc_\w+)\b|"
+    r"\bURL\s*(\.\s*(init|self)\b|\.\s*ParseStrategy|\((?!\s*(filePath|fileURLWithPath)\s*:|\s*string\s*:\s*\"folium-archive:///))|"
+    r"\.init\s*\(\s*(string|dataRepresentation)\s*:|typealias\s+\w+\s*=[^\n;]*\bURL\b|"
+    r"((?<![.\w])|(Darwin|Glibc)\.)(socket|sendto|sendmsg|syscall)\s*\(|"
+    r"\b(https?|wss?|ftp)://")
+IMPORT = re.compile(
+    r"(?:^|;)[ \t]*(?:(?:@\w+(?:\([^)\n]*\))?|public|package|internal|fileprivate|private)\s+)*"
+    r"import\s+(?:(?:struct|class|enum|protocol|func|var|let|typealias)\s+)?(\w+)", re.M)
+RUST_NETWORK = re.compile(
+    r"\bstd\s*::\s*(net|os::unix::net)\b|\b(Tcp(Stream|Listener)|UdpSocket|Unix(Stream|Listener|Datagram)|ToSocketAddrs)\b")
+PACKAGE = re.compile(r"\.(package|binaryTarget|plugin|linkedFramework|linkedLibrary)\s*\(|\bunsafeFlags\b(?!\(\[\"-L../../target/debug\", \"-lfolium_ffi\"\]\)\])")
+OTHER_CODE = (".m", ".mm", ".c", ".cc", ".cpp", ".cxx", ".s", ".S", ".metal")
 SQL = re.compile(
     r"\bDELETE\s+FROM\b|\bDROP\s+(TABLE|COLUMN)\b|\b(INSERT\s+OR\s+)?REPLACE\s+INTO\b|"
     r"\bINSERT\s+OR\s+REPLACE\b|\bON\s+DELETE\s+(CASCADE|SET)\b", re.I)
@@ -49,6 +71,21 @@ def files(tree, *suffixes):
 def read(tree, path):
     with open(os.path.join(tree, path), encoding="utf-8") as f:
         return f.read()
+
+
+def without_comments(text):
+    """Swift without what follows `//`, except where that is in a string or an address."""
+    lines = []
+    for line in text.split("\n"):
+        for start in re.finditer("//", line):
+            before, after = line[:start.start()], line[start.end():]
+            # With half a quotation on either side it may be inside of a string, and then nothing is cut.
+            if not before.endswith(":") and before.count('"') % 2 == 0 and after.count('"') % 2 == 0 \
+                    and "\\(" not in before:
+                line = before
+                break
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def check(tree, policy):
@@ -87,6 +124,7 @@ def check(tree, policy):
         code = re.sub(r"//.*", "", text)
         if path not in excepted:
             found += scan(path, code, RUST, "forbidden call")
+            found += scan(path, code, RUST_NETWORK, "reaches the network")
             if re.search(r"(allow|expect)\s*\([^)]*disallowed_(methods|types)", code):
                 found.append(path + ": opts out of the preservation lints")
         found += scan(path, code, SQL, "destructive SQL")
@@ -94,10 +132,22 @@ def check(tree, policy):
         found += scan(path, re.sub(r"--.*", "", read(tree, path)), SQL, "destructive SQL")
     for path in files(tree, ".swift"):
         if "/Generated/" not in path:
-            code = re.sub(r"//.*", "", read(tree, path))
+            code = without_comments(read(tree, path))
             found += scan(path, code, SWIFT, "forbidden call")
             if path != STARTER:
                 found += scan(path, code, STARTS, "starts a program")
+            if path == ONLINE:
+                if hashlib.sha256(read(tree, path).encode()).hexdigest() != policy["online"]:
+                    found.append(path + ": goes online and is not the file that was checked")
+            elif path != ONLINE_TEST:
+                found += scan(path, code, NETWORK, "reaches the network")
+            for name in IMPORT.findall(code):
+                if name not in policy["imports"] and not (name == "FoundationNetworking" and path in (ONLINE, ONLINE_TEST)):
+                    found.append("%s: import not allowed: %s" % (path, name))
+            if os.path.basename(path).startswith("Package"):
+                found += scan(path, code, PACKAGE, "brings in other code")
+    for path in files(os.path.join(tree, "apps"), *OTHER_CODE):
+        found.append("apps/%s: only Swift is looked at here" % path)
     lints = read(tree, "clippy.toml")
     for name in policy["required_lints"]:
         if not re.search(r'^\s*\{ path = "%s",' % re.escape(name), lints, re.M):
@@ -148,6 +198,32 @@ MUTATIONS = [
      edit("apps/macos/X.swift", lambda _: "let process: Process = .init()\n")),
     ("the app has the shell start one", "starts a program: system(",
      edit("apps/macos/X.swift", lambda _: "system(\"ls\")\n")),
+    ("the app goes online", "reaches the network: URLSession",
+     edit("apps/macos/X.swift", lambda _: "let (d, _) = try await URLSession.shared.data(from: u)\n")),
+    ("the app goes online behind an address", "reaches the network: URLSession",
+     edit("apps/macos/X.swift", lambda _: "let a = \"x://y\"; URLSession.shared.dataTask(with: a)\n")),
+    ("the app goes online behind a string", "reaches the network: URLSession",
+     edit("apps/macos/X.swift", lambda _: "let a = f(\"\\(g(\"a\"))//b\"); URLSession.shared.dataTask(with: a)\n")),
+    ("the app reads an address as a file", "reaches the network: URL(",
+     edit("apps/macos/X.swift", lambda _: "let d = try Data(contentsOf: URL(string: s)!)\n")),
+    ("the app makes an address in other words", "reaches the network: .init(string:",
+     edit("apps/macos/X.swift", lambda _: "let u: URL? = .init(string: s)\n")),
+    ("the app shows a page", "import not allowed: WebKit",
+     edit("apps/macos/X.swift", lambda _: "@preconcurrency import WebKit\n")),
+    ("the app shows Apple's map", "import not allowed: MapKit",
+     edit("apps/macos/X.swift", lambda _: "import struct MapKit.Map\n")),
+    ("the app opens a socket", "reaches the network: socket(",
+     edit("apps/macos/X.swift", lambda _: "let s = socket(AF_INET, SOCK_STREAM, 0)\n")),
+    ("the one file online asks somebody else", "not the file that was checked",
+     edit(ONLINE, lambda s: s.replace("api.maptiler.com", "api.example.com"))),
+    ("the one file online follows an answer", "not the file that was checked",
+     edit(ONLINE, lambda s: s.replace("completionHandler(nil)", "completionHandler(request)"))),
+    ("the app brings in a package", "brings in other code: .package(",
+     edit("apps/macos/Package.swift", lambda s: s + '\npackage.dependencies = [.package(path: "x")]\n')),
+    ("the app has code in C", "only Swift is looked at here",
+     edit("apps/macos/Sources/x/x.c", lambda _: "int x;\n")),
+    ("a crate goes online", "reaches the network: std::net",
+     edit("crates/folium-testkit/src/lib.rs", lambda s: s + "\nfn x() { let _ = std::net::TcpStream::connect(\"a\"); }\n")),
     ("a crate renames in the system's way", "forbidden call: renamex_np",
      edit("crates/folium-testkit/src/lib.rs", lambda s: s + "\nfn x() { sys::renamex_np(); }\n")),
     ("clippy stops banning rename", "no longer disallows std::fs::rename",
