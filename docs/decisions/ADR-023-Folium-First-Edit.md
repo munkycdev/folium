@@ -10,43 +10,57 @@ Open a photo in **Edit**, change light, colour and the shape of the crop, compar
 
 ## What is stored
 
-Everything is in the catalog, and nothing of it is ever changed or removed.
+Everything is in the catalog. Rows are only added, never changed or removed.
 
 | Table | One row is | Notes |
 | --- | --- | --- |
-| `edits` | A state of the adjustments of one file | Its file, the state it came from, the instructions word for word as the engine wrote them, the engine's release, the time |
-| `drafts` | Where the work on a file stands | One for each file. *Undo* and *Redo* move it along the states, so an undone state is still there after a restart |
-| `versions` | A name for a state | Naming a state never changes it. Editing a version starts new states that come from it |
-| `preferences` | What the Catalog shows for a photo | A version, or the original. The latest row counts |
+| `edits` | A state of the adjustments of one file | Its main file, the state it came from, Folium's own values with the version of their format, the engine's instructions word for word, the engine's release, the time |
+| `drafts` | A step of the work on a file | Where it stands, and the tip of the branch. The latest row counts. *Undo* goes to the state before, *Redo* follows the tip. A change after an undo starts a new branch with a new tip |
+| `versions` | A name for a state | A version can get another name or be put away. That is a new row |
+| `renditions` | A finished picture of a state | State, release, size, what it is for, checksum, time. One state can have several |
+| `preferences` | What the Catalog shows | A state, or the original, for **one file**. A name is not needed |
 
-1. **An edit belongs to a file, not to a photo.** For a RAW and its JPEG it starts from the RAW if that can be read, and the page says which of the two is open. If the two are parted, each keeps its edits.
-2. **A state is stored when the slider is let go**, not while it moves. The window shows it at once. If the store fails, the page says so and keeps the state.
-3. **The Catalog changes only when Dave chooses a version.** Until then the grid shows what it shows now, with a sign that there is an edit. In the mockup the grid follows every edit at once. ADR 003 says otherwise and counts.
-4. **The finished picture of a named or chosen version is kept**, because a newer release can develop the same instructions differently. It lies in a file of its own beside the catalog, is part of a recovery point and is no cache. See the question below for its size.
-5. **A newer version of a file at its source** (ADR 022) starts without the edits of the old one. The old one keeps them.
+1. **An edit belongs to a file, not to a photo**, and so does the preference, as stars do. A photo shows the latest preference among its files that are left. So pairing and parting lose nothing. For a RAW and its JPEG a new edit starts from the RAW if that can be read. The page says which of the two is open.
+2. **A state is stored when the slider is let go**, together with the step, in one transaction. If that fails, the page says so, keeps the states and stores them in their order before any newer one. Opening and closing a photo stores nothing.
+3. **Folium's own values are what counts for its sliders.** They are never read back from the engine's text, where a rounded number would move a slider that nobody touched. What the text has besides them survives every edit.
+4. **The Catalog changes only when Dave chooses.** Until then the grid shows what it shows now, with a sign that there is an edit. In the mockup the grid follows every edit at once. ADR 003 says otherwise and counts.
+5. **One function answers which picture shows a photo**, for the grid, the large view, album covers and zoom. The picture has an identity, so that the window notices another choice without a restart. Zoom develops the chosen version, or says that it cannot.
+6. **Finished pictures are files of their own**, named by their checksum, in a folder beside the catalog that is no cache. The picture is written first and its row after it. A version without one says that it is not finished yet. A recovery point lists the pictures it needs and says which are missing. It does not contain them, because every recovery point would then be gigabytes large (ADR 009).
+7. **States and steps do not count as a change of the library**, so that no slider makes the whole window ask again. A preference and the first edit of a photo do.
 
 ## The helper
 
 1. Folium starts it when Edit opens and ends it when Edit closes. If it stops, the page says so, keeps the state and starts it once more.
-2. Folium opens the file, read-only, checks it against the checksum in the catalog and hands over the open file. The helper never gets a path.
-3. It understands four requests: *open*, *show these adjustments at this size*, *finish at this size*, *close*. Each has a number. An answer to an older number is dropped, so a fast slider never shows a stale picture.
-4. Folium's names and ranges for the adjustments are its own. One adapter turns them into the engine's instructions and back. An instruction that the adapter does not know stays in the text, and the page says that the photo has adjustments it cannot show.
+2. **It gets bytes, not a file.** Folium reads the photo once through the same port as every other reader, compares the checksum of what it read with the catalog, and hands over that memory, read-only. So the drive can be ejected while Edit is open, no file can change under the edit, and the recording storage adapter sees every request.
+3. It understands four requests: *open*, *show these adjustments at this size*, *finish at this size*, *close*. Each has a number. An answer to an older number is dropped, so a fast slider never shows a stale picture. *Finish* waits until every value is exact.
+4. Folium's names and ranges for the adjustments are its own, and one adapter turns them into the engine's. An instruction that Folium does not know stays, and the page says that the photo has adjustments it cannot show.
 5. The sandbox denies the network and every write except to the folder for compiled shaders and the shared memory of the picture. The guard gets a case that tries a write beside the photo from inside the helper, and it has to fail.
 
-## Question for Dave, before the code
+## For Dave
 
-**How large is the picture that Folium keeps of a finished version?** A picture for the screen (2,560 points, about 1 MB) or the full size (about 15 MB for the X-T5)? Recommended: for the screen. The full size is made at export. The consequence: if a newer engine renders differently, an export years later can differ slightly from the picture that was kept, and Folium says so.
+**Asked before the code: how large is the picture that Folium keeps of a finished edit?** For a large screen (up to 5,120 pixels, about 4 MB) or in full (about 15 MB for the X-T5). Recommended: for the screen. The full size is made at export. An export years later uses the engine of that time, and Folium says so if it differs from the kept picture.
+
+Chosen by Claude, and to be told to Dave in plain words:
+
+- If a photo is changed at OneDrive before it was archived, its Folium edits stay with the old version, although stars and albums go over (ADR 022). Applied to a picture that was already brightened, they would brighten it twice.
+- Edit needs the original: on the archive drive or on a card that Dave let Folium read. Without it the page says so. Editing on the road is a later step (ADR 004).
+- If the RAW is gone and the JPEG is left, the version that was made from the RAW still shows, from its kept picture.
+- Edits of a RAW do not appear when its JPEG is opened.
+
+## What the challenge changed
+
+A separate Claude read the first draft and found eleven weak points. Six would have cost data or trust: finished pictures that a recovery point would have promised and not held, a preference that vanished when a RAW joined its JPEG, *Redo* without a meaning after a branch, an open file handed to the helper, sliders that move by rounding, and a chosen version that the window would not have shown before a restart.
 
 ## Order
 
 1. The helper and its adapter with synthetic RAW and JPEG files, without a window. Pixels compared with stored numbers, the sandbox case, a file that is damaged, a helper that stops.
-2. The tables and their questions, with tests for undo over a restart, two versions from one state, a pair that is parted, a failed store and a recovery point.
+2. The tables and their questions, with tests for undo over a restart, two versions from one state, a change after two undos, a pair that is made and parted, a failed store in the middle, and a recovery point with a picture missing.
 3. The checks of the page from the mockup, seen to fail. Then the page.
 
 ## Checks before the code
 
 - The original's bytes, time and folder are the same after every step above. The recording storage adapter sees no request to write there.
-- A state that was saved develops to the same pixels after a restart.
+- A finished picture is the same as the settled one in the window, and as an independent reference with known values. The same twice is not enough.
 - *Undo* after a restart leads back to the start, and *Redo* forward again.
-- Choosing a version changes the grid, the large view and nothing else. Choosing the original brings the old picture back.
-- With a million photos and 10,000 edits no view is slower.
+- Choosing a version changes the grid, the large view and nothing else. Choosing the original brings the old picture back. Both without a restart.
+- With a million photos and 10,000 edits no view is slower, and a hundred slider steps make no view ask again.
