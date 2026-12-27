@@ -68,7 +68,7 @@ Reviews grow with the risk, because each one costs time and tokens.
 | `main` | One full run every night. If it fails, that is repaired before anything else merges |
 
 - **`tools/reach.py` decides, not whoever wrote the change.** On GitHub it comes from the base revision. What its table does not name gets the full run. For what it names, it finds the checks by the parts that the file draws. Its self-test fails when another file starts to use one from the table, until somebody has looked at what that reaches. A new use in a file that is already named is not noticed before the night.
-- **A failed night stops merges.** The job `night` of each pull request fails until the last full run of `main` has passed. Only a branch called `claude/repair-…` goes around it, and after its merge a full run is started by hand.
+- **A failed night stops merges.** The job `night` of each pull request fails until the last full run of `main` has passed. Only a branch called `claude/repair-…` goes around it, and after its merge a full run is started by hand. A run that was cancelled or ran out of time counts as failed.
 - **The price:** a fault in a screen that seemed out of reach can be on `main` until the morning. That is accepted while all media is synthetic.
 - **Before Folium opens a real photo, the exact version that opens it has passed a full run.** It is started by hand on GitHub, on the branch or tag of that version.
 - **Up to three Macs share the checks**, so that a full run takes about 40 minutes instead of 90. No check was left out for that.

@@ -187,6 +187,12 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   pointer in the menu bar. Each Mac compiled Greycard for 25 minutes first, so that is kept from now on.
 - **Merged on 27 December, 12:25 AM Pacific**, pull requests 21 and 22, after a second full run in which all 372 window
   checks passed. With Greycard kept, a part takes 34 to 40 minutes.
+- **The first full run of `main`**, started by hand because GitHub had not started the one at 1 AM, passed all window
+  checks, the tests and the helper. But the basic checks on GitHub's Mac stopped responding there, as they had after the
+  last merge, until the job was ended after 45 minutes. **The cause is not known.** GitHub kept no log. The same commands then passed on
+  eight of its Macs, four times one by one and four times as `tools/dev.py`. From now on a step that
+  runs for 15 minutes is ended and named, with a sample of what it does, and a run that was cancelled or ran out of time stops merges
+  like a failed one. Before, it would not have.
 - **Not proven:** RAW files of a real camera, a real source, a real drive, VoiceOver and real scrolling.
 - **Next.** Dave chooses what comes next: a first look at a few copies of real photos, export of edited versions, or the map.
 
