@@ -1,31 +1,26 @@
-//! The helper as a program of its own.
+//! The conversation with the helper. `guard/helper.py` has it with the program in its sandbox.
 
 use folium_develop::talk::*;
 use folium_develop::{Adjustments, Failure};
-use std::io::{BufReader, Cursor};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::io::{self, Cursor, PipeReader, PipeWriter};
+use std::thread::{JoinHandle, spawn};
 
 struct Helper {
-    child: Child,
-    to: Option<ChildStdin>,
-    from: BufReader<ChildStdout>,
+    serving: JoinHandle<io::Result<()>>,
+    to: PipeWriter,
+    from: PipeReader,
     number: u64,
 }
 
 impl Helper {
     fn start() -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_folium-develop"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let from = BufReader::new(child.stdout.take().unwrap());
-        Self { to: child.stdin.take(), child, from, number: 0 }
+        let ((requests, to), (from, answers)) = (io::pipe().unwrap(), io::pipe().unwrap());
+        Self { serving: spawn(|| serve(requests, answers)), to, from, number: 0 }
     }
 
     fn ask(&mut self, want: Want, body: &[u8]) {
         self.number += 1;
-        send(self.to.as_mut().unwrap(), &Request { number: self.number, want }, body).unwrap();
+        send(&mut self.to, &Request { number: self.number, want }, body).unwrap();
     }
 
     fn answer(&mut self) -> (u64, Got, Vec<u8>) {
@@ -63,8 +58,8 @@ fn it_answers_each_request_with_its_number_and_ends_with_folium() {
     assert_eq!((number, width, height, pixels.len()), (4, 8, 8, 8 * 8 * 3));
     assert!(pixels[0] > 105, "brighter than 90: {}", pixels[0]);
     assert!(instructions.contains("exposure") && release == folium_develop::RELEASE);
-    helper.to = None;
-    assert!(helper.child.wait().unwrap().success());
+    drop(helper.to);
+    assert!(helper.serving.join().unwrap().is_ok());
 }
 
 #[test]

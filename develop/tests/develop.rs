@@ -78,7 +78,7 @@ fn mean(picture: &Developed, from: f32, to: f32) -> [f32; 3] {
     let mut sum = [0.0; 3];
     let mut count = 0.0;
     for row in picture.rgb.chunks_exact(picture.width as usize * 3) {
-        for pixel in row[at(from) * 3..at(to) * 3].chunks_exact(3) {
+        for pixel in row[at(from) * 3..at(to) * 3].as_chunks::<3>().0 {
             (0..3).for_each(|c| sum[c] += f32::from(pixel[c]));
             count += 1.0;
         }
