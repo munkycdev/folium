@@ -145,7 +145,19 @@ fn nothing_points_to_a_state_of_another_file_and_no_state_changes() {
     assert!(catalog.prefer(b, Some(edit)).is_err());
     assert_eq!(at(&catalog, b), is("original", false, false));
     assert_eq!(catalog.preferred(b).unwrap(), None);
-    assert!(catalog.db.execute("UPDATE edits SET adjustments = '2'", []).is_err());
+    catalog.name_version(edit, "Print").unwrap();
+    catalog.prefer(a, Some(edit)).unwrap();
+    catalog.keep_rendition(edit, "greycard 0", (3, 2), b"picture").unwrap();
+    for (table, value) in [
+        ("edits", "adjustments = '2'"),
+        ("drafts", "edit_id = NULL"),
+        ("versions", "name = 'Web'"),
+        ("preferences", "edit_id = NULL"),
+        ("renditions", "file = 'other.jpg'"),
+    ] {
+        let refused = catalog.db.execute(&format!("UPDATE {table} SET {value}"), []);
+        assert!(refused.unwrap_err().to_string().contains("history stays"), "{table}");
+    }
     // A step that fails leaves no state behind, so the page can store both again.
     catalog
         .db
@@ -224,6 +236,18 @@ fn finished_pictures_are_kept_beside_the_catalog_and_missed_by_name() {
     let catalog = SqliteCatalog::restore(&point.path, &copy).unwrap();
     assert_eq!(catalog.rendition(two).unwrap(), None, "said, and not made up");
     assert_eq!(catalog.save_recovery_point(&elsewhere).unwrap().pictures_missing, 2);
+    assert_eq!(catalog.unfinished().unwrap().len(), 2, "they can be made again");
+    // Two damaged files with the right names are no pictures either.
+    let theirs = elsewhere.join("Finished edits");
+    std::fs::create_dir(&theirs).unwrap();
+    let place = |name: String, bytes: &[u8]| {
+        File::create_new(theirs.join(name)).unwrap().write_all(bytes).unwrap();
+    };
+    place(format!("{name}-2.jpg"), b"sEcond");
+    place(format!("{}.jpg", ContentDigest::of(b"first")), b"fir");
+    assert_eq!(catalog.rendition(two).unwrap(), None);
+    assert_eq!(catalog.save_recovery_point(&elsewhere).unwrap().pictures_missing, 2);
+    assert_eq!(next(&catalog), Some(one), "the short one is noticed without reading it");
     drop(catalog);
     let mut catalog = SqliteCatalog::open(&path).unwrap();
     // The grid shows the small picture of the choice, and the large view the finished one.
@@ -240,10 +264,35 @@ fn finished_pictures_are_kept_beside_the_catalog_and_missed_by_name() {
     };
     let choice = |edit, name: &[u8]| (Some(edit), [b"small ", name].concat(), Some(name.to_vec()));
     assert_eq!(shown(&catalog), choice(two, b"second"));
+    // The small pictures are of another catalog, in which this number was another state.
+    catalog.db.execute("UPDATE thumbnails.edits SET sha256 = 'other'", []).unwrap();
+    assert_eq!(shown(&catalog).1, b"small original");
+    let (again, _) = catalog.next_edit_thumbnail().unwrap().unwrap();
+    catalog.store_edit_thumbnail(again, Some(b"small second")).unwrap();
+    assert_eq!((again, shown(&catalog)), (two, choice(two, b"second")));
+    catalog.store_edit_thumbnail(one, Some(b"small first")).unwrap();
     catalog.prefer(a, Some(one)).unwrap();
     assert_eq!(shown(&catalog), choice(one, b"first"));
     catalog.prefer(a, None).unwrap();
     assert_eq!(shown(&catalog), (None, b"small original".to_vec(), None));
     assert_eq!(catalog.rendition(two).unwrap().unwrap(), b"second");
     assert_eq!(catalog.rendition(one).unwrap().unwrap(), b"first");
+}
+
+#[test]
+fn only_a_version_and_the_choice_need_a_finished_picture() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let a = add(&catalog, "a.RAF");
+    let one = catalog.store_edit(a, new("1")).unwrap();
+    let two = catalog.store_edit(a, new("2")).unwrap();
+    let needed = |catalog: &SqliteCatalog| {
+        catalog.unfinished().unwrap().into_iter().map(|e| e.id).collect::<Vec<_>>()
+    };
+    catalog.name_version(one, "Print").unwrap();
+    catalog.prefer(a, Some(two)).unwrap();
+    assert_eq!(needed(&catalog), [two, one]);
+    catalog.put_version_away(one).unwrap();
+    assert_eq!(needed(&catalog), [two]);
+    catalog.prefer(a, None).unwrap();
+    assert_eq!(needed(&catalog), [0; 0]);
 }

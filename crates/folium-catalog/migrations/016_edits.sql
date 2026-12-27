@@ -59,7 +59,6 @@ CREATE TABLE renditions (
 CREATE INDEX renditions_by_edit ON renditions (edit_id, id);
 
 -- An edit belongs to one file for good, and so does everything that points to it.
-CREATE TRIGGER edits_stay BEFORE UPDATE ON edits BEGIN SELECT raise(ABORT, 'an edit stays as it is'); END;
 CREATE TRIGGER edits_descend BEFORE INSERT ON edits WHEN new.parent_id IS NOT NULL
     AND (SELECT asset_id FROM edits WHERE id = new.parent_id) IS NOT new.asset_id
 BEGIN SELECT raise(ABORT, 'the state before belongs to another file'); END;
@@ -70,3 +69,15 @@ BEGIN SELECT raise(ABORT, 'the state belongs to another file'); END;
 CREATE TRIGGER preferences_belong BEFORE INSERT ON preferences WHEN new.edit_id IS NOT NULL
     AND (SELECT asset_id FROM edits WHERE id = new.edit_id) IS NOT new.asset_id
 BEGIN SELECT raise(ABORT, 'the state belongs to another file'); END;
+
+-- What was done stays as it was.
+CREATE TRIGGER keep_edits BEFORE DELETE ON edits BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
+CREATE TRIGGER fix_edits BEFORE UPDATE ON edits BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
+CREATE TRIGGER keep_drafts BEFORE DELETE ON drafts BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
+CREATE TRIGGER fix_drafts BEFORE UPDATE ON drafts BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
+CREATE TRIGGER keep_versions BEFORE DELETE ON versions BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
+CREATE TRIGGER fix_versions BEFORE UPDATE ON versions BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
+CREATE TRIGGER keep_preferences BEFORE DELETE ON preferences BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
+CREATE TRIGGER fix_preferences BEFORE UPDATE ON preferences BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
+CREATE TRIGGER keep_renditions BEFORE DELETE ON renditions BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
+CREATE TRIGGER fix_renditions BEFORE UPDATE ON renditions BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
