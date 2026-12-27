@@ -477,6 +477,12 @@ private struct DetailsTab: View {
                 PlaceLine(name: place.name, isArchive: place.isArchive, state: place.state, colour: place.colour,
                           part: "place-\(index)", height: 27)
             }
+            if let deleted = details.deleted {
+                Text(deleted).font(.ui(12)).foregroundStyle(Palette.copper)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 6)
+                    .part("place-deleted")
+            }
             Button { models.navigator.tab = .files } label: {
                 Signed(details.files.count == 1 ? "View file details"
                     : details.files.count == 2 ? "Inspect both files" : "Inspect all files", .forward)
@@ -505,10 +511,7 @@ private struct DetailsTab: View {
         return names.map { name in
             // A copy that was moved or made again is there under another name.
             let here = files.map { file in file.places.filter { $0.storage == name && !($0.onArchive && $0.state == .gone) } }
-            // One in the folder for duplicates is worth a word only if there is no other.
-            let known = here.flatMap { file in
-                file.contains { $0.onArchive && $0.state == .verified } ? file.filter { $0.state != .aside } : file
-            }
+            let known = here.flatMap(\.telling)
             let isArchive = known.contains(where: \.onArchive)
             if let trouble = known.first(where: { $0.state != .seen && $0.state != .verified }) {
                 return Whereabouts(name: name, isArchive: isArchive, state: trouble.state.explanation, colour: Palette.copper)

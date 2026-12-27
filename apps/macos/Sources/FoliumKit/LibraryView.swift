@@ -222,6 +222,13 @@ public struct LibraryView: Hashable, Codable, Sendable {
         return view
     }
 
+    /// The same search among the photos that were deleted at their source.
+    public var amongGone: LibraryView {
+        var view = LibraryView(.section(.departed))
+        (view.order, view.search) = (order, search)
+        return view
+    }
+
     /// Whether the timeline can run beside the grid.
     public var followsTime: Bool { order == .newest || order == .oldest }
 

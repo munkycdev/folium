@@ -2,7 +2,8 @@
 //! They leave every view, and nothing else about them changes.
 
 use folium_catalog::{
-    Choice, Departed, Filter, Left, Mark, Outlook, Provider, Set, SqliteCatalog, Unit, Verdict,
+    Choice, Departed, Filter, Left, Loss, Mark, Outlook, Provider, Set, SqliteCatalog, Unit,
+    Verdict,
 };
 use folium_domain::{CardId, MountId, VolumeId};
 use folium_engine::feeds::{FeedId, FeedScope, FeedStore};
@@ -125,7 +126,9 @@ impl Rig {
     fn departed(&mut self) -> (Vec<String>, u64) {
         let filter = Filter { departed: true, ..Filter::default() };
         let page = self.catalog().page(&filter, None, 100).unwrap();
-        let (gone, left): (Vec<_>, Vec<_>) = page.into_iter().partition(|entry| entry.departed);
+        let (gone, left): (Vec<_>, Vec<_>) = page
+            .into_iter()
+            .partition(|entry| matches!(entry.loss, Some(Loss::Gone | Loss::Replaced)));
         let counted = self.catalog().departed().unwrap();
         assert_eq!(counted.in_part, left.len() as u64);
         assert_eq!(counted.photos, (gone.len() + left.len()) as u64);
@@ -620,7 +623,10 @@ fn a_photo_shows_only_the_kinds_of_file_that_are_left() {
     assert_eq!(one(&mut rig), Departed { photos: 1, in_part: 0, replaced: 0, unread: 0 });
     let gone = Filter { departed: true, ..Filter::default() };
     let entry = rig.catalog().page(&gone, None, 9).unwrap().remove(0);
-    assert!(entry.has_raw && entry.has_image && entry.departed, "it shows what it was");
+    assert!(
+        entry.has_raw && entry.has_image && entry.loss == Some(Loss::Gone),
+        "it shows what it was"
+    );
     rig.services.put(&onedrive(), jpeg);
     rig.check();
     assert_eq!(kinds(&mut rig), (false, true, Some("A.JPG".into())));
@@ -889,6 +895,10 @@ fn an_edited_jpeg_stays_with_its_raw() {
     rig.services.put(&onedrive(), taken("A.JPG", "brighter", 2));
     rig.check();
     assert_eq!(rig.shown(), ["A.RAF"], "still one photo");
+    let entry = rig.catalog().page(&Filter::default(), None, 9).unwrap().remove(0);
+    assert_eq!(entry.loss, Some(Loss::ReplacedInPart), "nothing is lost");
+    let one = Departed { photos: 1, in_part: 0, replaced: 1, unread: 0 };
+    assert_eq!(rig.catalog().departed().unwrap(), one);
     assert_eq!(rig.catalog().waiting_suggestions().unwrap().0, 0, "and no question");
     assert_eq!(words(&mut rig, photo, album), "4 (false, false, false)  true");
     assert_eq!(rig.catalog().thumbnail(photo).unwrap().unwrap(), b"before");
@@ -946,4 +956,33 @@ fn a_typed_date_makes_no_other_photo_of_a_newer_version() {
     rig.check();
     let new = rig.capture("scan.JPG");
     assert_eq!(words(&mut rig, new, album), "0 (false, false, false)  true");
+}
+
+#[test]
+fn a_photo_says_what_became_of_it_and_no_copy_that_never_was() {
+    let mut rig = Rig::new();
+    rig.read(&["Gone.JPG", "Older.JPG", "Half.RAF", "Half.JPG", "Whole.JPG"]);
+    for name in ["Gone.JPG", "Half.RAF"] {
+        rig.withdraw(name);
+    }
+    rig.put("Older.JPG", "edited");
+    rig.check();
+    let gone = Filter { departed: true, ..Filter::default() };
+    let mut entries = rig.catalog().page(&gone, None, 9).unwrap();
+    entries.sort_by(|a, b| a.name.cmp(&b.name));
+    let said: Vec<_> = entries.iter().map(|e| (e.name.as_str(), e.loss)).collect();
+    let expected =
+        [("Gone.JPG", Loss::Gone), ("Half.RAF", Loss::InPart), ("Older.JPG", Loss::Replaced)];
+    assert_eq!(said, expected.map(|(name, loss)| (name, Some(loss))));
+    let one = Departed { photos: 3, in_part: 1, replaced: 1, unread: 0 };
+    assert_eq!(rig.catalog().departed().unwrap(), one, "each of them is counted once");
+    let shown = rig.catalog().page(&Filter::default(), None, 9).unwrap();
+    assert_eq!(shown.iter().filter(|e| e.loss.is_some()).count(), 1, "only the one in part");
+    // The drive refused every new file, so there is nothing to look for on it.
+    assert!(rig.mac.contents_of(ARCHIVE).is_empty());
+    for entry in entries {
+        for file in rig.catalog().evidence(entry.capture).unwrap() {
+            assert!(file.copies.iter().all(|c| c.storage != ARCHIVE), "{:?}", file.copies);
+        }
+    }
 }

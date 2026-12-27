@@ -1,6 +1,6 @@
 //! Finding things without the drive. Every query here reads the catalog only.
 
-use crate::departed::{DELETED_UNREAD, WITH_DEPARTED};
+use crate::departed::{DELETED_UNREAD, ONLY_REPLACED, WITH_DEPARTED};
 use crate::unsaved::NEVER_SAVED;
 use crate::{Result, SqliteCatalog, failed, rules};
 use folium_domain::{Criterion, MediaKind, Rule, VolumeId, YearDay};
@@ -122,8 +122,21 @@ pub struct GridEntry {
     pub archived_on: Option<String>,
     /// Whether one of its files has no lasting place besides the archive.
     pub single: bool,
-    /// Whether none of its files is anywhere any more (ADR 022).
-    pub departed: bool,
+    /// What it has lost at its source (ADR 022).
+    pub loss: Option<Loss>,
+}
+
+/// What became of a photo of which something was deleted at its source and is nowhere else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Loss {
+    /// Another file of it is left.
+    InPart,
+    /// Another file of it is left, and the source has a newer version of what is gone.
+    ReplacedInPart,
+    /// Nothing is left of it, and the source has a newer version.
+    Replaced,
+    /// Nothing is left of it.
+    Gone,
 }
 
 /// How finely the date strip divides time.
@@ -810,7 +823,10 @@ impl SqliteCatalog {
                   FROM assets WHERE photo_id = c.id AND departed IS NULL),
                  EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id AND a.departed IS NULL
                      AND NOT {ELSEWHERE}),
-                 c.departed IS NOT NULL
+                 CASE WHEN NOT EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id
+                          AND a.departed IS NOT NULL) THEN NULL
+                      WHEN {ONLY_REPLACED} THEN iif(c.departed IS NULL, 1, 2)
+                      ELSE iif(c.departed IS NULL, 3, 4) END
              FROM captures c WHERE {} ORDER BY {order} LIMIT :limit OFFSET :skip",
             conditions.sql
         );
@@ -833,7 +849,12 @@ impl SqliteCatalog {
                 source: row.get(10)?,
                 archived_on: row.get(11)?,
                 single: row.get(12)?,
-                departed: row.get(13)?,
+                loss: row.get::<_, Option<i64>>(13)?.map(|loss| match loss {
+                    1 => Loss::ReplacedInPart,
+                    2 => Loss::Replaced,
+                    3 => Loss::InPart,
+                    _ => Loss::Gone,
+                }),
                 cursor: Cursor { captured, id: capture },
             })
         })

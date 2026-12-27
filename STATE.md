@@ -135,7 +135,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   what they claim. They are repaired and there are 36 checks now. The full run at ae98353 passed 319 of 323. It found
   a real fault: letters typed right after Command-K could rate or open a photo before the search field had the
   keys. They wait for the field now. Small pictures were missing on these pages until something changed. One colour was
-  looked for beside the page, and one check expected a button too many. **UI NOT VERIFIED** for these repairs. No check covers *Stop* while files move. No adapter for a real drive exists.
+  looked for beside the page, and one check expected a button too many. The repairs were then looked at in the running app: these checks passed in a short run on GitHub's Mac, and the new one for *Command-K* failed there against the older code, as it should. No check covers *Stop* while files move. No adapter for a real drive exists.
 - **Two window checks failed by chance** on GitHub's Mac, and both causes are repaired. `timeline-steps` looks for a
   mark that is shown for 0.87 seconds, and that Mac was slower: in a check it now stays for five, and the check waits
   until it is gone. `other-drive` clicked beside its row, because the sidebar grew while the real pointer was on its
@@ -145,7 +145,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   Its entry stays, *Archive status* leads to a list of such photos, and any of its files brings it back. A challenge
   found 14 weak points before the code, two reviews found 27 after it, and a look at the repairs 4
   more. Those with a consequence are repaired, each with a test, and the rest is listed in ADR 022. 22 engine tests and 3 Swift tests. Each safeguard was taken out once,
-  and a test noticed. The 14 window checks were written before the pages. **UI NOT VERIFIED**: they have not run yet.
+  and a test noticed. The 14 window checks were written before the pages, and all passed in a short run on GitHub's Mac. A separate
+  Claude then looked at the pictures and found 10 faults, among them a page that named a copy on the drive that never
+  existed. They are repaired, with 3 more checks, and so are 7 smaller ones that a look at the repairs found.
+  **UI NOT VERIFIED** for these repairs.
   Dave decided on 26 December, 5:06 PM Pacific, that a photo edited at OneDrive before it was archived hands its stars, flag,
   keywords and albums to the new version. It does, with 5 more tests. Its first design was replaced before the code,
   because it could hide a photo, and a review after the code found three faults, all repaired.
