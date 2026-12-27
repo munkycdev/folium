@@ -172,7 +172,12 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   repaired: a slider that slipped from the hand when the helper stopped, a false *No photo selected* for a
   moment, and a check that looked for a message after it had gone. A million photos with 20,000 edits answer
   as fast as before. Not proven: RAW files of a real camera.
-- **Next.** The review of the Edit page by a separate Claude, its full window run, and its merge. A first real source for M3 still needs Dave's choice.
+- **The review of the Edit page.** A separate Claude found 11 faults with a consequence and 6 choices that nobody
+  had written down. One look at the repairs found 5 more. All are repaired, with tests. *UI NOT VERIFIED* for the
+  repairs until the page checks have run again on a Mac.
+- **Waits for Dave.** Folium starts one program of its own, which develops photos for Edit. The guard allows it in one
+  file only. That is a change to what the guard allows, so this branch is merged only after he says yes.
+- **Next.** The page checks again on a Mac, the full window run of the Edit page, and its merge. A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,
