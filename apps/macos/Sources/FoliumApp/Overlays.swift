@@ -114,7 +114,7 @@ struct QuickLook: View {
                 Button { navigator.open(.shared) } label: { Signed("Share", .share) }.buttonStyle(.folium)
                 if library.details?.isVideo != true {
                     Button { models.edit() } label: { Signed("Edit photo", .adjust) }
-                        .buttonStyle(.folium)
+                        .buttonStyle(.foliumPrimary)
                 }
             }
             .padding(.leading, 19)
