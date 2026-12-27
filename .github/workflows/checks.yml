@@ -83,6 +83,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Fetch Greycard, and again if GitHub cannot be reached for a moment
+        run: |
+          for try in 1 2 3 4 5; do
+            cargo fetch --locked --manifest-path develop/Cargo.toml && exit 0
+            sleep $((try * 10))
+          done
+          exit 1
       - name: Build and test the Mac app
         if: github.event_name == 'push'
         run: python3 -B tools/app.py
@@ -148,6 +155,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Fetch Greycard, and again if GitHub cannot be reached for a moment
+        run: |
+          for try in 1 2 3 4 5; do
+            cargo fetch --locked --manifest-path develop/Cargo.toml && exit 0
+            sleep $((try * 10))
+          done
+          exit 1
       - name: What Greycard needs to find fonts on Linux
         if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y libfontconfig1-dev
