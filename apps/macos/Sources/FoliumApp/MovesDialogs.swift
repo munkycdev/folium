@@ -107,7 +107,7 @@ private struct PhotoRow<Lines: View, Buttons: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             if let capture {
-                Picture(data: models.library.thumbnails[capture] ?? (try? models.library.folium.thumbnail(capture: capture)).flatMap { $0 })
+                SmallPicture(library: models.library, capture: capture)
                     .frame(width: 74, height: 52)
                     .clipShape(.rect(cornerRadius: 4))
             }

@@ -627,6 +627,35 @@ struct RailButton<Sign: View>: View {
 
 // MARK: Keys
 
+/// The search field takes the keys a moment after it was asked for. What is typed meanwhile belongs
+/// to it, and must not rate, flag or open a photo.
+@MainActor
+private final class EarlyKeys {
+    private var kept: [NSEvent]?
+
+    /// Whether the key was kept for the field.
+    func keep(_ event: NSEvent) -> Bool {
+        kept?.append(event)
+        return kept != nil
+    }
+
+    func wait(for window: NSWindow) {
+        guard kept == nil else { return }
+        kept = []
+        // Another field that has the keys is not the one that was asked for.
+        window.makeFirstResponder(nil)
+        Task {
+            for _ in 0..<100 where !(window.firstResponder is NSText) { try? await Task.sleep(for: .milliseconds(10)) }
+            let keys = kept ?? []
+            kept = nil
+            // If the field never came, nobody can say what they were meant for.
+            guard window.firstResponder is NSText else { return }
+            // In front of those that were typed since.
+            for key in keys.reversed() { NSApp.postEvent(key, atStart: true) }
+        }
+    }
+}
+
 /// The keys of the Catalog. They work wherever the focus is, except while text is
 /// being typed.
 private struct Keys: ViewModifier {
@@ -634,6 +663,7 @@ private struct Keys: ViewModifier {
     @Binding var asking: Asking?
     var searching: FocusState<Bool>.Binding
     @State private var monitor: Any?
+    @State private var early = EarlyKeys()
 
     func body(content: Content) -> some View {
         content
@@ -664,6 +694,7 @@ private struct Keys: ViewModifier {
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         let isEscape = key == "\u{1B}"
+        if early.keep(event) { return true }
         if let picker = models.importer.picker {
             if isEscape { models.importer.cancelPicker() }
             return isEscape || picker.handle(key, flags)
@@ -683,7 +714,7 @@ private struct Keys: ViewModifier {
         let isTyping = event.window?.firstResponder is NSText
         if navigator.overlay == nil, flags == .command, ["k", "[", "]"].contains(key) {
             switch key {
-            case "k": find()
+            case "k": find(in: event.window)
             case "[": Task { await navigator.goBack() }
             default: Task { await navigator.goForward() }
             }
@@ -741,8 +772,9 @@ private struct Keys: ViewModifier {
         navigator.module == .catalog && navigator.desk == .importing && models.importer.card?.standing == .asking
     }
 
-    private func find() {
+    private func find(in window: NSWindow?) {
         if navigator.isFocused { navigator.toggleFocus() }
+        if !searching.wrappedValue, let window { early.wait(for: window) }
         // The field has to be on the screen first.
         DispatchQueue.main.async { searching.wrappedValue = true }
     }
