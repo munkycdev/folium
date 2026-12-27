@@ -337,7 +337,7 @@ enum Showcase: String {
                 try? await Task.sleep(for: .milliseconds(20))
                 model.refresh()
             }
-            model.simulateCardRemoved()
+            model.simulateCardRemoved(betweenFiles: true)
             if self == .resume { model.simulateCardInserted() }
         case .twoCards: model.simulateOtherCardInserted()
         case .again:

@@ -148,7 +148,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   and a test noticed. The 14 window checks were written before the pages, and all passed in a short run on GitHub's Mac. A separate
   Claude then looked at the pictures and found 10 faults, among them a page that named a copy on the drive that never
   existed. They are repaired, with 3 more checks, and so are 7 smaller ones that a look at the repairs found.
-  **UI NOT VERIFIED** for these repairs.
+  All 17 passed in the full window run of 26 December (343 of 344 checks). The one failure,
+  `import/archive-waiting`, came from the check: it took the card out at a random moment, and this time half a
+  file stayed on the drive. It now happens between two files. A new test takes the card out at every
+  possible moment, also halfway: nothing is lost, copied twice or counted wrongly.
   Dave decided on 26 December, 5:06 PM Pacific, that a photo edited at OneDrive before it was archived hands its stars, flag,
   keywords and albums to the new version. It does, with 5 more tests. Its first design was replaced before the code,
   because it could hide a photo, and a review after the code found three faults, all repaired.
