@@ -198,6 +198,11 @@ private struct Upkeep: ViewModifier {
                     models.importer.refresh()
                     try? await Task.sleep(for: .milliseconds(100))
                 }
+                // After that the pictures of the card are still being made.
+                while models.importer.picturesLeft > 0 && !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    models.importer.refresh()
+                }
             }
     }
 }
@@ -658,9 +663,9 @@ private struct Keys: ViewModifier {
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         let isEscape = key == "\u{1B}"
-        if models.importer.picker != nil {
+        if let picker = models.importer.picker {
             if isEscape { models.importer.cancelPicker() }
-            return isEscape
+            return isEscape || picker.handle(key, flags)
         }
         if models.albums.editing != nil {
             if isEscape { models.albums.editing = nil }

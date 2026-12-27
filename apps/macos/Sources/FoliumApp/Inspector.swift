@@ -461,8 +461,11 @@ private struct DetailsTab: View {
             }
             guard isArchive else {
                 let lasts = known.contains(where: \.lasting)
-                return Whereabouts(name: name, isArchive: false, state: lasts ? "Original" : "Read from here",
-                                   colour: lasts ? Palette.sage : Palette.quiet)
+                // A photo is as safe as the least safe of its files.
+                let isNeeded = zip(files, here).contains { $0.needsItsCard && !$1.isEmpty }
+                return Whereabouts(name: name, isArchive: false,
+                                   state: lasts ? "Original" : isNeeded ? "Keep this card" : "Read from here",
+                                   colour: lasts ? Palette.sage : isNeeded ? Palette.copper : Palette.quiet)
             }
             let isWhole = here.allSatisfy { $0.contains { $0.state == .verified } }
             let isOnly = files.contains(where: \.onlyCopy)
@@ -650,7 +653,13 @@ struct FileRow: View {
                 .background(Palette.well, in: .rect(cornerRadius: 7))
                 .padding(.top, 10)
             }
-            if file.places.count == 1 && !file.places[0].onArchive { only.padding(.top, 12) }
+            if let warning = file.warning {
+                Text(warning).font(.ui(12, .bold)).foregroundStyle(Palette.copper)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 12)
+            } else if file.places.count == 1 && !file.places[0].onArchive {
+                only.padding(.top, 12)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -672,7 +681,8 @@ struct FileRow: View {
     /// A card is emptied and used again, so it is neither good news nor bad.
     private func colour(_ place: FilePlace) -> Color {
         switch place.state {
-        case .seen where !place.onArchive: place.lasting ? Palette.sage : Palette.quiet
+        case .seen where !place.onArchive:
+            place.lasting ? Palette.sage : file.needsItsCard ? Palette.copper : Palette.quiet
         case .verified: file.onlyCopy ? Palette.copper : Palette.sage
         default: Palette.copper
         }
@@ -681,7 +691,7 @@ struct FileRow: View {
     private func state(_ place: FilePlace) -> String {
         if place.state == .verified && file.onlyCopy { return "Only known copy" }
         guard place.state == .seen && !place.onArchive else { return place.state.explanation }
-        return place.lasting ? "Original" : "Read from here"
+        return place.lasting ? "Original" : file.needsItsCard ? "Keep this card" : "Read from here"
     }
 
     /// A copy counts once it was read back and matched. Anything else says what it is.

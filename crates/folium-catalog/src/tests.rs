@@ -61,10 +61,39 @@ fn a_newer_listing_takes_over_files_that_never_started() {
     let new = batch(&mut catalog, "a", &["1.RAF"]);
     let states =
         |batch| -> Vec<_> { catalog.items(batch).unwrap().into_iter().map(|i| i.state).collect() };
-    assert_eq!(states(old), [ItemState::Superseded, ItemState::Pending]);
+    // The card does not have the second file any more, so nobody can resume it.
+    let gone = ItemState::NeedsAttention(Attention::SourceMissing);
+    assert_eq!(states(old), [ItemState::Superseded, gone]);
     assert_eq!((states(other), states(new)), (vec![ItemState::Pending], vec![ItemState::Pending]));
     let next = catalog.unfinished_batch(&CardId::new("a")).unwrap().unwrap();
     assert_eq!(next.id, new);
+}
+
+/// Found by a review: "Keep card A or OneDrive", although nobody follows OneDrive any more.
+#[test]
+fn only_cards_are_to_be_kept() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    // Two cards can have one name.
+    for card in ["a", "b"] {
+        let id = batch(&mut catalog, card, &["1.RAF"]);
+        let item = catalog.next_pending(id).unwrap().unwrap();
+        catalog.observe(&item, ContentDigest::of(b"one"), &NO_FACTS).unwrap();
+    }
+    let feed = FeedId("drive".into());
+    catalog.connect_feed(&feed, "Drive", Provider::OneDrive, FeedScope::Whole).unwrap();
+    catalog
+        .db
+        .execute(
+            "INSERT INTO source_copies (source_id, path, size, modified, asset_id)
+             SELECT source_id, '1.RAF', 3, 1, (SELECT id FROM assets) FROM feeds",
+            [],
+        )
+        .unwrap();
+    assert!(catalog.unsaved(None).unwrap().is_empty(), "OneDrive has it");
+    catalog.disconnect_feed(&feed).unwrap();
+    let unsaved = catalog.unsaved(None).unwrap();
+    assert_eq!((unsaved.len(), &unsaved[0].cards[..]), (1, &["Card".to_owned()][..]));
+    assert_eq!((unsaved[0].photos, unsaved[0].videos, unsaved[0].others), (1, 0, 0));
 }
 
 #[test]
@@ -535,7 +564,13 @@ mod browse {
             let job = catalog.next_thumbnail(&volume(), &[]).unwrap().unwrap();
             catalog.store_thumbnail(job.asset, Some(b"second")).unwrap();
             let job = catalog.next_thumbnail(&volume(), &[]).unwrap().unwrap();
-            catalog.set_thumbnail_aside(job.asset).unwrap();
+            catalog.set_thumbnail_aside(job.asset, false).unwrap();
+            assert_eq!(catalog.next_thumbnail(&volume(), &[]).unwrap(), None);
+            catalog.set_thumbnail_aside(job.asset, true).unwrap();
+            catalog.try_set_aside_again().unwrap();
+            let again = catalog.next_thumbnail(&volume(), &[]).unwrap();
+            assert_eq!(again.unwrap().asset, job.asset, "a drive or a card has come");
+            catalog.set_thumbnail_aside(job.asset, false).unwrap();
             assert_eq!(catalog.next_thumbnail(&volume(), &[]).unwrap(), None);
         }
         // The same catalog beside the older pictures, as after restoring a backup.

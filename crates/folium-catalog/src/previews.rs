@@ -54,7 +54,7 @@ const READABLE: &str = "CROSS JOIN assets a ON a.id =
 /// The same without those that have a preview already.
 const WITHOUT: &str = "WHERE NOT EXISTS (SELECT 1 FROM thumbnails.previews p
                        WHERE p.asset_id = a.id AND p.sha256 = a.sha256)
-          AND a.id NOT IN (SELECT asset_id FROM temp.set_aside)";
+          AND a.id NOT IN (SELECT asset_id FROM temp.aside)";
 const JOB: &str = "SELECT a.id, k.path, coalesce(a.embedded_at, 0),
      coalesce(a.embedded_size, a.size), c.id FROM captures c";
 
@@ -68,7 +68,7 @@ fn next_question() -> String {
 fn job(r: &Row<'_>) -> rusqlite::Result<(ThumbnailJob, i64)> {
     let start: u64 = r.get(2)?;
     let part = start..start + r.get::<_, u64>(3)?;
-    let job = ThumbnailJob { asset: r.get(0)?, path: r.get(1)?, is_video: false, part };
+    let job = ThumbnailJob { asset: r.get(0)?, path: r.get(1)?, is_video: false, part, card: None };
     Ok((job, r.get(4)?))
 }
 

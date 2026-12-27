@@ -8,7 +8,7 @@ A screen is finished when its checks pass **and** every row below that belongs t
 check. Without a run the result is `UI NOT VERIFIED`, never a pass. The same goes for a check
 that could not be done, because the screen was locked or another app was in front.
 
-The step `card` puts the sample card in or takes it out, and `album-error` lets a change to an
+The step `card` puts the sample card in, takes a card out or brings the one of the trip back `emptied`, and `album-error` lets a change to an
 album fail, because nobody clicks for that. `choose` opens the menu of a
 part with Control and a click, and does what one of its entries does, and `pick` does so with a
 button that has a menu. `hold` presses a key and stays on it. `drag-to`
@@ -29,7 +29,9 @@ screen on GitHub's Mac showed that it is.
 | --- | --- |
 | Catalog | `catalog.json`: 65 positions, 18 colours, 119 checks of what clicks and keys do |
 | Explore | `explore.json`: 60 positions, 11 colours, 30 checks of what clicks and keys do |
-| Import | `import.json`: 5 positions, 2 colours, 12 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 23 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
+| Import | `import.json`: 5 positions, 2 colours, 13 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 23 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
+| A card without the drive | `trip.json`: 11 checks that its photos can be seen and rated, and that Folium says which card to keep. They use the page Import and the Catalog, so their places are checked there |
+| Choosing items from a card | `choosing.json`: 1 position, 14 checks that its photos stand under their days and what clicks and keys choose. The mockup has no such dialog |
 | Archive status | `archive.json`: 11 positions, 6 colours, 19 checks of what clicks and keys do |
 | Album details | `albums.json`: 18 checks, two of them with positions, one with colours |
 | Rule editor | `rules.json`: 8 positions, 3 colours, 12 checks of what clicks and keys do. The mockup has no such dialog, so the numbers come from its others |

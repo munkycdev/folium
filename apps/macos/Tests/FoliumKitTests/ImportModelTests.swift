@@ -71,7 +71,7 @@ struct ImportModelTests {
         model.simulateCardInserted()
         await model.settle()
         model.chooseItems()
-        #expect(model.picker?.count == 271)
+        #expect(model.picker?.files.count == 271)
         model.cancelPicker()
         #expect(model.phase == .asking && model.lastImport == nil)
         #expect(model.folium.simulatedTrace() == "[]")
@@ -79,9 +79,9 @@ struct ImportModelTests {
         model.chooseItems()
         model.importSelected()
         #expect(model.picker != nil, "an empty selection is not a decision")
-        model.selection = ["DSCF0007.RAF"]
-        #expect(model.missingCompanions == ["DSCF0007.JPG"])
-        model.addCompanions()
+        model.picker?.selection = ["DSCF0007.RAF"]
+        #expect(model.picker?.missingCompanions == ["DSCF0007.JPG"])
+        model.picker?.addCompanions()
         model.importSelected()
         await model.settle()
         #expect(model.phase == .finished)
@@ -149,7 +149,7 @@ struct ImportModelTests {
         model.simulateCardInserted()
         await model.settle()
         model.chooseItems()
-        model.selection = ["DSCF0007.RAF"]
+        model.picker?.selection = ["DSCF0007.RAF"]
         model.importSelected()
         await model.settle()
         #expect(model.phase == .problems)
@@ -167,7 +167,7 @@ struct ImportModelTests {
         model.simulateCardInserted()
         await model.settle()
         model.chooseItems()
-        model.selection = ["DSCF0007.RAF"]
+        model.picker?.selection = ["DSCF0007.RAF"]
         model.folium.simulateArchiveLeavesBeforeCheck()
         model.importSelected()
         await model.settle()
@@ -219,8 +219,8 @@ struct ImportModelTests {
         await model.settle()
         #expect(model.phase == .asking && model.card?.label == "X-T5 card B")
         model.chooseItems()
-        #expect(model.picker?.count == 4)
-        model.selection = ["DSCF9001.RAF"]
+        #expect(model.picker?.files.count == 4)
+        model.picker?.selection = ["DSCF9001.RAF"]
         model.importSelected()
         await model.settle()
         #expect(model.phase == .finished && model.card?.label == "X-T5 card B")
@@ -246,7 +246,7 @@ struct ImportModelTests {
         model.chooseItems()
         model.simulateOtherCardInserted()
         await model.settle()
-        #expect(model.card?.label == "X-T5 card A" && model.picker?.count == 271)
+        #expect(model.card?.label == "X-T5 card A" && model.picker?.files.count == 271)
         model.cancelPicker()
         #expect(model.card?.label == "X-T5 card B" && model.phase == .asking)
     }

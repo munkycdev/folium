@@ -94,6 +94,22 @@ extension LibraryFile {
     }
 }
 
+extension LibraryFile {
+    /// Which card has to be kept for it, or that it is too late.
+    public var warning: String? {
+        guard needsItsCard else { return nil }
+        let cards = places.filter { !$0.onArchive && !$0.lasting }
+        func names(_ places: [FilePlace]) -> String {
+            var names: [String] = []
+            for place in places where !names.contains(place.storage) { names.append(place.storage) }
+            return names.joined(separator: " or ")
+        }
+        let there = cards.filter { $0.state == .seen }
+        return there.isEmpty ? "Not archived. It was not on \(names(cards)) when that was last read."
+            : "Not archived yet. Keep \(names(there))."
+    }
+}
+
 extension GridPhoto {
     /// Whether a verified copy is on the drive and another place has every file as well.
     public var isSafe: Bool { archived && !single }

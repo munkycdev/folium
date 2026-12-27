@@ -326,24 +326,26 @@ struct LibraryModelTests {
         card.simulateCardInserted()
         await card.settle()
         card.chooseItems()
-        card.selection = ["DSCF0007.RAF", "DSCF0007.JPG"]
+        card.picker?.selection = ["DSCF0007.RAF", "DSCF0007.JPG"]
         card.importSelected()
         await card.settle()
         #expect(try folium.archiveReport().queue == "2 verified" && folium.archiveReport().share == 1)
-        // The drive is away, so all of the card waits, although no file of it was read yet.
+        // The drive is away, so the rest of the card waits. Its photos are in the catalog already.
         card.simulateArchive(nil)
         await card.settle()
         card.importNew()
         await card.settle()
         let report = try folium.archiveReport()
-        #expect(report.files == 2 && report.verified == 2 && report.queued == 271)
-        #expect(report.queue == "2 verified · 271 queued" && report.share < 0.01)
-        #expect(report.account == "2 files verified, 271 queued")
+        #expect(report.files == 271 && report.verified == 2 && report.queued == 269)
+        #expect(report.queue == "2 verified · 269 queued" && report.share < 0.01)
+        #expect(report.account == "2 files verified, 269 queued")
         // The card was the only other place, and it does not count as one.
         let model = LibraryModel(folium: folium, shrink: { $0 })
         await model.reload()
-        #expect(model.item(at: 0)?.archived == true && model.item(at: 0)?.single == true)
-        model.select(0)
+        await model.look(at: 0..<model.total)
+        let archived = (0..<model.total).filter { model.item(at: $0)?.archived == true }
+        #expect(archived.count == 1 && model.item(at: archived[0])?.single == true)
+        model.select(archived[0])
         #expect(model.details?.files.allSatisfy { $0.onlyCopy && $0.archiveStatus == "Verified · only copy" } == true)
         #expect(await model.photosOnlyOnArchive() == 1)
     }
@@ -395,7 +397,7 @@ struct LibraryModelTests {
         #expect(mark("").title(locale: english) == "No date")
         #expect(mark("").contents == "6 photos · 1 video")
         var file = LibraryFile(
-            name: "a", kind: .raw, size: 1, archived: false, onlyCopy: false, places: [], camera: nil, lens: nil,
+            name: "a", kind: .raw, size: 1, archived: false, onlyCopy: false, needsItsCard: false, places: [], camera: nil, lens: nil,
             width: nil, height: nil, exposure: 1 / 250, aperture: 2.8, iso: 400, focalLength: 23)
         #expect(file.settings == "23 mm · ƒ/2.8 · 1/250 s · ISO 400")
         (file.exposure, file.aperture, file.iso, file.focalLength) = (1.2, nil, nil, nil)

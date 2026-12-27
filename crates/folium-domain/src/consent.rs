@@ -2,7 +2,8 @@
 //!
 //! The desk is the only place that can create a [`ListingPass`] or [`ReadPass`],
 //! and source adapters require one for every access. Passes live in memory only,
-//! so a restart always asks again (ADR 006, ADR 009).
+//! so a restart always asks again (ADR 006, ADR 009). A pass says whether it is for the
+//! picker, which shows files and copies none (ADR 018).
 
 use alloc::{borrow::ToOwned, collections::BTreeMap, collections::BTreeSet, string::String};
 use core::fmt;
@@ -66,6 +67,7 @@ impl ListingPass {
 pub struct ReadPass {
     mount: MountId,
     item: ItemId,
+    for_picker: bool,
 }
 
 impl ReadPass {
@@ -77,6 +79,11 @@ impl ReadPass {
     /// The item this pass covers.
     pub fn item(&self) -> &ItemId {
         &self.item
+    }
+
+    /// Whether it only lets the photographer see the item before choosing.
+    pub fn is_for_picker(&self) -> bool {
+        self.for_picker
     }
 }
 
@@ -244,6 +251,18 @@ impl CardDesk {
         Ok(ListingPass(mount.clone()))
     }
 
+    /// Permission to look into one item for as long as the picker is open. It approves no
+    /// import, and no import approves it.
+    pub fn look(&self, mount: &MountId, item: &ItemId) -> Result<ReadPass, Denied> {
+        match self.0.get(mount) {
+            None => Err(Denied::NotMounted),
+            Some(insertion) if insertion.picking => {
+                Ok(ReadPass { mount: mount.to_owned(), item: item.to_owned(), for_picker: true })
+            }
+            Some(_) => Err(Denied::NotApproved),
+        }
+    }
+
     /// Closes the picker without importing.
     pub fn close_picker(&mut self, mount: &MountId) {
         if let Some(insertion) = self.0.get_mut(mount) {
@@ -280,7 +299,7 @@ impl CardDesk {
         match self.0.get(mount).map(|i| &i.grant) {
             None => Err(Denied::NotMounted),
             Some(Some((_, Scope::Items(items)))) if items.contains(item) => {
-                Ok(ReadPass { mount: mount.to_owned(), item: item.to_owned() })
+                Ok(ReadPass { mount: mount.to_owned(), item: item.to_owned(), for_picker: false })
             }
             Some(_) => Err(Denied::NotApproved),
         }
@@ -347,6 +366,26 @@ mod tests {
         desk.approve_items(&mount, 2, [item.clone()]).unwrap();
         assert!(desk.mounted(MountId::new("m2"), CardId::new("b"), "B".into()));
         assert_eq!(desk.read(&mount, &item).unwrap_err(), Denied::NotMounted);
+    }
+
+    #[test]
+    fn looking_ends_with_the_picker() {
+        let (mut desk, mount, item) = desk();
+        assert_eq!(desk.look(&mount, &item).unwrap_err(), Denied::NotApproved);
+        desk.open_picker(&mount).unwrap();
+        assert!(desk.look(&mount, &item).unwrap().is_for_picker());
+        desk.close_picker(&mount);
+        assert_eq!(desk.look(&mount, &item).unwrap_err(), Denied::NotApproved);
+
+        desk.open_picker(&mount).unwrap();
+        desk.approve_items(&mount, 1, [item.clone()]).unwrap();
+        assert_eq!(desk.look(&mount, &item).unwrap_err(), Denied::NotApproved);
+        assert!(!desk.read(&mount, &item).unwrap().is_for_picker());
+
+        desk.leave_alone(&mount).unwrap();
+        desk.open_picker(&mount).unwrap();
+        desk.removed(&mount);
+        assert_eq!(desk.look(&mount, &item).unwrap_err(), Denied::NotMounted);
     }
 
     #[test]

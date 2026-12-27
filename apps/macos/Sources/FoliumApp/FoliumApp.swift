@@ -11,7 +11,8 @@ struct FoliumApp: App {
     init() {
         do {
             // The engine has no other constructor. This build cannot open real media.
-            let importer = ImportModel(folium: try Folium.synthetic(catalogPath: nil), paceMilliseconds: 4)
+            let importer = ImportModel(folium: try Folium.synthetic(catalogPath: nil), paceMilliseconds: 4,
+                                       shrink: { shrink($0, to: 320) }, poster: poster)
             importer.folium.simulateArchive(volume: "field")
             if Showcase.requested == .connected { importer.simulateCardInserted() } else { importer.startWork() }
             let library = LibraryModel(folium: importer.folium, shrink: { shrink($0) }, poster: poster,
@@ -101,6 +102,10 @@ enum Showcase: String {
     case again = "card-again"
     /// A card that takes seconds to import, so that Stop comes in time on any Mac.
     case slowCard = "slow-card"
+    /// A card that was read while the archive drive was away.
+    case trip
+    /// The photos of a card, to choose from.
+    case choosing
     /// A card that was there before Folium was.
     case connected
 
@@ -127,6 +132,16 @@ enum Showcase: String {
             await models.sources.simulateSources()
             if self == .sourcesFilled { await models.sources.simulateGapsFilled() }
             await models.library.reload()
+        case .trip:
+            models.navigator.open(.importing)
+            await playTrip(models)
+        case .choosing:
+            models.navigator.open(.importing)
+            // So slow that the days fill while they are looked at.
+            models.importer.folium.simulateSlowCard(milliseconds: 60)
+            models.importer.simulateMixedCardInserted()
+            await models.importer.settle()
+            models.importer.chooseItems()
         case .asking, .importing, .picker, .finished, .resume, .problem, .wrongDrive, .needsCard, .twoCards, .again,
              .slowCard:
             models.navigator.open(.importing)
@@ -143,6 +158,23 @@ enum Showcase: String {
         for photo in Set(models.albums.firstCovers.values).union(models.library.visibleCaptures) {
             _ = await models.library.largePicture(photo)
         }
+    }
+
+    @MainActor
+    private func playTrip(_ models: Models) async {
+        let (importer, library) = (models.importer, models.library)
+        importer.simulateArchive(nil)
+        importer.simulateTripCardInserted()
+        await importer.settle()
+        importer.importNew()
+        await importer.settle()
+        await library.reload()
+        repeat {
+            await library.makeThumbnails()
+            try? await Task.sleep(for: .milliseconds(20))
+        } while library.isMakingThumbnails
+        await library.makePreviews()
+        importer.refresh()
     }
 
     /// A drive that already holds a library is scanned, and then disconnected.
@@ -244,7 +276,7 @@ enum Showcase: String {
         case .picker: model.chooseItems()
         case .problem:
             model.chooseItems()
-            model.selection = ["DSCF0007.RAF", "DSCF0007.JPG"]
+            model.picker?.selection = ["DSCF0007.RAF", "DSCF0007.JPG"]
             model.importSelected()
             await model.settle()
             // The drive answers well again, so that trying again can work.

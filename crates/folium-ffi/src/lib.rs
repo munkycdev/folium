@@ -11,10 +11,12 @@ mod sources;
 use folium_catalog::{KnownCopy, SqliteCatalog};
 use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MediaKind, MountId, VolumeId};
 use folium_engine::inventory::Question;
-use folium_engine::ports::Attention;
+use folium_engine::ports::{Attention, SourceError};
 use folium_engine::{Decision, Engine, Step};
+use folium_testkit::library::{mixed_card, photo_after_the_trip, trip_card};
 use folium_testkit::providers::SyntheticServices;
 use folium_testkit::synthetic::{SyntheticFile, SyntheticMac, contract_shoot};
+use library::{CARD_PART, FileKind, Movie, MovieCard, read_whole};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -26,6 +28,7 @@ const ARCHIVE: &str = "field";
 const ARCHIVE_NAME: &str = "Field SSD";
 const CARD: &str = "x-t5-a";
 const FOLDER: &str = "2026/2026-12-20/";
+const NO_CARD: &str = "That card is no longer there.";
 
 /// A command that could not be carried out, in words for the photographer.
 #[derive(Debug, uniffi::Error)]
@@ -139,6 +142,8 @@ pub struct ProblemFile {
 pub struct ImportSummary {
     /// Identifies this import, to look at its photos.
     pub id: i64,
+    /// What the card is called.
+    pub card: String,
     /// Files approved.
     pub files: u32,
     /// New files that were copied and read back.
@@ -149,6 +154,8 @@ pub struct ImportSummary {
     pub verified: u32,
     /// Files not copied yet.
     pub pending: u32,
+    /// Those of them whose photos can be seen already.
+    pub shown: u32,
     /// Files written and not yet read back.
     pub unverified: u32,
     /// Files that stopped.
@@ -167,15 +174,17 @@ pub struct ImportSummary {
     pub complete: bool,
 }
 
-impl From<folium_engine::Summary> for ImportSummary {
-    fn from(s: folium_engine::Summary) -> Self {
+impl ImportSummary {
+    fn new(card: String, s: folium_engine::Summary) -> Self {
         Self {
             id: s.batch,
+            card,
             files: count(s.files),
             copied: count(s.copied),
             already_archived: count(s.already_archived),
             verified: count(s.verified()),
             pending: count(s.pending),
+            shown: count(s.shown),
             unverified: count(s.unverified),
             complete: s.complete(),
             undated: count(s.undated),
@@ -216,8 +225,21 @@ pub struct PickerItem {
     pub name: String,
     /// Size in bytes.
     pub size: u64,
-    /// Whether this looks like a video.
-    pub is_video: bool,
+    /// What its name says that it is.
+    pub kind: FileKind,
+    /// When it was taken, if the card's list says so. `picker_date` looks into the file.
+    pub captured: Option<String>,
+}
+
+/// What a picture of something on the card can be made from.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum PickerImage {
+    /// An encoded image.
+    Image { image: Vec<u8> },
+    /// A video, which is read in parts instead.
+    Video { movie: Movie },
+    /// Nothing that Folium can show.
+    Nothing,
 }
 
 type SyntheticEngine = Engine<SyntheticMac, SyntheticMac, SqliteCatalog, SyntheticServices>;
@@ -260,7 +282,10 @@ impl Folium {
     /// The synthetic drive holds something else now, as if it had been away.
     pub(crate) fn drive_replaced(&self) {
         self.connections.fetch_add(1, Ordering::SeqCst);
-        self.engine().archive_changed();
+        let mut engine = self.engine();
+        engine.archive_changed();
+        // Nothing depends on it but pictures.
+        let _ = engine.catalog_mut().try_set_aside_again();
     }
 
     fn insert(
@@ -272,7 +297,9 @@ impl Folium {
         let mount = format!("m{}", self.mounts.fetch_add(1, Ordering::SeqCst) + 1);
         self.mac.insert_card(&mount, files);
         let (id, card) = (MountId::new(&*mount), CardId::new(card));
-        self.engine().card_mounted(id, card, label.to_owned()).map_err(refused)?;
+        let mut engine = self.engine();
+        engine.card_mounted(id, card, label.to_owned()).map_err(refused)?;
+        engine.catalog_mut().try_set_aside_again().map_err(refused)?;
         Ok(mount)
     }
 
@@ -322,6 +349,7 @@ impl Folium {
             .into_iter()
             .map(|p| {
                 let summary = engine.summary(&p.card).map_err(refused)?;
+                let summary = summary.map(|s| ImportSummary::new(p.label.clone(), s));
                 Ok(CardState {
                     mount: p.mount.to_string(),
                     label: p.label,
@@ -332,7 +360,7 @@ impl Folium {
                     },
                     resumable: count(p.resumable),
                     imported: p.imported,
-                    summary: summary.map(ImportSummary::from),
+                    summary,
                 })
             })
             .collect()
@@ -342,9 +370,10 @@ impl Folium {
     pub fn last_import(&self) -> Result<Option<ImportSummary>, FoliumError> {
         let engine = self.engine();
         let card = engine.catalog().last_card().map_err(refused)?;
-        let summary =
-            card.map(|card| engine.summary(&card)).transpose().map_err(refused)?.flatten();
-        Ok(summary.map(ImportSummary::from))
+        let Some(card) = card else { return Ok(None) };
+        let name = engine.catalog().card_name(&card).map_err(refused)?;
+        let summary = engine.summary(&card).map_err(refused)?;
+        Ok(summary.map(|s| ImportSummary::new(name, s)))
     }
 
     /// Import new.
@@ -382,9 +411,57 @@ impl Folium {
             .map(|e| PickerItem {
                 name: e.item.to_string(),
                 size: e.revision.size,
-                is_video: MediaKind::of(e.item.as_str()) == MediaKind::Video,
+                kind: MediaKind::of(e.item.as_str()).into(),
+                captured: e.captured.map(|time| time.to_string()),
             })
             .collect())
+    }
+
+    /// When something that the open picker shows was taken, by its own account. An error means
+    /// that the card is gone or the picker closed.
+    pub fn picker_date(&self, mount: String, name: String) -> Result<Option<String>, FoliumError> {
+        match self.engine().facts_for_picker(&MountId::new(mount), &ItemId::new(name)) {
+            Ok(facts) => Ok(facts.captured.map(|time| time.to_string())),
+            Err(SourceError::Gone) => Err(refused(NO_CARD)),
+            // The other files can still be chosen, and so can this one.
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// What to make the picture of something in the open picker from. Nothing of it is kept.
+    pub fn picker_image(
+        &self,
+        mount: String,
+        item: PickerItem,
+    ) -> Result<PickerImage, FoliumError> {
+        let (mount_id, name) = (MountId::new(&*mount), ItemId::new(&*item.name));
+        let whole = 0..item.size;
+        let found = match item.kind {
+            FileKind::Image => Ok(Some(whole)),
+            FileKind::Raw => {
+                let facts = self.engine().facts_for_picker(&mount_id, &name);
+                facts.map(|facts| facts.embedded_image)
+            }
+            FileKind::Video => {
+                let card = Some(MovieCard::Picker { mount });
+                let movie = Movie { path: item.name, size: item.size, card };
+                return Ok(PickerImage::Video { movie });
+            }
+            _ => Ok(None),
+        };
+        let read = match found {
+            Ok(Some(part)) => read_whole(&part, |at, buffer| {
+                let end = buffer.len().min(CARD_PART);
+                self.engine().look_into(&mount_id, &name, at, &mut buffer[..end])
+            }),
+            Ok(None) => return Ok(PickerImage::Nothing),
+            Err(error) => Err(error),
+        };
+        match read {
+            Ok(Some(image)) => Ok(PickerImage::Image { image }),
+            Err(SourceError::Gone) => Err(refused(NO_CARD)),
+            Ok(None) | Err(_) => Ok(PickerImage::Nothing),
+        }
     }
 
     /// Closes the picker without importing.
@@ -458,6 +535,36 @@ impl Folium {
             first.name = "DSCF9001.RAF".into();
         }
         self.insert("x-t5-b", "X-T5 card B", files)
+    }
+
+    /// Synthetic: inserts a card with real pictures from two days.
+    pub fn simulate_trip_card_inserted(&self) -> Result<String, FoliumError> {
+        let file = |(name, bytes)| SyntheticFile { name, bytes, captured: None };
+        let files = trip_card().into_iter().map(file).collect();
+        self.insert("x-t5-c", "X-T5 card C", files)
+    }
+
+    /// Synthetic: inserts the card of the trip with a photo that has no date, and settings that
+    /// belong to a photo.
+    pub fn simulate_mixed_card_inserted(&self) -> Result<String, FoliumError> {
+        let file = |(name, bytes)| SyntheticFile { name, bytes, captured: None };
+        self.insert("x-t5-d", "X-T5 card D", mixed_card().into_iter().map(file).collect())
+    }
+
+    /// Synthetic: each file takes this long to open for the picker.
+    pub fn simulate_slow_card(&self, milliseconds: u32) {
+        self.mac.slow_card_down(Duration::from_millis(milliseconds.into()));
+    }
+
+    /// Synthetic: the files that the picker has opened, in order.
+    pub fn simulated_looked_at(&self) -> Vec<String> {
+        self.mac.looked_at()
+    }
+
+    /// Synthetic: inserts the same card after a camera has emptied it and taken one photo.
+    pub fn simulate_emptied_card_inserted(&self) -> Result<String, FoliumError> {
+        let (name, bytes) = photo_after_the_trip();
+        self.insert("x-t5-c", "X-T5 card C", vec![SyntheticFile { name, bytes, captured: None }])
     }
 
     /// Synthetic: pulls the card.

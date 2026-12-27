@@ -39,6 +39,8 @@ pub(crate) struct Transfer<R, F> {
     size: u64,
     stream: R,
     content: ContentReader,
+    /// Whether it only learns what the file is, because nothing can be copied now.
+    ahead: bool,
     phase: Phase<F>,
 }
 
@@ -58,11 +60,16 @@ where
     C: Catalog + FeedStore + DriveStore,
     F: FeedSource,
 {
-    pub(crate) fn begin(&mut self, mount: &MountId, item: BatchItem) -> Result<(), EngineError> {
+    pub(crate) fn begin(
+        &mut self,
+        mount: &MountId,
+        item: BatchItem,
+        ahead: bool,
+    ) -> Result<(), EngineError> {
         let pass = self.desk.read(mount, &item.item)?;
         let origin = Origin::Card(mount.clone());
         match self.source.open(pass) {
-            Ok((entry, stream)) => self.examine(origin, item, entry, Opened::Card(stream)),
+            Ok((entry, stream)) => self.examine(origin, item, entry, Opened::Card(stream), ahead),
             Err(error) => self.source_failed(&origin, &item, error),
         }
     }
@@ -70,7 +77,9 @@ where
     pub(crate) fn begin_feed(&mut self, next: FeedItem) -> Result<(), EngineError> {
         let origin = Origin::Feed(next.feed.clone());
         match self.feeds.open(&next.feed, &next.remote) {
-            Ok((entry, stream)) => self.examine(origin, next.item, entry, Opened::Feed(stream)),
+            Ok((entry, stream)) => {
+                self.examine(origin, next.item, entry, Opened::Feed(stream), false)
+            }
             Err(error) => self.source_failed(&origin, &next.item, error),
         }
     }
@@ -81,14 +90,25 @@ where
         item: BatchItem,
         entry: SourceEntry,
         stream: Opened<S::Stream, F::Stream>,
+        ahead: bool,
     ) -> Result<(), EngineError> {
-        if item.revision.is_some_and(|approved| approved != entry.revision) {
+        // A date alone proves nothing once there is content to compare. A card that stores
+        // local times shifts them all on a journey, also those that an earlier import read.
+        let comparable = matches!(origin, Origin::Card(_)) && item.known.is_some();
+        let same = |approved: Revision| {
+            approved == entry.revision || (comparable && approved.size == entry.revision.size)
+        };
+        if !item.revision.is_none_or(same) {
             let changed = ItemState::NeedsAttention(Attention::SourceChanged);
             return Ok(self.catalog.set_item(&item, changed)?);
         }
         let mut item = item;
-        if item.revision.is_none() {
+        if item.revision != Some(entry.revision) {
             self.catalog.pin_revision(item.id, entry.revision)?;
+            if item.revision.is_some() {
+                // From now on only that content is the file that was approved.
+                item.seen = item.seen.or(item.known);
+            }
             item.revision = Some(entry.revision);
         }
         item.captured = item.captured.or(entry.captured);
@@ -98,6 +118,7 @@ where
             item,
             stream,
             content: ContentReader::default(),
+            ahead,
             phase: Phase::Comparing,
         });
         Ok(())
@@ -163,13 +184,19 @@ where
     }
 
     fn end_of_file(&mut self, t: Moving<S, A, F>) -> Result<(), EngineError> {
-        let Transfer { origin, mut item, size, mut stream, content, phase } = t;
+        let Transfer { origin, mut item, size, mut stream, content, ahead, phase } = t;
         let offset = content.offset();
         let content = content.finish();
         let seen = content.digest;
         let changed = ItemState::NeedsAttention(Attention::SourceChanged);
+        // A card that gives other content now adds no second photo by itself. A source that
+        // Folium follows does, because it is asked for its latest revision.
+        let is_card = matches!(origin, Origin::Card(_));
+        let differs = is_card && item.seen.is_some_and(|first| first != seen);
         match phase {
-            Phase::Comparing if offset != size => Ok(self.catalog.set_item(&item, changed)?),
+            Phase::Comparing if offset != size || differs => {
+                Ok(self.catalog.set_item(&item, changed)?)
+            }
             Phase::Comparing => {
                 let facts = match read_facts(size, |at, buffer| stream.read_at(at, buffer)) {
                     Ok(facts) => facts,
@@ -177,12 +204,17 @@ where
                 };
                 item.captured = item.captured.or(facts.captured);
                 let asset = self.catalog.observe(&item, seen, &facts)?;
+                if ahead {
+                    return Ok(());
+                }
+                item.seen = Some(seen);
                 self.transfer = Some(Transfer {
                     origin,
                     item,
                     size,
                     stream,
                     content: ContentReader::default(),
+                    ahead,
                     phase: Phase::Looking { content, asset, read: None },
                 });
                 Ok(())
@@ -374,7 +406,14 @@ where
         Ok(())
     }
 
+    /// The item that is on its way to the archive. For a moment it was read and is not copied,
+    /// and that is nothing to tell anybody.
+    pub fn being_copied(&self) -> Option<i64> {
+        self.transfer.as_ref().filter(|t| !t.ahead).map(|t| t.item.id)
+    }
+
     pub(crate) fn drop_transfer_without_permission(&mut self) -> Result<(), EngineError> {
+        self.glance = None;
         match self.transfer.take() {
             Some(t)
                 if matches!(&t.origin, Origin::Card(mount)

@@ -1,6 +1,6 @@
 # ADR 018 · What Folium may believe about the drive, and when a photo appears
 
-**26 December 2026** · Parts 1 and 2 are built and repair faults against rules that Dave has already set. Part 3 adds stored data and waits for Dave: a design, not built. A separate agent challenged the first draft and found twelve weak points. This version settles them.
+**26 December 2026** · Parts 1 and 2 are built and repair faults against rules that Dave has already set. Dave chose part 3 on 26 December. A separate agent challenged each design before it was built.
 
 An inventory of choices that nobody asked for found three places where Folium breaks AGENTS.md, ADR 002 or ADR 006.
 
@@ -41,14 +41,40 @@ While the drive is away, *archived* means as of the last look, and Folium shows 
 
 ## 3. Show a photo before it is archived
 
-This part waits for Dave.
+Dave chose "Yes, read the card right away" on 26 December 2026: approve the import as today, rate at once, each photo says *Not archived yet, keep the card*, and the card is read again for the copy.
 
-**Cards.** Without the drive, Folium reads the approved files once from the card, learns their content and facts, and makes the small picture. The photo is then complete in every way except that it has no copy.
+### Reading ahead
 
-- A new state, *Read, not copied yet*, is stored for it.
-- The copy reads the card again. If the content differs from the first time, Folium stops, says so, and keeps the first entry as not archived. It never makes a second photo out of it.
-- *Keep the card* belongs to the photo, not to the import. Using the card for the next shoot cannot make the sentence disappear.
-- The small picture may be the only one left if the card is erased too early. It is then no longer something that can be made again, so it joins the recovery copies of the catalog, at the larger size.
+- **Only when nothing can be copied**: the drive is away, another drive is there, it is full, or a question about it is open. With the drive there, the import works as today, and one opening of a file serves for looking and copying.
+- **First all approved cards are listed, and connected sources too.** Then Folium reads the approved files in full, one by one, learns their content and facts, and enters each photo. It stops there. It neither looks for a copy on the drive nor writes one, even if a smaller file would still fit.
+- A file that was read and is still pending is *read, not copied yet*. That can be asked from what is stored, so there is no new state that could contradict it.
+- **Permission does not change.** Import new, Import selected or a confirmed Resume cover it, for the approved files and this insertion. Before that nothing is read. Stop and removal end it. Photos that were already read stay.
+- **The copy reads the file again in full before it writes**, as ADR 012 says. If the same import read other content the first time, Folium stops with *the file on the card is not the one you approved* and enters no second photo. *Import new* is the way out: it takes the file as it is then.
+- **A file with the same size and another date** is read again, and its content decides, if this import or an earlier one has read it before. A card that stores local times shifts all its dates on a journey.
+- **A later import of the same card** does not read ahead what an earlier one has read at the same path, size and date. That is a hint and is stored as one. It decides nothing else, neither whether a file is archived nor whether it changed.
+
+### Pictures
+
+- The small picture and the large one are made from the card while its import is approved, with those on the screen first. The actual size can be looked at too. Each piece asks the desk for permission again, so Stop works in between, and each opening checks size and date.
+- They go into the same file as all pictures, beside the catalog. No code removes or replaces that file. **It is not part of the recovery copies of the catalog.** Folium makes such a copy only when the format of the catalog changes, so it would not protect the pictures of a trip.
+- Import says how many pictures are still to be made from the card. A picture that cannot be made, or that has no room, does not count.
+
+### What it says about safety
+
+- A photo whose file **never had a counted copy** on the drive, and is at no source that Folium follows, says **Not archived yet. Keep X-T5 card A.** All cards that have it are named. This belongs to the photo and does not depend on an import, so another import cannot make it disappear. A photo that lost its copy says what part 2 says, not this.
+- **If such a card was later listed as a whole and does not have the file any more**, Folium says **Not archived. It was not on X-T5 card A when that was last read.** Its open transfer stops and needs attention. Photos with a counted copy are left out of this: an emptied card is no news for them. A card that lists nothing leads to no conclusion.
+- Import names each card with photos that are not archived, over all imports, and *A or B* where two cards have the same ones, and says so after the card was taken out too. *Review shoot* is there from the first photo on.
+- Nothing about a photo that was only read counts as verified, copied or archived in any number.
+
+### Choosing items from pictures
+
+Dave's list of 25 December: card items as pictures by day instead of file names. It is built after reading ahead, as its own change.
+
+- *Choose items…* shows one picture for each photo, under its day, the latest day first. RAW and JPEG or HEIF with the same name in one folder are one picture that names both, and are chosen together. The button says how many photos and files that makes. Everything else on the card stays below as a list with names, because choosing it there is the only way to import a file of an unknown type.
+- **It reads the beginning of every photo and video for its date**, where the list has none, and says how far it is. It reads the picture inside a file only for the rows on the screen. ADR 006 allows a picker to read what the selection needs. The permission ends when it closes. Nothing goes into the catalog or into the file of the pictures.
+- A file without a known date stands under *No date*. The date of the file on the card is not taken for a capture date.
+- What the picker listed belongs to its card. Another card that comes or goes does not touch it.
+- The guard knows no reading for a picker and refuses it. It gets that permission first, by itself and for Dave to review, and it ends when the picker closes.
 
 **Cloud sources.** Reading a whole library to show it would download everything. There a photo needs a place in the catalog before its content is known. When the content arrives and turns out to be a photo that Folium already has, the two have to become one. This needs its own design before a real OneDrive account.
 
@@ -62,8 +88,20 @@ This part waits for Dave.
 | Another program writes into many photos on the drive, such as keywords | Asks, because the originals are no longer there. *Go on* fetches them again from a source that has them, beside the edited files | Both are kept, so the drive holds more files than before | **The extra files stay**, because nothing is ever deleted |
 | All dates on the drive shift, for example with the time zone | Reads every copy again, in the background. Until then it says *to check*, not *verified* | For a drive of several terabytes this takes many hours. Cards still go first | Easy |
 | You import a card whose photos are all archived | Reads every copy on the drive once, unless it has read or written it since the drive was connected | That import takes about as long as a first one | Easy |
-| Part 3: you import a card on a trip | Reads the card then, and again for the copy | The card is read twice, and its photos can be rated at once | Moderate |
-| Part 3: you erase that card before the drive returns | Has a picture and your ratings, and no original | Folium has to say *Not archived yet, keep the card* until the copy is verified | **Cannot be undone.** The original is gone |
+| You import a card on a trip | Reads the card then. When the drive is back it reads each file twice, as today | Its photos can be rated at once. Each file is read three times in all, and a JPEG twice more for its pictures. That takes more time and battery than the size of the card suggests | Easy |
+| You take the card out before the drive returns | Keeps the photos and says which card to keep. For the copy you put it in again and choose *Resume import* | One more step at home. The rule that a card is asked about at each insertion stays | Easy |
+| You erase that card before the drive returns | Has a picture and your ratings, and no original | Folium says *Not archived yet, keep the card* until the copy is verified, and says so when the card no longer has the file | **Cannot be undone.** The original is gone |
+| You press *Stop* during the import | Keeps the photos that it has read, marked as not archived | They stay in the catalog, because nothing in it is ever removed | **Stored data.** An entry stays |
+| You empty the card by formatting it | Probably takes it for a new card, and goes on asking to keep the old one. **Not verified** for the X-T5 | The sentence stays at those photos. There is no answer yet that ends it | Easy |
+| You delete photos in the camera that were never archived | Says at the next *Import new* that they were not on the card | Folium does not ask for them again. Their pictures and marks stay | Easy |
+| The drive is away and you approve a large card | Reads all of it at once, up to 60 GB, also on battery | *Stop* ends it. What was read stays | Easy |
+| You restore the catalog from a recovery copy | Shows no pictures until the drive or a card can give them | For an erased card that is never | Moderate |
+| The same photo comes from a source and from a card that is away | May go on counting the file of the card as waiting | Import then asks for a card that is not needed. *Not archived yet* is not said | Easy |
+| You choose items from a card | Takes the RAW and the JPEG of a photo together | You cannot import only one of them there any more | Easy |
+| You choose a photo that has a settings file, a voice note or a video of the same name | Takes only the RAW and the JPEG or HEIF, and offers the rest as *Add 1 matching file* | Without that click they stay on the card. *Import new* takes those that it knows. The two parts of a Live Photo are two pictures there | Easy |
+| You press *Import new* while a file of an unknown type, which you chose by name, still waits for the drive | Keeps your choice, and copies it with the rest | Otherwise *Import new* leaves such files on the card | Easy |
+| The clock of the card shifts after a trip | Compares by content what it has read before. New pictures of such files wait for the drive | Some photos can stay without a picture until the drive is back | Easy |
+| You used several cards on a trip and the drive is back | Names every card to keep. It explains *Resume import* only for the last one | You have to know that the others go in again, one by one | Easy |
 
 ## Chosen while building, not asked for
 
@@ -77,8 +115,16 @@ This part waits for Dave.
 | *Archive status* says how many files on the drive nobody has read yet. *Scan* reads them | A list alone does not show what is in them | Easy |
 | The finished import in the list still says how many files were verified that day, although copies may have been lost since | It is a record of that day. The count under *Archive* is the current one | Easy |
 | A lost photo keeps its page. *File locations* there names the card it was read from | Folium does not ask for the card by itself | Easy |
+| In *Choose items* each click adds or takes back one photo. Shift takes everything in between. The arrows only move, and the space bar chooses. Command-A chooses all photos | Before, a click replaced the choice. With pictures that would lose a choice too easily | Easy |
+| Within a day the latest photo comes first, as in the Catalog | One order everywhere | Easy |
+| *Select all* waits until every date is read | Otherwise photos would be missing from it without a word | Easy |
+| Closing *Choose items* forgets the choice | Nothing about a card is stored before an import | Easy |
+| A file on the card that cannot be read stands under *No date*, without a picture | It can still be chosen, and the import says what is wrong | Easy |
+| A file location can name the same card twice after its clock has shifted | Each date is an entry of its own | Easy |
 
 ## Not decided here
+
+- Whether you can tell Folium that photos you deleted in the camera are gone on purpose. Until then the sentence about them, and the count beside the archive, stay.
 
 - Whether photos that are only on the drive are read and shown without pressing *Scan*. Until then the button stays, and Folium says how many files it has not read.
 - What joins when two cloud entries are one photo: ratings that differ, a rejection, or an earlier answer to keep them apart.
@@ -96,6 +142,13 @@ Scenarios with synthetic files, each seen to fail first:
 5. Copies are gone while the source is connected, away and later back, and on a card.
 6. Every date on the drive shifts by an hour.
 7. Folium stops between any two steps.
+8. For part 3: the drive is away, full, wrong, or waits for an answer. The content changes between the two readings. All dates on the card shift. The card comes back with fewer files, with none, or beside a second card. A picture cannot be read.
+
+The scenario *archive absent, then returns* demanded that nothing is read without the drive. Dave's decision replaces that expectation: the approved files are read, and nothing is created. These expectations changed with it:
+
+- A waiting file that a newer list of the whole card does not have needs attention. Before, it waited for ever.
+- A Catalog without the drive shows the photos of an approved card, and *Archive status* counts them.
+- *Choose items* takes the JPEG with its RAW, and says *Only what you select is copied*, because it reads the others to show them. The arrow keys move there and do not choose.
 
 The figure for 500,000 files comes from `cargo run --release -p folium-catalog --features synthetic --example scale -- 260000` in the cloud: 11.2 seconds to record 493,735 files, of which 0.9 seconds compare them with the catalog.
 

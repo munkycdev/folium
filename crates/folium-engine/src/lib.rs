@@ -12,12 +12,13 @@ pub mod inventory;
 pub mod ports;
 mod transfer;
 
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::{borrow::ToOwned, string::String, vec::Vec};
 use core::fmt;
 use feeds::{FeedError, FeedSource, FeedState, FeedStore, NoFeeds};
 use folium_domain::{
-    CardDesk, CardId, Denied, ItemId, MediaKind, MountId, ShootCount, Standing, VolumeId,
-    count_shoot,
+    CardDesk, CardId, Denied, ItemId, MediaFacts, MediaKind, MountId, ShootCount, Standing,
+    VolumeId, count_shoot, read_facts,
 };
 use inventory::{DriveReader, DriveStore, FileRead, MANY, PAGE, Question, Wanted};
 use ports::*;
@@ -150,6 +151,8 @@ pub struct Summary {
     pub already_archived: usize,
     /// Not yet copied.
     pub pending: usize,
+    /// Those of them that were read, so that their photos can be seen.
+    pub shown: usize,
     /// Written or being written, not yet read back.
     pub unverified: usize,
     /// Items that stopped, with the reason.
@@ -174,6 +177,25 @@ impl Summary {
     }
 }
 
+/// A file on a card, for a look at its picture.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CardFile {
+    /// The batch that was approved for it.
+    pub batch: i64,
+    /// Path on the card.
+    pub item: ItemId,
+    /// The file has to be this one.
+    pub revision: Revision,
+}
+
+/// What the open picker knows of its card. Never written to the catalog.
+struct Picked<T> {
+    mount: MountId,
+    listed: Vec<SourceEntry>,
+    /// The file that was looked into last.
+    open: Option<(ItemId, T)>,
+}
+
 type Moving<S, A, F> = Transfer<
     Opened<<S as CardSource>::Stream, <F as FeedSource>::Stream>,
     <A as ArchiveVolume>::File,
@@ -193,12 +215,13 @@ pub struct Engine<S: CardSource, A: ArchiveVolume, C, F: FeedSource = NoFeeds> {
     question: Option<Question>,
     /// A file on the drive that is being read for its own sake.
     reading: Option<FileRead>,
+    /// A file on a card that is being looked at.
+    glance: Option<(CardFile, S::Stream)>,
     /// Set whenever copies may be lost that a source could bring back.
     lost_copies: bool,
     /// How many closed places the photographer accepted in this connection.
     accepted: u64,
-    /// The picker's transient listing. Never written to the catalog.
-    picked: Option<(MountId, Vec<SourceEntry>)>,
+    picked: Option<Picked<S::Stream>>,
     /// Set whenever attempts may be open that this run is not writing.
     reconcile: bool,
     /// The archive refused a file for lack of room. Try again once this many
@@ -249,6 +272,7 @@ where
             look: Look::Needed,
             question: None,
             reading: None,
+            glance: None,
             lost_copies: false,
             accepted: 0,
             picked: None,
@@ -266,8 +290,8 @@ where
         card: CardId,
         label: String,
     ) -> Result<(), EngineError> {
-        if self.desk.mounted(mount, card, label) {
-            self.picked = None;
+        if self.desk.mounted(mount.clone(), card, label) {
+            self.forget_picked(&mount);
             // A card can be swapped without a removal notice.
             self.drop_transfer_without_permission()?;
         }
@@ -277,7 +301,7 @@ where
     /// A card went away. Its permission ends, and partial files stay.
     pub fn card_removed(&mut self, mount: &MountId) -> Result<(), EngineError> {
         self.desk.removed(mount);
-        self.picked = None;
+        self.forget_picked(mount);
         self.drop_transfer_without_permission()
     }
 
@@ -438,17 +462,73 @@ where
         Ok(true)
     }
 
-    /// Lists the card for the picker. Nothing is stored or queued.
+    /// Lists the card for the picker. Nothing is stored or queued. There is one picker, so
+    /// that of another card closes.
     pub fn open_picker(&mut self, mount: &MountId) -> Result<&[SourceEntry], EngineError> {
         let pass = self.desk.open_picker(mount)?;
-        let listed = self.source.list(pass).map_err(EngineError::Source)?;
-        Ok(&self.picked.insert((mount.clone(), listed)).1)
+        if let Some(before) = self.picked.take().filter(|p| p.mount != *mount) {
+            self.desk.close_picker(&before.mount);
+        }
+        match self.source.list(pass) {
+            Ok(listed) => {
+                let picked = Picked { mount: mount.clone(), listed, open: None };
+                Ok(&self.picked.insert(picked).listed)
+            }
+            Err(error) => {
+                self.desk.close_picker(mount);
+                Err(EngineError::Source(error))
+            }
+        }
     }
 
     /// Closes the picker and forgets what it showed.
     pub fn close_picker(&mut self, mount: &MountId) {
         self.desk.close_picker(mount);
-        self.picked = None;
+        self.forget_picked(mount);
+    }
+
+    fn forget_picked(&mut self, mount: &MountId) {
+        self.picked.take_if(|picked| picked.mount == *mount);
+    }
+
+    /// Reads a part of a file that the open picker shows. The permission is asked for again
+    /// each time, so closing the picker takes effect between two parts.
+    pub fn look_into(
+        &mut self,
+        mount: &MountId,
+        item: &ItemId,
+        offset: u64,
+        buffer: &mut [u8],
+    ) -> Result<usize, SourceError> {
+        let pass = self.desk.look(mount, item).map_err(|_| SourceError::Gone)?;
+        let picked = self.picked.as_mut().filter(|p| p.mount == *mount).ok_or(SourceError::Gone)?;
+        let mut stream = match picked.open.take() {
+            Some((open, stream)) if open == *item => stream,
+            _ => {
+                let listed = picked.listed.iter().find(|e| e.item == *item);
+                let revision = listed.ok_or(SourceError::NotFound)?.revision;
+                let (entry, stream) = self.source.open(pass)?;
+                if entry.revision != revision {
+                    return Err(SourceError::NotFound);
+                }
+                stream
+            }
+        };
+        let count = stream.read_at(offset, buffer)?;
+        picked.open = Some((item.clone(), stream));
+        Ok(count)
+    }
+
+    /// What a file that the open picker shows says about itself. Reads only small parts of it.
+    pub fn facts_for_picker(
+        &mut self,
+        mount: &MountId,
+        item: &ItemId,
+    ) -> Result<MediaFacts, SourceError> {
+        let picked = self.picked.as_ref().filter(|p| p.mount == *mount).ok_or(SourceError::Gone)?;
+        let listed = picked.listed.iter().find(|e| e.item == *item);
+        let size = listed.ok_or(SourceError::NotFound)?.revision.size;
+        read_facts(size, |offset, buffer| self.look_into(mount, item, offset, buffer))
     }
 
     /// Applies the photographer's answer. Repeating an answer changes nothing.
@@ -487,7 +567,7 @@ where
                 self.desk.approve_items(mount, batch.id, left.into_iter().map(|i| i.item))?;
             }
         }
-        self.picked = None;
+        self.forget_picked(mount);
         Ok(())
     }
 
@@ -507,13 +587,16 @@ where
     }
 
     fn describe_selection(&self, mount: &MountId, items: Vec<ItemId>) -> Vec<NewItem> {
-        let listed = self.picked.as_ref().filter(|(m, _)| m == mount).map(|(_, l)| l);
+        let picked = self.picked.iter().filter(|p| p.mount == *mount);
+        let listed: BTreeMap<_, _> =
+            picked.flat_map(|p| &p.listed).map(|entry| (&entry.item, entry)).collect();
+        let mut seen = BTreeSet::new();
         let mut chosen: Vec<NewItem> = Vec::new();
         for item in items {
-            if chosen.iter().any(|c| c.item == item) {
+            if !seen.insert(item.clone()) {
                 continue;
             }
-            let entry = listed.and_then(|l| l.iter().find(|e| e.item == item));
+            let entry = listed.get(&item);
             chosen.push(NewItem {
                 revision: entry.map(|e| e.revision),
                 captured: entry.and_then(|e| e.captured),
@@ -529,7 +612,7 @@ where
     /// Stops this card's import and withdraws permission. Progress is kept.
     pub fn cancel(&mut self, mount: &MountId) -> Result<(), EngineError> {
         self.desk.leave_alone(mount)?;
-        self.picked = None;
+        self.forget_picked(mount);
         self.drop_transfer_without_permission()
     }
 
@@ -615,19 +698,23 @@ where
                 _ => None,
             })
             .collect();
-        let mut waiting = Waiting::Nothing;
-        for (mount, batch) in approved {
-            if let Ok(pass) = self.desk.listing(&mount) {
-                self.take_inventory(&mount, batch, pass)?;
+        // What was approved is fixed first, before any of the cards can leave.
+        for (mount, batch) in &approved {
+            if let Ok(pass) = self.desk.listing(mount) {
+                self.take_inventory(mount, *batch, pass)?;
                 return Ok(Step::Worked);
             }
-            let Some(item) = self.catalog.next_pending(batch)? else {
+        }
+        let mut waiting = Waiting::Nothing;
+        for (mount, batch) in &approved {
+            let Some(item) = self.catalog.next_pending(*batch)? else {
                 // Items may still be waiting for the drive, but not for the card.
-                self.desk.close(&mount);
+                self.desk.close(mount);
+                self.looked_at_card();
                 return Ok(Step::Worked);
             };
             if ready && self.has_room() {
-                self.begin(&mount, item)?;
+                self.begin(mount, item, false)?;
                 return Ok(Step::Worked);
             }
             waiting = blocked;
@@ -638,6 +725,15 @@ where
         if let Some(feed) = self.catalog.feeds_to_list()?.into_iter().next() {
             self.list_feed(&feed)?;
             return Ok(Step::Worked);
+        }
+        if waiting != Waiting::Nothing {
+            // Nothing can be copied, and the photos can be shown all the same.
+            for (mount, batch) in &approved {
+                if let Some(item) = self.catalog.next_unseen(*batch)? {
+                    self.begin(mount, item, true)?;
+                    return Ok(Step::Worked);
+                }
+            }
         }
         if let (Look::Done(look), true) = (&self.look, self.lost_copies) {
             let look = *look;
@@ -692,6 +788,52 @@ where
         Ok(())
     }
 
+    /// The batches that are approved now, one for each card.
+    pub fn approved(&self) -> Vec<i64> {
+        self.desk
+            .cards()
+            .filter_map(|(_, _, _, standing)| match standing {
+                Standing::Approved(batch) => Some(batch),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Reads a part of a file on a card, to show its picture. The import that covers it has to
+    /// be approved at this moment, so *Stop* takes effect between two parts.
+    pub fn read_card(
+        &mut self,
+        file: &CardFile,
+        offset: u64,
+        buffer: &mut [u8],
+    ) -> Result<usize, SourceError> {
+        let glance = self.glance.take();
+        let approved = |(mount, _, _, standing): (&MountId, &CardId, &str, Standing)| {
+            (standing == Standing::Approved(file.batch)).then(|| mount.clone())
+        };
+        let mount = self.desk.cards().find_map(approved).ok_or(SourceError::Gone)?;
+        let pass = self.desk.read(&mount, &file.item).map_err(|_| SourceError::Gone)?;
+        let mut stream = match glance {
+            Some((open, stream)) if open == *file => stream,
+            _ => {
+                let (entry, stream) = self.source.open(pass)?;
+                if entry.revision != file.revision {
+                    return Err(SourceError::NotFound);
+                }
+                stream
+            }
+        };
+        let count = stream.read_at(offset, buffer)?;
+        self.glance = Some((file.clone(), stream));
+        Ok(count)
+    }
+
+    /// Nobody is looking at a file on a card any more. An open one would keep the card from
+    /// being ejected.
+    pub fn looked_at_card(&mut self) {
+        self.glance = None;
+    }
+
     /// Whether the archive may take another file, looking again if it was full.
     fn has_room(&mut self) -> bool {
         if let Some(needed) = self.full
@@ -741,10 +883,10 @@ where
             })
             .collect();
         self.catalog.set_inventory(batch, &items)?;
-        self.desk.inventoried(
-            mount,
-            items.into_iter().filter(|i| i.state == ItemState::Pending).map(|i| i.item),
-        )?;
+        // The catalog also knows what was chosen by name before.
+        let approved = self.catalog.items(batch)?.into_iter();
+        let approved = approved.filter(|i| i.state == ItemState::Pending).map(|i| i.item);
+        self.desk.inventoried(mount, approved)?;
         Ok(())
     }
 
@@ -783,7 +925,11 @@ where
         };
         for item in &items {
             match item.state {
-                ItemState::Pending => summary.pending += 1,
+                ItemState::Pending => {
+                    summary.pending += 1;
+                    let is_here = item.known.is_some() && self.being_copied() != Some(item.id);
+                    summary.shown += usize::from(is_here);
+                }
                 ItemState::Copying | ItemState::AwaitingVerification => summary.unverified += 1,
                 ItemState::Verified => summary.copied += 1,
                 ItemState::AlreadyArchived => summary.already_archived += 1,

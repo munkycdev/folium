@@ -161,7 +161,8 @@ struct HasteTests {
         await card.settle()
         let library = LibraryModel(folium: folium, shrink: { $0 })
         await library.show(.section(.notArchived))
-        #expect(library.total == 0)
+        // Its photos can be seen at once (ADR 018, part 3). Until they are read, only words can say it.
+        #expect(library.total == 137)
         let words = try #require(library.archive?.nothingListed)
         #expect(words.title == "Files are still waiting" && words.detail.contains("271 files"))
     }

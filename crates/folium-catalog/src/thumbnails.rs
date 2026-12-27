@@ -4,23 +4,25 @@
 //! from the originals, so they stay out of recovery points and never count as a
 //! copy of anything.
 
-use crate::{Result, SqliteCatalog, failed};
+use crate::{OnCard, Result, SqliteCatalog, failed};
 use folium_domain::VolumeId;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::ops::Range;
 use std::path::Path;
 
-/// A file that has no thumbnail yet and can be read from the archive.
+/// A file that has no thumbnail yet and can be read from the archive or a card.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThumbnailJob {
     /// The file.
     pub asset: i64,
-    /// Where it is on the volume.
+    /// Where it is on the volume, or on the card.
     pub path: String,
     /// Whether it is a video.
     pub is_video: bool,
     /// The part of it to decode.
     pub part: Range<u64>,
+    /// The card, if it is not on the archive.
+    pub card: Option<OnCard>,
 }
 
 /// Opens the thumbnails beside the catalog. If that file cannot be used, this
@@ -56,8 +58,19 @@ pub(crate) fn attach(db: &Connection, catalog: Option<&Path>) -> Result<()> {
         [],
     )
     .map_err(failed)?;
-    db.execute_batch("CREATE TEMP TABLE set_aside (asset_id INTEGER PRIMARY KEY) STRICT")
-        .map_err(failed)
+    db.execute_batch(
+        // Nothing is removed from these. What was set aside before the last visit of a drive or
+        // a card does not count any more.
+        "CREATE TEMP TABLE visits (id INTEGER PRIMARY KEY) STRICT;
+         INSERT INTO temp.visits DEFAULT VALUES;
+         CREATE TEMP TABLE set_aside (asset_id INTEGER PRIMARY KEY, visit INTEGER) STRICT;
+         CREATE TEMP VIEW aside AS SELECT asset_id FROM set_aside
+             WHERE visit = (SELECT max(id) FROM visits);
+         CREATE TEMP TABLE set_aside_on_card (asset_id INTEGER PRIMARY KEY, visit INTEGER) STRICT;
+         CREATE TEMP VIEW aside_on_card AS SELECT asset_id FROM set_aside_on_card
+             WHERE visit = (SELECT max(id) FROM visits);",
+    )
+    .map_err(failed)
 }
 
 impl SqliteCatalog {
@@ -75,6 +88,7 @@ impl SqliteCatalog {
                 path: r.get(1)?,
                 is_video: r.get(4)?,
                 part: start..start + r.get::<_, u64>(3)?,
+                card: None,
             })
         };
         let select =
@@ -83,7 +97,7 @@ impl SqliteCatalog {
              FROM assets a JOIN archive_copies k ON k.asset_id = a.id AND k.volume = ?1
                   AND k.state IN ('verified', 'found-identical')
              WHERE a.thumbnail IS NULL
-                  AND a.id NOT IN (SELECT asset_id FROM temp.set_aside)";
+                  AND a.id NOT IN (SELECT asset_id FROM temp.aside)";
         let mut first = self
             .db
             .prepare_cached(&format!(
@@ -116,13 +130,25 @@ impl SqliteCatalog {
         Ok(None)
     }
 
-    /// Passes over a file that could not be read. It is tried again when the
-    /// catalog is next opened.
-    pub fn set_thumbnail_aside(&mut self, asset: i64) -> Result<()> {
+    /// Passes over a file that could not be read on the drive, or on its card. The other place
+    /// may still give it. It is tried again after `try_set_aside_again`.
+    pub fn set_thumbnail_aside(&mut self, asset: i64, on_card: bool) -> Result<()> {
         let before = self.db.total_changes();
-        self.run("INSERT OR IGNORE INTO temp.set_aside (asset_id) VALUES (?1)", [asset])?;
+        let table = if on_card { "set_aside_on_card" } else { "set_aside" };
+        self.run(
+            &format!(
+                "INSERT INTO temp.{table} (asset_id, visit) SELECT ?1, max(id) FROM temp.visits
+                 WHERE true ON CONFLICT DO UPDATE SET visit = excluded.visit"
+            ),
+            [asset],
+        )?;
         self.thumbnail_changes += self.db.total_changes() - before;
         Ok(())
+    }
+
+    /// A drive or a card has come. What could not be read before may be readable now.
+    pub fn try_set_aside_again(&mut self) -> Result<()> {
+        self.run("INSERT INTO temp.visits DEFAULT VALUES", []).map(drop)
     }
 
     /// Stores a thumbnail, or records that the file cannot be shown.

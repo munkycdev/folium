@@ -205,6 +205,10 @@ pub struct BatchItem {
     pub captured: Option<CaptureTime>,
     /// Progress.
     pub state: ItemState,
+    /// What it held when this batch first read it.
+    pub seen: Option<ContentDigest>,
+    /// What this batch or an earlier one read there, so that there is a photo to show.
+    pub known: Option<ContentDigest>,
 }
 
 /// A distinct file, by content (ADR 002).
@@ -275,7 +279,11 @@ pub trait Catalog {
     fn items(&self, batch: i64) -> Result<Vec<BatchItem>, CatalogError>;
     /// The next pending item.
     fn next_pending(&self, batch: i64) -> Result<Option<BatchItem>, CatalogError>;
-    /// Records which revision an item turned out to have.
+    /// The next pending item whose content nobody knows yet, neither from this batch nor
+    /// from an earlier one that read the same path, size and date.
+    fn next_unseen(&self, batch: i64) -> Result<Option<BatchItem>, CatalogError>;
+    /// Records which revision an item turned out to have. One that was read may get
+    /// another date, because its content can be compared.
     fn pin_revision(&mut self, item: i64, revision: Revision) -> Result<(), CatalogError>;
     /// Records the content seen at a card path, with what the file says about
     /// itself, and returns its asset. Seeing the same revision again adds nothing.

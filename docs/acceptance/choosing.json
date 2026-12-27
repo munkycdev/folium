@@ -1,0 +1,23 @@
+{
+  "screen": "choosing",
+  "window": [1400, 860],
+  "parts": {"dialog": [290, 38.5, 820, 783]},
+  "text": [],
+  "colours": {},
+  "checks": [
+    {"id": "open", "says": "Each photo shows once, under its day, the latest day first, with its picture", "do": [], "expect": {"part:dialog": true, "part:picker": true, "text:X-T5 card D · 14 photos and videos": true, "text:Dec 25, 2026": true, "text:Dec 24, 2026": true, "part:pick-0": true, "part:pick-12": true, "picker-order": ["DSCF8012", "DSCF8011", "DSCF8010", "DSCF8009", "DSCF8008", "DSCF8021", "DSCF8007", "DSCF8006", "DSCF8005", "DSCF8004", "DSCF8003", "DSCF8002", "DSCF8001", "DSCF8020"], "picker-without-picture": 0, "text:DSCF8012": true, "text:RAW + JPG": true, "text:Reading dates": false, "text:Only what you select is copied.": true, "imported": 0, "import": "asking"}},
+    {"id": "pair", "says": "A click chooses a photo with its RAW and JPEG, and says how much that is. A second click takes it back", "do": [["click", "pick-0"], ["wait"], ["expect", {"text:Import 1 photo (2 files)": true}], ["click", "pick-0"], ["wait"]], "expect": {"text:Import 1 photo": false, "text:Import selected": true, "part:picker": true}},
+    {"id": "several", "says": "Each click adds one more, and a video counts as one", "do": [["click", "pick-0"], ["click", "pick-2"], ["click", "pick-8"], ["wait"]], "expect": {"text:Import 3 photos and videos (4 files)": true}},
+    {"id": "range", "says": "Shift and a click choose everything in between", "do": [["click", "pick-1"], ["click", "pick-6", "shift"], ["wait"]], "expect": {"text:Import 6 photos and videos (10 files)": true}},
+    {"id": "day", "says": "Select day chooses the day, and then takes it back", "do": [["click", "pick-day-1"], ["wait"], ["expect", {"text:Import 7 photos (13 files)": true}], ["click", "pick-day-1"], ["wait"]], "expect": {"text:Import selected": true}},
+    {"id": "import-chosen", "says": "Only what was chosen is imported, and with it both files of the photo", "do": [["click", "pick-0"], ["wait"], ["click", "picker-import"], ["wait"]], "expect": {"part:picker": false, "import": "finished", "imported": 2}},
+    {"id": "nothing-chosen", "says": "Without a choice nothing is imported", "do": [["click", "picker-import"], ["wait"]], "expect": {"part:picker": true, "imported": 0, "import": "asking"}},
+    {"id": "companion", "says": "A file that belongs to a chosen photo is offered, not added", "do": [["click", "pick-10"], ["wait"], ["expect", {"text:Import 1 photo (2 files)": true, "part:picker-companions": true}], ["click", "picker-companions"], ["wait"]], "expect": {"text:Import 1 photo (3 files)": true, "part:picker-companions": false}},
+    {"id": "keys", "says": "The arrow keys and the space bar choose too", "do": [["key", "right"], ["wait"], ["expect", {"part:pick-lead": true}], ["key", "right"], ["key", "space"], ["key", "down"], ["key", "space"], ["wait"]], "expect": {"text:Import 2 photos (3 files)": true}},
+    {"id": "last-keys", "says": "End leads to the files that are no photos, and they can be chosen by name", "do": [["key", "end"], ["wait"], ["expect", {"text:Other files": true, "text:SPOT.GPX": true, "part:pick-15": true}], ["click", "pick-15"], ["wait"]], "expect": {"text:Import 1 file": true}},
+    {"id": "no-date", "says": "A photo without a date stands under its own heading, not under a guess", "do": [["key", "end"], ["wait"]], "expect": {"text:No date": true, "part:pick-13": true}},
+    {"id": "closed", "says": "Escape closes the choice, imports nothing and keeps the question", "do": [["click", "pick-0"], ["key", "escape"], ["wait"]], "expect": {"part:picker": false, "import": "asking", "imported": 0, "total": 0}},
+    {"id": "select-all", "says": "Command A chooses all photos and videos, and no other file", "do": [["key", "a", "command"], ["wait"]], "expect": {"text:Import 14 photos and videos (24 files)": true}},
+    {"id": "picker-names", "says": "Every part that can be clicked has a name for VoiceOver", "do": [], "expect": {"unnamed-buttons": 0, "named-buttons": {"at-least": 13}}}
+  ]
+}

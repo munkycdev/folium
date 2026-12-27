@@ -131,7 +131,11 @@ struct Acceptance {
             case "drag-to": await drag(words[0], to: words[1])
             // Nobody clicks for that. A card can come while anything is on the screen.
             case "card":
-                if words[0] == "in" { models.importer.simulateCardInserted() } else { models.importer.simulateCardRemoved() }
+                switch words[0] {
+                case "in": models.importer.simulateCardInserted()
+                case "emptied": models.importer.simulateEmptiedCardInserted()
+                default: models.importer.simulateCardRemoved()
+                }
             // The archive drive comes or goes while something is on the screen.
             case "drive":
                 models.importer.simulateArchive(words[0] == "in" ? "field" : nil)
@@ -154,6 +158,7 @@ struct Acceptance {
             try? await Task.sleep(for: .milliseconds(300))
             // A slow Mac can have the answer and still be placing the parts. What never comes to rest is not waited for.
         } while models.library.isLoading || models.importer.isWorking
+            || models.importer.picker.map { $0.isReading || $0.picturesMissing > 0 } == true
             || (looks < 20 && (Parts.frames != before || Parts.frames["actual-reading"] != nil))
     }
 
@@ -451,6 +456,15 @@ struct Acceptance {
         for part in ["actual", "actual-0", "actual-1"] {
             let scale = window.backingScaleFactor
             state["\(part)-pixels"] = Parts.frames[part].map { [$0.width * scale, $0.height * scale] }
+        }
+        if let picker = importer.picker {
+            state["picker-order"] = picker.tiles.map(\.title)
+            // By what is on the screen, not by what the model believes to be there.
+            // Pictures are made for what can be seen. The list prepares the row below its edge as well.
+            let list = shown["picker-photos"] ?? .zero
+            state["picker-without-picture"] = (0..<picker.tiles.count).count {
+                shown["pick-\($0)"]?.intersects(list) == true && picker.isWaiting($0)
+            }
         }
         if let pair = navigator.comparison {
             func position(_ photo: Int64) -> Int? { (0..<library.total).first { library.item(at: $0)?.capture == photo } }

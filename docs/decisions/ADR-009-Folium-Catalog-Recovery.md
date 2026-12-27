@@ -54,6 +54,8 @@ During setup, provide a recovery key the owner can store independently of the Ma
 3. Preview counts, named edits, unresolved dependencies and the latest recovered change. Activate the restored catalog only after confirmation. Retain the previous catalog. Keep a single active writer.
 4. Reconnect authorised sources and verify the designated drive by identity. Reconcile jobs before resuming. Require fresh approval for camera cards. Keep unavailable items discoverable, regenerate previews progressively and report remaining gaps. Never substitute a JPEG for a missing RAW or assume a previous verification proves present availability.
 
+A recovery point carries a seal, a digest of its content. One whose seal differs only in upper and lower case in the name of its own table is accepted (chosen by Claude on 26 December 2026). Before, it was refused although everything in it was right.
+
 ## Portable export
 
 Offer a separate, explicit export to a new destination. Include documented, versioned UTF-8 JSON, a CSV inventory, stable identifiers, relative media references, checksums, album rules and memberships, annotations, edit recipes and supporting mask data. Include a human-readable field guide, units and relationship examples. Warn about names, places and other personal data before writing a readable export. Omit secrets. Preserve the instructions for proprietary effects even when another renderer cannot reproduce their appearance exactly.

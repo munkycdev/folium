@@ -1,0 +1,20 @@
+{
+  "screen": "trip",
+  "window": [1400, 860],
+  "parts": {"header": [0, 0, 1400, 60], "rail": [0, 60, 55, 800], "sidebar": [55, 60, 216, 800], "drive": [55, 769, 215, 91], "import-page": [271, 60, 1129, 800]},
+  "text": [],
+  "colours": {"canvas": [1000, 600, "#181A19"], "share, not ready yet": [1300, 30, "#202421"]},
+  "checks": [
+    {"id": "read", "says": "Without the drive, the photos of an approved card can be seen, and Folium says that none is archived and which card to keep", "do": [], "expect": {"title": "Import", "import": "waiting", "imported": 0, "text:Not archived yet: 12 photos and videos. Keep X-T5 card C.": true, "text:0 of 22 files verified": true, "part:import-review": true, "part:import-stop": true, "text:archive drive": true, "text:pictures": false}},
+    {"id": "review", "says": "Review shoot shows them all with their pictures, and a rating holds", "do": [["click", "import-review"], ["wait"], ["expect", {"title": "Import from X-T5 card C", "total": 12, "part:cell-11": true}], ["click", "cell-0"], ["key", "4"], ["wait"]], "expect": {"lead-rating": 4, "total": 12}},
+    {"id": "sharp", "says": "A photo from the card fills the screen in a sharp picture, and can be seen in its actual size", "do": [["click", "import-review"], ["wait"], ["click", "cell-0"], ["key", "space"], ["wait"], ["expect", {"part:quick-look": true, "part:small-preview": false}], ["key", "z"], ["wait"]], "expect": {"part:actual-missing": false, "part:actual-remark": true}},
+    {"id": "places", "says": "The details name the card to keep, and never call the file safe", "do": [["click", "import-review"], ["wait"], ["click", "cell-0"], ["wait"], ["expect", {"text:Keep this card": true, "text:Read from here": false}], ["click", "inspect-files"], ["wait"]], "expect": {"text:Not archived yet. Keep X-T5 card C.": true, "text:Only known location": false, "text:Verified": false}},
+    {"id": "missing", "says": "Archive status counts them and leads to them", "do": [["click", "sidebar-all"], ["wait"], ["click", "sidebar-archive"], ["wait"], ["expect", {"part:archive-page": true, "text:22 files": true}], ["click", "show-missing"], ["wait"]], "expect": {"title": "Not archived", "total": 12}},
+    {"id": "card-out", "says": "Without the card the photos stay, and Folium still says which card to keep", "do": [["card", "out"], ["wait"]], "expect": {"import": "needsCard", "text:Not archived yet: 12 photos and videos. Keep X-T5 card C.": true, "part:import-review": true, "text:22 files still need the card": true}},
+    {"id": "other-card", "says": "Another import does not make the sentence disappear", "do": [["card", "out"], ["wait"], ["card", "in"], ["wait"], ["click", "import-new"], ["wait"]], "expect": {"text:Not archived yet: 12 photos and videos. Keep X-T5 card C.": true}},
+    {"id": "drive-back", "says": "When the drive returns, the card is copied, the rating stays, and nobody has to keep the card", "do": [["click", "import-review"], ["wait"], ["click", "cell-0"], ["key", "5"], ["wait"], ["drive", "in"], ["wait"], ["expect", {"lead-rating": 5, "text:Not archived yet": false, "text:Keep this card": false}], ["click", "sidebar-import"], ["wait"]], "expect": {"import": "finished", "imported": 22, "text:Not archived yet": false, "text:Keep X-T5": false}},
+    {"id": "stop", "says": "Stop keeps the photos that were read, and says what they are", "do": [["click", "import-stop"], ["wait"]], "expect": {"import": "leftAlone", "text:Not archived yet: 12 photos and videos. Keep X-T5 card C.": true, "part:import-resume": true, "part:import-review": true}},
+    {"id": "emptied", "says": "A card that comes back without its photos is not asked for, and Folium says so", "do": [["card", "out"], ["wait"], ["card", "emptied"], ["wait"], ["click", "import-new"], ["wait"]], "expect": {"text:12 photos and videos are not archived, and were not on X-T5 card C when it was last read.": true, "text:Keep X-T5 card C": true}},
+    {"id": "names", "says": "Every part that can be clicked has a name for VoiceOver", "do": [], "expect": {"unnamed-buttons": 0, "named-buttons": {"at-least": 20}}}
+  ]
+}

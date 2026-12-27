@@ -31,19 +31,28 @@ public final class ImportModel {
     public private(set) var lastImport: ImportSummary?
     public private(set) var waiting = Waiting.nothing
     public private(set) var isWorking = false
+    /// The cards that hold photos without a counted copy, from all imports.
+    public private(set) var neededCards: [NeededCard] = []
+    /// How many photos still wait for a picture that only the card can give.
+    public private(set) var picturesLeft: UInt64 = 0
     /// What Folium reads on the drive, apart from copying to it.
     public private(set) var inspection = Inspection.nothing
     public private(set) var message: String?
-    public private(set) var picker: [PickerItem]?
-    public var selection: Set<String> = []
+    /// The photos of the card, while the photographer chooses from them.
+    public private(set) var picker: PickerModel?
 
     /// The engine, for the simulation controls and for tests.
     public let folium: Folium
     private let pace: UInt32
+    private let shrink: @Sendable (Data) -> Data?
+    private let poster: Poster
     private var workAgain = false
+    private var askedForCards: ContinuousClock.Instant?
 
-    public init(folium: Folium, paceMilliseconds: UInt32 = 0) {
-        self.folium = folium
+    /// `shrink` and `poster` make the pictures of the picker.
+    public init(folium: Folium, paceMilliseconds: UInt32 = 0,
+                shrink: @escaping @Sendable (Data) -> Data? = { $0 }, poster: @escaping Poster = { _, _ in nil }) {
+        (self.folium, self.shrink, self.poster) = (folium, shrink, poster)
         pace = paceMilliseconds
         refresh()
     }
@@ -70,6 +79,17 @@ public final class ImportModel {
         card.map { $0.standing != .approved } ?? false
     }
 
+    /// The import whose photos can be looked at, although not all of them are copied.
+    public var shown: ImportSummary? {
+        (card == nil ? lastImport : card?.summary).flatMap { $0.shown > 0 ? $0 : nil }
+    }
+
+    /// What the page says about photos that nothing but a card holds.
+    public var warnings: [String] {
+        neededCards.map(\.warning)
+            + (picturesLeft > 0 && card != nil ? ["Leave the card in. \(counted(Int(picturesLeft), "picture")) \(picturesLeft == 1 ? "is" : "are") still being made."] : [])
+    }
+
     // MARK: Decisions
 
     public func importNew() {
@@ -77,10 +97,12 @@ public final class ImportModel {
     }
 
     public func importSelected() {
-        let names = (picker ?? []).map(\.name).filter(selection.contains)
-        guard !names.isEmpty else { return }
-        decide { try folium.importSelected(mount: $0, names: names) }
-        picker = nil
+        guard let picker, !picker.selection.isEmpty else { return }
+        let names = picker.files.map(\.name).filter(picker.selection.contains)
+        // The engine takes from its own list what is approved, so that must still be there.
+        attempt { try folium.importSelected(mount: picker.mount, names: names) }
+        closePicker()
+        startWork()
     }
 
     public func resumeImport() {
@@ -89,7 +111,7 @@ public final class ImportModel {
 
     /// Not now, Escape, closing the prompt, and Stop.
     public func leaveAlone() {
-        picker = nil
+        closePicker()
         decide { try folium.leaveAlone(mount: $0) }
     }
 
@@ -109,26 +131,23 @@ public final class ImportModel {
     }
 
     public func chooseItems() {
-        selection = []
-        attempt { picker = try card.map { try folium.openPicker(mount: $0.mount) } }
+        closePicker()
+        attempt {
+            guard let card else { return }
+            picker = PickerModel(folium: folium, mount: card.mount, label: card.label,
+                                 files: try folium.openPicker(mount: card.mount), shrink: shrink, poster: poster)
+        }
     }
 
     public func cancelPicker() {
-        picker = nil
-        if let card { folium.closePicker(mount: card.mount) }
+        closePicker()
         refresh()
     }
 
-    /// Files that share a name with a selected file and are not selected, such
-    /// as the JPEG beside a RAW. Shown, never added without a click.
-    public var missingCompanions: [String] {
-        let stem = { (name: String) in (name as NSString).deletingPathExtension.uppercased() }
-        let chosen = Set(selection.map(stem))
-        return (picker ?? []).map(\.name).filter { chosen.contains(stem($0)) && !selection.contains($0) }
-    }
-
-    public func addCompanions() {
-        selection.formUnion(missingCompanions)
+    /// Nothing can be read on the card any more, unless something else allows it.
+    private func closePicker() {
+        picker?.close()
+        picker = nil
     }
 
     private func decide(_ command: (String) throws -> Void) {
@@ -153,6 +172,7 @@ public final class ImportModel {
     public func refresh() {
         do {
             let cards = try folium.cards()
+            if let picker, !cards.contains(where: { $0.mount == picker.mount }) { closePicker() }
             let shown = cards.first { $0.mount == card?.mount }
             // A running import is shown to its end, and an open picker stays with its card.
             // Then every card gets its question.
@@ -164,6 +184,13 @@ public final class ImportModel {
             }
             lastImport = try folium.lastImport()
             inspection = folium.inspection()
+            // This takes a while in a large catalog, and the page asks ten times a second.
+            if !isWorking || askedForCards.map({ .now - $0 > .seconds(1) }) ?? true {
+                neededCards = try folium.neededCards()
+                askedForCards = .now
+            }
+            // Counting takes a while, and the number is of use only once the files are read.
+            if !isWorking { picturesLeft = try folium.picturesFromCard(free: LibraryModel.freeSpace()) }
         } catch {
             message = error.sentence
         }
@@ -210,9 +237,26 @@ public final class ImportModel {
         startWork()
     }
 
+    /// A card with real pictures from two days.
+    public func simulateTripCardInserted() {
+        attempt { _ = try folium.simulateTripCardInserted() }
+        startWork()
+    }
+
+    /// The card of the trip with a photo that has no date, and files that are no photos.
+    public func simulateMixedCardInserted() {
+        attempt { _ = try folium.simulateMixedCardInserted() }
+        startWork()
+    }
+
+    /// The same card after a camera has emptied it.
+    public func simulateEmptiedCardInserted() {
+        attempt { _ = try folium.simulateEmptiedCardInserted() }
+        startWork()
+    }
+
     public func simulateCardRemoved() {
         guard let mount = card?.mount else { return }
-        picker = nil
         attempt { try folium.simulateCardRemoved(mount: mount) }
     }
 

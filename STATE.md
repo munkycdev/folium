@@ -77,9 +77,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   1. *Repaired on `claude/trust-the-drive`.* Folium trusted its last scan of
      the drive. It now lists the drive in each connection before it copies, and reads a copy
      back before it says that a photo is already archived.
-     The window is verified in part: 249 of 250 checks passed on GitHub's Mac at 6dd88f1. The other one,
-     `lost-many-asks`, looked for the sidebar's words behind an open dialog. Dave agreed on 26 December to
-     correct it, and `lost-many` looks for them with the dialog closed.
+     All 251 window checks pass on GitHub's Mac at 8e65c5e. One of them, `lost-many-asks`, had looked for the
+     sidebar's words behind an open dialog. Dave agreed on 26 December to correct it.
   2. *Repaired on the same branch.* A verified copy that disappeared was never
      queued again. It is now, if a connected source has it. A card is never read for this.
      More than 20 files gone at once lead to a question before anything is written.
@@ -87,17 +86,29 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
      passed, and two separate reviewers still found more than 20 faults. A last look at the repairs found
      6 more. All are repaired, with 19 tests in `crates/folium-headless/tests/drive.rs`. The guard first learned two requests that can only read, `archive-list` and
      `archive-read`, on `claude/guard-reads-drive`, for Dave to review.
-  3. A photo is not in the catalog until its bytes are read for the copy, so nothing can be seen
-     or sorted while the drive is away. ADR 006 asks for a browsable catalog as soon as metadata
-     arrives.
-- **Waits for Dave's answer, do not build.** What counts as a second place, which date chooses
-  the folder on the drive, and what happens to files of unknown types.
+  3. *Repaired on `claude/picture-picker`, as Dave decided on 26 December.* An approved card is read at
+     once when the drive is away, so that its photos can be seen and rated. Folium says that none is
+     archived and which card to keep, over all imports. Nothing is written to a drive before it is here.
+     The guard's case `reinsertion` counted those reads against the time after the card came back. Dave agreed
+     on 26 December that it counts from the pull on, and `claude/guard-pulled-card` does so. What it expects is
+     unchanged, and it passes.
+- **Choosing items shows pictures by day**, on the same branch, the last refinement that Dave chose. The
+  guard learned one request for it on `claude/guard-picker`, `source-peek`, which works only while a picker
+  is open. Two reviewers and one look at the repairs found 24 faults with a consequence in both parts. All
+  are repaired. ADR 018 lists what Claude chose, and what it leaves. In the window all 9 checks of a trip pass
+  on GitHub's Mac at 8b2fbd5, and all 20 of the picker after the repair of a fault that they found: a row
+  that was made while the dates were read kept only its first photo. The full window run is still to come.
+- **Dave answered on 26 December, to be built next.** The archive drive is scanned by itself in the
+  background when it is plugged in, without a button (ADR 018 left that open). And Folium shows every
+  type of image that it can render, and supports as many types of files as possible.
+- **Waits for Dave's answer, do not build.** What counts as a second place, and when a photo that Dave
+  deleted in its source stops being shown, which is about display only and removes no file. Which date
+  chooses the folder on the drive: Dave does not like that the first folder is permanent, or `Undated`.
+  And whether Dave can tell Folium that photos deleted in the camera are gone on purpose.
 - **What is not built stands back**, on `claude/quiet-unfinished`. Share and Edit have a line instead of
   the green, and five pages of Explore stand under "Coming later" (ADR 016). Four checks were seen to fail
   and pass in the window. One separate review found no fault that a user would meet.
-- **Next.** Read the full window runs of PR 10, 11 and 12. Then, once Dave has answered,
-  part 3 of ADR 018, which reads pictures and dates from a card. The last refinement that Dave chose, the items
-  of a card as pictures by day, needs the same reading and is built with it or after it, not twice.
+- **Next.** The full window run of `claude/picture-picker`. Then the archive drive is read by itself.
   A first real source for M3 still needs Dave's choice.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source

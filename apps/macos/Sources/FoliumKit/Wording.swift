@@ -37,11 +37,29 @@ extension ImportSummary {
     }
 }
 
+extension NeededCard {
+    /// Which card has to be kept, or that it is too late. One of several is enough.
+    public var warning: String {
+        let (count, label) = (photos + videos + others, cards.joined(separator: " or "))
+        return there ? "Not archived yet: \(what). Keep \(label)."
+            : "\(what) \(count == 1 ? "is" : "are") not archived, and \(count == 1 ? "was" : "were") not on \(label) when \(cards.count == 1 ? "it was" : "they were") last read."
+    }
+
+    /// "12 photos and videos", or "3 photos and 1 other file".
+    private var what: String {
+        let seen = photos + videos
+        let named = videos == 0 ? counted(Int(photos), "photo") : photos == 0 ? counted(Int(videos), "video")
+            : "\(seen) photos and videos"
+        guard others > 0 else { return named }
+        return seen == 0 ? counted(Int(others), "file") : "\(named) and \(counted(Int(others), "other file"))"
+    }
+}
+
 extension Problem {
     public var explanation: String {
         switch self {
         case .checksumMismatch: "The archive returned different data. The copy is kept and not counted."
-        case .sourceChanged: "The file on the card is not the one you approved."
+        case .sourceChanged: "The file on the card is not the one you approved. Import new takes it as it is now."
         case .sourceMissing: "The file is no longer on the card."
         case .sourceUnreadable: "The card could not be read."
         case .archiveFailed: "The archive reported an error."

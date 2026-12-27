@@ -463,7 +463,7 @@ impl FeedStore for SqliteCatalog {
                  WHERE i.state = 'pending' AND i.remote IS NOT NULL ORDER BY i.id LIMIT 1"
             ),
             [],
-            |r| Ok(FeedItem { item: item(r)?, remote: r.get(6)?, feed: FeedId(r.get(7)?) }),
+            |r| Ok(FeedItem { item: item(r)?, remote: r.get(8)?, feed: FeedId(r.get(9)?) }),
         )?;
         Ok(found.into_iter().next())
     }

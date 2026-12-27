@@ -19,6 +19,11 @@ struct ImportScreen: View {
                     .padding(.top, 5)
                 Words(explanation).padding(.top, 11)
                 account
+                if !model.warnings.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) { ForEach(model.warnings, id: \.self) { remark($0) } }
+                        .part("import-warnings")
+                        .padding(.top, 11)
+                }
                 if let message = model.message { remark(message).padding(.top, 11) }
                 foot
             }
@@ -55,10 +60,14 @@ struct ImportScreen: View {
         case .noCard: "Folium asks before it reads a card."
         case .needsCard: "Reconnect it, then choose Resume import. What is on the archive stays there."
         case .asking where models.navigator.listed == model.card?.mount:
-            "Its list of files was read for the picker. No file has been opened or copied."
+            "Folium looked at its photos so that you could choose. Nothing was copied."
         case .asking: "Nothing on it has been read since it was connected."
         case .leftAlone: "Folium is leaving it alone."
+        case .importing where models.library.archive?.connected == false:
+            "Folium reads the card, so that you can look at its photos now. They are copied when the archive drive is here."
         case .importing: model.inspection.explanation ?? "Finished files stay on the archive. You can stop and resume later."
+        case .waiting(let reason) where model.shown != nil && !reason.isQuestion:
+            "You can look at the photos and rate them now. " + reason.explanation
         case .waiting(let reason): reason.explanation
         case .finished: model.lastImport?.account ?? ""
         case .problems: "Everything already on the archive has been kept."
@@ -92,7 +101,7 @@ struct ImportScreen: View {
         if let report = models.library.archive {
             Line(title: report.name,
                  detail: report.connected ? "The archive is connected. Every copy is read back from it."
-                     : "The archive is away. Approved files wait for this very drive.") {
+                     : "The archive is away. Folium reads approved files now, so that you can see them, and copies them to this very drive later.") {
                 Icon(.drive).foregroundStyle(report.connected ? Palette.sage : Palette.quiet)
             }
             .part("import-archive")
@@ -150,17 +159,20 @@ struct ImportScreen: View {
     // Return is not wired to any of these. A stray key press is not consent.
     @ViewBuilder private var foot: some View {
         let (phase, canResume) = (model.phase, model.card?.resumable ?? 0 > 0)
-        if phase != .noCard, model.card != nil {
+        let hasPhotos = model.shown != nil
+        if phase != .noCard, model.card != nil || hasPhotos {
             HStack(spacing: 6) {
                 switch phase {
+                case .needsCard: look.buttonStyle(.foliumPrimary)
                 case .importing, .waiting:
                     Button("Stop") { model.leaveAlone() }.part("import-stop")
+                    if hasPhotos { look.buttonStyle(.foliumPrimary) }
                     if case .waiting(let reason) = phase, reason.isQuestion { GoOn(model: model) }
                 case .finished, .problems:
                     choose
                     new.buttonStyle(.folium)
                     if phase == .finished {
-                        Button(action: review) { Signed("Review shoot", .photo) }.buttonStyle(.foliumPrimary).part("import-review")
+                        look.buttonStyle(.foliumPrimary)
                     } else if model.lastImport?.canTryAgain ?? false {
                         Button { model.tryAgain() } label: { Signed("Try again", .again) }
                             .buttonStyle(.foliumPrimary).part("import-again")
@@ -170,6 +182,8 @@ struct ImportScreen: View {
                         // The window takes Escape for it, before anything else can.
                         Button("Not now") { model.leaveAlone() }.part("not-now")
                     }
+                    // There is no room for it beside Not now, and that answer comes first.
+                    if phase == .leftAlone && hasPhotos { look.buttonStyle(.folium) }
                     choose
                     if canResume {
                         new.buttonStyle(.folium)
@@ -188,6 +202,10 @@ struct ImportScreen: View {
         }
     }
 
+    private var look: some View {
+        Button(action: review) { Signed("Review shoot", .photo) }.part("import-review")
+    }
+
     private var new: some View {
         Button { model.importNew() } label: { Text("Import new") }.part("import-new")
     }
@@ -198,61 +216,8 @@ struct ImportScreen: View {
 
     /// The photos of this import and no others.
     private func review() {
-        guard let card = model.card, let last = card.summary else { return }
-        let view = LibraryView(.shoot(last.id, card.label))
+        guard let last = model.card == nil ? model.lastImport : model.card?.summary else { return }
+        let view = LibraryView(.shoot(last.id, last.card))
         Task { await models.navigator.show(view) }
-    }
-}
-
-/// Shows what is on the card. Only what is selected is read and copied.
-struct ItemPicker: View {
-    @Bindable var model: ImportModel
-    let limit: CGFloat
-
-    private var items: [PickerItem] { model.picker ?? [] }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            DialogHead(eyebrow: "\(model.card?.label ?? "Card") · \(counted(items.count, "file"))",
-                       title: "Choose items to import") { model.cancelPicker() }
-            Words("Only what you select is read and copied.").padding(.top, 11)
-            List(Array(items.enumerated()), id: \.element.name, selection: $model.selection) { index, item in
-                HStack(spacing: 10) {
-                    Icon(item.isVideo ? .video : .photo, 14).foregroundStyle(Palette.quiet)
-                    Text(item.name).font(.ui(13))
-                    Spacer()
-                    Text(Int64(item.size).formatted(.byteCount(style: .file))).font(.ui(12)).foregroundStyle(Palette.quiet)
-                }
-                .frame(height: 28)
-                .part("picker-\(index)")
-                .listRowBackground(model.selection.contains(item.name) ? Color(0x3B3229) : .clear)
-            }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .padding(6)
-            .background(Palette.well, in: .rect(cornerRadius: 7))
-            .frame(height: min(CGFloat(items.count) * 34 + 12, limit - 240, 420))
-            .padding(.top, 15)
-            HStack(spacing: 9) {
-                let companions = model.missingCompanions.count
-                if companions > 0 {
-                    QuietButton("Add \(counted(companions, "matching file"))", .plus) { model.addCompanions() }
-                        .part("picker-companions")
-                }
-                Spacer(minLength: 0)
-                Button("Cancel") { model.cancelPicker() }.buttonStyle(.folium).part("picker-cancel")
-                Button(importTitle) { model.importSelected() }
-                    .buttonStyle(.foliumPrimary)
-                    .disabled(model.selection.isEmpty)
-                    .part("picker-import")
-            }
-            .padding(.top, 20)
-        }
-        .padding(25)
-        .part("picker")
-    }
-
-    private var importTitle: String {
-        model.selection.isEmpty ? "Import selected" : "Import \(counted(model.selection.count, "file"))"
     }
 }
