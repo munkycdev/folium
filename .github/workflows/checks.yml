@@ -46,6 +46,7 @@ jobs:
     outputs:
       parts: ${{ steps.reach.outputs.parts }}
       options: ${{ steps.reach.outputs.options }}
+      helper: ${{ steps.reach.outputs.helper }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,7 +60,7 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           if [ "$EVENT" = push ]; then
-            echo 'parts=["1/1"]' >> "$GITHUB_OUTPUT"; exit 0
+            printf 'parts=["1/1"]\nhelper=false\n' >> "$GITHUB_OUTPUT"; exit 0
           fi
           since=(--all)
           if [ -n "$BASE" ] && git show "$BASE:tools/reach.py" > /tmp/reach.py; then
@@ -83,23 +84,41 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Greycard takes such a Mac 20 minutes to compile. What was built from exactly the same source with
+      # the same compiler is taken again.
+      - name: Look for the helper that is built already
+        id: kept
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: develop/target/debug/folium-develop
+          key: helper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('develop/**', 'rust-toolchain.toml') }}
       - name: Fetch Greycard, and again if GitHub cannot be reached for a moment
+        if: steps.kept.outputs.cache-hit != 'true'
         run: |
           for try in 1 2 3 4 5; do
             cargo fetch --locked --manifest-path develop/Cargo.toml && exit 0
             sleep $((try * 10))
           done
           exit 1
+      - name: Build the helper
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: cargo build --locked --quiet --manifest-path develop/Cargo.toml
+      - name: Keep the helper
+        if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: develop/target/debug/folium-develop
+          key: ${{ steps.kept.outputs.cache-primary-key }}
       - name: Build and test the Mac app
         if: github.event_name == 'push'
-        run: python3 -B tools/app.py
+        run: python3 -B tools/app.py --kept-helper
       - name: Build, test, draw and use the Mac app
         if: github.event_name != 'push'
         env:
           PART: ${{ matrix.part }}
           OPTIONS: ${{ needs.plan.outputs.options }}
         # The options are several words, so they are not quoted.
-        run: python3 -B tools/app.py --shots shots --look --part "$PART" $OPTIONS
+        run: python3 -B tools/app.py --kept-helper --shots shots --look --part "$PART" $OPTIONS
       - name: Keep what macOS wrote about an app that stopped
         if: ${{ failure() }}
         run: sleep 5; mkdir -p shots/stopped && cp ~/Library/Logs/DiagnosticReports/FoliumApp* shots/stopped/ || true
@@ -145,12 +164,15 @@ jobs:
 
   helper:
     # The program that develops photos is a workspace of its own (ADR 021), and compiles Greycard first.
+    # Its checks run when it or they have changed, and every night.
+    needs: plan
+    if: needs.plan.outputs.helper != 'false'
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-26-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

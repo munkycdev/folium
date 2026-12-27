@@ -74,11 +74,14 @@ def main():
     parser.add_argument("--look", action="store_true")
     parser.add_argument("--part", metavar="I/N", default="1/1")
     parser.add_argument("--reached", metavar="SCREEN/CHECK", nargs="*")
+    parser.add_argument("--kept-helper", action="store_true",
+                        help="take the helper that is there, which somebody has built from the same source")
     args = parser.parse_args()
     is_first = args.part.startswith("1/")
     run(["cargo", "build", "--locked", "--quiet", "-p", "folium-ffi", "-p", "folium-bindgen"],
         cwd=TREE)
-    run(["cargo", "build", "--locked", "--quiet"], cwd=os.path.join(TREE, "develop"))
+    if not (args.kept_helper and os.path.exists(HELPER)):
+        run(["cargo", "build", "--locked", "--quiet"], cwd=os.path.join(TREE, "develop"))
     generate = [os.path.join(TREE, "target/debug/folium-bindgen"),
                 os.path.join(TREE, "target/debug/libfolium_ffi.a")]
     sources = os.path.join(PACKAGE, "Sources")

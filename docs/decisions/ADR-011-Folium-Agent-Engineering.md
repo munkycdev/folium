@@ -72,7 +72,8 @@ Reviews grow with the risk, because each one costs time and tokens.
 - **The price:** a fault in a screen that seemed out of reach can be on `main` until the morning. That is accepted while all media is synthetic.
 - **Before Folium opens a real photo, the exact version that opens it has passed a full run.** It is started by hand on GitHub, on the branch or tag of that version.
 - **Up to three Macs share the checks**, so that a full run takes about 40 minutes instead of 90. No check was left out for that.
-- The engine's own checks, the guard and the helper's sandbox run for every change, and the app's tests for every change that is more than text. After a merge all of them run once more, without the window checks. The reviews by a separate agent stay.
+- **The program that develops photos is compiled once for each version of its source**, which takes GitHub's Mac 20 minutes, and is kept for later runs. Its own checks and those of its sandbox run when it or they have changed, and every night.
+- The engine's own checks and the guard run for every change, and the app's tests for every change that is more than text. After a merge all of them run once more, without the window checks. The reviews by a separate agent stay.
 
 ## Choices that nobody asked for
 

@@ -85,6 +85,13 @@ def strings(value):
             yield from strings(inner)
 
 
+def reaches_helper(paths):
+    """Whether the program that develops photos, or its checks, can be another. It is built from its own
+    folder alone, and the engine's code is not part of it."""
+    return any(path.startswith(("develop/", "guard/", ".github/")) or path in
+               ("rust-toolchain.toml", "tools/develop.py", "tools/reach.py") for path in paths if not is_text(path))
+
+
 def is_text(path):
     return path.endswith(".md") and (path.startswith("docs/") or "/" not in path)
 
@@ -190,6 +197,9 @@ def self_test():
                  "checks/import_contract.py", "tools/reach.py", ".github/workflows/checks.yml", "Cargo.lock",
                  "develop/src/helper.sb", SPECS + "/gone.json", "apps/macos/Package.swift"):
         expect(path, reached([explore, path], found), None)
+    for path, wanted in (("develop/Cargo.lock", True), ("develop/src/helper.sb", True), ("guard/helper.py", True),
+                         ("rust-toolchain.toml", True), ("Cargo.lock", False), (explore, False)):
+        expect("the helper after " + path, reaches_helper([path]), wanted)
     for names in (None, set(), few):
         whole, (parts, _) = units(found, names), plan(names, found)
         shared = [unit for part in parts for unit in share(whole, part)]
@@ -213,10 +223,12 @@ def main():
     if not args.since and not args.all:
         parser.error("--since, --all or --self-test")
     found = specs()
-    parts, options = plan(None if args.all else reached(changed(args.since), found), found)
+    paths = [] if args.all else changed(args.since)
+    parts, options = plan(None if args.all else reached(paths, found), found)
     # In the form that a step on GitHub hands to the next one.
     print("parts=" + json.dumps(parts))
     print("options=" + options)
+    print("helper=" + json.dumps(args.all or reaches_helper(paths)))
 
 
 if __name__ == "__main__":
