@@ -249,8 +249,11 @@ private struct WorldMap: View {
         }
         .task(id: Area(frame: shown, size: size)) {
             // Only what is looked at for a moment is asked for.
-            guard let frame = shown, size.width > 0, (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
-            await online.show(frame, in: size)
+            guard let frame = shown, size.width > 0 else { return }
+            await Parts.whileUnderway {
+                guard (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
+                await online.show(frame, in: size)
+            }
         }
         .onDisappear { online.hide() }
         .accessibilityElement(children: .contain)
@@ -445,13 +448,15 @@ struct MapGround: View {
             }
             .task(id: Area(frame: frame, size: size, dropped: ink.dropped)) {
                 guard size.width > 0 else { return }
-                await ink.prepare(frame, size)
-                guard hasNames else { return }
-                // While the map moves, the names that are there move along.
-                try? await Task.sleep(for: .milliseconds(120))
-                guard !Task.isCancelled else { return }
-                let found = await Task.detached { [frame] in MapTowns.find(on: frame, in: size) }.value
-                if !Task.isCancelled { towns = found }
+                await Parts.whileUnderway {
+                    await ink.prepare(frame, size)
+                    guard hasNames else { return }
+                    // While the map moves, the names that are there move along.
+                    try? await Task.sleep(for: .milliseconds(120))
+                    guard !Task.isCancelled else { return }
+                    let found = await Task.detached { [frame] in MapTowns.find(on: frame, in: size) }.value
+                    if !Task.isCancelled { towns = found }
+                }
             }
         }
         .accessibilityHidden(true)
