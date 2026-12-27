@@ -153,8 +153,90 @@ fn examine(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
         }
         [b'I', b'I', b'U', 0, ..] => panasonic(file, facts),
         [_, _, _, _, b'f', b't', b'y', b'p', ..] => boxes(file, facts),
+        [0x89, b'P', b'N', b'G', ..] => png(file, facts),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => webp(file, facts),
+        [b'8', b'B', b'P', b'S', ..] => photoshop(file, facts),
+        [0, 0, 0, 12, b'J', b'X', b'L', b' ', ..] => {
+            let exif = child(file, 0..file.size, b"Exif")?;
+            let skip = u64::from(file.u32(exif.start)?);
+            tiff(file, exif.start.checked_add(4 + skip)?, facts)
+        }
         _ => None,
     }
+}
+
+/// PNG is a row of chunks, each with its length in front.
+fn png(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
+    let mut at = 8;
+    let mut size = None;
+    // The date mostly comes before the picture. A few parts of the picture are passed over to
+    // find a date behind it, and a large one is not read to its end for that.
+    let mut parts = 0;
+    while let Some(length) = file.u32(at).map(u64::from) {
+        let kind: [u8; 4] = file.array(at + 4)?;
+        match &kind {
+            b"IDAT" if parts == 32 => break,
+            b"IDAT" => parts += 1,
+            b"IHDR" => size = Some((file.u32(at + 8)?, file.u32(at + 12)?)),
+            b"eXIf" => {
+                tiff(file, at + 8, facts);
+                break;
+            }
+            b"IEND" => break,
+            _ => {}
+        }
+        at = at.checked_add(12 + length)?;
+    }
+    facts.dimensions = size;
+    Some(())
+}
+
+/// WebP is a row of chunks too, with the length after the name.
+fn webp(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
+    let mut at = 12;
+    let mut size = None;
+    while let Some(kind) = file.array::<4>(at) {
+        let length = u64::from(tiff_u32(file, at + 4, true)?);
+        match &kind {
+            b"VP8X" => {
+                let [a, b, c, d, e, f] = file.array(at + 12)?;
+                let side =
+                    |bytes: [u8; 3]| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], 0]) + 1;
+                size = Some((side([a, b, c]), side([d, e, f])));
+            }
+            b"EXIF" => {
+                // Some programs repeat the name that a JPEG has there.
+                let skip = if &file.array(at + 8)? == b"Exif\0\0" { 6 } else { 0 };
+                tiff(file, at + 8 + skip, facts);
+            }
+            _ => {}
+        }
+        at = at.checked_add(8 + length + length % 2)?;
+    }
+    facts.dimensions = size;
+    Some(())
+}
+
+/// A Photoshop file has numbered blocks about the picture before the picture.
+fn photoshop(file: &mut File<'_>, facts: &mut MediaFacts) -> Option<()> {
+    let size = Some((file.u32(18)?, file.u32(14)?));
+    let mut at = 30 + u64::from(file.u32(26)?);
+    let end = at + 4 + u64::from(file.u32(at)?);
+    at += 4;
+    while at < end && &file.array(at)? == b"8BIM" {
+        let number = file.u16(at + 4)?;
+        let [name] = file.array(at + 6)?;
+        let name = 1 + u64::from(name);
+        let length = u64::from(file.u32(at + 6 + name + name % 2)?);
+        let content = at + 10 + name + name % 2;
+        if number == 1058 {
+            tiff(file, content, facts);
+            break;
+        }
+        at = content + length + length % 2;
+    }
+    facts.dimensions = size;
+    Some(())
 }
 
 /// An RW2 keeps most facts in the JPEG rendering that its first directory names.
@@ -581,6 +663,70 @@ mod tests {
         JPEG[start + 6..start - 2 + usize::from(length)].to_vec()
     }
 
+    #[test]
+    fn pictures_of_other_types_say_when_they_were_taken() {
+        let wanted = |dimensions| MediaFacts { dimensions, ..facts(JPEG) };
+        let [png, webp, psd, jxl] = others();
+        assert_eq!(facts(&png), wanted(Some((9, 7))));
+        assert_eq!(facts(&webp), wanted(Some((9, 7))));
+        // A date behind a few parts of the picture is found, and one behind many is not looked for.
+        let part = [&0u32.to_be_bytes()[..], b"IDAT", &[0; 4]].concat();
+        let late = |count| [&png[..33], &part.repeat(count), &png[33..]].concat();
+        assert_eq!(facts(&late(32)), wanted(Some((9, 7))));
+        assert_eq!((facts(&late(33)).captured, facts(&late(33)).dimensions), (None, Some((9, 7))));
+        assert_eq!(facts(&psd), wanted(Some((9, 7))));
+        assert_eq!(facts(&jxl), facts(JPEG));
+        let mut avif = HEIC.to_vec();
+        avif[8..12].copy_from_slice(b"avif");
+        assert_eq!(facts(&avif).captured, facts(JPEG).captured);
+    }
+
+    /// A PNG, a WebP, a PSD and a JPEG XL, 9 by 7, with the facts of the camera JPEG.
+    fn others() -> [Vec<u8>; 4] {
+        let exif = &exif_block()[..];
+        let chunk = |kind: &[u8], body: &[u8]| {
+            [&(body.len() as u32).to_be_bytes(), kind, body, &[0; 4]].concat()
+        };
+        let head = [0, 0, 0, 9, 0, 0, 0, 7, 8, 2, 0, 0, 0];
+        let png = [
+            b"\x89PNG\r\n\x1a\n".to_vec(),
+            chunk(b"IHDR", &head),
+            chunk(b"eXIf", exif),
+            chunk(b"IEND", b""),
+        ];
+
+        let chunk = |kind: &[u8], body: &[u8]| {
+            let odd = &[0][..body.len() % 2];
+            [kind, &(body.len() as u32).to_le_bytes(), body, odd].concat()
+        };
+        let webp = [
+            b"RIFF\0\0\0\0WEBP".to_vec(),
+            chunk(b"VP8X", &[8, 0, 0, 0, 8, 0, 0, 6, 0, 0]),
+            chunk(b"VP8 ", b"odd"),
+            chunk(b"EXIF", &[b"Exif\0\0", exif].concat()),
+        ];
+
+        let block = |number: u16, name: &[u8], body: &[u8]| {
+            let odd = &[0][..body.len() % 2];
+            let size = (body.len() as u32).to_be_bytes();
+            [b"8BIM", &number.to_be_bytes() as &[u8], name, &size, body, odd].concat()
+        };
+        let blocks = [block(1005, b"\0\0", b"odd"), block(1058, b"\x01a", exif)].concat();
+        let psd = [
+            b"8BPS\0\x01\0\0\0\0\0\0\0\x03\0\0\0\x07\0\0\0\x09\0\x08\0\x03".to_vec(),
+            0u32.to_be_bytes().to_vec(),
+            (blocks.len() as u32).to_be_bytes().to_vec(),
+            blocks,
+        ];
+
+        let jxl = [
+            b"\0\0\0\x0cJXL \r\n\x87\n".to_vec(),
+            boxed(b"ftyp", &[b"jxl \0\0\0\0jxl "]),
+            boxed(b"Exif", &[&[0; 4], exif]),
+        ];
+        [png.concat(), webp.concat(), psd.concat(), jxl.concat()]
+    }
+
     fn olympus() -> Vec<u8> {
         let mut bytes = exif_block();
         let letters = if bytes[0] == b'I' { b"RO" } else { b"OR" };
@@ -660,7 +806,9 @@ mod tests {
     #[test]
     fn damage_never_panics_or_runs_away() {
         let (olympus, panasonic, canon) = (olympus(), panasonic(), canon());
-        for file in ALL.into_iter().chain([&olympus[..], &panasonic, &canon]) {
+        let others = others();
+        let others = others.iter().map(Vec::as_slice);
+        for file in ALL.into_iter().chain([&olympus[..], &panasonic, &canon]).chain(others) {
             for cut in (0..file.len()).step_by(7) {
                 facts(&file[..cut]);
             }

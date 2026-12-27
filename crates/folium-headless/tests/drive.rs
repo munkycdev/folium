@@ -184,14 +184,18 @@ impl Rig {
     }
 
     fn insert(&mut self, files: Vec<(String, Vec<u8>)>) {
-        self.mounts += 1;
-        let mount = format!("mount {}", self.mounts);
         let files = files.into_iter().map(|(name, bytes)| SyntheticFile {
             name,
             bytes,
             captured: Some("2026-12-20T09:30:00".into()),
         });
-        self.drive.0.insert_card(&mount, files.collect());
+        self.insert_files(files.collect());
+    }
+
+    fn insert_files(&mut self, files: Vec<SyntheticFile>) {
+        self.mounts += 1;
+        let mount = format!("mount {}", self.mounts);
+        self.drive.0.insert_card(&mount, files);
         let mount = MountId::new(mount);
         self.engine.card_mounted(mount.clone(), CardId::new("card"), "card".into()).unwrap();
         self.engine.decide(&mount, Decision::ImportNew).unwrap();
@@ -767,4 +771,133 @@ fn copies_that_are_listed_and_give_nothing_are_lost() {
     rig.reconnect();
     assert!(matches!(rig.run(), Waiting::Answer(Question::ManyGone(21..))), "the drive is damaged");
     assert!(rig.drive.paths().len() < 35, "nothing more is written to it");
+}
+
+#[test]
+fn a_companion_lies_beside_its_photo() {
+    let mut rig = Rig::new(64);
+    // Another camera had the same number that day, so the photo gets another name.
+    rig.drive.0.place_on_archive(ARCHIVE, "2026/2026-12-20/A.RAF", b"another camera".to_vec());
+    let file = |name: &str, captured: Option<&str>| SyntheticFile {
+        name: name.into(),
+        bytes: name.as_bytes().to_vec(),
+        captured: captured.map(String::from),
+    };
+    let day = Some("2026-12-20T09:30:00");
+    let files = ["1/A.AAE", "1/A.RAF.xmp", "1/A.XMP", "2/A.XMP", "1/ALONE.XMP"];
+    let mut files: Vec<_> = files.map(|name| file(name, None)).into();
+    files.push(file("1/A.RAF", day));
+    rig.insert_files(files);
+    rig.run();
+    assert!(rig.summary().complete());
+    let mut there = rig.drive.paths();
+    there.sort();
+    let beside = ["A-2.AAE", "A-2.RAF", "A-2.RAF.xmp", "A-2.XMP", "A.RAF"];
+    let mut expected: Vec<_> = beside.map(|name| format!("2026/2026-12-20/{name}")).into();
+    // In another folder it is not known to belong to that photo.
+    expected.extend(["Undated/A.XMP".into(), "Undated/ALONE.XMP".into()]);
+    assert_eq!(there, expected);
+}
+
+/// Two photos of one day have the same name. Edited settings must never stand under the name of
+/// the other one, because every program would apply them there.
+#[test]
+fn settings_never_land_beside_another_photo() {
+    const PHOTO: &[u8] = include_bytes!("../../folium-domain/src/fixtures/camera.jpg");
+    let mut rig = Rig::new(64);
+    rig.services.put(&onedrive(), RemoteFile::new("X/A.JPG", PHOTO));
+    rig.services.put(&onedrive(), RemoteFile::new("Y/A.JPG", &[PHOTO, b"more"].concat()));
+    let settings = |revision: i64| RemoteFile {
+        captured: None,
+        modified: revision,
+        ..RemoteFile::new("X/A.XMP", format!("settings {revision}").as_bytes())
+    };
+    rig.services.put(&onedrive(), settings(1));
+    rig.run();
+    rig.services.put(&onedrive(), settings(2));
+    rig.engine.catalog_mut().check_feeds().unwrap();
+    rig.run();
+    let mut names: Vec<_> =
+        rig.drive.paths().iter().map(|path| path.rsplit('/').next().unwrap().to_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["A-2.JPG", "A.2.XMP", "A.JPG", "A.XMP"]);
+
+    // The photo is on the drive already, where Folium did not put it, and another one has its
+    // name in the folder of its date. That one may not have been read yet.
+    for read in [true, false] {
+        let mut rig = Rig::new(64);
+        rig.drive.0.place_on_archive(ARCHIVE, "Old/A.RAF", b"this one".to_vec());
+        rig.drive.0.place_on_archive(ARCHIVE, "2026/2026-12-20/A.RAF", b"another camera".to_vec());
+        rig.scan();
+        rig.run();
+        if read {
+            assert!(rig.read_rest(|_, _| ()));
+        }
+        let file = |name: &str, bytes: &[u8]| SyntheticFile {
+            name: name.into(),
+            bytes: bytes.to_vec(),
+            captured: name.ends_with("RAF").then(|| "2026-12-20T09:30:00".into()),
+        };
+        rig.insert_files(vec![file("1/A.RAF", b"this one"), file("1/A.XMP", b"settings")]);
+        rig.run();
+        assert_eq!(rig.drive.paths().len(), 3);
+        assert_eq!(rig.drive.find(".XMP"), "2026/2026-12-20/A (other photo).XMP", "{read}");
+    }
+}
+
+/// The other way round: the settings are there first.
+#[test]
+fn a_photo_does_not_take_the_name_of_settings_that_are_not_its_own() {
+    let file = |name: &str, bytes: &[u8]| SyntheticFile {
+        name: name.into(),
+        bytes: bytes.to_vec(),
+        captured: (!name.starts_with('4') && !name.ends_with("XMP"))
+            .then(|| "2026-12-20T09:30:00".into()),
+    };
+    let mut rig = Rig::new(64);
+    rig.drive.0.place_on_archive(ARCHIVE, "Old/A.RAF", b"this one".to_vec());
+    rig.scan();
+    assert!(rig.read_rest(|_, _| ()));
+    rig.insert_files(vec![file("1/A.RAF", b"this one"), file("1/A.XMP", b"settings")]);
+    rig.run();
+    assert_eq!(rig.drive.find(".XMP"), "2026/2026-12-20/A.XMP");
+    let others = [file("2/A.RAF", b"another"), file("2/A.JPG", b"its jpeg"), file("3/B.XMP", b"b")];
+    rig.insert_files(others.into());
+    rig.run();
+    rig.insert_files(vec![file("4/B.PNG", b"undated")]);
+    rig.run();
+    let mut names = rig.drive.paths();
+    names.sort();
+    let day = "2026/2026-12-20";
+    assert_eq!(
+        names,
+        [
+            &format!("{day}/A-2.JPG"),
+            &format!("{day}/A-2.RAF"),
+            &format!("{day}/A.XMP"),
+            "Old/A.RAF",
+            "Undated/B-2.PNG",
+            "Undated/B.XMP",
+        ]
+    );
+}
+
+#[test]
+fn a_companion_from_a_source_lies_beside_its_photo() {
+    const PHOTO: &[u8] = include_bytes!("../../folium-domain/src/fixtures/camera.jpg");
+    let mut rig = Rig::new(64);
+    // Five files are listed at a time, and each such page is an import of its own.
+    for n in 0..8 {
+        let name = format!("Trip/{n}.XMP");
+        let file = RemoteFile { captured: None, ..RemoteFile::new(&name, name.as_bytes()) };
+        rig.services.put(&onedrive(), file);
+    }
+    rig.services.put(&onedrive(), RemoteFile::new("Trip/0.JPG", PHOTO));
+    rig.services.put(&onedrive(), RemoteFile::new("Trip/7.JPG", &[PHOTO, b"more"].concat()));
+    rig.run();
+    let (beside, undated): (Vec<_>, Vec<_>) =
+        rig.drive.paths().into_iter().partition(|path| path.starts_with("20"));
+    let names: Vec<_> = beside.iter().map(|path| path.rsplit('/').next().unwrap()).collect();
+    assert_eq!(names, ["0.JPG", "0.XMP", "7.JPG", "7.XMP"]);
+    assert_eq!(undated.len(), 6);
 }

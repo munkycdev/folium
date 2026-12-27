@@ -98,6 +98,7 @@ struct Acceptance {
     }
 
     private func play(_ steps: [[Any]]) async {
+        models.library.markLasts = .seconds(5)
         await settle()
         for step in steps {
             guard let name = step.first as? String else { continue }
@@ -107,9 +108,17 @@ struct Acceptance {
             case "report": await settle(); report()
             case "picture": Snapshot.draw(window)
             case "wait": await settle()
+            case "wait-for-mark":
+                for _ in 0..<100 where models.library.landed != nil { try? await Task.sleep(for: .milliseconds(100)) }
             // What comes by itself can take longer than anything that somebody clicks for.
             case "wait-for":
                 for _ in 0..<200 where Parts.frames[words[0]] == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            // Nobody types into a menu before it is there. On a slow Mac that takes a moment, and what
+            // is typed too early goes to the window.
+            case "wait-for-menu":
+                for _ in 0..<50 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                if Self.menu == nil { problem("no menu has opened") }
+                try? await Task.sleep(for: .milliseconds(200))
             case "wait-for-drive":
                 let (importer, library) = (models.importer, models.library)
                 repeat {
@@ -204,14 +213,23 @@ struct Acceptance {
     }
 
     private func click(_ part: String, _ modifier: String?, count: Int = 1) async {
-        guard let place = await point(part, 0.5, 0.5) else { return }
+        guard var place = await point(part, 0.5, 0.5) else { return }
         // SwiftUI can miss a click for which no pointer has moved, above all after a menu. Where a real
         // pointer is lent, it does every plain click and every double click, as a person would.
         let byHand = (Hand.isLent || Self.menu != nil) && modifier == nil
         if byHand {
             Self.menu = nil
             let rest = NSEvent.mouseLocation
-            if Hand.isLent { await Hand.go(to: window.convertPoint(toScreen: place)) }
+            if Hand.isLent {
+                await Hand.go(to: window.convertPoint(toScreen: place))
+                // The way there takes a moment. If the part has moved meanwhile, a person follows it.
+                for _ in 0..<5 {
+                    guard let now = await point(part, 0.5, 0.5) else { return }
+                    if now == place { break }
+                    place = now
+                    await Hand.go(to: window.convertPoint(toScreen: place))
+                }
+            }
             await mouse(.mouseMoved, place, byHand: true)
             for click in 1...count {
                 await mouse(.leftMouseDown, place, count: click, byHand: true)
@@ -451,6 +469,9 @@ struct Acceptance {
             "first-position": library.position,
             "first-photo": library.item(at: 0)?.stem ?? "",
             "without-picture": library.visibleCaptures.count { library.thumbnails[$0] == nil },
+            "names-without-picture": (0..<min(library.total, 100)).compactMap { library.item(at: $0) }
+                .filter { ((try? library.folium.thumbnail(capture: $0.capture)) ?? nil) == nil }
+                .map { ($0.name as NSString).lastPathComponent }.sorted(),
             "notice": models.notice?.text ?? "",
             "focused": navigator.isFocused,
             "texts": buttons.texts.sorted(),

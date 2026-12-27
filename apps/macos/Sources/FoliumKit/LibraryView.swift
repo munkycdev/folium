@@ -67,16 +67,27 @@ public enum LibraryScope: Hashable, Codable, Sendable {
 
 /// The formats that the filter offers.
 public enum PhotoFormat: String, CaseIterable, Identifiable, Codable, Sendable {
-    case raw = "RAW", jpeg = "JPEG", heic = "HEIC", video = "Video"
+    case raw = "RAW", jpeg = "JPEG", heic = "HEIC", image = "Other images", video = "Video"
+    /// Settings of other programs, voice notes and the like. Only this shows them.
+    case companion = "Companion files"
     public var id: Self { self }
+
+    /// The endings that programs give to these. A name is looked for anywhere in the name.
+    private static let jpegs = [".jpg", ".jpeg", ".jpe", ".jfif", ".jif"]
+    private static let heics = [".heic", ".heif", ".hif"]
 
     var rule: SmartRule {
         func named(_ ending: String) -> SmartRule { .condition(criterion: .name(text: ending)) }
         return switch self {
         case .raw: .condition(criterion: .kind(kind: .raw))
         case .video: .condition(criterion: .kind(kind: .video))
-        case .heic: named(".heic")
-        case .jpeg: .anyOf(rules: [named(".jpg"), named(".jpeg")])
+        case .heic: .anyOf(rules: Self.heics.map(named))
+        case .jpeg: .anyOf(rules: Self.jpegs.map(named))
+        case .image: .allOf(rules: [
+            .condition(criterion: .kind(kind: .image)),
+            .noneOf(rules: (Self.jpegs + Self.heics).map(named)),
+        ])
+        case .companion: .noneOf(rules: [.raw, .image, .video].map { .condition(criterion: .kind(kind: $0)) })
         }
     }
 }
@@ -133,6 +144,7 @@ public struct GridFilters: Hashable, Codable, Sendable {
     fileprivate func narrow(_ filter: inout LibraryFilter) -> [SmartRule] {
         var rules: [SmartRule] = []
         if let format { rules.append(format.rule) }
+        if format == .companion && filter.kind == nil { filter.kind = .other }
         if let camera { rules.append(.condition(criterion: .camera(name: camera))) }
         if let stars { rules.append(.condition(criterion: .rating(range: ValueRange(low: Double(stars), high: nil)))) }
         if leavesRejectedOut { rules.append(.condition(criterion: .rejected(wanted: false))) }
@@ -218,6 +230,8 @@ public struct LibraryView: Hashable, Codable, Sendable {
     /// The rule that finds the same photos, if there is one. `search` is the rule for the
     /// words, which the engine knows.
     func rule(searching search: SmartRule?) -> SmartRule? {
+        // An album is for photos.
+        if filters.format == .companion { return nil }
         var rules: [SmartRule] = []
         let filter = filter
         if let rule = filter.rule { rules.append(rule) }

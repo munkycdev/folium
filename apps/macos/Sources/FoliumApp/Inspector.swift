@@ -493,6 +493,13 @@ private struct FilesTab: View {
                 .padding(.bottom, 16)
         }
         if models.library.selected.count == 1 {
+            if !details.companions.isEmpty {
+                Text("Beside it\(details.companionsOnArchive ? "" : " at its source"): \(details.companions.formatted(.list(type: .and)))")
+                    .font(.ui(12)).foregroundStyle(Palette.quiet)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 14)
+                    .part("companions")
+            }
             ForEach(details.pairs, id: \.pairing) { PairChoice(model: models.library, pair: $0).padding(.bottom, 14) }
         }
         Button { asking = .archive(coverage: false) } label: { Signed("Archive status", .drive) }

@@ -78,6 +78,8 @@ public final class LibraryModel {
     public var firstRow = 1
     /// The date that a jump along the timeline is marking for a moment.
     public private(set) var landed: DateMark?
+    /// How long that stays marked. A slow Mac needs longer to look at it in a check.
+    public var markLasts = Duration.milliseconds(870)
     /// The date that the last jump asked for.
     private var aimed: DateMark?
     /// Where a drag along the timeline began, and whether Escape has ended it.
@@ -487,7 +489,7 @@ public final class LibraryModel {
         go(to: mark.index)
         (aimed, landed) = (mark, mark)
         Task {
-            try? await Task.sleep(for: .milliseconds(870))
+            try? await Task.sleep(for: markLasts)
             if landed == mark { landed = nil }
         }
     }

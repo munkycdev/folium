@@ -131,7 +131,7 @@ struct ArchiveDialog: View {
                 close()
                 models.navigator.open(.importing)
             }
-            row(4, "Only on the drive", "No other location known", onlyHere.map { counted($0, "photo") } ?? "…",
+            row(4, "Only on the drive", "No other location known", onlyHere.map { counted($0, "item") } ?? "…",
                 "archive-only", isOff: onlyHere ?? 0 == 0) {
                 var view = LibraryView()
                 view.filters.archive = .onlyOnDrive

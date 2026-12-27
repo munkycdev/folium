@@ -219,8 +219,12 @@ fn the_catalog_and_the_rules_agree() {
             catalog.set_keyword(&[file], chance.pick(&["SEA", "fog"]), true).unwrap();
         }
     }
-    let facts: Vec<_> =
-        captures.iter().map(|&c| (c, catalog.facts(c, &archive()).unwrap())).collect();
+    // A companion alone is no photo, so no rule finds it.
+    let facts: Vec<_> = captures
+        .iter()
+        .map(|&c| (c, catalog.facts(c, &archive()).unwrap()))
+        .filter(|(_, facts)| facts.files.iter().any(|f| f.kind != MediaKind::Sidecar))
+        .collect();
     let mut seen = [0; 3];
     for _ in 0..1500 {
         let rule = random_rule(&mut chance, 4);

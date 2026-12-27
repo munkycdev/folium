@@ -316,8 +316,9 @@ impl SqliteCatalog {
                      coalesce(sum(gathered), 0), coalesce(sum(rejected), 0),
                      (SELECT count(DISTINCT a.photo_id) FROM archive_copies v
                       JOIN assets a ON a.id = v.asset_id
-                      WHERE v.volume = ?1 AND v.state IN ('verified', 'found-identical'))
-                 FROM captures WHERE lead_id IS NULL",
+                      WHERE v.volume = ?1 AND v.state IN ('verified', 'found-identical')
+                      AND a.kind <> 8)
+                 FROM captures c WHERE lead_id IS NULL AND c.kinds <> 8",
             )
             .and_then(|mut s| {
                 s.query_row([archive.as_str()], |r| {
@@ -338,7 +339,7 @@ impl SqliteCatalog {
         tally.sources = self.all(
             "SELECT o.identity, o.label, count(DISTINCT a.photo_id) FROM sources o
              LEFT JOIN source_copies s ON s.source_id = o.id AND s.available
-             LEFT JOIN assets a ON a.id = s.asset_id
+             LEFT JOIN assets a ON a.id = s.asset_id AND a.kind <> 8
              GROUP BY o.id ORDER BY o.label, o.id",
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),

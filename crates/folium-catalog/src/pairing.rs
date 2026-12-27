@@ -83,21 +83,29 @@ fn relate(db: &Connection, neighbours: &str, values: impl Params, join: bool) ->
         .and_then(|mut s| s.query_map(values, |r| r.get(0))?.collect())
         .map_err(failed)?;
     match found[..] {
-        [pairing] if join && only_match(db, pairing)? => answer(db, pairing, true, "rule"),
+        [pairing] if join && joins(db, pairing)? => answer(db, pairing, true, "rule"),
         _ => Ok(()),
     }
 }
 
-/// Whether neither file of an exact match has another one. What was answered
-/// before counts too, because it shows that the name is not enough.
-fn only_match(db: &Connection, pairing: i64) -> Result<bool> {
-    db.prepare_cached(&format!(
-        "SELECT NOT EXISTS (SELECT 1 FROM pairings p JOIN pairings q ON q.id <> p.id
-             WHERE p.id = ?1 AND q.basis = '{EXACT}'
-             AND (q.lead_id = p.lead_id OR q.other_id = p.other_id))"
-    ))
-    .and_then(|mut s| s.query_row([pairing], |r| r.get(0)))
-    .map_err(failed)
+/// Whether an exact match joins without a question, as Dave decided: its image is of a type that
+/// cameras write beside a RAW, and neither file has another match (ADR 013). An edit of the RAW,
+/// such as a PSD with its name and date, is a question. What was answered before counts too,
+/// because it shows that the name is not enough.
+fn joins(db: &Connection, pairing: i64) -> Result<bool> {
+    let image: Option<String> = db
+        .prepare_cached(&format!(
+            "SELECT a.name FROM pairings p JOIN assets a ON a.capture_id = p.other_id AND a.kind = 2
+             WHERE p.id = ?1 AND NOT EXISTS (SELECT 1 FROM pairings q WHERE q.id <> p.id
+                 AND q.basis = '{EXACT}'
+                 AND (q.lead_id = p.lead_id OR q.other_id = p.other_id))"
+        ))
+        .and_then(|mut s| s.query_row([pairing], |r| r.get(0)).optional())
+        .map_err(failed)?;
+    Ok(image.is_some_and(|name| {
+        let ending = name.rsplit_once('.').map_or("", |(_, e)| e).to_ascii_lowercase();
+        ["jpg", "jpeg", "jpe", "heic", "heif", "hif"].contains(&ending.as_str())
+    }))
 }
 
 /// One capture, or two. This changes what the grid shows and nothing about any
@@ -157,7 +165,7 @@ fn count_kinds(db: &Connection, lead: i64) -> Result<()> {
     db.prepare_cached(
         "UPDATE captures AS c SET kinds =
              coalesce((SELECT max(a.kind & 1) + max(a.kind & 2) + max(a.kind & 4)
-                  + max(a.kind & 8) FROM captures m JOIN assets a ON a.capture_id = m.id
+                  + max(a.kind & 8) + max(a.kind & 16) FROM captures m JOIN assets a ON a.capture_id = m.id
                   WHERE m.id = c.id OR m.lead_id = c.id), 0)
          WHERE c.id = ?1",
     )

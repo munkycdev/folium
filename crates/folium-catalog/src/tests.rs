@@ -28,6 +28,23 @@ fn count(catalog: &SqliteCatalog, table: &str) -> i64 {
 }
 
 #[test]
+fn companions_come_after_the_photos_and_find_theirs() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let id = batch(&mut catalog, "a", &["1/A.AAE", "1/A.JPG", "1/A.RAF", "1/AB.JPG", "1/B.XMP"]);
+    let volume = VolumeId::new("field");
+    let mut order = Vec::new();
+    while let Some(item) = catalog.next_pending(id).unwrap() {
+        let photo = catalog.photo_of(&item, &volume).unwrap();
+        order.push((item.item.to_string(), photo.map(|photo| photo.name)));
+        catalog.set_item(&item, ItemState::AlreadyArchived).unwrap();
+    }
+    let names: Vec<_> = order.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["1/A.JPG", "1/A.RAF", "1/AB.JPG", "1/A.AAE", "1/B.XMP"]);
+    assert_eq!(order[3].1.as_deref(), Some("1/A.RAF"));
+    assert_eq!(order[4].1, None);
+}
+
+#[test]
 fn every_item_state_survives_storage() {
     for (state, name) in text::tests_table() {
         assert_eq!(item_state(state), name);
@@ -367,6 +384,23 @@ mod browse {
             assert_eq!(names(&catalog, &Filter::default()).len(), 3 - joined, "{files:?}");
             assert_eq!(catalog.waiting_suggestions().unwrap().0 as usize, 2 - joined);
         }
+        // The edit of a RAW is no picture of the camera, so it never joins by itself. It is
+        // another match, too, unless the two have joined before it came.
+        let edit = ("A.PSD", "edit", DAY1, false);
+        for (files, joined) in [
+            (&[raw, edit][..], 0),
+            (&[raw, camera, edit], 1),
+            (&[edit, raw, camera], 0),
+            (&[camera, edit, raw], 0),
+        ] {
+            let mut catalog = SqliteCatalog::in_memory().unwrap();
+            import(&mut catalog, "a", files);
+            assert_eq!(
+                names(&catalog, &Filter::default()).len(),
+                files.len() - joined,
+                "{files:?}"
+            );
+        }
         // A match that was refused is not made again with the next file.
         let mut catalog = SqliteCatalog::in_memory().unwrap();
         import(&mut catalog, "a", &[raw, camera]);
@@ -630,6 +664,123 @@ mod browse {
             ..Filter::default()
         };
         assert_eq!(names(&catalog, &day).len(), 2);
+    }
+
+    #[test]
+    fn what_lies_beside_a_photo_is_said_as_it_is_called() {
+        let mut catalog = SqliteCatalog::in_memory().unwrap();
+        let photo = ("1/A.RAF", "raw", DAY1, true);
+        import(&mut catalog, "a", &[photo]);
+        // The card was used again, and has another photo of that name with a voice note.
+        import(
+            &mut catalog,
+            "a",
+            &[("1/A.RAF", "raw 2", DAY2, false), ("1/A.WAV", "w", "", false)],
+        );
+        let first = catalog.page(&Filter::default(), None, 9).unwrap().pop().unwrap().capture;
+        assert_eq!(catalog.companions(first).unwrap(), (vec![], false), "a card says nothing");
+        import(
+            &mut catalog,
+            "a",
+            &[("1/A.xmp", "settings", "", true), ("1/AB.xmp", "b", "", true)],
+        );
+        assert_eq!(catalog.companions(first).unwrap(), (vec!["A.xmp".into()], true));
+        // The only copy of a companion is not out of sight.
+        let only = Filter { only_on: Some(volume()), ..Filter::default() };
+        catalog.run("UPDATE source_copies SET available = 0", []).unwrap();
+        assert!(names(&catalog, &only).contains(&"1/A.xmp".into()));
+    }
+
+    #[test]
+    fn what_turns_out_to_be_a_photo_is_shown() {
+        let mut catalog = SqliteCatalog::in_memory().unwrap();
+        import(&mut catalog, "a", &[("1/GOPR1.LRV", "film", DAY1, true)]);
+        assert!(names(&catalog, &Filter::default()).is_empty());
+        import(&mut catalog, "b", &[("holiday.mp4", "film", DAY1, false)]);
+        assert_eq!(names(&catalog, &Filter::default()), ["holiday.mp4"]);
+        import(&mut catalog, "a", &[("1/GOPR1.LRV", "film", DAY1, true)]);
+        assert_eq!(names(&catalog, &Filter::default()), ["holiday.mp4"], "and stays one");
+        let found = |text: &str| {
+            names(&catalog, &Filter { name: Some(text.into()), ..Filter::default() }).len()
+        };
+        assert_eq!((found("holiday"), found("GOPR1")), (1, 0));
+    }
+
+    /// ADR 019: more types are known, and companions are no photos.
+    #[test]
+    fn what_was_an_unknown_type_is_looked_at_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("catalog.db");
+        let old = Connection::open(&file).unwrap();
+        add_functions(&old).unwrap();
+        for migration in &MIGRATIONS[..11] {
+            old.execute_batch(migration).unwrap();
+        }
+        old.pragma_update(None, "user_version", 11).unwrap();
+        old.execute_batch(&format!(
+            "INSERT INTO sources (id, identity, label) VALUES (1, 'a', 'Drive'), (2, 'b', 'Card');
+             INSERT INTO feeds (source_id, provider, scope) VALUES (1, 'onedrive', 'whole');
+             INSERT INTO batches (id, source_id, scope, inventoried)
+                 VALUES (1, 1, 'everything', 1), (2, 2, 'everything', 1);
+             INSERT INTO batch_items (batch_id, path, size, modified, kind, state, remote) VALUES
+                 (1, 'here.psd', 1, 1, 'unrecognised', 'unrecognised', 'r1'),
+                 (1, 'gone.psd', 1, 1, 'unrecognised', 'unrecognised', 'r2'),
+                 (1, 'newer.psd', 1, 1, 'unrecognised', 'unrecognised', 'r3'),
+                 (1, 'notes.pdf', 1, 1, 'unrecognised', 'unrecognised', 'r4'),
+                 (2, 'card.psd', 1, 1, 'unrecognised', 'unrecognised', NULL);
+             INSERT INTO feed_files (source_id, remote, path, size, modified, available, round)
+                 VALUES (1, 'r1', 'here.psd', 1, 1, 1, 1), (1, 'r2', 'gone.psd', 1, 1, 0, 1),
+                 (1, 'r3', 'newer.psd', 2, 2, 1, 1), (1, 'r4', 'notes.pdf', 1, 1, 1, 1);
+             INSERT INTO captures (id, captured, kinds) VALUES
+                 (1, '', 8), (2, '', 8), (3, '', 8), (4, '', 8);
+             INSERT INTO assets (id, sha256, size, capture_id, name, kind) VALUES
+                 (1, '{}', 1, 1, 'chosen.webp', 8), (2, '{}', 1, 2, 'set.XMP', 8),
+                 (3, '{}', 1, 3, 'chosen.MOD', 8), (4, '{}', 1, 4, 'chosen.mxf', 8);
+             UPDATE assets SET thumbnail = 0;",
+            ContentDigest::of(b"1"),
+            ContentDigest::of(b"2"),
+            ContentDigest::of(b"3"),
+            ContentDigest::of(b"4"),
+        ))
+        .unwrap();
+        drop(old);
+        let mut catalog = SqliteCatalog::open(&file).unwrap();
+        let pending: Vec<String> = catalog
+            .all("SELECT path FROM batch_items WHERE state = 'pending'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(pending, ["here.psd"], "only what the source still has, as it is");
+        assert_eq!(catalog.next_feed_item().unwrap().unwrap().item.item.as_str(), "here.psd");
+        let mut found = names(&catalog, &Filter::default());
+        found.sort();
+        assert_eq!(found, ["chosen.MOD", "chosen.mxf", "chosen.webp"]);
+        let only = |kind| names(&catalog, &Filter { kind: Some(kind), ..Filter::default() });
+        assert_eq!(only(MediaKind::Image), ["chosen.webp"]);
+        assert_eq!(only(MediaKind::Video), ["chosen.mxf"]);
+        assert_eq!(only(MediaKind::Sidecar), ["set.XMP"]);
+        // Nothing without a verified copy is out of sight.
+        let missing = Filter { unarchived_on: Some(volume()), ..Filter::default() };
+        assert_eq!(names(&catalog, &missing).len(), 4);
+        assert_eq!(catalog.tally(&volume()).unwrap().photos, 3);
+        assert!(
+            catalog.exists("SELECT 1 FROM assets WHERE id = 1 AND thumbnail IS NULL", []).unwrap()
+        );
+        // What was away comes when the source has it again, as it was.
+        let entry = FeedEntry {
+            remote: "r2".into(),
+            path: ItemId::new("gone.psd"),
+            revision: Revision { size: 1, modified: 1 },
+            captured: None,
+            companion: None,
+            provenance: None,
+        };
+        let (changes, cursor) = (vec![FeedChange::Present(entry)], "next".into());
+        let page = FeedPage { changes, parts: vec![], cursor, more: false };
+        catalog.record_page(&FeedId("a".into()), &page).unwrap();
+        let waits = |path: &str| {
+            catalog
+                .exists("SELECT 1 FROM batch_items WHERE state = 'pending' AND path = ?1", [path])
+        };
+        assert!(waits("gone.psd").unwrap());
     }
 
     #[test]
