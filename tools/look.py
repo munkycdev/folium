@@ -3,6 +3,8 @@ and what real clicks and key presses do.
 
   python3 -B tools/look.py               every screen
   python3 -B tools/look.py --only sort   some checks, by their names
+  python3 -B tools/look.py --screens edit   the checks of some screens, and each other screen opened once
+  python3 -B tools/look.py --part 2/3    every third check, when several Macs share them
   python3 -B tools/look.py --behind      leave the front to somebody who is working
   python3 -B tools/look.py --keep D      keep what each check ends with in the new folder D
 
@@ -17,7 +19,6 @@ from __future__ import annotations
 
 import argparse
 import base64
-import glob
 import json
 import os
 import plistlib
@@ -29,10 +30,10 @@ import tempfile
 import zlib
 
 import hand
+import reach
 
 TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 APP = os.path.join(TREE, "apps", "macos", ".build", "debug", "FoliumApp")
-SPECS = os.path.join(TREE, "docs", "acceptance", "*.json")
 NEAR, TEXT_NEAR, SHADE = 2.0, 9.0, 6
 # With a mouse attached, scroll bars take room from the photos. The mockup has none.
 CALM = ["-AppleShowScrollBars", "WhenScrolling"]
@@ -255,32 +256,26 @@ def behaviour(name, spec, check):
     return problems
 
 
-def judge(path, only):
-    with open(path) as f:
-        spec = json.load(f)
-    name = os.path.splitext(os.path.basename(path))[0]
-    results = {}
+def judge(name, spec, check):
+    """Does one thing: opens the screen and compares it with the mockup, or does one of its checks."""
+    if check:
+        return [tell(name, check["id"], behaviour(name, spec, check))]
+    reports, pictures, problems = ask(spec["screen"], [["report"], ["picture"]])
+    keep(name, pictures)
+    report = reports[0] if reports else {}
+    window = report.get("window")
+    if window != spec["window"]:
+        problems.append("the window is %s, not %s" % (window, spec["window"]))
+    return [tell(name, "places", problems + list(misplaced(spec, report))),
+            tell(name, "colours", list(miscoloured(spec, pictures[0])) if pictures else ["nothing was drawn"])]
 
-    def tell(title, problems):
-        results[title] = problems
-        said = "pass" if not problems else "NOT VERIFIED" if undone(problems) else "FAIL"
-        print("  %-28s %s" % (name + "/" + title, said), flush=True)
-        for problem in problems:
-            print("      " + problem, flush=True)
 
-    if only is None or {"places", "colours"} & set(only):
-        reports, pictures, problems = ask(spec["screen"], [["report"], ["picture"]])
-        keep(name, pictures)
-        report = reports[0] if reports else {}
-        window = report.get("window")
-        if window != spec["window"]:
-            problems.append("the window is %s, not %s" % (window, spec["window"]))
-        tell("places", problems + list(misplaced(spec, report)))
-        tell("colours", list(miscoloured(spec, pictures[0])) if pictures else ["nothing was drawn"])
-    for check in spec["checks"]:
-        if only is None or check["id"] in only:
-            tell(check["id"], behaviour(name, spec, check))
-    return results
+def tell(name, title, problems):
+    said = "pass" if not problems else "NOT VERIFIED" if undone(problems) else "FAIL"
+    print("  %-28s %s" % (name + "/" + title, said), flush=True)
+    for problem in problems:
+        print("      " + problem, flush=True)
+    return problems
 
 
 def undone(problems):
@@ -297,6 +292,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--only", metavar="CHECK", nargs="+")
+    parser.add_argument("--screens", metavar="SCREEN", nargs="*")
+    parser.add_argument("--part", metavar="I/N", default="1/1")
     parser.add_argument("--behind", action="store_true")
     parser.add_argument("--keep", metavar="FOLDER")
     args = parser.parse_args()
@@ -307,8 +304,15 @@ def main():
     if sys.platform != "darwin":
         print("UI NOT VERIFIED. This needs macOS.")
         return
-    results = [problems for path in sorted(glob.glob(SPECS))
-               for problems in judge(path, args.only).values()]
+    specs = reach.specs()
+    unknown = set(args.screens or []) - set(specs)
+    if unknown:
+        sys.exit("UI NOT VERIFIED. No such screen: " + " ".join(sorted(unknown)))
+    # The names of all checks, where the first look at a screen goes by "places" or "colours".
+    todo = [(name, check) for name, check in reach.units(specs, args.screens)
+            if args.only is None or set(args.only) & ({check["id"]} if check else {"places", "colours"})]
+    results = [problems for name, check in reach.share(todo, args.part)
+               for problems in judge(name, specs[name], check)]
     missed = sum(1 for problems in results if undone(problems))
     failed = sum(1 for problems in results if problems) - missed
     if not results:
@@ -318,7 +322,9 @@ def main():
                  % (failed, len(results), missed))
     if missed:
         sys.exit("UI NOT VERIFIED: %d of %d checks could not be done" % (missed, len(results)))
-    print("UI VERIFIED: %d checks pass" % len(results))
+    whole = "" if len(todo) == len(reach.units(specs)) else ", for the screens that were asked for only"
+    print("UI VERIFIED%s: %d checks pass%s"
+          % ("" if args.part == "1/1" else " in part " + args.part, len(results), whole))
 
 
 if __name__ == "__main__":

@@ -3,17 +3,55 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Everything, each night at 1 AM Pacific in winter, and whenever somebody asks for it.
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
 
 # Synthetic data only. No secrets, no write access, no deployment.
 permissions:
   contents: read
 
 concurrency:
-  group: checks-${{ github.ref }}
+  # A merge must not end the run of the night.
+  group: checks-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  plan:
+    # Which window checks this change needs (ADR 011). The base revision decides, so that no change
+    # can choose fewer checks for itself.
+    if: github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.reach.outputs.parts }}
+      options: ${{ steps.reach.outputs.options }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Choose the window checks
+        id: reach
+        shell: bash # so that a failure of the first of two programs counts
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          since=(--all)
+          if [ -n "$BASE" ] && git show "$BASE:tools/reach.py" > /tmp/reach.py; then
+            cp /tmp/reach.py tools/reach.py
+            since=(--since "$BASE")
+          fi
+          python3 -B tools/reach.py "${since[@]}" | tee -a "$GITHUB_OUTPUT"
+
   app:
+    needs: plan
+    if: needs.plan.outputs.parts != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
     # Beside the engine's checks, so that a window that fails says so early.
     # The Macs with an Intel processor are slower, but there is nearly always one free.
     runs-on: macos-26-intel
@@ -23,7 +61,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Build, test, draw and use the Mac app
-        run: python3 -B tools/app.py --shots shots --look
+        env:
+          PART: ${{ matrix.part }}
+          OPTIONS: ${{ needs.plan.outputs.options }}
+        # The options are several words, and none is quoted.
+        run: python3 -B tools/app.py --shots shots --look --part "$PART" $OPTIONS
       - name: Keep what macOS wrote about an app that stopped
         if: ${{ failure() }}
         run: sleep 5; mkdir -p shots/stopped && cp ~/Library/Logs/DiagnosticReports/FoliumApp* shots/stopped/ || true
@@ -31,7 +73,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: screens
+          name: screens-${{ strategy.job-index }}
           path: shots
           retention-days: 7
 
