@@ -895,6 +895,10 @@ fn an_edited_jpeg_stays_with_its_raw() {
     rig.services.put(&onedrive(), taken("A.JPG", "brighter", 2));
     rig.check();
     assert_eq!(rig.shown(), ["A.RAF"], "still one photo");
+    let entry = rig.catalog().page(&Filter::default(), None, 9).unwrap().remove(0);
+    assert_eq!(entry.loss, Some(Loss::ReplacedInPart), "nothing is lost");
+    let one = Departed { photos: 1, in_part: 0, replaced: 1, unread: 0 };
+    assert_eq!(rig.catalog().departed().unwrap(), one);
     assert_eq!(rig.catalog().waiting_suggestions().unwrap().0, 0, "and no question");
     assert_eq!(words(&mut rig, photo, album), "4 (false, false, false)  true");
     assert_eq!(rig.catalog().thumbnail(photo).unwrap().unwrap(), b"before");

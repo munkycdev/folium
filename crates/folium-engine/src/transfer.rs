@@ -394,12 +394,21 @@ where
                     }
                 }
                 Err(error) => {
-                    // A drive that refused before there was a file has nothing to keep.
-                    let refused = matches!(error, ArchiveError::Full | ArchiveError::Failed(_))
-                        && self.archive.read_back(&self.designated, &path)
-                            == Err(ArchiveError::NotFound);
-                    let left =
-                        if refused { CopyState::NeverCreated } else { CopyState::Interrupted };
+                    // A drive that refused before there was a file has nothing to keep. If it left
+                    // before it could say so, it is asked when it is back.
+                    let found = match error {
+                        ArchiveError::Full | ArchiveError::Failed(_) => {
+                            self.archive.read_back(&self.designated, &path)
+                        }
+                        _ => Err(error.clone()),
+                    };
+                    let (left, error) = match found {
+                        Err(ArchiveError::NotFound) => (CopyState::NeverCreated, error),
+                        Err(gone @ (ArchiveError::Unavailable | ArchiveError::WrongVolume)) => {
+                            (CopyState::Interrupted, gone)
+                        }
+                        _ => (CopyState::Interrupted, error),
+                    };
                     self.archive_failed(copy, left, item, error)?;
                     return Ok(None);
                 }

@@ -26,7 +26,7 @@ extension SourceReport {
         if waiting > 0 { limits.append("\(counted(Int(waiting), "file")) waiting to be copied.") }
         if gone > 0 {
             limits.append("\(counted(Int(gone), "file")) no longer there. The archive keeps what it has."
-                + (listsEverything ? " Photos that are nowhere else are listed under Deleted at source." : ""))
+                + (listsEverything ? " Photos that Folium had read and that are nowhere else are listed under Deleted at source." : ""))
         }
         if !listsEverything {
             limits.append("Shows only what was exported or selected. Anything else has not been checked.")

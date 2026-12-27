@@ -177,9 +177,9 @@ pub(crate) fn after_card(db: &Connection, batch: i64) -> Result<()> {
 pub struct Departed {
     /// Photos with a file that is gone.
     pub photos: u64,
-    /// Those of them that still have another file, and are shown as before.
+    /// Those of the others that still have another file, and are shown as before.
     pub in_part: u64,
-    /// Those of which nothing is left, and the source has a newer version of each file.
+    /// Those where the source has a newer version of each file that is gone.
     pub replaced: u64,
     /// Files that were deleted before anybody had read them. The report of their source has
     /// their names.
@@ -220,8 +220,8 @@ impl SqliteCatalog {
     pub fn departed(&self) -> Result<Departed> {
         self.db
             .prepare_cached(&format!(
-                "SELECT count(*), coalesce(sum(c.departed IS NULL), 0),
-                     coalesce(sum(c.departed IS NOT NULL AND {ONLY_REPLACED}), 0),
+                "SELECT count(*), coalesce(sum(c.departed IS NULL AND NOT {ONLY_REPLACED}), 0),
+                     coalesce(sum({ONLY_REPLACED}), 0),
                      (SELECT count(*) FROM (SELECT DISTINCT h.source_id, i.remote
                          FROM batch_items i JOIN batches h ON h.id = i.batch_id
                          WHERE {DELETED_UNREAD} AND {NOT_MOVED}))

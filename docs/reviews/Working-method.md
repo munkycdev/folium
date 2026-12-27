@@ -96,6 +96,7 @@ next three features.
 | An edited version takes over the words of the old one | Challenge to the design, before code | 10, among them a photo that was still there and would have vanished behind another one, and a deleted picture shown instead of the edit | 10, by another design | 4 minutes, 233,000 tokens |
 | An edited version takes over the words of the old one | One review of the result | 3, among them a rejection that went on from a RAW to its edited JPEG long after they were parted, and a question that would have taken an hour with many albums. 5 unlogged choices | 3 | 4 minutes, 126,000 tokens |
 | Photos deleted at their source | A look at the pages in the running app | 10, among them a copy on the drive that the page named and that never existed, an archived photo whose details spoke of a damaged copy, and a search for such a photo that led nowhere. All 14 window checks had passed | 6 | 2 minutes, 154,000 tokens |
+| Photos deleted at their source | One look at the repairs of the pages | 7, among them a RAW with an edited JPEG that was called *Partly gone* although nothing was lost, and a copy that never was if the drive leaves at the wrong moment | 3 | 3 minutes, 204,000 tokens |
 
 Both found four of the same: what happens at the end of Compare, twice, a camera's JPEG that passed for
 the actual size, and a step back that did not return each file's own mark. All 18 window checks had

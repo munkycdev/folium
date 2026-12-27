@@ -131,6 +131,8 @@ pub struct GridEntry {
 pub enum Loss {
     /// Another file of it is left.
     InPart,
+    /// Another file of it is left, and the source has a newer version of what is gone.
+    ReplacedInPart,
     /// Nothing is left of it, and the source has a newer version.
     Replaced,
     /// Nothing is left of it.
@@ -823,7 +825,8 @@ impl SqliteCatalog {
                      AND NOT {ELSEWHERE}),
                  CASE WHEN NOT EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id
                           AND a.departed IS NOT NULL) THEN NULL
-                      WHEN c.departed IS NULL THEN 1 WHEN {ONLY_REPLACED} THEN 2 ELSE 3 END
+                      WHEN {ONLY_REPLACED} THEN iif(c.departed IS NULL, 1, 2)
+                      ELSE iif(c.departed IS NULL, 3, 4) END
              FROM captures c WHERE {} ORDER BY {order} LIMIT :limit OFFSET :skip",
             conditions.sql
         );
@@ -847,8 +850,9 @@ impl SqliteCatalog {
                 archived_on: row.get(11)?,
                 single: row.get(12)?,
                 loss: row.get::<_, Option<i64>>(13)?.map(|loss| match loss {
-                    1 => Loss::InPart,
+                    1 => Loss::ReplacedInPart,
                     2 => Loss::Replaced,
+                    3 => Loss::InPart,
                     _ => Loss::Gone,
                 }),
                 cursor: Cursor { captured, id: capture },

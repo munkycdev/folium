@@ -103,9 +103,9 @@ extension LibraryFile {
         }
         if let departed {
             let day = Date(timeIntervalSince1970: TimeInterval(departed)).formatted(date: .abbreviated, time: .omitted)
-            return places.contains { $0.state == .deleted }
-                ? "It was deleted at its source before it was archived. Folium noticed on \(day), and has no whole copy of this file."
-                : "Its source has a newer version. Folium noticed on \(day), before this one was archived, and has no whole copy of it."
+            return places.contains { $0.state == .replaced }
+                ? "Its source has a newer version. Folium noticed on \(day), before this one was archived, and has no whole copy of it."
+                : "It was deleted at its source before it was archived. Folium noticed on \(day), and has no whole copy of this file."
         }
         // It was deleted, and there is a reason to think that it is not lost.
         if !archived && places.contains(where: { $0.state == .deleted || $0.state == .replaced })
@@ -139,7 +139,7 @@ extension [FilePlace] {
 extension LibraryDetails {
     /// What the files that are left do not say: that another one was deleted.
     public var deleted: String? {
-        let gone = files.filter { file in file.departed != nil && file.places.contains { $0.state == .deleted } }
+        let gone = files.filter { file in file.departed != nil && !file.places.contains { $0.state == .replaced } }
         guard let first = gone.first, files.contains(where: { $0.departed == nil }) else { return nil }
         return gone.count == 1 ? "\(first.name) was deleted at its source."
             : "\(gone.count) of its files were deleted at their source."
@@ -155,12 +155,18 @@ extension GridPhoto {
         switch loss {
         case .gone: "Gone"
         case .replaced: "Replaced"
-        case .inPart, nil: !archived ? "Not yet" : single ? "Only copy" : "Verified"
+        case .inPart, .replacedInPart, nil: !archived ? "Not yet" : single ? "Only copy" : "Verified"
         }
     }
 
     /// What it says among the photos that lost a file: why it is there.
-    public var fate: String { loss == .inPart ? "Partly gone" : copies }
+    public var fate: String {
+        switch loss {
+        case .inPart: "Partly gone"
+        case .replacedInPart: "Replaced"
+        default: copies
+        }
+    }
 }
 
 extension SourceGap {
@@ -205,7 +211,7 @@ extension ArchiveReport {
     /// "112 of 113 files in the catalog verified on the archive". Files that wait at a source
     /// are not in the catalog yet.
     public var known: String {
-        files == 0 ? "No files in the catalog yet"
+        files == 0 ? (departed > 0 ? "No files are left in the catalog" : "No files in the catalog yet")
             : departed > 0 ? "\(verified.formatted()) of \(counted(Int(files), "file")) that \(files == 1 ? "is" : "are") left verified on the archive"
             : "\(verified.formatted()) of \(counted(Int(files), "file")) in the catalog verified on the archive"
     }

@@ -35,7 +35,7 @@ screen on GitHub's Mac showed that it is.
 | Choosing items from a card | `choosing.json`: 1 position, 14 checks that its photos stand under their days and what clicks and keys choose. The mockup has no such dialog |
 | Archive status | `archive.json`: 11 positions, 6 colours, 19 checks of what clicks and keys do |
 | Identical pictures, Undated, Add date | `moves.json`: 36 checks. The mockup has no such dialogs, so they follow its others |
-| Photos deleted at their source | `departed.json`: 14 checks of the line in Archive status, the view behind it, and what the Catalog leaves out. The mockup has none of this |
+| Photos deleted at their source | `departed.json`: 17 checks of the line in Archive status, the view behind it, and what the Catalog leaves out. The mockup has none of this |
 | Album details | `albums.json`: 18 checks, two of them with positions, one with colours |
 | Rule editor | `rules.json`: 8 positions, 3 colours, 12 checks of what clicks and keys do. The mockup has no such dialog, so the numbers come from its others |
 | Edit, Shared | Not built. Each page says so |

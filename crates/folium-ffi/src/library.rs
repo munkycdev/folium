@@ -199,6 +199,8 @@ pub struct GridPhoto {
 pub enum PhotoLoss {
     /// Another file of it is left.
     InPart,
+    /// Another file of it is left, and the source has a newer version of what is gone.
+    ReplacedInPart,
     /// Nothing is left of it, and the source has a newer version.
     Replaced,
     /// Nothing is left of it.
@@ -374,10 +376,10 @@ pub struct ArchiveReport {
     /// Photos with a file that was deleted at its source and is nowhere else.
     #[uniffi(default = 0)]
     pub departed: u64,
-    /// Those of them that still have another file, and are shown as before.
+    /// Those of the others that still have another file, and are shown as before.
     #[uniffi(default = 0)]
     pub departed_in_part: u64,
-    /// Those of which nothing is left, and that have a newer version at their source.
+    /// Those of them where each file that is gone has a newer version at its source.
     #[uniffi(default = 0)]
     pub replaced: u64,
     /// Files that were deleted at their source before Folium could read them.
@@ -507,6 +509,7 @@ fn item(entry: GridEntry) -> GridPhoto {
         single: entry.single,
         loss: entry.loss.map(|loss| match loss {
             Loss::InPart => PhotoLoss::InPart,
+            Loss::ReplacedInPart => PhotoLoss::ReplacedInPart,
             Loss::Replaced => PhotoLoss::Replaced,
             Loss::Gone => PhotoLoss::Gone,
         }),

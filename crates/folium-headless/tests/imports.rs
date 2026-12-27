@@ -19,10 +19,18 @@ struct Drive {
     faults: Arc<Mutex<Faults>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Created {
+    Really,
+    NotAtAll,
+}
+
 #[derive(Default)]
 struct Faults {
     /// Answers the next readings in place of the drive.
     readings: Vec<ArchiveError>,
+    /// The next new file fails, and may be on the drive nevertheless.
+    creation: Option<Created>,
     room: Option<u64>,
 }
 
@@ -42,7 +50,14 @@ impl ArchiveVolume for Drive {
         volume: &VolumeId,
         path: &ArchivePath,
     ) -> Result<SyntheticNewFile, ArchiveError> {
-        self.mac.create_new(volume, path)
+        let fault = self.faults.lock().unwrap().creation.take();
+        if fault != Some(Created::NotAtAll) {
+            let file = self.mac.create_new(volume, path)?;
+            if fault.is_none() {
+                return Ok(file);
+            }
+        }
+        Err(ArchiveError::Failed("a bad cable".into()))
     }
 
     fn read_back(
@@ -146,6 +161,39 @@ impl Rig {
 
     fn fail_reading(&self, error: ArchiveError) {
         self.drive.faults.lock().unwrap().readings.push(error);
+    }
+}
+
+#[test]
+fn a_new_file_that_failed_is_kept_if_it_is_there_and_looked_for_if_nobody_can_tell() {
+    let first = "2026/2026-12-20/A.RAF";
+    for (created, leaves) in
+        [(Created::Really, false), (Created::NotAtAll, false), (Created::NotAtAll, true)]
+    {
+        let mut rig = Rig::new();
+        rig.run();
+        rig.drive.faults.lock().unwrap().creation = Some(created);
+        if leaves {
+            rig.fail_reading(ArchiveError::Unavailable);
+        }
+        let mount = rig.insert(&["A.RAF"]);
+        rig.engine.decide(&mount, Decision::ImportNew).unwrap();
+        rig.run();
+        rig.reconnect();
+        rig.run();
+        if !leaves {
+            assert_eq!(rig.summary().attention[0].1, Attention::ArchiveFailed);
+            rig.engine.retry(&mount).unwrap();
+            rig.engine.decide(&mount, Decision::Resume).unwrap();
+            rig.run();
+        }
+        assert_eq!(rig.summary().verified(), 1, "{created:?} {leaves}");
+        let files = rig.mac.contents_of(ARCHIVE);
+        if created == Created::Really {
+            assert!(files.len() == 2 && files[first].is_empty(), "it stays as it was: {files:?}");
+        } else {
+            assert!(files.len() == 1 && files.contains_key(first), "one file: {files:?}");
+        }
     }
 }
 
