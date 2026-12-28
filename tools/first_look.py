@@ -506,7 +506,7 @@ def self_test():
             print("python")
             subprocess.run(["echo", "program"], check=True)
         with open(os.path.join(work, "said.txt")) as f:
-            wrong.append(("what is printed meanwhile", " ".join(sorted(f.read().split())), "python program"))
+            wrong.append(("what is printed meanwhile", " ".join(sorted(f.read().split())), "program python"))
         # A wrong command may hold the name of a folder, and argparse would print it.
         said_so = subprocess.run([sys.executable, "-B", os.path.abspath(__file__), "/x/Photos", "of", "Anna"], stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, text=True).stdout
