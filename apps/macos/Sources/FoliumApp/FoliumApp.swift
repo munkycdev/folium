@@ -226,7 +226,7 @@ enum Showcase: String {
     @MainActor
     private func play(in models: Models) async {
         let library = models.library
-        guard self != .empty else { return }
+        guard self != .empty else { return await models.importer.settleDrive() }
         library.folium.simulateSampleLibrary()
         if self == .types { library.folium.simulateOtherTypes() }
         if self == .unread {
