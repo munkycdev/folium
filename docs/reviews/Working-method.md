@@ -108,6 +108,9 @@ next three features.
 | Places and the map | Review of the code | 11, among them a reading that on a large library would have searched the whole drive for each batch, a search for *India* that found Indiana, and two places on one spot that could never be told apart | 2 | not recorded |
 | Places and the map | Search for unlogged decisions | 12, among them a large town that gave its name to its neighbours, even across a border, and three sentences in the record that were not true | not counted | not recorded |
 | Places and the map | One look at the repairs, and at the pages beside the design | 7, among them villages near a border that had got the wrong country, 413 of 42,041 in a sample against 13 before. That came from a repair, and so did pictures that were read by the window itself. The first 23 window checks had passed but for one wrong expectation | 2 | 6 minutes, 215,000 tokens |
+| The map of MapTiler | Check of the change to the guard, before the rest | 5, among them a key that would have got into a log, and files of the app that could still have read from an address they were given | not counted | 9 minutes, 94,000 tokens |
+| The map of MapTiler | One review of the result, code and pictures | 9, among them a map that stayed empty after a wrong replacement key, a removed key that was used again if macOS had not let it go, and a check for the rule on `main` that a run by hand could have given. All 37 window checks had passed. 5 unlogged choices | not counted | 4 minutes, 153,000 tokens |
+| The map of MapTiler | One look at the repairs | 6, among them macOS asking for the Keychain several times at once, and a reason that vanished with the dialog. Both came from the repairs | 5 | 3 minutes, 108,000 tokens |
 
 The first run that was shared by three Macs found a check that depended on the one before it. It had passed
 in every run, because the pointer still lay where the other had left it.

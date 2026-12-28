@@ -207,9 +207,18 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   **Known limits:** close in, the map shows little more than land. A name can be that of a larger town across a river or a border,
   and nobody can correct it yet. The catalog and its recovery points hold exact positions, and Folium does not encrypt
   them: Dave has to know that before real photos are read.
-- **Dave's MapTiler map** waits for his answer whether Folium may go online for it, and for nothing else.
+- **Dave's MapTiler map**, on `claude/guard-maptiler` (ADR 025, part 5). Dave said on 27 December that Folium may go online
+  to fetch map pictures from MapTiler, and from nowhere else, once he has typed his key. One file does so, and the guard knows it by
+  its checksum and refuses every other way to a network. A separate Claude checked the guard first and found 5 gaps, all
+  closed: among them that the key could have got into a log. The key is typed in a dialog and kept in the Keychain once a picture has come with
+  it. The offline map lies below and is back, with the reason, when MapTiler says no or cannot be reached. 11 window checks
+  use painted squares, never the network. They were written first, and all failed without the code. A review found 9 faults with a
+  consequence and one look at the repairs 6 more, all repaired. The Keychain and the refusal to follow an answer elsewhere were tried on GitHub's Mac. **NOT VERIFIED:** Dave's map with a
+  real key, and what macOS asks when Folium is built anew.
+- **A rule on `main`** since 27 December, 12:21 PM Pacific, asks for a check named `build`, which Folium does not have. Dave
+  changes the rule himself. Until then nothing can be merged.
 - **Not proven:** RAW files of a real camera, a real source, a real drive, VoiceOver and real scrolling.
-- **Next.** The full window run of the map and its merge. Then Dave's MapTiler map if he says yes, or else export of edited versions.
+- **Next.** The full window runs and the merges of the map and of Dave's MapTiler map. Then export of edited versions.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

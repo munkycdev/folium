@@ -17,6 +17,14 @@
     },
     "folium-control": { "kind": "test", "dependencies": ["folium-domain", "folium-testkit", "serde_json"] }
   },
+  "online": {
+    "apps/macos/Sources/FoliumKit/MapTiler.swift": "cb55a593c2a1ad0cc24f8c62f66ecc56ddb39438a82003cb046d2e672305fd7e",
+    "apps/macos/Tests/FoliumKitTests/MapTilerTests.swift": "e7887b237ad93b4d3f7010510b3a2c992047007d7308c9d6dbca4c43c6b0f906"
+  },
+  "imports": [
+    "AppKit", "AVFoundation", "CoreGraphics", "FoliumBindings", "FoliumKit", "Foundation", "ImageIO", "Observation", "PackageDescription",
+    "Security", "SwiftUI", "Synchronization", "Testing", "UniformTypeIdentifiers", "folium_ffiFFI"
+  ],
   "lint_exceptions": ["crates/folium-control/src/direct.rs"],
   "required_lints": [
     "std::fs::remove_file", "std::fs::remove_dir", "std::fs::remove_dir_all", "std::fs::rename",

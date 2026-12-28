@@ -28,6 +28,10 @@ A run passes only if all of these hold:
 
 ## Known limits
 
+- **`boundaries.py` reads the source and proves nothing about what a program does.** For the way online it lists
+  the frameworks that may be imported and refuses the known names, addresses that are not a file's, and reading
+  from any address but in three known places. `MapTiler.swift` is the one file that may go online. It and its test are kept by their checksums in `boundaries.json`. To change it: change the file, put the new checksums there,
+  and have a Claude that did not write it check both. Another host needs Dave's yes.
 - **An approved card listing has no contract event.** The contract only knows four
   events. Approved listings stay in the host's own log. An unapproved listing is
   put in the trace, so the contract rejects it.

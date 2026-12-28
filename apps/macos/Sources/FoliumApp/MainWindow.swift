@@ -11,6 +11,7 @@ struct Models {
     let moves: MovesModel
     let edit: EditModel
     let places: PlacesModel
+    let map: MapTilerMap
     @MainActor var library: LibraryModel { navigator.library }
 
     /// What the header calls the present place.

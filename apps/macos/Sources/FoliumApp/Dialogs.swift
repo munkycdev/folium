@@ -18,6 +18,8 @@ enum Asking: Equatable {
     case help
     /// Files on the archive drive that can move.
     case identical, undated
+    /// Which map the page Places shows.
+    case map
     /// When these photos were taken. `fromList` leads back to the undated photos.
     case addDate([Int64], fromList: Bool)
 }
@@ -108,6 +110,7 @@ struct Dialog: View {
         case .archive, .identical, .undated: EmptyView()
         case .addDate(let photos, let fromList):
             AddDateDialog(models: models, photos: photos) { self.asking = fromList ? .undated : nil }
+        case .map: MapSettingsDialog(map: models.map, close: close)
         case .help: Guide(close: close)
         }
     }
@@ -121,13 +124,21 @@ struct Field: View {
     let prompt: String
     @Binding var text: String
     var part = "dialog-field"
+    /// Shows dots instead of what is typed.
+    var isSecret = false
     let done: () -> Void
     @FocusState private var isTyping: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(name).frame(height: 19.6)
-            TextField(name, text: $text, prompt: Text(verbatim: ""))
+            Group {
+                if isSecret {
+                    SecureField(name, text: $text, prompt: Text(verbatim: ""))
+                } else {
+                    TextField(name, text: $text, prompt: Text(verbatim: ""))
+                }
+            }
                 .textFieldStyle(.plain)
                 .hint(prompt, isShown: text.isEmpty, Color(0x8A968D), 14)
                 .focused($isTyping)

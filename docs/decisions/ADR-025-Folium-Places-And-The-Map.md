@@ -1,7 +1,7 @@
 # ADR 025 · Places and the map
 
 **27 December 2026** · Under ADR 001, 002, 005, 010, 011 and 015
-**Status** · Dave chose the map as the next step. How it is done are working defaults that Dave has not reviewed. Whether Folium may fetch map pictures from MapTiler is a question to Dave.
+**Status** · Dave chose the map as the next step. How it is done are working defaults that Dave has not reviewed. Dave decided on 27 December, 11:35 AM Pacific, that Folium may go online to fetch map pictures from MapTiler, and from nowhere else: "Yes, once I enter my key".
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy.
 
@@ -9,7 +9,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 1. **Positions and names**, in the engine. No network.
 2. **The page Places**, the small map in the inspector and the ways to them, on a map that Folium draws itself. No network.
-3. **Dave's MapTiler map** in the same frame. It needs the network, so it needs Dave's yes, a change to the guard and a key. Parts 1 and 2 do not wait for it and stay as they are without it.
+3. **Dave's MapTiler map** in the same frame. It needs the network, so it needed Dave's yes and a change to the guard, and it needs his key. Parts 1 and 2 do not wait for it and stay as they are without it.
 
 ## 1. Where a photo was taken
 
@@ -59,13 +59,19 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 - **The map that Folium draws**: coasts, large lakes and borders from Natural Earth (public domain), in the colours of the mockup's illustration, with the names of large towns from the list. It says *Offline map* and whom the names are from. The names of towns appear from zoom 5 on. Roads, rivers, small lakes, contour lines, the north arrow, the names of seas and parks and the dotted route of the mockup are left out, most of them because there is no such data in the app. So close in there is little more than land and the pins. Far out the world is drawn again beside itself, as online maps do, and each pin stands on it once.
 - In the inspector: the small map with the pin, the name and the region, and the position on hover. A click goes to Places. Without a position it says so and offers the whole day, which photos with a position do not need. **It always is the offline map**, because otherwise each photo that is selected would be reported to MapTiler.
 
-## 5. MapTiler, if Dave says yes
+## 5. MapTiler
 
 - MapTiler can draw a custom map into ordinary picture tiles. Folium shows those, and needs no web view and no other library. MapLibre has no official release for the Mac, and a web view would bring a browser into the app.
-- **One Swift file may go online, and only to `https://api.maptiler.com`.** It asks for tiles by their numbers and sends nothing else. That file checks the host of each request and refuses redirects, which is tested with a recording protocol. The guard reads the source for every known way to the network and allows it in that file only. It is a tripwire and no proof, so it is widened first: today it looks for two names, and it cuts off lines at the `//` of an address.
+- **One Swift file goes online, and only to `https://api.maptiler.com`:** `MapTiler.swift`. It asks for tiles by their numbers and sends the key and nothing else. It refuses every answer that leads to another address, keeps no cookie and writes nothing to the disk. Its tests put a recorder in the place of the network.
+- **The guard knows that file by its checksum**, so no change to it passes without a change to the guard, which a Claude that did not write it checks. In every other file it refuses the names that lead to a network, each address that is not a file's, and each framework that is not on a list, such as WebKit and MapKit. It reads the source and is a tripwire and no proof. The addresses of the copyright pages stand in the same file and are only handed to the browser, once somebody clicks on one. The key is never part of a description, so it cannot get into a log.
 - **What MapTiler learns:** the internet address and the areas that are looked at. The map opens on the photos, so that is roughly where they were taken.
-- Nothing is asked for before Dave has typed a key. It is kept in the Keychain, and never in a log, a report or a file. Tiles are stored by their number, in memory, because a cache of the system would write the key and the visited areas to the disk. The offline map stays below and shows where tiles are missing.
-- MapTiler's logo and the names of MapTiler and OpenStreetMap stay visible.  256-pixel tiles count once each against 100,000 a month in the free plan.
+- **Nothing is asked for before Dave has typed a key.** One picture is asked for first. Only when it has come does the page change and the key go into the Keychain, so a wrong one is never kept. A text that cannot be a key is not sent. One that is typed without a connection is not kept either and has to be typed again. Closing the dialog drops a key that is still being tried.
+- **The key** is in the Keychain of the Mac, not in iCloud, and never in a log, a report or a file. The mockup forgets it when the page closes, which an app does not need. *Remove key* takes it out at once, without a question. *Use offline map* leaves it there and asks for nothing, also after a restart, until *Use Folium* is pressed. Folium has no lasting signature yet, so macOS may ask for permission to read the key after each new build. When that is denied, *Use Folium* asks again.
+- **What is asked for:** only squares on the screen, once the map has stood still for a fifth of a second, at most six at once, and nothing more once another page is open. 400 are kept in memory and none on the disk, because a cache of the system would write the key and the visited areas down, and the terms of MapTiler allow no store. A view needs about 12 of them. MapTiler counts such a square once, also with the double fineness, so the 100,000 of the free plan are some 8,000 views in a month.
+- **The offline map lies below.** It shows wherever a square is missing. When MapTiler refuses the key, or the month is used up, or nothing comes at all, the page goes back to it, says why in one line and offers *Retry Folium*. Without a connection it tries again by itself when the map moves, at most every 30 seconds. After a refusal, or when MapTiler was asked too often, it does not.
+- The inspector's small map is always the offline one, so that looking at photos asks for nothing.
+- MapTiler's logo and the names of MapTiler and OpenStreetMap can always be seen on its map. Its free plan asks for them.
+- **Checked against MapTiler:** the form of the address is from its documentation, and a request with a made-up key is answered with 403, which Folium takes for a refusal. **NOT VERIFIED:** Dave's map with a real key. No check has one. The checks of the window use painted squares and never the network.
 
 ## Not in this step
 
@@ -84,6 +90,7 @@ Correcting or adding a position or a name by hand, positions that only Apple Pho
 | You choose a place and then *Include by time* | Also shows photos without GPS from within an hour | The clock of a camera can be wrong, so a photo from elsewhere can be among them | One click takes it back |
 | Many places lie close together | Gives them one label with the sum | A click comes closer and does not choose | Easy |
 | A photo has no position | Lists it among those that cannot be decided in an album *not in Forks* | | Easy |
+| You enter your key for MapTiler | Asks it for the squares on the screen | **MapTiler learns where you look**, and the map opens where most of your photos were taken | *Use offline map* or *Remove key* |
 | An edited version has lost its position | Takes over the stars and not the place | It leaves an album of that place | Easy |
 | Photos of one afternoon lie on both sides of a boundary between two names | Shows two pins | | Easy |
 

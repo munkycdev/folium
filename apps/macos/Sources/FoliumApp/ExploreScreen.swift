@@ -12,7 +12,7 @@ struct ExploreScreen: View {
     var body: some View {
         PhotoDesk(models: models, asking: $asking) {
             if models.navigator.page == .places {
-                PlacesPage(models: models, height: height)
+                PlacesPage(models: models, asking: $asking, height: height)
             } else {
                 ExploreHead(models: models)
             }
