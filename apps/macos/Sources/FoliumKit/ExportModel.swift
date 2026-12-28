@@ -76,7 +76,7 @@ public final class ExportModel {
     }
 
     /// Makes the file. The dialog closes when it is there, and stays when it is not.
-    public func write(to folder: String) {
+    public func export(to folder: String) {
         guard state == .ready, let version else { return }
         (state, trouble) = (.writing, nil)
         let mine = generation

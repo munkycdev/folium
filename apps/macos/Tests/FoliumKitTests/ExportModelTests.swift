@@ -60,13 +60,13 @@ struct ExportModelTests {
         #expect(export.state == .ready && edit.state == .ready, "Edit stays as it is")
         #expect(export.plan?.fileName == "DSCF6070 Version 1.jpg")
         #expect(try folium.unfinishedEdits().isEmpty, "the Catalog has the picture as well")
-        export.write(to: folder)
+        export.export(to: folder)
         try await settle()
         #expect(export.state == .closed && names == ["DSCF6070 Version 1.jpg"])
         #expect(export.notice?.text == "DSCF6070 Version 1.jpg is in Prints.")
         export.open(version)
         try await settle()
-        export.write(to: folder)
+        export.export(to: folder)
         try await settle()
         #expect(export.notice?.text == "DSCF6070 Version 1 2.jpg is in Prints.")
     }
@@ -85,7 +85,7 @@ struct ExportModelTests {
         export.open(version)
         for _ in 0..<500 where export.state != .away { try await Task.sleep(for: .milliseconds(20)) }
         #expect(export.state == .away)
-        export.write(to: folder)
+        export.export(to: folder)
         #expect(export.state == .away && names.isEmpty, "there is nothing to write yet")
         folium.simulateArchive(volume: "field")
         for _ in 0..<1500 where export.state != .ready { try await Task.sleep(for: .milliseconds(20)) }
@@ -98,15 +98,15 @@ struct ExportModelTests {
         for (fault, words) in [(SimulatedFault.gone, "no longer there"), (.full, "DSCF6070 Version 1.jpg is not complete"),
                                (.changed, "DSCF6070 Version 1 2.jpg is not complete")] {
             folium.simulateExportFolder(path: folder, fault: fault)
-            export.write(to: folder)
+            export.export(to: folder)
             try await settle()
             #expect(export.state == .ready && export.trouble?.contains(words) == true, "\(export.trouble ?? "")")
         }
-        export.write(to: "/nothing/of/the/kind")
+        export.export(to: "/nothing/of/the/kind")
         try await settle()
         #expect(export.trouble?.contains("no longer there") == true)
         folium.simulateExportFolder(path: folder, fault: nil)
-        export.write(to: folder)
+        export.export(to: folder)
         #expect(export.trouble == nil)
         try await settle()
         #expect(export.state == .closed && names.count == 3)
@@ -120,7 +120,7 @@ struct ExportModelTests {
         #expect(export.state == .closed && export.plan == nil && export.notice == nil && names.isEmpty)
         export.open(version)
         try await settle()
-        export.write(to: folder)
+        export.export(to: folder)
         export.close()
         for _ in 0..<500 where export.notice == nil { try await Task.sleep(for: .milliseconds(20)) }
         #expect(names.count == 1 && export.state == .closed, "what was begun is finished, and said")
@@ -132,7 +132,7 @@ struct ExportModelTests {
         let before = try Set(FileManager.default.contentsOfDirectory(atPath: place))
         export.open(try await version())
         try await settle()
-        export.write(to: place)
+        export.export(to: place)
         try await settle()
         guard export.trouble == nil else {
             // A computer that has its temporary files on another disk is refused, which is right.

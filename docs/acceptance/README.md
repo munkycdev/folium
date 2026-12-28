@@ -15,7 +15,7 @@ part with Control and a click, and does what one of its entries does, and `pick`
 button that has a menu. `hold` presses a key and stays on it. `at-once` types faster than any window can answer, and `wait-for-menu` waits until a menu is open. `drag-to`
 drags one part onto another. macOS gives a drop to whatever window lies there, so the window
 first moves to a free place. Without one, or while somebody uses the Mac, the result is
-`NOT VERIFIED`. `drive` connects or removes the archive drive. `helper` lets the program that develops photos `stop`, stop each time it starts (`broken`), or work again (`repaired`), and `wait-for-edits` waits until the pictures of chosen versions are finished. `drive-changes` counts everything but reading that was ever asked of the drive. The fact `in-NAME` is how many photos an album holds, and `first-photo` is the
+`NOT VERIFIED`. `drive` connects or removes the archive drive. `export-folder` lets the folder for exports be `gone`, `full` or `good` again, and the fact `exports` lists the names in it. `helper` lets the program that develops photos `stop`, stop each time it starts (`broken`), or work again (`repaired`), and `wait-for-edits` waits until the pictures of chosen versions are finished. `drive-changes` counts everything but reading that was ever asked of the drive. The fact `in-NAME` is how many photos an album holds, and `first-photo` is the
 name of the first one. `moved`, `in-duplicates` and `in-undated` count what has moved on the drive and what lies
 in its two folders.
 
@@ -41,6 +41,7 @@ screen on GitHub's Mac showed that it is.
 | Album details | `albums.json`: 18 checks, two of them with positions, one with colours |
 | Rule editor | `rules.json`: 8 positions, 3 colours, 13 checks of what clicks and keys do. The mockup has no such dialog, so the numbers come from its others |
 | Edit | `edit.json`: 45 positions, 16 colours, 37 checks of what clicks and keys do, from opening a photo to the version that the Catalog shows |
+| Export | `export.json`: 1 position, 11 checks of the dialog, of the ways to it, and of the names that lie in the folder afterwards. The folder exists only in memory. The mockup has no such dialog. The folder window of macOS itself is NOT VERIFIED |
 | Shared | Not built. The page says so |
 
 ## PRODUCT.md, line by line

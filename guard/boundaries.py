@@ -9,7 +9,9 @@ are no_std, so they have no file, network or process API to call.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -48,6 +50,8 @@ SWIFT_NEW = re.compile(
     r"FileDocument|ReferenceFileDocument|DocumentGroup|NSDocument\w*|NSFilePromise\w*|FileRepresentation|"
     r"CG(ImageDestination|DataConsumer|PDFContext)CreateWithURL|AVAsset(Writer|ExportSession)\w*|AVCapture\w+|AVAudio(File|Recorder)|"
     r"archiveRootObject|savingURL|toFileAtPath)\b|\bCG(DataConsumer|Context)\s*\(\s*url\s*:|\b(FileManager|NSData|NSString)\b[^\n;]*\btoFile\b")
+# A test keeps its catalog in a folder of its own, among the temporary files.
+SWIFT_MAKERS = {"apps/macos/Tests/FoliumKitTests/LibraryModelTests.swift": "createDirectory"}
 # The one place that may start a program, and only in its sandbox (ADR 021). `guard/helper.py` tries it.
 STARTER = "apps/macos/Sources/FoliumKit/Darkroom.swift"
 STARTS = re.compile(
@@ -167,7 +171,7 @@ def check(tree, policy):
         if "/Generated/" not in path:
             code = without_comments(read(tree, path))
             found += scan(path, code, SWIFT, "forbidden call")
-            found += scan(path, code, SWIFT_NEW, "makes a file")
+            found += [f for f in scan(path, code, SWIFT_NEW, "makes a file") if not f.endswith(": " + SWIFT_MAKERS.get(path, "-"))]
             if path != STARTER:
                 found += scan(path, code, STARTS, "starts a program")
             if path in (ONLINE, ONLINE_TEST):
@@ -299,14 +303,21 @@ MUTATIONS = [
 ]
 
 
+def rejected(number, tree, policy):
+    """What is found in a copy of the tree that breaks one rule."""
+    _, expected, mutate = MUTATIONS[number]
+    with tempfile.TemporaryDirectory(prefix="folium-mutant-") as work:
+        copy = os.path.join(os.path.realpath(work), "tree")
+        shutil.copytree(tree, copy, ignore=shutil.ignore_patterns(*SKIP))
+        mutate(copy)
+        return [f for f in check(copy, policy) if expected in f]
+
+
 def self_test(tree, policy):
     failed = False
-    for label, expected, mutate in MUTATIONS:
-        with tempfile.TemporaryDirectory(prefix="folium-mutant-") as work:
-            copy = os.path.join(os.path.realpath(work), "tree")
-            shutil.copytree(tree, copy, ignore=shutil.ignore_patterns(*SKIP))
-            mutate(copy)
-            hits = [f for f in check(copy, policy) if expected in f]
+    with concurrent.futures.ProcessPoolExecutor() as pool:
+        found = list(pool.map(rejected, range(len(MUTATIONS)), itertools.repeat(tree), itertools.repeat(policy)))
+    for (label, _, _), hits in zip(MUTATIONS, found):
         failed |= not hits
         print("  %-34s %s" % (label, "rejected: " + hits[0] if hits else "NOT CAUGHT"))
     return not failed

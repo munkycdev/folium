@@ -66,7 +66,7 @@ struct ExportDialog: View {
         Task {
             guard let folder = await ExportFolder.pick(startingAt: last, for: model.plan?.fileName ?? "") else { return }
             last = folder
-            model.write(to: folder)
+            model.export(to: folder)
         }
     }
 }
