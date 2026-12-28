@@ -116,6 +116,10 @@ next three features.
 | Export of finished edits | Search for unlogged decisions | 6 in use, five of them new, 12 sentences that were not true, and 7 choices that nobody had written down, among them Artist and Copyright, which are left out | 5 | 2 minutes, 157,000 tokens |
 | Export of finished edits | One look at the repairs | 1: a dialog that waited for ever if the photo was still opening in Edit. The fault was there before the repairs, and two reviewers had missed it | 4, three repaired | 6 minutes, 143,000 tokens |
 
+The first full run of the export had one failed check, and it was no weak check: a click in an empty library was lost while
+the library was read again. It had been so since the page was built. Repeating the check 80 times instead of running it
+once more showed how often: 18 times. A check that fails once is repeated until its cause is known.
+
 The first run that was shared by three Macs found a check that depended on the one before it. It had passed
 in every run, because the pointer still lay where the other had left it.
 

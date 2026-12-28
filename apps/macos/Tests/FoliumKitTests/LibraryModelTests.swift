@@ -1,5 +1,6 @@
 import Foundation
 import FoliumKit
+import Observation
 import Testing
 
 @MainActor
@@ -45,15 +46,22 @@ struct LibraryModelTests {
         #expect(!model.isCurrent)
         await model.reload()
         #expect(model.isCurrent && model.total == 0)
-        let again = Task { await model.reload() }
-        while !model.isLoading { await Task.yield() }
+        let again = await whileReading(model) { await model.reload() }
+        #expect(again == [true])
+        let other = await whileReading(model) { await model.show(LibraryView(.section(.lightbox))) }
+        #expect(other == [false])
         #expect(model.isCurrent)
-        await again.value
-        let other = Task { await model.show(LibraryView(.section(.lightbox))) }
-        while !model.isLoading { await Task.yield() }
-        #expect(!model.isCurrent)
-        await other.value
-        #expect(model.isCurrent)
+    }
+
+    /// Whether the rows on the screen belong to the question, at the moment the reading begins.
+    private func whileReading(_ model: LibraryModel, _ ask: () async -> Void) async -> [Bool] {
+        final class Seen: @unchecked Sendable { var current: [Bool] = [] }
+        let seen = Seen()
+        withObservationTracking { _ = model.isLoading } onChange: {
+            MainActor.assumeIsolated { seen.current.append(model.isCurrent) }
+        }
+        await ask()
+        return seen.current
     }
 
     @Test func aPhotoStaysSharpWithoutTheDrive() async throws {
@@ -271,7 +279,9 @@ struct LibraryModelTests {
         importer.importNew()
         await importer.settle()
         let first = LibraryModel(folium: folium, shrink: { $0 })
-        let usual = await ContinuousClock().measure { await first.reload() }
+        // The quickest of a few, or one slow moment of a busy computer would stretch every round.
+        var usual = Duration.seconds(1)
+        for _ in 0..<5 { usual = min(usual, await ContinuousClock().measure { await first.reload() }) }
         for round in 0..<150 {
             let model = LibraryModel(folium: folium, shrink: { $0 })
             // Without the videos, so later positions mean other photos.

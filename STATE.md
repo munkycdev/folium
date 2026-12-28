@@ -226,6 +226,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   found one more way to wait for ever. All are repaired, each with a test but for the wiring of the window.
 - **Faster window checks**, on the same branch. Colours are read by macOS instead of by Python, and nothing is waited for
   twice. Building the engine with optimisation would save about 1 second of each start and cost 4 to 6 minutes, so it is left out.
+- **The first full run of the export** passed all window checks but one, `archive/from-empty`, and that one was right: the
+  buttons of an empty library went for a moment whenever the library was read again, and a click just then was lost. The
+  faster checks click sooner after the start, so they met it. On GitHub's Mac 18 of 80 such
+  clicks were lost. The page now stays, and 80 of 80 arrive.
 - **Not proven:** RAW files of a real camera, a real source, a real drive, VoiceOver and real scrolling.
 - **Next.** The full window run of the export with the faster checks, and its merge. Then Dave chooses what comes next.
 
