@@ -125,6 +125,7 @@ impl Folium {
         folder: String,
         room: u64,
     ) -> Result<ExportOutcome, FoliumError> {
+        self.only_synthetic()?;
         let found = self.exportable(edit)?;
         let Some(jpeg) = self.read_finished(&found.finished) else {
             return Ok(ExportOutcome::NotFinished);

@@ -147,6 +147,7 @@ impl Folium {
 
     /// Synthetic: connects the three sample accounts.
     pub fn simulate_sources(&self) -> Result<(), FoliumError> {
+        self.only_synthetic()?;
         let feeds = sample_feeds();
         let mut engine = self.engine();
         if !engine.catalog().feed_reports(&VolumeId::new(ARCHIVE)).map_err(refused)?.is_empty() {
@@ -166,6 +167,7 @@ impl Folium {
 
     /// Synthetic: files at OneDrive are deleted or edited before the archive has them.
     pub fn simulate_deleted_at_source(&self) -> Result<(), FoliumError> {
+        self.only_synthetic()?;
         let [_, _, drive] = sample_feeds();
         let (mac, services) = (&self.mac, &self.services);
         let mut engine = self.engine();

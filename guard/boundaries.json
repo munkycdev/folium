@@ -5,9 +5,10 @@
     "folium-engine": { "kind": "core", "dependencies": ["folium-domain"] },
     "folium-catalog": { "kind": "adapter", "dependencies": ["folium-domain", "folium-engine", "rusqlite"] },
     "folium-export": { "kind": "adapter", "dependencies": ["folium-domain", "folium-engine"] },
+    "folium-reader": { "kind": "adapter", "dependencies": ["folium-domain", "folium-engine", "rustix"] },
     "folium-ffi": {
       "kind": "adapter",
-      "dependencies": ["folium-domain", "folium-engine", "folium-catalog", "folium-export", "folium-testkit", "uniffi"],
+      "dependencies": ["folium-domain", "folium-engine", "folium-catalog", "folium-export", "folium-reader", "folium-testkit", "uniffi"],
       "test_links": ["folium-testkit"]
     },
     "folium-bindgen": { "kind": "tool", "dependencies": ["uniffi"] },
@@ -23,6 +24,7 @@
     "apps/macos/Tests/FoliumKitTests/MapTilerTests.swift": "e7887b237ad93b4d3f7010510b3a2c992047007d7308c9d6dbca4c43c6b0f906"
   },
   "exporter": "33dcd7deb0f4f66c0fb3cee1f002b45a8790ef50eabcb8d58758540ee9672c9b",
+  "reader": "302fcd6479bff666be85c7a85a9b6879d2d598b7d959fa6c63c3c039e38ed426",
   "imports": [
     "AppKit", "AVFoundation", "CoreGraphics", "FoliumBindings", "FoliumKit", "Foundation", "ImageIO", "Observation", "PackageDescription",
     "Security", "SwiftUI", "Synchronization", "Testing", "UniformTypeIdentifiers", "folium_ffiFFI"

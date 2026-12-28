@@ -1,18 +1,23 @@
 //! The typed interface between the Mac app and the engine.
 //!
 //! The app sends commands and reads state. It never sees the catalog, a file
-//! handle or a pass. The only constructor builds a synthetic Mac.
+//! handle or a pass. One constructor builds a synthetic Mac. The other opens the
+//! disk image of a first look, for reading only (ADR 024).
 
 mod atlas;
 #[cfg(test)]
 mod background_tests;
 mod collections;
+mod drive;
 mod edits;
 #[cfg(test)]
 mod edits_tests;
 mod exports;
 #[cfg(test)]
 mod exports_tests;
+mod first_look;
+#[cfg(test)]
+mod first_look_tests;
 mod library;
 mod marks;
 mod moves;
@@ -21,6 +26,7 @@ mod places;
 mod places_tests;
 mod sources;
 
+use drive::Drive;
 use folium_catalog::{KnownCopy, SqliteCatalog};
 use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MediaKind, MountId, VolumeId};
 use folium_engine::inventory::Question;
@@ -257,13 +263,15 @@ pub enum PickerImage {
     Nothing,
 }
 
-type SyntheticEngine = Engine<SyntheticMac, SyntheticMac, SqliteCatalog, SyntheticServices>;
+type SyntheticEngine = Engine<SyntheticMac, Drive, SqliteCatalog, SyntheticServices>;
 
 /// One engine and the synthetic Mac around it.
 #[derive(uniffi::Object)]
 pub struct Folium {
     engine: Mutex<SyntheticEngine>,
     mac: SyntheticMac,
+    /// What plays the archive. Everything that reads it asks here.
+    drive: Drive,
     services: SyntheticServices,
     /// Commands waiting for the engine. The worker steps aside for them, so that
     /// Stop takes effect between two chunks.
@@ -331,6 +339,7 @@ impl Folium {
         label: &str,
         files: Vec<SyntheticFile>,
     ) -> Result<String, FoliumError> {
+        self.only_synthetic()?;
         let mount = format!("m{}", self.mounts.fetch_add(1, Ordering::SeqCst) + 1);
         self.mac.insert_card(&mount, files);
         let (id, card) = (MountId::new(&*mount), CardId::new(card));
@@ -338,6 +347,32 @@ impl Folium {
         engine.card_mounted(id, card, label.to_owned()).map_err(refused)?;
         engine.catalog_mut().try_set_aside_again().map_err(refused)?;
         Ok(mount)
+    }
+
+    fn around(mac: SyntheticMac, drive: Drive, catalog: SqliteCatalog) -> Self {
+        let services = SyntheticServices::default();
+        let engine = Engine::with_feeds(
+            mac.clone(),
+            services.clone(),
+            drive.clone(),
+            catalog,
+            VolumeId::new(ARCHIVE),
+            1 << 20,
+        );
+        Self {
+            engine: Mutex::new(engine),
+            mac,
+            drive,
+            services,
+            callers: AtomicU32::new(0),
+            mounts: AtomicU32::new(0),
+            connections: AtomicU32::new(0),
+            scanning: AtomicBool::new(false),
+            reading: AtomicBool::new(false),
+            checks_identical: AtomicBool::new(false),
+            busy: AtomicU32::new(0),
+            folders: Mutex::default(),
+        }
     }
 
     fn decide(&self, mount: &str, decision: Decision) -> Result<(), FoliumError> {
@@ -358,28 +393,8 @@ impl Folium {
         let mac = SyntheticMac::default();
         let recorder = mac.clone();
         catalog.on_verified(move |item| recorder.record(&["verified", item.as_str()]));
-        let services = SyntheticServices::default();
-        let engine = Engine::with_feeds(
-            mac.clone(),
-            services.clone(),
-            mac.clone(),
-            catalog,
-            VolumeId::new(ARCHIVE),
-            1 << 20,
-        );
-        Ok(Arc::new(Self {
-            engine: Mutex::new(engine),
-            mac,
-            services,
-            callers: AtomicU32::new(0),
-            mounts: AtomicU32::new(0),
-            connections: AtomicU32::new(0),
-            scanning: AtomicBool::new(false),
-            reading: AtomicBool::new(false),
-            checks_identical: AtomicBool::new(false),
-            busy: AtomicU32::new(0),
-            folders: Mutex::default(),
-        }))
+        let drive = Drive::Synthetic(mac.clone());
+        Ok(Arc::new(Self::around(mac, drive, catalog)))
     }
 
     /// Every connected card with its decision and progress.
@@ -636,6 +651,7 @@ impl Folium {
 
     /// Synthetic: places these sample files on the archive, already verified.
     pub fn simulate_already_archived(&self, names: Vec<String>) -> Result<(), FoliumError> {
+        self.only_synthetic()?;
         let mut known = Vec::new();
         for file in contract_shoot().into_iter().filter(|f| names.contains(&f.name)) {
             let path = format!("{FOLDER}{}", file.name);

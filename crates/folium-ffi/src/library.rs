@@ -2,6 +2,7 @@
 //! thumbnails.
 
 use crate::collections::SmartRule;
+use crate::first_look::NAME;
 use crate::{ARCHIVE, ARCHIVE_NAME, Folium, FoliumError, count, refused};
 use folium_catalog::{
     Bucket, FileEvidence, GridEntry, Left, Loss, NextPreview, Order, Pairing, Set, SqliteCatalog,
@@ -500,6 +501,18 @@ fn storage(name: String) -> String {
     if name == ARCHIVE { ARCHIVE_NAME.into() } else { name }
 }
 
+/// What a first look says instead of *archived*: Folium has seen these copies, and nobody may think
+/// that the photos are safe because of that.
+fn only_seen(file: &mut LibraryFile) {
+    (file.archived, file.only_copy) = (false, false);
+    for place in file.places.iter_mut().filter(|place| place.on_archive) {
+        (place.on_archive, place.lasting, place.storage) = (false, false, NAME.into());
+        if place.state == PlaceState::Verified {
+            place.state = PlaceState::Seen;
+        }
+    }
+}
+
 fn item(entry: GridEntry) -> GridPhoto {
     GridPhoto {
         capture: entry.capture,
@@ -741,7 +754,7 @@ impl Folium {
     ) -> Result<Vec<GridPhoto>, FoliumError> {
         let mut engine = self.engine();
         let page = engine.catalog_mut().page_from_day(&filter.into(), &day, skip, limit);
-        Ok(page.map_err(refused)?.into_iter().map(item).collect())
+        Ok(page.map_err(refused)?.into_iter().map(|entry| self.item(entry)).collect())
     }
 
     /// Photos from the `skip`-th on, in any order. For time, `library_page` gets to a
@@ -755,7 +768,7 @@ impl Folium {
     ) -> Result<Vec<GridPhoto>, FoliumError> {
         let mut engine = self.engine();
         let page = engine.catalog_mut().page_in_order(&filter.into(), order.into(), skip, limit);
-        Ok(page.map_err(refused)?.into_iter().map(item).collect())
+        Ok(page.map_err(refused)?.into_iter().map(|entry| self.item(entry)).collect())
     }
 
     /// Only which photos there are, from the `skip`-th on, so that many can be selected.
@@ -820,6 +833,10 @@ impl Folium {
         let mut engine = self.engine();
         let catalog = engine.catalog_mut();
         let files = catalog.evidence(capture).map_err(refused)?;
+        let mut files: Vec<_> = files.into_iter().map(file).collect();
+        if self.is_first_look() {
+            files.iter_mut().for_each(only_seen);
+        }
         let mut pairs = Vec::new();
         for pairing in catalog.pairings_of(capture).map_err(refused)? {
             let Pairing { pair, together, automatic, basis } = pairing;
@@ -830,13 +847,14 @@ impl Folium {
         let lacks_motion = catalog.lacks_motion(capture).map_err(refused)?;
         let facts = catalog.facts(capture, &crate::collections::archive()).map_err(refused)?;
         let (companions, companions_on_archive) = catalog.companions(capture).map_err(refused)?;
+        let companions_on_archive = companions_on_archive && !self.is_first_look();
         Ok(LibraryDetails {
             rating: facts.rating,
             flagged: facts.flagged,
             rejected: facts.rejected,
             keywords: facts.keywords,
             captured: Some(facts.captured).filter(|time| !time.is_empty()),
-            files: files.into_iter().map(file).collect(),
+            files,
             companions,
             companions_on_archive,
             pairs,
@@ -869,7 +887,7 @@ impl Folium {
     /// What is known about the archive.
     pub fn archive_report(&self) -> Result<ArchiveReport, FoliumError> {
         let volume = VolumeId::new(ARCHIVE);
-        let connected = self.mac.is_mounted(ARCHIVE);
+        let connected = self.drive.is_here();
         let mut engine = self.engine();
         let looking = self.scanning.load(Ordering::SeqCst)
             || engine.inspection() == Some(folium_engine::Inspection::Listing);
@@ -904,7 +922,7 @@ impl Folium {
             departed_in_part: departed.in_part,
             replaced: departed.replaced,
             deleted_unread: departed.unread,
-            name: ARCHIVE_NAME.into(),
+            name: self.drive_name().into(),
             connected,
             scan,
         })
@@ -926,7 +944,7 @@ impl Folium {
             return Ok(ScanOutcome::Moving);
         }
         self.scanning.store(true, Ordering::SeqCst);
-        let end = scan(&mut self.mac.clone(), &mut SharedCatalog::new(self), &volume, || {
+        let end = scan(&mut self.drive.clone(), &mut SharedCatalog::new(self), &volume, || {
             connections() != before
         });
         self.scanning.store(false, Ordering::SeqCst);
@@ -967,7 +985,7 @@ impl Folium {
                 thread::sleep(Duration::from_millis(5));
             }
         };
-        let (volume, mut drive) = (VolumeId::new(ARCHIVE), self.mac.clone());
+        let (volume, mut drive) = (VolumeId::new(ARCHIVE), self.drive.clone());
         let mut shared = SharedCatalog::new(self);
         let mut end = read_rest(&mut drive, &mut shared, &volume, look, stop);
         if matches!(end, Ok(ScanEnd::Complete)) && self.checks_identical.load(Ordering::SeqCst) {
@@ -1038,7 +1056,7 @@ impl Folium {
             let mut engine = self.engine();
             let cards = engine.approved();
             let catalog = engine.catalog_mut();
-            let archived = if self.mac.is_mounted(ARCHIVE) {
+            let archived = if self.drive.is_here() {
                 catalog.preview_job(&VolumeId::new(ARCHIVE), capture).map_err(refused)?
             } else {
                 None
@@ -1065,7 +1083,7 @@ impl Folium {
             (archived.map_err(refused)?, on_card.map_err(refused)?)
         };
         let is_known = archived.is_some();
-        let archived = archived.filter(|_| self.mac.is_mounted(ARCHIVE));
+        let archived = archived.filter(|_| self.drive.is_here());
         let Some((job, name, is_inside)) = archived.or(on_card) else {
             return Ok(if is_known { Original::NoDrive } else { Original::NotArchived });
         };
@@ -1083,7 +1101,7 @@ impl Folium {
     pub fn next_preview(&self, free: u64) -> Result<Option<ThumbnailRequest>, FoliumError> {
         let volume = VolumeId::new(ARCHIVE);
         loop {
-            let on_drive = if self.mac.is_mounted(ARCHIVE) {
+            let on_drive = if self.drive.is_here() {
                 self.engine().catalog_mut().next_preview(&volume, free).map_err(refused)?
             } else {
                 NextPreview::Nothing
@@ -1172,7 +1190,7 @@ impl Folium {
             }
             // The drive is read without holding the catalog.
             None => {
-                let mut drive = self.mac.clone();
+                let mut drive = self.drive.clone();
                 let read = drive.read_at(&VolumeId::new(ARCHIVE), &movie.path, at, &mut part);
                 read.map_err(|e| format!("{e:?}"))
             }
@@ -1189,7 +1207,7 @@ impl Folium {
             Some(MovieCard::Import { batch, .. }) => self.engine().approved().contains(&batch),
             // It belongs to no photo of the catalog.
             Some(MovieCard::Picker { .. }) => false,
-            None => self.mac.is_mounted(ARCHIVE),
+            None => self.drive.is_here(),
         };
         if is_here { self.set_aside(asset, on_card) } else { Ok(()) }
     }
@@ -1239,11 +1257,19 @@ pub(crate) enum Image {
 }
 
 impl Folium {
+    pub(crate) fn item(&self, entry: GridEntry) -> GridPhoto {
+        let mut photo = item(entry);
+        if self.is_first_look() && photo.archived {
+            (photo.archived, photo.source) = (false, NAME.into());
+        }
+        photo
+    }
+
     fn thumbnail_job(&self, visible: &[i64]) -> Result<Option<ThumbnailJob>, FoliumError> {
         let mut engine = self.engine();
         let cards = engine.approved();
         let catalog = engine.catalog_mut();
-        if self.mac.is_mounted(ARCHIVE) {
+        if self.drive.is_here() {
             let job = catalog.next_thumbnail(&VolumeId::new(ARCHIVE), visible).map_err(refused)?;
             if job.is_some() {
                 return Ok(job);
@@ -1271,7 +1297,7 @@ impl Folium {
             revision: card.revision,
         });
         let volume = VolumeId::new(ARCHIVE);
-        let mut drive = self.mac.clone();
+        let mut drive = self.drive.clone();
         let read = read_whole(&job.part, |at, buffer| {
             if let Some(card) = &card {
                 let end = buffer.len().min(CARD_PART);

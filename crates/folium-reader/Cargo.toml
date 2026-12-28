@@ -1,0 +1,19 @@
+[package]
+name = "folium-reader"
+description = "Reads the files of a read-only disk image, and can do nothing else with one."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+folium-domain.workspace = true
+folium-engine.workspace = true
+rustix = { version = "1.1", default-features = false, features = ["fs", "std"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

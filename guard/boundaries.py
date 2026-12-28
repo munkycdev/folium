@@ -25,7 +25,7 @@ SKIP = {"target", ".build", ".git", ".swiftpm", "design", "DerivedData"}
 
 RUST = re.compile(
     r"\b(remove_file|remove_dir(_all)?|hard_link|set_len|set_permissions|unlink(at)?|renameat2?|renamex_np|renameatx_np|RENAME_[A-Z]+|"
-    r"ftruncate|O_TRUNC)\b|\bfs::(rename|write|copy)\b|\bFile::(create|options)\b|"
+    r"ftruncate|O_TRUNC|f?chmod(at)?|f?chown(at)?|utimensat|futimens|f?setxattr|f?removexattr|copy_file_range|sendfile|fallocate)\b|\bfs::(rename|write|copy)\b|\bFile::(create|options)\b|"
     r"\.truncate\(true\)|\bunsafe\b(?!_code)")
 SWIFT = re.compile(
     r"\b(removeItem|trashItem|moveItem|replaceItem\w*|copyItem|unlink(at)?|rmdir|rename(at)?|renamex_np|renameatx_np|setResourceValues?|truncate\w*|recycle|"
@@ -36,12 +36,29 @@ SWIFT = re.compile(
 # boundaries.json keeps its content. The others are tests, which make their folders themselves.
 RUST_NEW = re.compile(r"\bFile\s*::\s*create_new\b|\bcreate_new\s*\(\s*true|\bcreate_dir(_all)?\b|\bDirBuilder\b|"
     # Another name for these would hide the rest.
-    r"\bFile\s+as\b|\bself\s+as\b|\btype\s+\w+\s*=[^;\n]*\bFile\s*;|\bfs(\s*::\s*self)?\s+as\b|\bVACUUM\s+INTO\b")
+    r"\bFile\s+as\b|\bself\s+as\b|\btype\s+\w+\s*=[^;\n]*\bFile\s*;|\bfs(\s*::\s*self)?\s+as\b|\bVACUUM\s+INTO\b|"
+    # The same in the system's way.
+    r"\b(mkdirat|linkat|symlinkat|mknodat|mkfifoat|f?clonefile(at)?|f?copyfile)\b|\bOFlags\s*::\s*(CREATE|CREAT|WRONLY|RDWR|TRUNC|APPEND|EXCL|TMPFILE)\b|"
+    r"\bO_(CREAT|WRONLY|RDWR|APPEND)\b")
 EXPORTER = "crates/folium-export/src/lib.rs"
+# The only place that opens real photos, and only those of a read-only disk image (ADR 024). boundaries.json keeps it.
+READER = "crates/folium-reader/src/lib.rs"
+# What opens a file to read it. In the product only the files below do so. The catalog reads its own finished pictures,
+# and the exporter reads back what it has just made.
+RUST_READ = re.compile(r"\bFile\s*::\s*open\b|\bfs\s*::\s*(read|read_to_string|read_dir|read_link)\b|\b(openat2?|rustix)\b|"
+    r"\bfs\s*::\s*(\{|\*)[^;]*\b(read|read_to_string|read_dir)\b")
+OPENERS = {
+    READER: {"File::open", "openat", "rustix"},
+    EXPORTER: {"File::open"},
+    "crates/folium-catalog/src/renditions.rs": {"File::open", "fs::read"},
+    "crates/folium-ffi/src/first_look.rs": {"fs::read_dir"},
+}
 MAKERS = {
     "crates/folium-catalog/src/renditions.rs": {"File::create_new", "create_dir"},
     "crates/folium-catalog/src/recovery.rs": {"VACUUMINTO"},
     EXPORTER: {"File::create_new"},
+    "crates/folium-ffi/src/first_look_tests.rs": {"create_dir"},
+    "crates/folium-reader/src/tests.rs": {"File::create_new", "create_dir", "create_dir_all", "mknodat"},
     "crates/folium-catalog/src/tests.rs": {"File::create_new", "VACUUMINTO"},
     "crates/folium-catalog/src/edits_tests.rs": {"File::create_new", "create_dir", "create_dir_all"},
     "crates/folium-export/src/tests.rs": {"File::create_new", "create_dir", "create_dir_all"},
@@ -162,12 +179,19 @@ def check(tree, policy):
             found += scan(path, code, RUST_NETWORK, "reaches the network")
             found += [f for f in scan(path, code, RUST_NEW, "makes a file")
                       if re.sub(r"\s", "", f.rsplit(": ", 1)[1]) not in MAKERS.get(path, ())]
+            is_test = path.endswith("tests.rs") or not path.startswith("crates/") or crates.get(path.split("/")[1], {}).get("kind") == "test"
+            if not is_test:
+                found += [f for f in scan(path, code, RUST_READ, "opens a file to read it")
+                          if re.sub(r"\s", "", f.rsplit(": ", 1)[1]) not in OPENERS.get(path, ())]
             if re.search(r"(allow|expect)\s*\([^)]*disallowed_(methods|types)", code):
                 found.append(path + ": opts out of the preservation lints")
         found += scan(path, code, SQL, "destructive SQL")
     exporter = os.path.join(tree, EXPORTER)
     if os.path.exists(exporter) and hashlib.sha256(read(tree, EXPORTER).encode()).hexdigest() != policy["exporter"]:
         found.append(EXPORTER + ": makes files and is not the file that was checked")
+    reader = os.path.join(tree, READER)
+    if os.path.exists(reader) and hashlib.sha256(read(tree, READER).encode()).hexdigest() != policy.get("reader"):
+        found.append(READER + ": opens photos and is not the file that was checked")
     for path in files(tree, ".sql"):
         found += scan(path, re.sub(r"--.*", "", read(tree, path)), SQL, "destructive SQL")
     for path in files(tree, ".swift"):
@@ -291,6 +315,24 @@ MUTATIONS = [
      edit(EXPORTER, lambda s: s.replace("return Err(Refusal::OtherDisk);", ""))),
     ("the exporter gets a crate that can do more", "dependency not allowed: rusqlite",
      edit("crates/folium-export/Cargo.toml", lambda s: s.replace("[dependencies]", "[dependencies]\nrusqlite = \"*\""))),
+    ("another crate opens a file", "opens a file to read it: File::open",
+     edit("crates/folium-ffi/src/library.rs", lambda s: s + "\nfn x() { let _ = std::fs::File::open(\"a\"); }\n")),
+    ("another crate reads a file", "opens a file to read it: fs::read",
+     edit("crates/folium-catalog/src/edits.rs", lambda s: s + "\nfn x() { let _ = std::fs::read(\"a\"); }\n")),
+    ("the reader makes a file", "makes a file: OFlags::CREATE",
+     edit(READER, lambda s: s.replace("OFlags::RDONLY", "OFlags::CREATE"))),
+    ("the reader makes a folder", "makes a file: mkdirat",
+     edit(READER, lambda s: s + "\nfn x(t: &OwnedFd) { let _ = rustix::fs::mkdirat(t, \"a\", Mode::RWXU); }\n")),
+    ("the reader removes a file", "forbidden call: unlinkat",
+     edit(READER, lambda s: s + "\nfn x(t: &OwnedFd) { let _ = rustix::fs::unlinkat(t, \"a\", rustix::fs::AtFlags::empty()); }\n")),
+    ("the reader changes a date", "forbidden call: utimensat",
+     edit(READER, lambda s: s + "\nfn x() { rustix::fs::utimensat(); }\n")),
+    ("the reader takes a disk that can be written to", "opens photos and is not the file that was checked",
+     edit(READER, lambda s: s.replace("return Err(Refusal::Writable);", ""))),
+    ("the reader follows links", "opens photos and is not the file that was checked",
+     edit(READER, lambda s: s.replace(" | OFlags::NOFOLLOW", ""))),
+    ("the reader gets a crate that can do more", "dependency not allowed: rusqlite",
+     edit("crates/folium-reader/Cargo.toml", lambda s: s.replace("[dependencies]", "[dependencies]\nrusqlite = \"*\""))),
     ("the app opens a file to write", "makes a file: fopen",
      edit("apps/macos/X.swift", lambda _: "let f = fopen(path, \"w\")\n")),
     ("the app opens one in the system's way", "makes a file: O_CREAT",
