@@ -126,6 +126,8 @@ fn what_goes_wrong_is_said() {
     assert_eq!(small, ExportOutcome::Full);
     let to = |folder: &str| bench.folium.export_edit(bench.edit, folder.into(), ROOM).unwrap();
     let refused = |folder| ExportOutcome::Refused { folder };
+    assert_eq!(try_with(SimulatedFault::OtherDisk), refused(RefusedFolder::OtherDisk));
+    assert_eq!(bench.files().len(), 2);
     assert_eq!(to("/nothing/of/the/kind"), refused(RefusedFolder::NotThere));
     assert_eq!(to(""), refused(RefusedFolder::NotThere));
     assert!(bench.folium.export_edit(999, FOLDER.into(), ROOM).is_err());

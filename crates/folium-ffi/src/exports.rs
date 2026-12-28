@@ -71,6 +71,8 @@ pub enum SimulatedFault {
     Full,
     /// What is read back is something else.
     Changed,
+    /// It is on another disk, such as the archive drive.
+    OtherDisk,
 }
 
 /// A file in a synthetic folder.
@@ -90,7 +92,8 @@ impl Folium {
         Ok(found)
     }
 
-    fn synthetic_folder(&self, path: &str) -> Option<SyntheticFolder> {
+    /// The folder, and whether it is on another disk.
+    fn synthetic_folder(&self, path: &str) -> Option<(SyntheticFolder, bool)> {
         self.folders.lock().unwrap_or_else(PoisonError::into_inner).get(path).cloned()
     }
 }
@@ -130,26 +133,30 @@ impl Folium {
             return Ok(ExportOutcome::Failed { why: "the finished picture is no JPEG".into() });
         };
         let names = (&*found.photo, &*found.version);
-        let (done, folder) = if let Some(mut synthetic) = self.synthetic_folder(&folder) {
-            (export(&mut synthetic, room, names, &picture), file_name(&folder))
-        } else {
-            let home = std::env::home_dir().unwrap_or_default();
-            match PickedFolder::pick(Path::new(&folder), &home) {
-                Ok(mut picked) => {
-                    let name = picked.name();
-                    (export(&mut picked, room, names, &picture), name)
+        let (done, folder) =
+            if let Some((mut synthetic, is_elsewhere)) = self.synthetic_folder(&folder) {
+                if is_elsewhere {
+                    return Ok(ExportOutcome::Refused { folder: RefusedFolder::OtherDisk });
                 }
-                Err(refusal) => {
-                    let folder = match refusal {
-                        Refusal::NotThere => RefusedFolder::NotThere,
-                        Refusal::OtherDisk => RefusedFolder::OtherDisk,
-                        Refusal::Library => RefusedFolder::Library,
-                        Refusal::Package => RefusedFolder::Package,
-                    };
-                    return Ok(ExportOutcome::Refused { folder });
+                (export(&mut synthetic, room, names, &picture), file_name(&folder))
+            } else {
+                let home = std::env::home_dir().unwrap_or_default();
+                match PickedFolder::pick(Path::new(&folder), &home) {
+                    Ok(mut picked) => {
+                        let name = picked.name();
+                        (export(&mut picked, room, names, &picture), name)
+                    }
+                    Err(refusal) => {
+                        let folder = match refusal {
+                            Refusal::NotThere => RefusedFolder::NotThere,
+                            Refusal::OtherDisk => RefusedFolder::OtherDisk,
+                            Refusal::Library => RefusedFolder::Library,
+                            Refusal::Package => RefusedFolder::Package,
+                        };
+                        return Ok(ExportOutcome::Refused { folder });
+                    }
                 }
-            }
-        };
+            };
         Ok(match done {
             Ok(name) => ExportOutcome::Done { name: name.to_string(), folder },
             Err(ExportError::Full) => ExportOutcome::Full,
@@ -163,16 +170,20 @@ impl Folium {
     /// if it is one already.
     pub fn simulate_export_folder(&self, path: String, fault: Option<SimulatedFault>) {
         let mut folders = self.folders.lock().unwrap_or_else(PoisonError::into_inner);
-        folders.entry(path).or_default().fail(fault.map(|fault| match fault {
-            SimulatedFault::Gone => ExportFault::Gone,
-            SimulatedFault::Full => ExportFault::FullAfter(0),
-            SimulatedFault::Changed => ExportFault::Changed,
-        }));
+        let (folder, is_elsewhere) = folders.entry(path).or_default();
+        *is_elsewhere = matches!(fault, Some(SimulatedFault::OtherDisk));
+        folder.fail(match fault {
+            Some(SimulatedFault::Gone) => Some(ExportFault::Gone),
+            Some(SimulatedFault::Full) => Some(ExportFault::FullAfter(0)),
+            Some(SimulatedFault::Changed) => Some(ExportFault::Changed),
+            Some(SimulatedFault::OtherDisk) | None => None,
+        });
     }
 
     /// Synthetic: what is in that folder now.
     pub fn simulated_exports(&self, path: String) -> Vec<SimulatedExport> {
-        let files = self.synthetic_folder(&path).map(|folder| folder.files()).unwrap_or_default();
+        let files =
+            self.synthetic_folder(&path).map(|(folder, _)| folder.files()).unwrap_or_default();
         files.into_iter().map(|(name, content)| SimulatedExport { name, content }).collect()
     }
 }

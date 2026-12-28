@@ -35,7 +35,7 @@ A run passes only if all of these hold:
 - **One crate makes new files outside of Folium's own folder** (`folium-export`, ADR 026). Dave agreed on
   27 December 2026: new JPEGs only, in a folder that was just picked, never on the archive drive or at a source.
   Its source is kept by its checksum in `boundaries.json`. Everywhere else `boundaries.py` refuses the known ways
-  to make a file. To change that crate: change it, put the new checksum there, and have a Claude that did not
+  to make a file, but for the finished pictures and recovery points in Folium's own folder and for named tests. To change that crate: change it, put the new checksum there, and have a Claude that did not
   write it check both.
 - **An approved card listing has no contract event.** The contract only knows four
   events. Approved listings stay in the host's own log. An unapproved listing is

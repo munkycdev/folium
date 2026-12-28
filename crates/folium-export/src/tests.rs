@@ -66,6 +66,9 @@ fn it_refuses_folders_that_belong_to_somebody_else() {
     let link = home.path().join("OneDrive");
     symlink(home.path().join("Library/CloudStorage/OneDrive-Personal"), &link).unwrap();
     assert_eq!(PickedFolder::pick(&link, home.path()).map(drop), Err(Refusal::Library));
+    // Another folder of the same name does not count, and neither does a missing one.
+    let other = tempfile::tempdir().unwrap();
+    assert_eq!(PickedFolder::pick(home.path(), other.path()).map(drop), Ok(()));
     let file = home.path().join("a file");
     put(&file, b"");
     for none in [&file, &home.path().join("nothing")] {

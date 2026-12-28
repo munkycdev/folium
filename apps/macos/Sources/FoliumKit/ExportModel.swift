@@ -29,6 +29,8 @@ public final class ExportModel {
     private let room: @Sendable () -> UInt64
     private var version: PhotoEdit?
     private var work: Task<Void, Never>?
+    /// Files that are being written now, also after the dialog was closed.
+    private var writing = 0
     private var generation = 0
 
     /// `room` says how many bytes this Mac's disk has left.
@@ -75,12 +77,15 @@ public final class ExportModel {
         }
     }
 
-    /// Makes the file. The dialog closes when it is there, and stays when it is not.
-    public func export(to folder: String) {
-        guard state == .ready, let version else { return }
+    /// Makes the file. The dialog closes when it is there, and stays when it is not. The folder was
+    /// picked for this version, and another one does not go there.
+    public func export(_ picked: PhotoEdit, to folder: String) {
+        guard state == .ready, let version, version.id == picked.id else { return }
         (state, trouble) = (.writing, nil)
+        writing += 1
         let mine = generation
         work = Task {
+            defer { writing -= 1 }
             var outcome = await export(version, folder)
             // The picture was damaged, and nobody had noticed. It is made again, once.
             if outcome == .notFinished, mine == generation {
@@ -123,8 +128,16 @@ public final class ExportModel {
         case .refused(.package): "That folder belongs to a program, such as a photo library. Choose another one."
         case .full: "This Mac has too little room. Folium leaves 1 GB free. Nothing was written."
         case .broken(let name): "\(name) is not complete, so please do not use it. Folium never removes a file and leaves it in the folder."
-        case .failed(let why): "The file could not be made: \(why). Nothing was written."
+        case .failed(let why): "The file could not be made: \(why.hasSuffix(".") ? String(why.dropLast()) : why). Nothing was written."
         }
+    }
+
+    public var isWriting: Bool { writing > 0 }
+
+    /// Whoever quits waits for the file, or a part of it would lie there under its good name.
+    public func writeBeforeQuit(within limit: Duration = .seconds(10)) async {
+        let end = ContinuousClock.now + limit
+        while isWriting, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(20)) }
     }
 
     // MARK: For checks

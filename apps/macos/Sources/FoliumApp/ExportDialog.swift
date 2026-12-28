@@ -8,6 +8,7 @@ struct ExportDialog: View {
     let version: PhotoEdit
     let close: () -> Void
     @AppStorage("export folder") private var last = ""
+    @State private var isPicking = false
 
     var body: some View {
         DialogHead(eyebrow: "New file", title: "Export \(version.name ?? "version")", close: close)
@@ -20,7 +21,7 @@ struct ExportDialog: View {
         .padding(13)
         .background(Palette.well, in: .rect(cornerRadius: 7))
         .padding(.top, 15)
-        Words("The file says camera, lens, exposure and time. It does not say where the photo was taken.", size: 12).padding(.top, 13)
+        Words("The file says what Folium knows of camera, lens, exposure and time. It does not say where the photo was taken.", size: 12).padding(.top, 13)
         if let trouble {
             Text(trouble)
                 .foregroundStyle(Palette.copper)
@@ -34,7 +35,7 @@ struct ExportDialog: View {
             Button("Cancel", action: close).buttonStyle(.folium).part("export-cancel")
             Button(action: pick) { Signed(model.state == .writing ? "Exporting…" : "Choose folder…", .share) }
                 .buttonStyle(.foliumPrimary)
-                .disabled(model.state != .ready)
+                .disabled(model.state != .ready || isPicking)
                 .part("dialog-done")
         }
         .padding(.top, 26)
@@ -63,10 +64,12 @@ struct ExportDialog: View {
     }
 
     private func pick() {
+        isPicking = true
         Task {
+            defer { isPicking = false }
             guard let folder = await ExportFolder.pick(startingAt: last, for: model.plan?.fileName ?? "") else { return }
             last = folder
-            model.export(to: folder)
+            model.export(version, to: folder)
         }
     }
 }
@@ -77,6 +80,7 @@ enum ExportFolder {
     /// While somebody checks the app, this one is picked. It exists only in memory.
     static let simulated = "/Users/you/Pictures/Prints"
 
+    /// The window of macOS hangs on that of Folium, so that nothing else can be done until it is answered.
     static func pick(startingAt last: String, for file: String) async -> String? {
         if Acceptance.requested != nil || Showcase.requested != nil { return simulated }
         let panel = NSOpenPanel()
@@ -84,6 +88,7 @@ enum ExportFolder {
         (panel.prompt, panel.message) = ("Export", "Choose a folder on this Mac for \(file).")
         let pictures = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
         panel.directoryURL = last.isEmpty ? pictures : URL(filePath: last)
-        return await panel.begin() == .OK ? panel.url?.path : nil
+        guard let window = NSApp.mainWindow else { return nil }
+        return await panel.beginSheetModal(for: window) == .OK ? panel.url?.path : nil
     }
 }

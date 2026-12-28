@@ -106,6 +106,8 @@ public final class EditModel {
     private var finishing: Task<Void, Never>?
     /// What cannot be finished. It is tried again when Folium starts.
     private var given: Set<Int64> = []
+    /// The version that somebody waits for. It is finished before the others.
+    private var urgent: Int64?
     /// Whether there was too little room for a finished picture, and that was said.
     private var lacksRoom = false
     /// What leaves the smallest disk usable.
@@ -434,7 +436,12 @@ public final class EditModel {
 
     /// The version on the page. What has no name yet gets one, because only a version is exported.
     public func versionToExport() async -> PhotoEdit? {
-        guard state == .ready, let asset = file?.asset else { return nil }
+        guard state == .ready, let asset = file?.asset else {
+            if state == .away || state == .nowhere {
+                say("Edit needs the original, and it is not here. A finished version can be exported from the Catalog, under Versions.")
+            }
+            return nil
+        }
         letGo()
         var found: PhotoEdit?
         stand { [self] in
@@ -641,7 +648,11 @@ public final class EditModel {
             var away: Set<Int64> = []
             while state == .closed, !Task.isCancelled {
                 let passed = given.union(away)
-                let next = await attempt { try $0.unfinishedEdits().first { !passed.contains($0.id) } }
+                let urgent = urgent
+                let next = await attempt {
+                    let open = try $0.unfinishedEdits().filter { !passed.contains($0.id) }
+                    return open.first { $0.id == urgent } ?? open.first
+                }
                 guard let next, let next else {
                     finished = (folium.libraryRevision(), !away.isEmpty, .now)
                     break
@@ -687,7 +698,9 @@ public final class EditModel {
                 return .done
             } catch { return .failed(error.sentence) }
         }
+        // It comes first, also if an earlier try failed and nothing is new since then.
         given.remove(version.id)
+        (finished, urgent) = (nil, version.id)
         while !Task.isCancelled {
             let folium = folium
             let now = await attempt { _ in
@@ -696,7 +709,8 @@ public final class EditModel {
             }
             guard let now else { return .failed("Folium's catalog has not answered.") }
             if now.0 { return .done }
-            if now.1 != .here { return .away }
+            guard let place = now.1, place != .nowhere else { return .failed("Folium knows no place where its original can be read.") }
+            if place != .here { return .away }
             if given.contains(version.id) { return .failed("The photo could not be developed.") }
             if room() < Self.reserve { return .failed("There is too little room on this Mac.") }
             guard helper != nil else { return .failed("This copy of Folium cannot develop photos.") }

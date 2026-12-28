@@ -22,7 +22,7 @@
     "apps/macos/Sources/FoliumKit/MapTiler.swift": "cb55a593c2a1ad0cc24f8c62f66ecc56ddb39438a82003cb046d2e672305fd7e",
     "apps/macos/Tests/FoliumKitTests/MapTilerTests.swift": "e7887b237ad93b4d3f7010510b3a2c992047007d7308c9d6dbca4c43c6b0f906"
   },
-  "exporter": "0fd666693cb5752fd1387dc853b343b7fdbda8f49161190761f3c9e60e9f1af9",
+  "exporter": "33dcd7deb0f4f66c0fb3cee1f002b45a8790ef50eabcb8d58758540ee9672c9b",
   "imports": [
     "AppKit", "AVFoundation", "CoreGraphics", "FoliumBindings", "FoliumKit", "Foundation", "ImageIO", "Observation", "PackageDescription",
     "Security", "SwiftUI", "Synchronization", "Testing", "UniformTypeIdentifiers", "folium_ffiFFI"

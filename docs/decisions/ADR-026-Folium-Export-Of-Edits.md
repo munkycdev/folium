@@ -12,19 +12,19 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 ## What it does
 
-*Export…* makes a new JPEG of one version, in full size. It is on the page Edit, in the menu of each version there and in the inspector, and on ⇧⌘E.
+*Export…* makes a new JPEG of one version, in full size. It is on the page Edit, in the menu of each version there and in the inspector, and on ⇧⌘E, also in the large view.
 
 1. **An export is the picture that Folium kept** (ADR 023, finished pictures). Its picture data is, byte for byte, that of the kept file. Nothing is developed or compressed again, so it looks exactly as the version did. Only the description in front of it is new.
-2. **From the page Edit it exports what is on the page.** What is not saved yet is saved as a version first, so each export has a version to go back to. The original is a file already and is not exported.
-3. **A version that is not finished is finished first**, while the dialog is open. If its original is away, the dialog says so and goes on by itself once the drive is back. Closing the dialog ends the export. Nothing waits in the background, so no file appears later in a folder that nobody thinks of any more.
-4. **The folder is picked in the window of macOS**, each time. It starts at the last one, and at Pictures the first time. Folium uses the window for opening a folder and never the one for saving a file, because that one offers to replace.
+2. **From the page Edit it exports what is on the page.** What is not saved yet is saved as a version first, so each export has a version to go back to. The original is a file already and is not exported. Edit cannot open a photo without its original, so there Folium says that a finished version can be exported from the Catalog.
+3. **A version that is not finished is finished first**, while the dialog is open. If its original is away, the dialog says so and goes on by itself once the drive is back. If Folium knows no place at all where the original can be read, it says that instead of waiting. Closing the dialog ends the export, and nothing waits in the background. Only a file that is being written at that moment is written to its end, and Folium says so. This takes the place of ADR 004, *From an offline edit to a full-resolution export*, steps 3 to 5, until an export can wait.
+4. **The folder is picked in the window of macOS**, each time. It starts at the last one, and at Pictures the first time. It hangs on the window of Folium, so a folder always belongs to the version it was picked for. Folium uses the window for opening a folder and never the one for saving a file, because that one offers to replace.
 5. **The name** is that of the photo with the version: `DSCF6069 Warm.jpg`. If a file of that name is there, the new one gets a number. Signs that would lead out of the folder become a hyphen.
-6. **The file says** camera, lens, exposure, ISO, the time it was taken and the colours. **It never says where**, and it has no stars, keywords, album names or names of people. Everything else that the kept picture carried in its description is taken out.
-7. **Folium keeps no list of exports.** Nothing is stored, so there is nothing that can be wrong after a restart.
+6. **The file says** what Folium knows of camera, lens, focal length, exposure, ISO and the time it was taken, and the colours. **It never says where**, and it has no stars, keywords, album names or names of people. Artist and Copyright, which a camera can write, are not carried over either. Everything else that the kept picture carried in its description is taken out.
+7. **Folium keeps no list of exports.** It remembers only the last folder.
 
 ## Which folders are refused
 
-A folder is accepted only if it is on the same disk as the home folder. That refuses the archive drive, every other drive, cards and network disks. After links are followed, the Library folder is refused too, where OneDrive, iCloud Drive, Dropbox and Google Drive keep their files. So is the inside of a photo library or of anything else that macOS shows as one file.
+A folder is accepted only if it is on the same disk as the home folder. That refuses the archive drive, every other drive, cards and network disks. After links are followed, the Library folder is refused too, where OneDrive, iCloud Drive and most other cloud programs keep their files now. So is the inside of a photo library and of 13 other kinds of folders that macOS shows as one file. **A synced folder elsewhere on this disk is accepted**, such as a Dropbox or Google Drive folder that lies in the home folder.
 
 If a source is ever connected that is an ordinary folder on this disk, it has to be refused here as well. There is none now.
 
@@ -34,10 +34,10 @@ The crate `folium-export` is the only code that makes a file outside of Folium's
 
 - The disk has to have room for the file and 1 GB more, or nothing is begun.
 - The file is created only if no file has that name, written, forced to the disk, read back and compared by its checksum.
-- A file that broke off or reads back differently **stays where it is**. The dialog names it, and the next try takes another name. Folium cannot remove it, and does not ask to.
-- If another folder took the place of the one that was picked, nothing is written into it.
+- A file that broke off or reads back differently **stays where it is**. The dialog names it, and the next try takes another name. Quitting Folium waits up to ten seconds for a file that is being written. After a crash or a power cut nobody names it. Folium cannot remove it, and does not ask to.
+- If another folder took the place of the one that was picked, no picture is written into it. If that happens at the very moment when the file is made, an empty file can be left there.
 
-**The guard** (`guard/boundaries.py`) refuses the known ways to make a file in every other crate and in the app. The source of `folium-export` is kept by its checksum, so no change of it passes unnoticed. The guard reads source and proves nothing about what a program does.
+**The guard** (`guard/boundaries.py`) refuses the known ways to make a file in the app and in every other crate. Named exceptions are the finished pictures and the recovery points in Folium's own folder, and tests, which make folders for themselves. The source of `folium-export` is kept by its checksum, so no change of it passes unnoticed. The guard reads source and proves nothing about what a program does.
 
 ## Left out for now
 
@@ -48,13 +48,19 @@ An export that waits for its original while the dialog is closed (PRODUCT.md, *d
 | What Folium does | What it means |
 | --- | --- |
 | The colours are Display P3, as in the kept picture | Some print shops and websites expect sRGB and show such a file a little paler |
+| Pressing *Export…* saves the version at once | It stays if the dialog is then cancelled. Its automatic name, such as *Version 2*, is in the name of the file |
+| Artist and Copyright from the camera are left out | Whoever set them in the camera does not find them in the export |
+| A day that Dave typed for an undated photo is left out | It is a day and no moment. Other programs sort such a file by another date |
+| The time has no time zone | It is what the clock of the camera said |
+| Other drives and cards are refused | A USB stick for a print shop needs a copy by hand |
+| An export is not archived | Folium does not copy it to the drive and does not count it |
 | The place is always left out | Whoever wants it in the file cannot have it yet |
 | The time it was taken stays in | Whoever gets the file sees when the photo was taken |
 | The name of the version is in the name of the file | Whoever gets the file can read it |
-| A broken file stays in the folder | Dave removes it by hand |
+| A broken file stays in the folder | Dave removes it by hand. After a crash nobody says that it is there |
 | Folium does not remember exports | It cannot say later where one went |
 | An export can come back | If Dave puts it into Apple Photos, Google Photos or OneDrive, Folium sees a new photo there |
-| Desktop and Documents are accepted | If macOS keeps them in iCloud, the export goes there too |
+| Desktop, Documents and synced folders in the home folder are accepted | If macOS or another program keeps them in a cloud, the export goes there too |
 
 ## What is not proven
 

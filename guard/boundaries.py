@@ -34,12 +34,15 @@ SWIFT = re.compile(
 # What makes a new file. In Rust that is a power of the files below and of no other. The first of them keeps
 # finished edits beside the catalog. The second makes exports in a folder that Dave picked (ADR 026), and
 # boundaries.json keeps its content. The others are tests, which make their folders themselves.
-RUST_NEW = re.compile(r"\bFile\s*::\s*create_new\b|\bcreate_new\s*\(\s*true|\bcreate_dir(_all)?\b|\bDirBuilder\b")
+RUST_NEW = re.compile(r"\bFile\s*::\s*create_new\b|\bcreate_new\s*\(\s*true|\bcreate_dir(_all)?\b|\bDirBuilder\b|"
+    # Another name for these would hide the rest.
+    r"\bFile\s+as\b|\bfs(\s*::\s*self)?\s+as\b|\bVACUUM\s+INTO\b")
 EXPORTER = "crates/folium-export/src/lib.rs"
 MAKERS = {
     "crates/folium-catalog/src/renditions.rs": {"File::create_new", "create_dir"},
+    "crates/folium-catalog/src/recovery.rs": {"VACUUMINTO"},
     EXPORTER: {"File::create_new"},
-    "crates/folium-catalog/src/tests.rs": {"File::create_new"},
+    "crates/folium-catalog/src/tests.rs": {"File::create_new", "VACUUMINTO"},
     "crates/folium-catalog/src/edits_tests.rs": {"File::create_new", "create_dir", "create_dir_all"},
     "crates/folium-export/src/tests.rs": {"File::create_new", "create_dir", "create_dir_all"},
 }
@@ -280,6 +283,8 @@ MUTATIONS = [
      edit("crates/folium-catalog/src/edits.rs", lambda s: s + "\nfn x() { let _ = std::fs::File::create_new(\"a\"); }\n")),
     ("another crate makes a folder", "makes a file: create_dir_all",
      edit("crates/folium-ffi/src/edits.rs", lambda s: s + "\nfn x() { let _ = std::fs::create_dir_all(\"a\"); }\n")),
+    ("another crate gives a file another name", "makes a file: File as",
+     edit("crates/folium-catalog/src/edits.rs", lambda s: s + "\nuse std::fs::File as F; fn x() { let _ = F::create_new(\"a\"); }\n")),
     ("the exporter makes folders", "makes a file: create_dir",
      edit(EXPORTER, lambda s: s + "\nfn x() { let _ = std::fs::create_dir(\"a\"); }\n")),
     ("the exporter accepts every disk", "makes files and is not the file that was checked",

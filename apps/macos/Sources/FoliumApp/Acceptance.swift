@@ -206,7 +206,7 @@ struct Acceptance {
                 await models.edit.simulate(fault)
             // The folder for exports is gone or full, or works again.
             case "export-folder":
-                let fault: SimulatedFault? = switch words[0] { case "gone": .gone; case "full": .full; default: nil }
+                let fault: SimulatedFault? = switch words[0] { case "gone": .gone; case "full": .full; case "other-disk": .otherDisk; default: nil }
                 models.library.folium.simulateExportFolder(path: ExportFolder.simulated, fault: fault)
             // The archive drive comes or goes while something is on the screen.
             case "drive":

@@ -713,6 +713,8 @@ private struct Keys: ViewModifier {
 
     /// Whether the event ends here.
     private func take(_ event: NSEvent) -> Bool {
+        // A window that hangs on this one, such as the one for a folder, has its own keys.
+        if event.window?.isSheet == true || event.window?.attachedSheet != nil { return false }
         if event.type == .keyDown { return handle(event) }
         // A click beside a text field ends the typing. The keys then belong to the photos.
         if let window = event.window, window.firstResponder is NSText {
@@ -765,6 +767,10 @@ private struct Keys: ViewModifier {
         if isEscape { return navigator.escape() }
         if flags == .command, key == "z" {
             Task { await models.takeBack() }
+            return true
+        }
+        if navigator.overlay == .quickLook, flags == [.command, .shift], key == "e" {
+            models.export { asking = .export($0) }
             return true
         }
         if navigator.overlay != nil {

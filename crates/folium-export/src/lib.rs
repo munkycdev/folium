@@ -63,7 +63,10 @@ impl PickedFolder {
         if identity.0 != self::identity(&home).ok_or(Refusal::NotThere)?.0 {
             return Err(Refusal::OtherDisk);
         }
-        if path.starts_with(home.join("Library")) || path.starts_with("/Library") {
+        // The folders themselves are compared, because one of them can be reached by several paths.
+        let libraries =
+            [home.join("Library"), PathBuf::from("/Library")].map(|path| self::identity(&path));
+        if path.ancestors().any(|part| libraries.contains(&self::identity(part)) && part.is_dir()) {
             return Err(Refusal::Library);
         }
         let is_package = |part: Component<'_>| {

@@ -280,7 +280,7 @@ pub struct Folium {
     /// How many others read or write now. The reader of the rest waits for them.
     busy: AtomicU32,
     /// Synthetic folders for exports, by their paths.
-    folders: Mutex<HashMap<String, SyntheticFolder>>,
+    folders: Mutex<HashMap<String, (SyntheticFolder, bool)>>,
 }
 
 /// Holds back the reader of the rest of the drive as long as it lives.
