@@ -29,7 +29,7 @@ struct Sidebar: View {
                 .padding(.top, 13)
                 .padding(.bottom, 16)
             }
-            if navigator.module == .catalog { DrivePanel(models: models, asking: $asking) } else { lightbox }
+            if navigator.module == .catalog && models.isFirstLook { EmptyView() } else if navigator.module == .catalog { DrivePanel(models: models, asking: $asking) } else { lightbox }
         }
         .frame(width: Navigator.width(width, in: Navigator.sidebarWidths, window: window) - 1)
         .frame(maxHeight: .infinity)
@@ -181,7 +181,7 @@ struct Sidebar: View {
             }
             folders
         } accessory: {
-            addButton("Add read-only source", "add-source") { asking = .sources }
+            if !models.isFirstLook { addButton("Add read-only source", "add-source") { asking = .sources } }
         }
         section("Albums") {
             ForEach(albums.albums.filter { fits($0.name) }, id: \.id) { album in
@@ -202,6 +202,10 @@ struct Sidebar: View {
             .accessibilityLabel("Create album")
             .part("add-album")
         }
+        if !models.isFirstLook { archive }
+    }
+
+    @ViewBuilder private var archive: some View {
         section("Archive") {
             SidebarRow(title: "Archive status", sign: .drive, isSelected: false) { asking = .archive(coverage: false) }
                 .part("sidebar-archive")

@@ -70,8 +70,11 @@ struct Dialog: View {
         } else if let picker = models.importer.picker {
             box(width: 820) { ItemPicker(model: models.importer, picker: picker, height: $0) }
         } else if let asking {
-            box(width: asking == .help ? 820 : asking.isList ? 640 : 500) { limit in
-                if case .archive = asking {
+            let isNotHere = models.isFirstLook && asking.isNotInFirstLook
+            box(width: asking == .help ? 820 : asking.isList && !isNotHere ? 640 : 500) { limit in
+                if isNotHere {
+                    VStack(alignment: .leading, spacing: 0) { FirstLookDialog(close: close) }.padding(25)
+                } else if case .archive = asking {
                     ArchiveDialog(asking: $asking, models: models, limit: limit)
                 } else if asking == .identical {
                     IdenticalDialog(asking: $asking, models: models, limit: limit)

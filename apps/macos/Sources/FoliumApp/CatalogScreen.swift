@@ -102,8 +102,10 @@ struct FilterBar: View {
                     Task { await library.narrow { $0.filters.leavesRejectedOut = isOn } }
                 })
             }
-            pill("Archive", filters.archive?.rawValue, "filter-archive", "All states", ArchiveFilter.allCases.map { ($0.rawValue, $0) }) {
-                $0.archive = $1
+            if !models.isFirstLook {
+                pill("Archive", filters.archive?.rawValue, "filter-archive", "All states", ArchiveFilter.allCases.map { ($0.rawValue, $0) }) {
+                    $0.archive = $1
+                }
             }
             Spacer(minLength: 0)
             IconButton(name: "Hide filters", sign: .close, width: 27, height: 27, size: 14) {
@@ -549,7 +551,7 @@ struct PhotoGrid<Head: View>: View {
                     }
                     if library.scope != .section(.all) || isNarrowed {
                         Button("All photos") { Task { await navigator.show(LibraryView()) } }.part("empty-all")
-                    } else {
+                    } else if !isFirstLook {
                         Button("Import") { navigator.open(.importing) }
                         Button("Archive status") { asking = .archive(coverage: false) }.part("empty-archive")
                     }
@@ -574,6 +576,7 @@ struct PhotoGrid<Head: View>: View {
         }
     }
 
+    @Environment(\.isFirstLook) private var isFirstLook
     private var isNarrowed: Bool { library.view.isNarrowed }
 
     private var title: String {
@@ -591,6 +594,7 @@ struct PhotoGrid<Head: View>: View {
     private var explanation: String {
         if isNarrowed { return "Try removing a filter or search across all sources." }
         return switch library.scope {
+        case .section(.all) where isFirstLook: "Folium is reading the test image."
         case .section(.all): "Import a card, or scan an archive drive that already holds photos."
         case .section(.notArchived): library.archive?.nothingListed.detail ?? ""
         case .section(.departed): "A photo that is deleted at its source before the archive has it appears here."

@@ -149,10 +149,11 @@ struct ConditionEditor: View {
     let choices: RuleChoices
     let part: String
     let remove: () -> Void
+    @Environment(\.isFirstLook) private var isFirstLook
 
     var body: some View {
         HStack(spacing: 8) {
-            Choice(title: "Condition", selection: kind, values: CriterionKind.allCases.map { ($0, $0.title) })
+            Choice(title: "Condition", selection: kind, values: CriterionKind.allCases.filter { !isFirstLook || $0 != .archived }.map { ($0, $0.title) })
                 .frame(width: 150)
                 .part(part + "-kind")
             value

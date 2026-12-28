@@ -10,10 +10,11 @@ struct FoliumApp: App {
 
     init() {
         do {
-            // The engine has no other constructor. This build cannot open real media.
-            let importer = ImportModel(folium: try Folium.synthetic(catalogPath: nil), paceMilliseconds: 4,
+            // The engine has one other constructor, which reads a disk image and nothing else.
+            let trial = FirstLookStart.folder.map { FirstLookStart.open($0) }
+            let importer = ImportModel(folium: try trial ?? Folium.synthetic(catalogPath: nil), paceMilliseconds: 4,
                                        shrink: { shrink($0, to: 320) }, poster: poster)
-            importer.folium.simulateArchive(volume: "field")
+            if trial == nil { importer.folium.simulateArchive(volume: "field") }
             if Showcase.requested == .connected { importer.simulateCardInserted() } else { importer.startWork() }
             let library = LibraryModel(folium: importer.folium, shrink: { shrink($0) }, poster: poster,
                                        enlarge: { shrink($0, to: 2560) })
@@ -27,7 +28,8 @@ struct FoliumApp: App {
                                                  sources: SourcesModel(folium: importer.folium), albums: albums,
                                                  lastChange: LastChange(library: library, albums: albums),
                                                  moves: MovesModel(importer: importer, changes: library.changes),
-                                                 edit: edit, export: export, places: PlacesModel(folium: importer.folium), map: .forThisStart()))
+                                                 edit: edit, export: export, places: PlacesModel(folium: importer.folium), map: .forThisStart(isFirstLook: trial != nil),
+                                                 isFirstLook: trial != nil))
         } catch {
             fatalError("The synthetic catalog could not be created: \(error.localizedDescription)")
         }
@@ -41,14 +43,16 @@ struct FoliumApp: App {
                 .defaultAppStorage(Snapshot.settings)
                 .task {
                     if Acceptance.requested != nil || Snapshot.isRequested { Snapshot.fix() }
-                    await (Showcase.requested ?? .library).play(on: models)
+                    if models.isFirstLook { await FirstLookStart.play(on: models) } else {
+                        await (Showcase.requested ?? .library).play(on: models)
+                    }
                     if let steps = Acceptance.requested { await Acceptance.play(steps, on: models) }
                     if Snapshot.isRequested { await Snapshot.printAndQuit() }
                 }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: Snapshot.size.width, height: Snapshot.size.height)
-        .commands { ImportCommands(model: models.importer) }
+        .commands { if !models.isFirstLook { ImportCommands(model: models.importer) } }
     }
 }
 

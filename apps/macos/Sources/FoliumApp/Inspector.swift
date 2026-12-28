@@ -531,9 +531,11 @@ private struct FilesTab: View {
             }
             ForEach(details.pairs, id: \.pairing) { PairChoice(model: models.library, pair: $0).padding(.bottom, 14) }
         }
-        Button { asking = .archive(coverage: false) } label: { Signed("Archive status", .drive) }
-            .buttonStyle(FoliumButtonStyle(isWide: true))
-            .part("files-archive")
+        if !models.isFirstLook {
+            Button { asking = .archive(coverage: false) } label: { Signed("Archive status", .drive) }
+                .buttonStyle(FoliumButtonStyle(isWide: true))
+                .part("files-archive")
+        }
     }
 
     /// The RAW comes first, because the photo is called after it.
