@@ -515,6 +515,7 @@ struct Acceptance {
             "texts": buttons.texts.sorted(),
             "named-buttons": buttons.named,
             "unnamed-buttons": buttons.unnamed.count,
+            "icon-leaves": iconLeaves(),
         ]
         if !buttons.unnamed.isEmpty { print("unnamed: \(buttons.unnamed)") }
         state["lead-position"] = library.selectedIndex
@@ -577,6 +578,22 @@ struct Acceptance {
         }
         guard let text = try? JSONSerialization.data(withJSONObject: state) else { return problem("no report") }
         print("FOLIUM-REPORT " + String(decoding: text, as: UTF8.self))
+    }
+
+    /// Which of the six leaves in the app's icon are copper. The one at the upper right is the first,
+    /// and the others follow clockwise. macOS gives the icon back in the colours of the display, so
+    /// copper is what has far more red than blue. Everything else in the icon is green or nearly black.
+    private func iconLeaves() -> [Int] {
+        guard let image = NSApp.applicationIconImage?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        else { return [] }
+        let (colours, width) = (NSBitmapImageRep(cgImage: image), Double(image.width))
+        return (0..<6).filter { leaf in
+            // The middle of a leaf, in the square of 32 that the mark is drawn in.
+            let (angle, reach) = (Double(leaf) * .pi / 3 - 52 * .pi / 180, 9.5 / 32 * AppIcon.share)
+            guard let found = colours.colorAt(x: Int(width * (0.5 + reach * cos(angle))),
+                                              y: Int(width * (0.5 + reach * sin(angle)))) else { return false }
+            return found.redComponent - found.blueComponent > 0.25
+        }
     }
 
     private func report(edit: EditModel, into state: inout [String: Any]) {

@@ -218,6 +218,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **A rule on `main`** since 27 December, 12:21 PM Pacific, asks for a check named `build`, which Folium does not have. Dave
   changes the rule himself. Until then nothing can be merged.
 - **Not proven:** RAW files of a real camera, a real source, a real drive, VoiceOver and real scrolling.
+- **Icon**, on `claude/app-icon`. Dave asked for the mark with one copper leaf. The app draws it at the
+  start, because it has no bundle yet, and `app-icon` checks which leaf is copper. A bundle will need
+  the same picture as a file. **NOT VERIFIED:** how the Dock itself shows it.
 - **Next.** The full window runs and the merges of the map and of Dave's MapTiler map. Then export of edited versions.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source

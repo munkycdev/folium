@@ -44,6 +44,28 @@ struct GlyphShape: Shape {
     }
 }
 
+/// The icon in the Dock: the mark on a dark tile, in the measures that macOS has for icons. The app has
+/// no bundle that could hold a picture of it, so it is drawn at the start.
+struct AppIcon: View {
+    /// How much of the icon's width the mark takes.
+    static let share = 0.62
+    private static let side: CGFloat = 1024
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 185, style: .continuous)
+                .fill(LinearGradient(colors: [Palette.tint, Palette.canvas], startPoint: .top, endPoint: .bottom))
+                .frame(width: 824, height: 824)
+            ApertureMark(module: .catalog).frame(width: Self.side * Self.share, height: Self.side * Self.share)
+        }
+        .frame(width: Self.side, height: Self.side)
+    }
+
+    @MainActor static func show() {
+        if let icon = ImageRenderer(content: AppIcon()).nsImage { NSApp.applicationIconImage = icon }
+    }
+}
+
 /// Folium's mark: an aperture of six blades. The copper one points at the module.
 struct ApertureMark: View {
     let module: Module

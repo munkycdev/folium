@@ -29,7 +29,7 @@ screen on GitHub's Mac showed that it is.
 
 | Screen | Checks |
 | --- | --- |
-| Catalog | `catalog.json`: 65 positions, 18 colours, 124 checks of what clicks and keys do |
+| Catalog | `catalog.json`: 65 positions, 18 colours, 126 checks of what clicks and keys do |
 | Explore | `explore.json`: 60 positions, 11 colours, 30 checks of what clicks and keys do |
 | Places | `places.json`: 10 positions, 5 colours, 37 checks of what clicks, keys and drags do. For the map of MapTiler they use painted squares. The land is drawn by Folium, so it has the colours of the mockup and not its lines |
 | Import | `import.json`: 5 positions, 2 colours, 13 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 23 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
@@ -55,6 +55,7 @@ that it does not exist.
 | --- | --- |
 | Rail for Catalog, Explore, Edit and Shared, with an indicator | Checked: `places`, `module` |
 | Aperture with one copper blade | Built. The blade follows the active module. Compared by eye, no check |
+| The same mark as the icon in the Dock (Dave, 27 December 2026) | Checked: `app-icon` |
 | Sidebar beside the rail, which can be filtered, folded and hidden | Checked: `sidebar`, `sidebar-filter`, `section` |
 | Keeps selection, filters and position across navigation | Checked: `module`, `history` |
 | History | Checked: `history` |
