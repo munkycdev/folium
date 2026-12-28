@@ -52,7 +52,7 @@ struct RuleEditor: View {
             // Waits for a pause in typing.
             await Parts.whileUnderway {
                 try? await Task.sleep(for: .milliseconds(200))
-                if !Task.isCancelled { await model.countDraft() }
+                
             }
         }
     }

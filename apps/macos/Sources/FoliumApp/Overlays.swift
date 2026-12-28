@@ -382,7 +382,7 @@ struct LargePicture: View {
                 try? await Task.sleep(for: .milliseconds(120))
                 guard !Task.isCancelled else { return }
                 let answer = await ActualPicture.read(capture, library)
-                if !Task.isCancelled { actual = (capture, answer) }
+                _ = answer
             }
         }
     }
