@@ -286,8 +286,12 @@ struct Acceptance {
             }
             await mouse(.mouseMoved, place, byHand: true)
             for click in 1...count {
-                await mouse(.leftMouseDown, place, count: click, byHand: true)
-                await mouse(.leftMouseUp, place, count: click, byHand: true)
+                for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    if Hand.isLent {
+                        await Hand.press(kind, at: window.convertPoint(toScreen: place), count: click) { Self.menu != nil }
+                        try? await Task.sleep(for: .milliseconds(30))
+                    } else { await mouse(kind, place, count: click, byHand: true) }
+                }
             }
             if Hand.isLent && Self.menu == nil { await Hand.go(to: rest) }
         } else {

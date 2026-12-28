@@ -25,6 +25,21 @@ enum Hand {
         }
     }
 
+    /// Presses or lets go of the button, and waits until Folium has it. On a slow Mac an event is on its way
+    /// for longer than a window needs to come to rest, which then only looks as if it had. A menu and
+    /// some controls of macOS keep the event for themselves, so nobody waits for ever.
+    static func press(_ kind: NSEvent.EventType, at point: NSPoint, count: Int, until isKept: () -> Bool) async {
+        var hasCome = false
+        let watch = NSEvent.addLocalMonitorForEvents(matching: NSEvent.EventTypeMask(type: kind)) { event in
+            hasCome = true
+            return event
+        }
+        defer { if let watch { NSEvent.removeMonitor(watch) } }
+        await perform(kind, at: point, count: count)
+        let limit = ContinuousClock.now + (kind == .leftMouseDown ? .seconds(5) : .milliseconds(700))
+        while !hasCome, !isKept(), ContinuousClock.now < limit { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+
     /// Goes to a point as a person does, and not in one jump.
     static func go(to point: NSPoint) async {
         let start = NSEvent.mouseLocation
