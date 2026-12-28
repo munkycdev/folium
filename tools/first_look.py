@@ -408,6 +408,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("folder", nargs="?")
     parser.add_argument("--synthetic", action="store_true")
+    parser.add_argument("--kept-helper", action="store_true", help="take the helper that is there")
     parser.add_argument("--self-test", action="store_true", help="whether the wrong folders are refused, on any computer")
     args = parser.parse_args()
     if args.self_test:
@@ -416,7 +417,7 @@ def main():
         parser.error("name one folder with copies, or --synthetic")
     if sys.platform != "darwin":
         sys.exit("NOT DONE. This needs macOS.")
-    builder.build(release=True)
+    builder.build(args.kept_helper, release=True)
     try:
         if not args.synthetic:
             sys.exit(0 if first_look(args.folder) else 1)
