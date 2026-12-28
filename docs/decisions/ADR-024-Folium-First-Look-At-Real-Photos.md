@@ -26,7 +26,7 @@ Puts about 50 **copies** into one new folder: some RAW files of the X-T5 with th
 - With synthetic files on such an image, on a Mac, in each full run: 14 ways to create, move, change or remove a file fail, tried on purpose from outside Folium. Folium itself has no call that would try, and the program that develops photos cannot open a file at all.
 - The content of each file in the folder and in the image is the same before and after, by checksum.
 - The guard accepts the new crate only without any call that writes, and says so when one is added.
-- The exact version has passed a full run (ADR 011), built as Dave will use it. The usual runs take the build for tests, because the other one takes GitHub's Macs 20 minutes. So this one is started by hand, with `release`.
+- The feature has passed a full run (ADR 011), built as Dave will use it. A small repair after it runs its own checks and one trial with synthetic files on the Mac that will read the photos. The usual runs take the build for tests, because the other one takes GitHub's Macs 20 minutes. So this one is started by hand, with `release`.
 
 ## What Dave decides
 

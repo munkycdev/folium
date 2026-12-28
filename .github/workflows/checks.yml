@@ -121,8 +121,9 @@ jobs:
         with:
           path: target
           key: libraries-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'Cargo.toml') }}
-      - name: Build the engine
-        run: CARGO_INCREMENTAL=0 cargo build --locked --quiet -p folium-ffi -p folium-bindgen
+      - name: Build the libraries
+        if: steps.libraries.outputs.cache-hit != 'true'
+        run: cargo build --locked --quiet -p folium-ffi -p folium-bindgen
       - name: Keep the libraries
         if: steps.libraries.outputs.cache-hit != 'true'
         uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
@@ -137,8 +138,10 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           OPTIONS: ${{ needs.plan.outputs.options }} ${{ inputs.release && '--release' || '' }}
+          # For real photos the program that develops them is optimised as well, and that one is never kept.
+          KEPT: ${{ inputs.release && ' ' || '--kept-helper' }}
         # The options are several words, so they are not quoted.
-        run: python3 -B tools/app.py --kept-helper --shots shots --look --part "$PART" $OPTIONS
+        run: python3 -B tools/app.py $KEPT --shots shots --look --part "$PART" $OPTIONS
       - name: Take a first look at made up photos, and try to change them
         if: github.event_name != 'push' && strategy.job-index == 0
         env:

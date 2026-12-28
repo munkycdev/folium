@@ -38,19 +38,22 @@ TABLE = {
 }
 # What a part of the engine or a model is about, and the screens that show it. A path can be in several.
 AREAS = [
-    (r"[Ii]mport|consent|[Pp]icker|card|Hand\.swift", "import importing choosing trip"),
-    (r"[Aa]rchive|transfer|inventory|recovery|scans|(engine|ffi)/src/lib\.rs|content\.rs", "archive import"),
-    (r"[Mm]oves|LastChange", "moves"),
+    (r"[Ii]mport|consent|[Pp]icker|card|Hand\.swift|(engine|ffi|catalog)/src/lib\.rs|ports\.rs|path\.rs", "import importing choosing trip"),
+    (r"[Aa]rchive|transfer|inventory|recovery|scans|(engine|ffi|catalog)/src/lib\.rs|content\.rs|ports\.rs|/drive\.rs|path\.rs", "archive import"),
+    (r"[Mm]oves|LastChange|/drive\.rs", "moves"),
     (r"departed|feeds|[Ss]ources", "departed archive"),
     (r"^develop/|/edit|Edit[A-Z]|Darkroom|renditions|unsaved", "edit"),
     (r"[Ee]xport", "export"),
     (r"atlas|[Pp]laces|located|position|/Map|OnlineMap|facts\.rs", "places"),
     (r"rules|Rule[A-Z]|collections|Albums", "rules albums"),
     (r"library|Library|browse|marks|pairing|previews|thumbnails|Catalog|Inspector|Overlays|Timeline|Navigator|Sidebar|"
-     r"Comparison|Zoom|Arrangement|PhotoDrag|Poster|Videos|(catalog|ffi)/src/lib\.rs|media\.rs", "catalog"),
+     r"Comparison|Zoom|Arrangement|PhotoDrag|Poster|Videos|(catalog|ffi)/src/lib\.rs|media\.rs|text\.rs|words\.rs|/Wording|Notice|Toast|MainWindow|Dialogs\.swift|Folders", "catalog"),
     (r"Explore|Facet", "explore"),
     (r"first_look|FirstLook|folium-reader|/drive\.rs", "first-look"),
 ]
+# What belongs to no screen more than to another: opening each of them once shows it.
+EVERYWHERE = """Acceptance.swift FoliumApp.swift Icons.swift Look.swift PanelEdge.swift SharedScreen.swift Glyph.swift
+    folium-domain/src/lib.rs folium-catalog/src/synthetic.rs""".split()
 # On GitHub so many Macs share the checks. Its limit is five at once, and two do something else.
 MOST, EACH = 3, 60
 
@@ -219,7 +222,11 @@ def self_test():
                           ("checks/import_contract.py", ""), ("tools/reach.py", ""), (".github/workflows/checks.yml", ""),
                           ("Cargo.lock", ""), (SPECS + "/gone.json", ""), ("apps/macos/Package.swift", "")):
         expect(path, {name.split("/")[0] for name in reached([path], found)}, set(screens.split()))
-    # Each file of the app that belongs to a page must not be forgotten, and nothing may name a page that is gone.
+    # A new file has to be put somewhere, and nothing may name a page that is gone.
+    engine = [os.path.relpath(path, TREE) for path in glob.glob(os.path.join(TREE, "crates", "*", "src", "**", "*.rs"), recursive=True)
+              if not re.search(r"tests\.rs$|folium-(testkit|headless|control|bindgen)/", path)]
+    wrong += ["%s is about no screen. Put it into AREAS or EVERYWHERE." % path for path in [*sources, *engine]
+              if not reached([path], found) and not path.endswith(tuple(EVERYWHERE))]
     for pattern, screens in AREAS:
         wrong += ["%s names the unknown screen %s" % (pattern, name) for name in set(screens.split()) - set(found)]
     for path, wanted in (("develop/Cargo.lock", True), ("develop/src/helper.sb", True), ("guard/helper.py", True), ("guard/boundaries.py", False),
