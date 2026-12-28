@@ -99,6 +99,11 @@ public final class ExportModel {
         }
     }
 
+    /// macOS has not opened its window for a folder.
+    public func hasNoFolderWindow() {
+        if state == .ready { trouble = "macOS did not open its window for a folder. Please try again." }
+    }
+
     private func export(_ version: PhotoEdit, _ folder: String) async -> ExportOutcome {
         let (folium, id, room) = (folium, version.id, room())
         return await Task.detached {

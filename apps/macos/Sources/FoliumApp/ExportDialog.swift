@@ -67,9 +67,13 @@ struct ExportDialog: View {
         isPicking = true
         Task {
             defer { isPicking = false }
-            guard let folder = await ExportFolder.pick(startingAt: last, for: model.plan?.fileName ?? "") else { return }
-            last = folder
-            model.export(version, to: folder)
+            switch await ExportFolder.pick(startingAt: last, for: model.plan?.fileName ?? "") {
+            case .folder(let folder):
+                last = folder
+                model.export(version, to: folder)
+            case .noWindow: model.hasNoFolderWindow()
+            case .cancelled: break
+            }
         }
     }
 }
@@ -77,18 +81,29 @@ struct ExportDialog: View {
 /// The folder for an export. Folium itself never looks around for one.
 @MainActor
 enum ExportFolder {
+    enum Picked { case folder(String), cancelled, noWindow }
+
     /// While somebody checks the app, this one is picked. It exists only in memory.
     static let simulated = "/Users/you/Pictures/Prints"
 
     /// The window of macOS hangs on that of Folium, so that nothing else can be done until it is answered.
-    static func pick(startingAt last: String, for file: String) async -> String? {
-        if Acceptance.requested != nil || Showcase.requested != nil { return simulated }
+    /// A program of macOS draws it. If that one does not answer, the window never comes, and nobody is told.
+    static func pick(startingAt last: String, for file: String) async -> Picked {
+        if Acceptance.requested != nil || Showcase.requested != nil { return .folder(simulated) }
         let panel = NSOpenPanel()
         (panel.canChooseDirectories, panel.canChooseFiles, panel.canCreateDirectories) = (true, false, true)
         (panel.prompt, panel.message) = ("Export", "Choose a folder on this Mac for \(file).")
         let pictures = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
         panel.directoryURL = last.isEmpty ? pictures : URL(filePath: last)
-        guard let window = NSApp.mainWindow else { return nil }
-        return await panel.beginSheetModal(for: window) == .OK ? panel.url?.path : nil
+        guard let window = NSApp.mainWindow else { return .noWindow }
+        return await withCheckedContinuation { answer in
+            var isOpen = true
+            func end(_ picked: Picked) {
+                if isOpen { answer.resume(returning: picked) }
+                isOpen = false
+            }
+            panel.beginSheetModal(for: window) { end($0 == .OK ? panel.url.map { .folder($0.path) } ?? .cancelled : .cancelled) }
+            if window.attachedSheet == nil { end(.noWindow) }
+        }
     }
 }

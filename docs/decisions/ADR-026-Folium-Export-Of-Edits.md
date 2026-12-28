@@ -64,4 +64,4 @@ An export that waits for its original while the dialog is closed (PRODUCT.md, *d
 
 ## What is not proven
 
-The folder window of macOS cannot be used by a check, so it is NOT VERIFIED, and with it what macOS asks the first time an app writes into Pictures, Desktop or Documents. The rules for folders are tested with real folders on Linux and macOS, without a second disk. Only synthetic photos were exported.
+The checks in the running app use a folder in memory. The real folder window was tried once by a script that is not kept, on GitHub's Mac: it hung on Folium's window, Return picked *Prints* in Pictures, and the new file lay there with its camera, lens, exposure and time, without a place. In other tries that Mac needed a minute and then opened no window, in a program without Folium as well. Folium says so since then. NOT VERIFIED: Escape in that window, and what macOS asks the first time an app writes into Desktop or Documents. The rules for folders are tested with real folders on Linux and macOS, without a second disk. Only synthetic photos were exported.
