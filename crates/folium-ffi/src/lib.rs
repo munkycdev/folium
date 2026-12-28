@@ -3,6 +3,7 @@
 //! The app sends commands and reads state. It never sees the catalog, a file
 //! handle or a pass. The only constructor builds a synthetic Mac.
 
+mod atlas;
 #[cfg(test)]
 mod background_tests;
 mod collections;
@@ -12,6 +13,9 @@ mod edits_tests;
 mod library;
 mod marks;
 mod moves;
+mod places;
+#[cfg(test)]
+mod places_tests;
 mod sources;
 
 use folium_catalog::{KnownCopy, SqliteCatalog};

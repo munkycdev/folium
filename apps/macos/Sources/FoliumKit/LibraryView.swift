@@ -124,8 +124,21 @@ public struct GridFilters: Hashable, Codable, Sendable {
     /// `2025-10-08`, `2025-10` or `2025`.
     public var period: String?
     public private(set) var findings: [Finding] = []
+    /// Whether photos without a position join the chosen place if they were taken near one of its
+    /// photos in time. Nil in a view that was pinned before there were places.
+    private var withNearInTime: Bool?
 
     public init() {}
+
+    /// The place that was chosen on the map.
+    public var place: Int64? {
+        if case .condition(.place(let id)) = finding(on: .places)?.rule { id } else { nil }
+    }
+
+    public var includesNearInTime: Bool {
+        get { withNearInTime == true && place != nil }
+        set { withNearInTime = newValue ? true : nil }
+    }
 
     public var leavesRejectedOut: Bool {
         get { withoutRejected == true }
@@ -137,6 +150,7 @@ public struct GridFilters: Hashable, Codable, Sendable {
     /// Takes the place of what was chosen on the same page.
     public mutating func choose(_ finding: Finding?, on page: ExplorePage) {
         findings.removeAll { $0.page == page }
+        if page == .places { includesNearInTime = false }
         if let finding { findings.append(finding) }
     }
 
@@ -156,7 +170,12 @@ public struct GridFilters: Hashable, Codable, Sendable {
         case nil: break
         }
         if let period { rules.append(SmartRule.taken(in: period)) }
-        rules += findings.map(\.rule)
+        if includesNearInTime {
+            filter.placeOrTime = place
+            rules += findings.filter { $0.page != .places }.map(\.rule)
+        } else {
+            rules += findings.map(\.rule)
+        }
         return rules
     }
 }
@@ -251,9 +270,9 @@ public struct LibraryView: Hashable, Codable, Sendable {
         default: break
         }
         if filter.notArchived { rules.append(.condition(criterion: .archived(wanted: false))) }
-        // An album, an import and the Lightbox are no rules, and neither is "only on the drive" or
-        // what is gone.
-        if filter.departed || filter.import != nil || filter.album != nil || filter.lightbox || filter.onlyOnArchive || rules.isEmpty { return nil }
+        // An album, an import and the Lightbox are no rules, and neither is "only on the drive",
+        // what is gone, or what is near in time.
+        if filter.placeOrTime != nil || filter.departed || filter.import != nil || filter.album != nil || filter.lightbox || filter.onlyOnArchive || rules.isEmpty { return nil }
         return rules.count == 1 ? rules[0] : .allOf(rules: rules)
     }
 

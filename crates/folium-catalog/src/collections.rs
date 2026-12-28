@@ -338,6 +338,7 @@ impl SqliteCatalog {
                 s.query_row([capture], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
             })
             .map_err(failed)?;
+        let (position, place) = self.place_facts(capture)?;
         let files = self.all(
             "SELECT a.id, a.name, a.kind, a.camera, a.lens, a.iso, a.aperture, a.focal_length,
                  a.exposure, EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = a.id
@@ -383,6 +384,8 @@ impl SqliteCatalog {
             flagged,
             rejected,
             keywords: self.keywords(capture)?,
+            position,
+            place,
         })
     }
 

@@ -10,6 +10,7 @@ struct Models {
     let lastChange: LastChange
     let moves: MovesModel
     let edit: EditModel
+    let places: PlacesModel
     @MainActor var library: LibraryModel { navigator.library }
 
     /// What the header calls the present place.
@@ -396,10 +397,10 @@ struct HeaderBar: View {
         @Bindable var library = library
         return HStack(spacing: 9) {
             Icon(.search).foregroundStyle(Palette.quiet)
-            TextField("Search photos and tags", text: $library.searchText, prompt: Text(verbatim: ""))
+            TextField("Search photos, tags and places", text: $library.searchText, prompt: Text(verbatim: ""))
                 .textFieldStyle(.plain)
                 .font(.ui(13))
-                .hint("Search photos, tags", isShown: library.searchText.isEmpty, Color(0x929E95), 13)
+                .hint("Search photos, tags, places", isShown: library.searchText.isEmpty, Color(0x929E95), 13)
                 .focused(searching)
                 .disabled(asking != nil)
                 .onSubmit {

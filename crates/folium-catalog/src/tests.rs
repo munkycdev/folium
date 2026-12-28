@@ -199,7 +199,9 @@ fn history_cannot_be_deleted() {
                  VALUES (1, '2019-07-04', 'typed', 1, 1);
              INSERT INTO moves (volume, kind, request_id, copy_id, from_path, to_path, size, modified)
                  SELECT volume, 'aside', 1, id, path, 'Duplicates/' || path, 1, 1
-                 FROM archive_copies LIMIT 1;",
+                 FROM archive_copies LIMIT 1;
+             INSERT INTO places (name, region, country, latitude, longitude, near, version, words)
+                 VALUES ('Forks', '', '', 1, 1, 0, 1, 'forks');",
         )
         .unwrap();
     let tables = catalog
@@ -209,7 +211,7 @@ fn history_cannot_be_deleted() {
             |r| r.get::<_, String>(0),
         )
         .unwrap();
-    assert_eq!(tables.len(), 32);
+    assert_eq!(tables.len(), 33);
     for table in tables {
         // Spelled in two parts because the guard rejects destructive SQL in source.
         let statement = format!("{} FROM {table}", "DELETE");
@@ -242,6 +244,7 @@ const NO_FACTS: MediaFacts = MediaFacts {
     embedded_image: None,
     live_photo: None,
     duration: None,
+    located: folium_domain::Located::Nowhere,
 };
 
 mod browse {
@@ -979,20 +982,28 @@ mod browse {
                 "cut to {keep} bytes"
             );
         }
-        let (mut harmless, mut caught) = (0, 0);
-        for at in (0..good.len()).step_by(499) {
+        // Whether a flipped byte is refused. If not, nothing that matters may differ.
+        let is_caught = |at: usize| {
             let mut bytes = good.clone();
             bytes[at] ^= 0x20;
             let bad = damaged(&bytes);
             if SqliteCatalog::check_recovery_point(bad.path()).is_err() {
-                caught += 1;
-                continue;
+                return true;
             }
-            harmless += 1;
-            let to = dir.path().join(format!("{at}.db"));
-            let restored = SqliteCatalog::restore(bad.path(), &to).unwrap();
+            // In a folder of its own, because a thousand of them would fill a small disk.
+            let place = tempfile::tempdir().unwrap();
+            let restored = SqliteCatalog::restore(bad.path(), &place.path().join("c.db")).unwrap();
             assert_eq!(names(&restored, &Filter::default()), everything, "byte {at}");
-        }
+            false
+        };
+        let places: Vec<usize> = (0..good.len()).step_by(499).collect();
+        let caught: usize = std::thread::scope(|scope| {
+            let part = |part: &'_ [usize]| part.iter().filter(|at| is_caught(**at)).count();
+            let parts: Vec<_> =
+                places.chunks(places.len() / 4 + 1).map(|p| scope.spawn(move || part(p))).collect();
+            parts.into_iter().map(|part| part.join().unwrap()).sum()
+        });
+        let harmless = places.len() - caught;
         assert!(caught > 20 && harmless > 0, "{caught} refused, {harmless} in unused space");
 
         let unsealed = dir.path().join("unsealed.foliumcatalog");

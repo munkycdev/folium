@@ -193,7 +193,7 @@ struct AlbumsModelTests {
             .anyOf(rules: [.condition(criterion: .name(text: "b"))]),
         ]))
         for kind in CriterionKind.allCases {
-            let empty = RuleChoices(cameras: [], lenses: [], keywords: [], sources: [])
+            let empty = RuleChoices.none
             #expect(RuleCriterion.starting(kind, with: empty).kind == kind)
         }
     }

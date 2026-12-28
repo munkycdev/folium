@@ -33,6 +33,7 @@ public enum Glyph: String, CaseIterable, Sendable {
     case video = "M4 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM17 10l5-3v10l-5-3"
     case camera = "M4 7h3l2-3h6l2 3h3q2 0 2 2v10q0 1-2 1H4q-2 0-2-1V9q0-2 2-2M12 9a4 4 0 1 0 .01 8A4 4 0 1 0 12 9"
     case plus = "M12 4v16M4 12h16"
+    case minus = "M4 12h16"
     case cloud = "M6 18a5 5 0 0 1-.6-9.9A7 7 0 0 1 19 10a4 4 0 0 1 0 8Z"
     case drive = "M2 14l4-10h12l4 10v6H2zM2 14h20M16 17h2"
     case folder = "M2 6q0-2 2-2h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2z"
@@ -60,6 +61,7 @@ public enum Glyph: String, CaseIterable, Sendable {
     case shield = "M12 2l8 3v7q0 6-8 10-8-4-8-10V5zM8 12l3 3 5-6"
     case card = "M6 3h9l4 4v14H6zM9 7v3m3-3v3m3-2v2"
     case place = "M19 10c0 5-7 12-7 12S5 15 5 10a7 7 0 1 1 14 0ZM14 10a2 2 0 1 1-4 0 2 2 0 1 1 4 0z"
+    case world = "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M2 12h20M12 2q4 5 4 10t-4 10q-4-5-4-10t4-10"
 
     /// How wide the line is.
     public static let line = 1.65

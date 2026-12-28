@@ -12,7 +12,7 @@ use folium_catalog::{
 };
 use folium_domain::{Bounds, Criterion, MediaKind, Rule, VolumeId, YearDay};
 use folium_engine::feeds::FeedStore;
-use folium_engine::inventory::{DriveEntry, DriveStore, Wanted};
+use folium_engine::inventory::{DriveEntry, DriveStore, PositionStore, Wanted};
 use folium_engine::ports::Revision;
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -96,6 +96,38 @@ fn main() -> Result<(), Box<dyn Error>> {
             catalog.timeline(&filter, Unit::Day).map(|t| t.len())
         })?;
     }
+    measure("search a place", || {
+        let filter = Filter { name: Some("place 42".into()), ..all.clone() };
+        catalog.page(&filter, None, 200).map(|p| p.len())
+    })?;
+    measure("every place on the map", || catalog.places(&all).map(|p| p.places.len()))?;
+    let summer =
+        Filter { from: Some("2016-06".into()), before: Some("2016-09".into()), ..all.clone() };
+    measure("the places of one summer", || catalog.places(&summer).map(|p| p.places.len()))?;
+    let asked = |criterion| Filter {
+        within: vec![Within {
+            set: Set::Rule(Rule::Is(criterion)),
+            undecided: false,
+            archive: field.clone(),
+        }],
+        ..all.clone()
+    };
+    for (what, filter) in [
+        ("at a place", asked(Criterion::Place(42))),
+        ("at a place or near in time", Filter { place_or_time: Some(42), ..all.clone() }),
+        ("in a country", asked(Criterion::PlaceNamed("country 4".into()))),
+        ("without a position", asked(Criterion::Position(false))),
+    ] {
+        measure(&format!("photos {what}"), || catalog.page(&filter, None, 200).map(|p| p.len()))?;
+        measure(&format!("days of photos {what}"), || {
+            catalog.timeline(&filter, Unit::Day).map(|t| t.len())
+        })?;
+    }
+    measure("count what is near in time", || catalog.count_by_time(&all, 42).map(|n| n as usize))?;
+    measure("names of places for a rule", || catalog.known_places().map(|p| p.len()))?;
+    measure("next files to read a position from", || {
+        catalog.next_unplaced(1, None).map(|files| files.len())
+    })?;
     for order in [Order::Newest, Order::Rating, Order::Name] {
         measure(&format!("place of a photo, {order:?}"), || {
             catalog.place(&all, order, 4242).map(|p| p.unwrap_or_default())

@@ -1,7 +1,9 @@
 //! Albums, Smart Albums and Explore, against the acceptance checks of ADR 005.
 
 use crate::{Choice, Filter, Found, Mark, Set, SqliteCatalog, Theme, Verdict, Within, rules};
-use folium_domain::{Answer, Bounds, Criterion, MediaKind, Rule, VolumeId, YearDay};
+use folium_domain::{
+    Answer, Bounds, Criterion, Located, MediaKind, Position, Rule, VolumeId, YearDay,
+};
 use rusqlite::params;
 use std::path::Path;
 
@@ -36,6 +38,8 @@ struct File {
     exposure: Option<f64>,
     archived: bool,
     source: Option<&'static str>,
+    /// What reading it for its position showed, if it was.
+    located: Option<Located>,
 }
 
 fn named(name: &str) -> File {
@@ -72,6 +76,9 @@ fn add(catalog: &SqliteCatalog, captured: &str, files: &[File]) -> i64 {
         )
         .unwrap();
         let asset = db.last_insert_rowid();
+        if let Some(located) = file.located {
+            crate::located::record(db, asset, located).unwrap();
+        }
         if let Some(source) = file.source {
             db.execute(
                 "INSERT INTO sources (identity, label) VALUES (?1, ?1) ON CONFLICT DO NOTHING",
@@ -117,6 +124,8 @@ const CAMERAS: [&str; 3] = ["FUJIFILM X-T5", "iPhone 17 Pro", "Canon EOS R5"];
 const LENSES: [&str; 2] = ["XF16-55mmF2.8", "XF90mmF2"];
 const KEYWORDS: [&str; 3] = ["Sea", "Fog", "never used"];
 const SOURCES: [&str; 2] = ["card-a", "onedrive"];
+/// Rialto Beach, Paris and the open sea.
+const SPOTS: [(f64, f64); 3] = [(47.921, -124.638), (48.8566, 2.3522), (-40.0, -120.0)];
 const MOMENTS: [&str; 7] = [
     "",
     "2025-12-31T23:10:00",
@@ -140,6 +149,10 @@ fn random_file(chance: &mut Chance, number: usize) -> File {
         exposure: known(chance).then(|| chance.pick(&[1.0 / 250.0, 1.0 / 3.0, 2.0])),
         archived: chance.below(2) == 0,
         source: known(chance).then(|| chance.pick(&SOURCES)),
+        located: known(chance).then(|| {
+            let spots = SPOTS.map(|(n, e)| Located::At(Position::new(n, e).unwrap()));
+            chance.pick(&[Located::Unclear, Located::Nowhere, spots[0], spots[1], spots[2]])
+        }),
     }
 }
 
@@ -154,7 +167,14 @@ fn random_criterion(chance: &mut Chance) -> Criterion {
         month: 1 + chance.below(12) as u8,
         day: 1 + chance.below(31) as u8,
     };
-    match chance.below(16) {
+    match chance.below(19) {
+        16 => Criterion::Place(1 + chance.below(4) as i64),
+        17 => Criterion::PlaceNamed(
+            chance
+                .pick(&["beach", "France PARIS", "nowhere", "fra*", "wash* bea*", "ranc*"])
+                .into(),
+        ),
+        18 => Criterion::Position(chance.below(2) == 0),
         12 => Criterion::Rating(bounds(chance, &[0.0, 2.0, 5.0])),
         13 => Criterion::Flagged(chance.below(2) == 0),
         15 => Criterion::Rejected(chance.below(2) == 0),

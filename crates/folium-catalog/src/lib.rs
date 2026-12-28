@@ -1,6 +1,7 @@
 //! The local SQLite catalog.
 #![forbid(unsafe_code)]
 
+pub mod atlas;
 mod browse;
 mod card_pictures;
 mod collections;
@@ -12,6 +13,9 @@ mod edits;
 #[cfg(test)]
 mod edits_tests;
 mod feeds;
+mod located;
+#[cfg(test)]
+mod located_tests;
 mod marks;
 #[cfg(test)]
 mod marks_tests;
@@ -38,6 +42,7 @@ pub use departed::Departed;
 pub use editable::EditableFile;
 pub use edits::{Draft, Edit, NewEdit};
 pub use feeds::{FeedReport, MissingParts, Provider};
+pub use located::{Place, PlaceCount, Places, Whereabouts};
 pub use marks::{Mark, Pin, Tally, Together, Verdict};
 pub use moves::{
     AsideReport, DateOrigin, DuplicateGroup, Duplicates, Listed, MadeMove, NotOffered, OnlyAside,
@@ -79,6 +84,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/014_departed.sql"),
     include_str!("../migrations/015_words.sql"),
     include_str!("../migrations/016_edits.sql"),
+    include_str!("../migrations/017_places.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.
@@ -410,6 +416,7 @@ fn describe(db: &Connection, asset: i64, facts: &MediaFacts) -> Result<()> {
         ])
     })
     .map_err(failed)?;
+    located::record(db, asset, facts.located)?;
     pairing::join_live_photo(db, asset)
 }
 

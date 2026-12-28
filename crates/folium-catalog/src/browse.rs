@@ -2,9 +2,10 @@
 
 use crate::departed::{DELETED_UNREAD, ONLY_REPLACED, WITH_DEPARTED};
 use crate::edits::{edited, shows};
+use crate::located::BY_TIME;
 use crate::unsaved::NEVER_SAVED;
 use crate::{Result, SqliteCatalog, failed, rules};
-use folium_domain::{Criterion, MediaKind, Rule, VolumeId, YearDay};
+use folium_domain::{Criterion, MediaKind, Rule, VolumeId, YearDay, wanted_words};
 use rusqlite::{Row, ToSql};
 
 /// Narrows what is shown. The default shows everything.
@@ -33,6 +34,9 @@ pub struct Filter {
     /// Captures with a file that was deleted at its source and is nowhere else, in place of all
     /// others. No other view has those of which nothing is left.
     pub departed: bool,
+    /// Captures at this place, and those without a position that were taken within an hour of
+    /// one there. A rule asks for a place alone.
+    pub place_or_time: Option<i64>,
 }
 
 /// What comes first. Undated captures come last when ordered by time.
@@ -403,13 +407,13 @@ pub(crate) const CHOICE: &str = "(SELECT x.choice = 'include' FROM collection_ch
 const FEW: i64 = 10_000;
 
 /// SQL conditions with their values, built from fixed text only.
-struct Conditions {
-    sql: String,
+pub(crate) struct Conditions {
+    pub(crate) sql: String,
     values: Vec<(String, Box<dyn ToSql>)>,
 }
 
 impl Conditions {
-    fn new(catalog: &SqliteCatalog, filter: &Filter, everything: bool) -> Result<Self> {
+    pub(crate) fn new(catalog: &SqliteCatalog, filter: &Filter, everything: bool) -> Result<Self> {
         // This is the one place that leaves out what is gone from everywhere.
         let gone = if filter.departed { WITH_DEPARTED } else { "c.departed IS NULL" };
         let mut new = Self { sql: format!("c.lead_id IS NULL AND {gone}"), values: Vec::new() };
@@ -463,6 +467,9 @@ impl Conditions {
             );
             new.bind(":only", volume.as_str().to_owned());
         }
+        if let Some(place) = filter.place_or_time {
+            new.and(&format!("(c.place_id = :place OR {BY_TIME})"), ":place", place);
+        }
         if filter.within.iter().filter(|w| matches!(w.set, Set::Collection(_))).count() > 1 {
             return Err(failed("only one album can be looked at together"));
         }
@@ -498,6 +505,12 @@ impl Conditions {
         ));
         self.bind(&format!(":word{n}"), word.to_owned());
         let word = word.to_lowercase();
+        for beginning in wanted_words(&format!("{word}*")) {
+            found.push(format!(
+                "c.place_id IN (SELECT id FROM places WHERE instr(words, :small{n}) > 0)"
+            ));
+            self.bind(&format!(":small{n}"), beginning);
+        }
         for column in ["camera", "lens"] {
             let mut names = Vec::new();
             for (i, name) in catalog.names_of(column)?.iter().enumerate() {
@@ -578,7 +591,7 @@ impl Conditions {
         self.sql.push_str(&sql);
     }
 
-    fn and(&mut self, sql: &str, name: &str, value: impl ToSql + 'static) {
+    pub(crate) fn and(&mut self, sql: &str, name: &str, value: impl ToSql + 'static) {
         self.sql.push_str(" AND ");
         self.sql.push_str(sql);
         self.bind(name, value);
@@ -588,7 +601,7 @@ impl Conditions {
         self.values.push((name.to_owned(), Box::new(value)));
     }
 
-    fn fetch<T>(
+    pub(crate) fn fetch<T>(
         &self,
         catalog: &SqliteCatalog,
         sql: &str,
@@ -718,6 +731,10 @@ impl SqliteCatalog {
             any.extend(self.known_keywords()?.into_iter().filter(has).map(Criterion::Keyword));
             any.extend(self.names_of("camera")?.into_iter().filter(has).map(Criterion::Camera));
             any.extend(self.names_of("lens")?.into_iter().filter(has).map(Criterion::Lens));
+            let beginning = format!("{word}*");
+            if self.knows_place(&beginning)? {
+                any.push(Criterion::PlaceNamed(beginning));
+            }
             for meaning in meanings(&word) {
                 match meaning {
                     Meaning::Period => any

@@ -15,12 +15,12 @@ extension GridFilters {
     init(_ rule: SmartRule, _ choices: RuleChoices) {
         self.init()
         let parts = if case .allOf(let rules) = rule { rules } else { [rule] }
-        if parts.allSatisfy({ take($0) }) { return }
+        if parts.allSatisfy({ take($0, choices) }) { return }
         self = GridFilters()
         choose(Finding(page: .home, title: rule.summary(choices), rule: rule), on: .home)
     }
 
-    private mutating func take(_ part: SmartRule) -> Bool {
+    private mutating func take(_ part: SmartRule, _ choices: RuleChoices) -> Bool {
         if format == nil, let known = PhotoFormat.allCases.first(where: { $0.rule == part }) {
             format = known
             return true
@@ -36,6 +36,11 @@ extension GridFilters {
             period = from
         case .keyword(let name) where finding(on: .subjects) == nil:
             choose(Finding(page: .subjects, title: name, rule: part), on: .subjects)
+        case .place(let id) where finding(on: .places) == nil:
+            // Without its name the rule stays whole.
+            guard let place = choices.places.first(where: { $0.id == id }) else { return false }
+            choose(.at(place), on: .places)
+        case .position(wanted: false) where finding(on: .places) == nil: choose(.withoutPosition, on: .places)
         default: return false
         }
         return true

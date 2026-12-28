@@ -1,6 +1,7 @@
 //! Albums, Smart Albums and Explore. None of this needs a drive, and none of it
 //! changes a file or says anything about a copy.
 
+use crate::places::PlaceInfo;
 use crate::{ARCHIVE, Folium, FoliumError, count, refused};
 use folium_catalog::{Choice, Collection, Set, Theme};
 use folium_domain::{Answer, Bounds, Criterion, MediaKind, Rule, VolumeId, YearDay};
@@ -128,6 +129,21 @@ pub enum RuleCriterion {
         /// The keyword.
         name: String,
     },
+    /// Taken at a place.
+    Place {
+        /// Which place.
+        id: i64,
+    },
+    /// Taken at a place with these words in its name, region or country.
+    PlaceNamed {
+        /// The words.
+        text: String,
+    },
+    /// Whether it says where it was taken.
+    Position {
+        /// Whether it should.
+        wanted: bool,
+    },
 }
 
 /// What a Smart Album looks for, in nested groups.
@@ -229,6 +245,9 @@ impl From<RuleCriterion> for Criterion {
             RuleCriterion::Flagged { wanted } => Self::Flagged(wanted),
             RuleCriterion::Rejected { wanted } => Self::Rejected(wanted),
             RuleCriterion::Keyword { name } => Self::Keyword(name),
+            RuleCriterion::Place { id } => Self::Place(id),
+            RuleCriterion::PlaceNamed { text } => Self::PlaceNamed(text),
+            RuleCriterion::Position { wanted } => Self::Position(wanted),
         }
     }
 }
@@ -264,6 +283,9 @@ impl From<&Criterion> for RuleCriterion {
             Criterion::Flagged(wanted) => Self::Flagged { wanted: *wanted },
             Criterion::Rejected(wanted) => Self::Rejected { wanted: *wanted },
             Criterion::Keyword(name) => Self::Keyword { name: name.clone() },
+            Criterion::Place(id) => Self::Place { id: *id },
+            Criterion::PlaceNamed(text) => Self::PlaceNamed { text: text.clone() },
+            Criterion::Position(wanted) => Self::Position { wanted: *wanted },
         }
     }
 }
@@ -415,7 +437,7 @@ pub struct DiscoveryInfo {
 }
 
 /// Names to choose from when writing a rule.
-#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
+#[derive(Clone, Debug, Default, PartialEq, uniffi::Record)]
 pub struct RuleChoices {
     /// Cameras that files name.
     pub cameras: Vec<String>,
@@ -425,6 +447,8 @@ pub struct RuleChoices {
     pub keywords: Vec<String>,
     /// Cards and sources.
     pub sources: Vec<SourceName>,
+    /// Places that have photos.
+    pub places: Vec<PlaceInfo>,
 }
 
 /// A card or source.
@@ -547,11 +571,13 @@ impl Folium {
         let engine = self.engine();
         let catalog = engine.catalog();
         let sources = catalog.known_sources().map_err(refused)?;
+        let places = catalog.known_places().map_err(refused)?;
         Ok(RuleChoices {
             cameras: catalog.cameras().map_err(refused)?,
             lenses: catalog.lenses().map_err(refused)?,
             keywords: catalog.known_keywords().map_err(refused)?,
             sources: sources.into_iter().map(|(id, label)| SourceName { id, label }).collect(),
+            places: places.into_iter().map(Into::into).collect(),
         })
     }
 

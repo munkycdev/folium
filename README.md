@@ -62,7 +62,16 @@ This needs Rust through `rustup`, and Python 3.9 or later. See [the guard](guard
 - [ADR 016 · Window, marks and filter defaults](docs/decisions/ADR-016-Folium-Window-Defaults.md)
 - [ADR 017 · Tools for sorting a shoot](docs/decisions/ADR-017-Folium-Sorting-Tools.md)
 - [ADR 018 · What Folium may believe about the drive, and when a photo appears](docs/decisions/ADR-018-Folium-Trusting-the-Drive.md)
+- [ADR 019 · Which files are photos, videos and companions](docs/decisions/ADR-019-Folium-Types-of-Files.md)
+- [ADR 020 · Two moves on the archive drive](docs/decisions/ADR-020-Folium-Moves-On-The-Archive.md)
 - [ADR 021 · Edit builds on Greycard](docs/decisions/ADR-021-Folium-Edit-on-Greycard.md)
+- [ADR 022 · Photos that were deleted at their source](docs/decisions/ADR-022-Folium-Deleted-At-Their-Source.md)
+- [ADR 023 · The first edit](docs/decisions/ADR-023-Folium-First-Edit.md)
+- [ADR 025 · Places and the map](docs/decisions/ADR-025-Folium-Places-And-The-Map.md)
+
+## Data inside the app
+
+Names of places come from [GeoNames](https://www.geonames.org), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), chosen and packed by `tools/places.py`. Coasts, lakes and borders come from [Natural Earth](https://www.naturalearthdata.com), which is in the public domain.
 
 ## Licence
 

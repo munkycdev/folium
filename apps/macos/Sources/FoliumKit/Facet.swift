@@ -23,12 +23,11 @@ extension ExplorePage {
     /// Folium cannot read yet.
     public var missing: String? {
         switch self {
-        case .places: "Folium does not read positions from photos yet, so it has no map to draw."
         case .people: "Recognising people and pets is not built yet."
         case .trips: "Folium does not group days into trips yet."
         case .colours: "Folium does not measure the colours of photos yet."
         case .recent: "Folium does not remember yet which photos you have not seen for a while."
-        case .home, .anniversary, .timeline, .subjects, .gear, .seasons, .hours: nil
+        case .home, .anniversary, .places, .timeline, .subjects, .gear, .seasons, .hours: nil
         }
     }
 
@@ -117,8 +116,7 @@ extension AlbumsModel {
                 let month = String(day.day.prefix(7))
                 if months.last != month { months.append(month) }
             }
-            let nothing = RuleChoices(cameras: [], lenses: [], keywords: [], sources: [])
-            return page.facets(choices ?? nothing, months: months).compactMap { facet in
+            return page.facets(choices ?? .none, months: months).compactMap { facet in
                 let finding = Finding(page: page, title: facet.title, rule: facet.rule)
                 var (facet, alone, narrowed) = (facet, LibraryView(), view)
                 alone.filters.choose(finding, on: page)

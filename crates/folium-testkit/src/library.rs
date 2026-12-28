@@ -49,6 +49,33 @@ const EARLIER: [(u32, &str, u32, u32); 4] = [
     (5101, "2024-08-12", 23, 6),
 ];
 
+/// Where the photos from a number to another were taken, in degrees north and east. Around the
+/// Olympic Peninsula as in the mockup, and a few places far from it. One is in the open sea,
+/// where nothing has a name. Two are in a town and just outside of it, so both have the town's
+/// position.
+const SPOTS: [(u32, u32, f64, f64); 13] = [
+    (6001, 6004, 49.31, -123.08),
+    (6005, 6005, 46.972, -124.156),
+    (6006, 6007, 46.96, -124.202),
+    (6008, 6014, 48.057, -123.81),
+    (6015, 6025, 47.951, -123.816),
+    (6026, 6030, 47.86, -123.934),
+    (6031, 6043, 47.921, -124.638),
+    (6044, 6052, 48.057, -123.81),
+    (6053, 6066, 47.933, -123.41),
+    (5001, 5004, 48.8566, 2.3522),
+    (5021, 5025, -16.8, 179.98),
+    (5101, 5103, -25.3444, 131.0369),
+    (5104, 5106, -40.0, -120.0),
+];
+
+/// Where a photo of the library was taken. One in seven does not say it, and nor do whole days.
+fn spot(number: u32) -> Option<(f64, f64)> {
+    let near = |from: f64| from + f64::from(number % 5) * 0.0004;
+    let found = SPOTS.iter().find(|(first, last, ..)| (*first..=*last).contains(&number))?;
+    (number % 7 != 3).then(|| (near(found.2), near(found.3)))
+}
+
 /// The library. One in five photos has a RAW only, one in five a JPEG only, and
 /// the rest have both. Two scans have no capture date.
 pub fn sample_library() -> Vec<DriveFile> {
@@ -217,18 +244,42 @@ fn exif(number: u32, time: &str) -> Vec<u8> {
         (0x920A, 5, ratio([160, 230, 350, 550][number as usize % 4], 10)),
         (0xA434, 2, lens.to_vec()),
     ];
-    let camera = [(0x010F, 2, b"FUJIFILM\0".to_vec()), (0x0110, 2, b"X-T5\0".to_vec())];
-    // The first directory is followed by its text, then the second directory.
-    let second = 8 + directory(&camera, 8, Some(0)).len() as u32;
+    let place = spot(number).map(|(latitude, longitude)| {
+        let angle = |degrees: f64| {
+            let parts = (degrees.abs() * 1e6).round() as u32;
+            [ratio(parts, 1_000_000), ratio(0, 1), ratio(0, 1)].concat()
+        };
+        let side = |degrees: f64, sides: [&[u8]; 2]| sides[usize::from(degrees < 0.0)].to_vec();
+        [
+            (1, 2, side(latitude, [b"N\0", b"S\0"])),
+            (2, 5, angle(latitude)),
+            (3, 2, side(longitude, [b"E\0", b"W\0"])),
+            (4, 5, angle(longitude)),
+        ]
+    });
+    let camera = vec![(0x010F, 2, b"FUJIFILM\0".to_vec()), (0x0110, 2, b"X-T5\0".to_vec())];
+    let mut pointers = vec![(0x8769, 0)];
+    pointers.extend(place.as_ref().map(|_| (0x8825, 0)));
+    // The first directory is followed by its text, then by the others.
+    let second = 8 + directory(&camera, 8, &pointers).len() as u32;
+    let details = directory(&details, second, &[]);
+    pointers[0].1 = second;
+    if let Some(third) = pointers.get_mut(1) {
+        third.1 = second + details.len() as u32;
+    }
     let mut out = b"Exif\0\0MM\0*\0\0\0\x08".to_vec();
-    out.extend(directory(&camera, 8, Some(second)));
-    out.extend(directory(&details, second, None));
+    out.extend(directory(&camera, 8, &pointers));
+    out.extend(details);
+    if let Some(place) = place {
+        out.extend(directory(&place, pointers[1].1, &[]));
+    }
     out
 }
 
-/// One TIFF directory at `at`, with its long values behind it.
-fn directory(entries: &[(u16, u16, Vec<u8>)], at: u32, exif: Option<u32>) -> Vec<u8> {
-    let count = entries.len() + usize::from(exif.is_some());
+/// One TIFF directory at `at`, with its long values behind it. `others` are the tags and places
+/// of the directories that belong to it.
+fn directory(entries: &[(u16, u16, Vec<u8>)], at: u32, others: &[(u16, u32)]) -> Vec<u8> {
+    let count = entries.len() + others.len();
     let mut head = length(count).to_vec();
     let mut tail = Vec::<u8>::new();
     let values = at + 2 + 12 * count as u32 + 4;
@@ -241,13 +292,15 @@ fn directory(entries: &[(u16, u16, Vec<u8>)], at: u32, exif: Option<u32>) -> Vec
         head.extend(items.to_be_bytes());
         if value.len() <= 4 {
             head.extend(value);
+            head.resize(head.len() + 4 - value.len(), 0);
         } else {
             head.extend((values + tail.len() as u32).to_be_bytes());
             tail.extend(value);
         }
     }
-    if let Some(offset) = exif {
-        head.extend([0x87, 0x69, 0, 4, 0, 0, 0, 1]);
+    for (tag, offset) in others {
+        head.extend(tag.to_be_bytes());
+        head.extend([0, 4, 0, 0, 0, 1]);
         head.extend(offset.to_be_bytes());
     }
     head.extend([0; 4]);
@@ -258,7 +311,7 @@ fn directory(entries: &[(u16, u16, Vec<u8>)], at: u32, exif: Option<u32>) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
-    use folium_domain::{MediaFacts, read_facts};
+    use folium_domain::{Located, MediaFacts, read_facts};
 
     fn facts(bytes: &[u8]) -> MediaFacts {
         read_facts(bytes.len() as u64, |offset, buffer: &mut [u8]| {
@@ -268,6 +321,20 @@ mod tests {
             Ok::<_, ()>(count)
         })
         .unwrap()
+    }
+
+    #[test]
+    fn some_photos_of_the_library_say_where_they_were_taken() {
+        let place = |number, time| match facts(&photo(number, Some(time))).located {
+            Located::At(position) => Some(position.degrees()),
+            Located::Nowhere => None,
+            Located::Unclear => panic!("{number} can be read"),
+        };
+        assert_eq!(place(6040, "2025-10-11T07:00:00"), Some((47.921, -124.638)));
+        assert_eq!(place(6005, "2025-09-14T07:00:00"), Some((46.972, -124.156)));
+        assert_eq!(place(6009, "2025-10-08T07:17:00"), None, "one in seven does not say it");
+        assert_eq!(place(6070, "2026-12-20T07:00:00"), None);
+        assert_eq!(place(5105, "2024-08-12T23:28:00"), Some((-40.0, -120.0)));
     }
 
     #[test]
