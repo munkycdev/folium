@@ -20,7 +20,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 /// More files than a trial has. A whole library would be a mistake.
-const MOST: usize = 200;
+const MOST: usize = 500;
 
 /// Why Folium does not read what is at a path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

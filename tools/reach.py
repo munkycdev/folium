@@ -3,10 +3,10 @@
   python3 -B tools/reach.py --since REV   what differs from REV, as options for tools/look.py
   python3 -B tools/reach.py --self-test   whether the table below still fits the source
 
-A file in the table draws one screen or dialog and stores nothing. All checks of that screen run, so do
-those of others that use a part of the file, and every other screen is opened once. Whatever is not in
-the table reaches everything: the engine, stored data and the models that write it, import, the archive,
-the guard, these tools and all code that several screens share.
+A file in the table draws one screen or dialog. All checks of that screen run, and so do those of others
+that use a part of the file. The areas say the same for the engine and the models, by the names of their
+files. Every other screen is opened once and compared with the mockup, whatever has changed. All checks
+run each night on `main`, and by hand when a set of features is complete (Dave, 28 December 2026).
 """
 from __future__ import annotations
 
@@ -36,12 +36,30 @@ TABLE = {
     APP + "RuleEditor.swift": ("rules", "Dialogs", "rule-editor edit-rule"),
     APP + "MonthPicker.swift": ("catalog", "Dialogs", ""),
 }
+# What a part of the engine or a model is about, and the screens that show it. A path can be in several.
+AREAS = [
+    (r"[Ii]mport|consent|[Pp]icker|card|Hand\.swift|(engine|ffi|catalog)/src/lib\.rs|ports\.rs|path\.rs", "import importing choosing trip"),
+    (r"[Aa]rchive|transfer|inventory|recovery|scans|(engine|ffi|catalog)/src/lib\.rs|content\.rs|ports\.rs|/drive\.rs|path\.rs", "archive import"),
+    (r"[Mm]oves|LastChange|/drive\.rs", "moves"),
+    (r"departed|feeds|[Ss]ources", "departed archive"),
+    (r"^develop/|/edit|Edit[A-Z]|Darkroom|renditions|unsaved", "edit"),
+    (r"[Ee]xport", "export"),
+    (r"atlas|[Pp]laces|located|position|/Map|OnlineMap|facts\.rs", "places"),
+    (r"rules|Rule[A-Z]|collections|Albums", "rules albums"),
+    (r"library|Library|browse|marks|pairing|previews|thumbnails|Catalog|Inspector|Overlays|Timeline|Navigator|Sidebar|"
+     r"Comparison|Zoom|Arrangement|PhotoDrag|Poster|Videos|(catalog|ffi)/src/lib\.rs|media\.rs|text\.rs|words\.rs|/Wording|Notice|Toast|MainWindow|Dialogs\.swift|Folders", "catalog"),
+    (r"Explore|Facet", "explore"),
+    (r"first_look|FirstLook|folium-reader|/drive\.rs", "first-look"),
+]
+# What belongs to no screen more than to another: opening each of them once shows it.
+EVERYWHERE = """Acceptance.swift FoliumApp.swift Icons.swift Look.swift PanelEdge.swift SharedScreen.swift Glyph.swift
+    folium-domain/src/lib.rs folium-catalog/src/synthetic.rs""".split()
 # On GitHub so many Macs share the checks. Its limit is five at once, and two do something else.
 MOST, EACH = 3, 60
 
 
 def reached(paths, found):
-    """The names of the checks a change reaches: None for all of them, and False if no app has to run."""
+    """The names of the checks a change reaches, besides opening each screen once. False if no app has to run."""
     paths = [path for path in paths if not is_text(path)]
     if not paths:
         return False
@@ -54,8 +72,10 @@ def reached(paths, found):
             names |= uses(found, path, ways.split())
         elif os.path.dirname(path) == SPECS and kind == ".json" and name in found:
             names |= {id_of(unit) for unit in units(found) if unit[1] and unit[0] == name}
-        elif not path.startswith("apps/macos/Tests/"):
-            return None
+        elif path.startswith(("crates/", SOURCES, "develop/")) and not name.endswith("tests"):
+            # The names of the crates would say *catalog* for everything in it.
+            screens = {screen for pattern, those in AREAS if re.search(pattern, path.replace("folium-catalog", "catalog").replace(SOURCES, "")) for screen in those.split()}
+            names |= {id_of(unit) for unit in units(found) if unit[1] and unit[0] in screens}
     return names
 
 
@@ -90,8 +110,8 @@ def strings(value):
 def reaches_helper(paths):
     """Whether the program that develops photos, or its checks, can be another. It is built from its own
     folder alone, and the engine's code is not part of it."""
-    return any(path.startswith(("develop/", "guard/", ".github/")) or path in
-               ("rust-toolchain.toml", "tools/develop.py", "tools/reach.py") for path in paths if not is_text(path))
+    return any(path.startswith("develop/") or path in
+               ("rust-toolchain.toml", "tools/develop.py", "guard/helper.py") for path in paths if not is_text(path))
 
 
 def is_text(path):
@@ -193,13 +213,23 @@ def self_test():
         expect("Explore reaches " + name, name in few, True)
     expect("Explore reaches import", any(name.startswith("import") for name in few), False)
     expect("two screens", reached([explore, SPECS + "/rules.json"], found), few | rules - {"rules/"})
-    for path in ("crates/folium-catalog/src/edits.rs", KIT + "ImportModel.swift", KIT + "LibraryModel.swift",
-                 KIT + "EditModel.swift", KIT + "Darkroom.swift", KIT + "AlbumsModel.swift",
-                 APP + "ArchiveDialog.swift", APP + "NobodyKnows.swift", "guard/boundaries.py", "guard/README.md",
-                 "checks/import_contract.py", "tools/reach.py", ".github/workflows/checks.yml", "Cargo.lock",
-                 "develop/src/helper.sb", SPECS + "/gone.json", "apps/macos/Package.swift"):
-        expect(path, reached([explore, path], found), None)
-    for path, wanted in (("develop/Cargo.lock", True), ("develop/src/helper.sb", True), ("guard/helper.py", True),
+    for path, screens in (("crates/folium-catalog/src/edits.rs", "edit"), (KIT + "ImportModel.swift", "import importing choosing trip"),
+                          (KIT + "LibraryModel.swift", "catalog"), (KIT + "EditModel.swift", "edit"), (KIT + "Darkroom.swift", "edit"),
+                          (KIT + "AlbumsModel.swift", "albums rules"), (APP + "ArchiveDialog.swift", "archive import"),
+                          ("crates/folium-engine/src/transfer.rs", "archive import"), ("crates/folium-engine/src/moves.rs", "moves"),
+                          ("crates/folium-reader/src/lib.rs", "first-look"), ("develop/src/helper.sb", "edit"),
+                          (APP + "NobodyKnows.swift", ""), ("guard/boundaries.py", ""), ("guard/README.md", ""),
+                          ("checks/import_contract.py", ""), ("tools/reach.py", ""), (".github/workflows/checks.yml", ""),
+                          ("Cargo.lock", ""), (SPECS + "/gone.json", ""), ("apps/macos/Package.swift", "")):
+        expect(path, {name.split("/")[0] for name in reached([path], found)}, set(screens.split()))
+    # A new file has to be put somewhere, and nothing may name a page that is gone.
+    engine = [os.path.relpath(path, TREE) for path in glob.glob(os.path.join(TREE, "crates", "*", "src", "**", "*.rs"), recursive=True)
+              if not re.search(r"tests\.rs$|folium-(testkit|headless|control|bindgen)/", path)]
+    wrong += ["%s is about no screen. Put it into AREAS or EVERYWHERE." % path for path in [*sources, *engine]
+              if not reached([path], found) and not path.endswith(tuple(EVERYWHERE))]
+    for pattern, screens in AREAS:
+        wrong += ["%s names the unknown screen %s" % (pattern, name) for name in set(screens.split()) - set(found)]
+    for path, wanted in (("develop/Cargo.lock", True), ("develop/src/helper.sb", True), ("guard/helper.py", True), ("guard/boundaries.py", False),
                          ("rust-toolchain.toml", True), ("Cargo.lock", False), (explore, False)):
         expect("the helper after " + path, reaches_helper([path]), wanted)
     for names in (None, set(), few):

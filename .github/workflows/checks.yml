@@ -114,6 +114,22 @@ jobs:
         with:
           path: develop/target/debug/folium-develop
           key: ${{ steps.kept.outputs.cache-primary-key }}
+      # Only what other people wrote, because it changes seldom and takes longest. Folium itself is always compiled.
+      - name: Look for the libraries that are built already
+        id: libraries
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: target
+          key: libraries-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'Cargo.toml') }}
+      - name: Build the libraries
+        if: steps.libraries.outputs.cache-hit != 'true'
+        run: cargo build --locked --quiet -p folium-ffi -p folium-bindgen
+      - name: Keep the libraries
+        if: steps.libraries.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: target
+          key: ${{ steps.libraries.outputs.cache-primary-key }}
       - name: Build and test the Mac app
         if: github.event_name == 'push'
         run: python3 -B tools/app.py --kept-helper
@@ -122,8 +138,10 @@ jobs:
         env:
           PART: ${{ matrix.part }}
           OPTIONS: ${{ needs.plan.outputs.options }} ${{ inputs.release && '--release' || '' }}
+          # For real photos the program that develops them is optimised as well, and that one is never kept.
+          KEPT: ${{ inputs.release && ' ' || '--kept-helper' }}
         # The options are several words, so they are not quoted.
-        run: python3 -B tools/app.py --kept-helper --shots shots --look --part "$PART" $OPTIONS
+        run: python3 -B tools/app.py $KEPT --shots shots --look --part "$PART" $OPTIONS
       - name: Take a first look at made up photos, and try to change them
         if: github.event_name != 'push' && strategy.job-index == 0
         env:
@@ -144,7 +162,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-26-intel]
+        # The Mac needs 20 minutes, so it repeats them after a merge and holds nothing up (Dave, 28 December 2026).
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "macos-26-intel"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:

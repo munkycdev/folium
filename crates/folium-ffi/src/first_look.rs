@@ -67,7 +67,7 @@ impl Folium {
                 Refusal::NotThere => "The test image is not there.",
                 Refusal::NotAVolume => "The test image is not mounted.",
                 Refusal::Writable => "The test image is not read-only, so Folium does not open it.",
-                Refusal::TooMany => "The test image holds more than 200 files.",
+                Refusal::TooMany => "The test image holds more than 500 files.",
             })
         })?;
         Self::look_at(folder, image)
