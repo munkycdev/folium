@@ -36,7 +36,7 @@ SWIFT = re.compile(
 # boundaries.json keeps its content. The others are tests, which make their folders themselves.
 RUST_NEW = re.compile(r"\bFile\s*::\s*create_new\b|\bcreate_new\s*\(\s*true|\bcreate_dir(_all)?\b|\bDirBuilder\b|"
     # Another name for these would hide the rest.
-    r"\bFile\s+as\b|\bfs(\s*::\s*self)?\s+as\b|\bVACUUM\s+INTO\b")
+    r"\bFile\s+as\b|\bself\s+as\b|\btype\s+\w+\s*=[^;\n]*\bFile\s*;|\bfs(\s*::\s*self)?\s+as\b|\bVACUUM\s+INTO\b")
 EXPORTER = "crates/folium-export/src/lib.rs"
 MAKERS = {
     "crates/folium-catalog/src/renditions.rs": {"File::create_new", "create_dir"},

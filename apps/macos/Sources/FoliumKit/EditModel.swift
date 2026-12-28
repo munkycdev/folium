@@ -700,8 +700,10 @@ public final class EditModel {
         }
         // It comes first, also if an earlier try failed and nothing is new since then.
         given.remove(version.id)
-        (finished, urgent) = (nil, version.id)
+        urgent = version.id
         while !Task.isCancelled {
+            // The page has opened the photo meanwhile, and has the helper.
+            if state == .ready, file?.asset == version.asset { return await finishNow(version) }
             let folium = folium
             let now = await attempt { _ in
                 (try folium.planExport(edit: version.id).isFinished,
@@ -714,7 +716,14 @@ public final class EditModel {
             if given.contains(version.id) { return .failed("The photo could not be developed.") }
             if room() < Self.reserve { return .failed("There is too little room on this Mac.") }
             guard helper != nil else { return .failed("This copy of Folium cannot develop photos.") }
-            finishVersions()
+            switch state {
+            case .closed:
+                finished = nil
+                finishVersions()
+            // It goes on when the photo is there.
+            case .opening, .away, .nowhere: break
+            default: return .failed("Edit cannot open the photo.")
+            }
             try? await Task.sleep(for: .milliseconds(200))
         }
         return .failed("")

@@ -147,6 +147,21 @@ struct ExportModelTests {
         #expect(export.state == .ready)
     }
 
+    /// The photo is still opening in Edit when its version is exported.
+    @Test func aVersionIsFinishedOnThePageThatOpensMeanwhile() async throws {
+        let version = try await version()
+        let photos = (0..<library.total).compactMap { [library] in library.item(at: $0) }
+        await edit.open(try #require(photos.first { $0.name.hasSuffix("JPG") && $0.capture != photo }).capture)
+        try await settle()
+        let again = Task { await edit.open(photo) }
+        for _ in 0..<5000 where !(edit.state == .opening && edit.versions.contains(version)) { try await Task.sleep(for: .milliseconds(1)) }
+        #expect(edit.state == .opening)
+        export.open(version)
+        await again.value
+        for _ in 0..<500 where export.state == .finishing { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(edit.state == .ready && export.state == .ready)
+    }
+
     @Test func aFolderIsForTheVersionItWasPickedFor() async throws {
         let first = try await version()
         edit.change { $0.exposure = 20 }
