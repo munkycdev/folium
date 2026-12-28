@@ -4,6 +4,7 @@
   python3 -B tools/app.py --run      then open the app (macOS)
   python3 -B tools/app.py --shots D  then draw each screen into the new folder D (macOS)
   python3 -B tools/app.py --look     then use the app and compare it with docs/acceptance (macOS)
+  --release does all of that with the app built for speed, as somebody uses it. The tests stay as they are
   --part 2/3 and --reached rules/save go on to tools/look.py. Only the first part tests and draws.
 
 On Linux this covers everything except the SwiftUI views. The first build of the helper that develops
@@ -29,10 +30,10 @@ SHOTS = ("library files list adaptive quick-look paired search gap empty sources
          "needs-card resume problem finished").split()
 
 
-def shoot(folder):
+def shoot(folder, build):
     """Draws each screen. A state that draws nothing fails the run."""
     os.makedirs(folder)
-    app = os.path.join(PACKAGE, ".build", "debug", "FoliumApp")
+    app = os.path.join(PACKAGE, ".build", build, "FoliumApp")
     for state in SHOTS:
         shown = run([app, "-AppleShowScrollBars", "WhenScrolling", "--show", state, "--snapshot"],
                     cwd=PACKAGE, stdout=subprocess.PIPE, text=True, timeout=60).stdout.splitlines()
@@ -49,6 +50,24 @@ def run(command, **options):
     print("== " + " ".join(command).replace(sys.executable, "python3").replace(TREE + "/", ""),
           flush=True)
     return subprocess.run(command, check=True, **options)
+
+
+def build(kept_helper=False, release=False):
+    """The engine, the helper and the bindings. The library stays in `debug`, where the package looks for it."""
+    fast = dict(os.environ, CARGO_PROFILE_DEV_OPT_LEVEL="3") if release else None
+    run(["cargo", "build", "--locked", "--quiet", "-p", "folium-ffi", "-p", "folium-bindgen"], cwd=TREE, env=fast)
+    if not (kept_helper and os.path.exists(HELPER)):
+        run(["cargo", "build", "--locked", "--quiet"], cwd=os.path.join(TREE, "develop"))
+    generate = [os.path.join(TREE, "target/debug/folium-bindgen"),
+                os.path.join(TREE, "target/debug/libfolium_ffi.a")]
+    sources = os.path.join(PACKAGE, "Sources")
+    run(generate + [os.path.join(sources, "FoliumBindings/Generated"), "--swift-sources"], cwd=TREE)
+    run(generate + [os.path.join(sources, "folium_ffiFFI"), "--headers"], cwd=TREE)
+
+
+def build_window(kind):
+    run(["swift", "build", "--quiet", "-c", kind], cwd=PACKAGE)
+    return os.path.join(PACKAGE, ".build", kind, "FoliumApp")
 
 
 def test():
@@ -74,31 +93,25 @@ def main():
     parser.add_argument("--look", action="store_true")
     parser.add_argument("--part", metavar="I/N", default="1/1")
     parser.add_argument("--reached", metavar="SCREEN/CHECK", nargs="*")
+    parser.add_argument("--release", action="store_true")
     parser.add_argument("--kept-helper", action="store_true",
                         help="take the helper that is there, which somebody has built from the same source")
     args = parser.parse_args()
     is_first = args.part.startswith("1/")
-    run(["cargo", "build", "--locked", "--quiet", "-p", "folium-ffi", "-p", "folium-bindgen"],
-        cwd=TREE)
-    if not (args.kept_helper and os.path.exists(HELPER)):
-        run(["cargo", "build", "--locked", "--quiet"], cwd=os.path.join(TREE, "develop"))
-    generate = [os.path.join(TREE, "target/debug/folium-bindgen"),
-                os.path.join(TREE, "target/debug/libfolium_ffi.a")]
-    sources = os.path.join(PACKAGE, "Sources")
-    run(generate + [os.path.join(sources, "FoliumBindings/Generated"), "--swift-sources"], cwd=TREE)
-    run(generate + [os.path.join(sources, "folium_ffiFFI"), "--headers"], cwd=TREE)
+    kind = "release" if args.release else "debug"
+    build(args.kept_helper, args.release)
     if is_first:
         test()
     if sys.platform == "darwin":
-        run(["swift", "build", "--quiet"], cwd=PACKAGE)
+        app = build_window(kind)
         if args.shots and is_first:
-            shoot(os.path.abspath(args.shots))
+            shoot(os.path.abspath(args.shots), kind)
         if args.look:
             keep = ["--keep", os.path.join(os.path.abspath(args.shots), "checks")] if args.shots else []
             reached = [] if args.reached is None else ["--reached"] + args.reached
-            run([sys.executable, "-B", os.path.join(TREE, "tools", "look.py"), "--part", args.part] + keep + reached)
+            run([sys.executable, "-B", os.path.join(TREE, "tools", "look.py"), "--part", args.part, "--build", kind] + keep + reached)
         if args.run:
-            run(["swift", "run", "--quiet", "FoliumApp"], cwd=PACKAGE)
+            run([app], cwd=PACKAGE)
     else:
         print("SwiftUI views: NOT BUILT. They need macOS.")
     # A window that nobody looked at must not read as a pass.

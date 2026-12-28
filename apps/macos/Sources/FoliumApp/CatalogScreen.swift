@@ -102,8 +102,10 @@ struct FilterBar: View {
                     Task { await library.narrow { $0.filters.leavesRejectedOut = isOn } }
                 })
             }
-            pill("Archive", filters.archive?.rawValue, "filter-archive", "All states", ArchiveFilter.allCases.map { ($0.rawValue, $0) }) {
-                $0.archive = $1
+            if !models.isFirstLook {
+                pill("Archive", filters.archive?.rawValue, "filter-archive", "All states", ArchiveFilter.allCases.map { ($0.rawValue, $0) }) {
+                    $0.archive = $1
+                }
             }
             Spacer(minLength: 0)
             IconButton(name: "Hide filters", sign: .close, width: 27, height: 27, size: 14) {
@@ -333,10 +335,11 @@ struct SortRow: View {
 /// The order of the photos.
 struct OrderMenu: View {
     let library: LibraryModel
+    @Environment(\.isFirstLook) private var isFirstLook
 
     var body: some View {
         Menu {
-            ForEach(LibraryOrder.all, id: \.self) { order in
+            ForEach(LibraryOrder.all.filter { !isFirstLook || $0 != .safety }, id: \.self) { order in
                 Button(order.title) { Task { await library.sort(order) } }
             }
         } label: {
@@ -549,7 +552,7 @@ struct PhotoGrid<Head: View>: View {
                     }
                     if library.scope != .section(.all) || isNarrowed {
                         Button("All photos") { Task { await navigator.show(LibraryView()) } }.part("empty-all")
-                    } else {
+                    } else if !isFirstLook {
                         Button("Import") { navigator.open(.importing) }
                         Button("Archive status") { asking = .archive(coverage: false) }.part("empty-archive")
                     }
@@ -574,6 +577,7 @@ struct PhotoGrid<Head: View>: View {
         }
     }
 
+    @Environment(\.isFirstLook) private var isFirstLook
     private var isNarrowed: Bool { library.view.isNarrowed }
 
     private var title: String {
@@ -591,6 +595,7 @@ struct PhotoGrid<Head: View>: View {
     private var explanation: String {
         if isNarrowed { return "Try removing a filter or search across all sources." }
         return switch library.scope {
+        case .section(.all) where isFirstLook: "Folium is reading the test image."
         case .section(.all): "Import a card, or scan an archive drive that already holds photos."
         case .section(.notArchived): library.archive?.nothingListed.detail ?? ""
         case .section(.departed): "A photo that is deleted at its source before the archive has it appears here."
@@ -873,12 +878,13 @@ private let listColumns: [(title: String, width: CGFloat)] =
 /// The headings of the list. The catalog can sort by some of them, and only those are buttons.
 struct ListHeader: View {
     let library: LibraryModel
+    @Environment(\.isFirstLook) private var isFirstLook
 
     var body: some View {
         HStack(spacing: 0) {
             heading("Name").frame(maxWidth: .infinity, alignment: .leading)
             ForEach(listColumns, id: \.title) {
-                heading($0.title).padding(.leading, 8).frame(width: $0.width, alignment: .leading)
+                heading(isFirstLook && $0.title == "Archive" ? "" : $0.title).padding(.leading, 8).frame(width: $0.width, alignment: .leading)
             }
         }
         .font(.ui(11, .semibold))
@@ -928,7 +934,7 @@ struct ListRow: View {
         let isSelected = item.map { library.selected.contains($0.capture) } ?? false
         Button { models.click(index) } label: { columns(item) }
             .buttonStyle(.plain)
-            .accessibilityLabel(item.map { "\($0.name), \($0.isVideo ? "Video" : $0.badge), \(copies($0))\($0.rejected ? ", rejected" : "")" } ?? "Loading")
+            .accessibilityLabel(item.map { "\($0.name), \($0.isVideo ? "Video" : $0.badge)\(models.isFirstLook ? "" : ", " + copies($0))\($0.rejected ? ", rejected" : "")" } ?? "Loading")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             // The stars can be clicked by themselves.
             .overlay(alignment: .trailing) {
@@ -952,7 +958,8 @@ struct ListRow: View {
     /// Whether the list is there to say what became of these photos.
     private var asksWhy: Bool { models.library.scope == .section(.departed) }
 
-    private func copies(_ item: GridPhoto) -> String { asksWhy ? item.fate : item.copies }
+    /// Says nothing in a first look, which has no archive.
+    private func copies(_ item: GridPhoto) -> String { models.isFirstLook ? "" : asksWhy ? item.fate : item.copies }
 
     private func columns(_ item: GridPhoto?) -> some View {
         HStack(spacing: 0) {

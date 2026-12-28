@@ -13,6 +13,7 @@ struct Models {
     let export: ExportModel
     let places: PlacesModel
     let map: MapTilerMap
+    let isFirstLook: Bool
     @MainActor var library: LibraryModel { navigator.library }
 
     /// What the header calls the present place.
@@ -119,6 +120,7 @@ struct MainWindow: View {
             .font(.ui(13))
             .tint(Palette.sage)
             .environment(edit)
+            .environment(\.isFirstLook, models.isFirstLook)
             .ignoresSafeArea()
             .background { WindowSetup(isFocused: navigator.isFocused || navigator.isDark || edit.isDark, isAsking: hasDialog) }
             .modifier(Keys(models: models, asking: $asking, searching: $searching))
@@ -158,6 +160,7 @@ struct MainWindow: View {
                 }
                 module.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            if models.isFirstLook { FirstLookLine() }
         }
         .overlay(alignment: .topTrailing) { if navigator.isFocused { leaveFocus } }
         .environment(\.windowWidth, width)

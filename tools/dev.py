@@ -65,6 +65,7 @@ def main():
         ("contract self-test", python + ["checks/import_contract.py"]),
         ("boundaries", python + ["guard/boundaries.py", "--self-test"]),
         ("choice of window checks", python + ["tools/reach.py", "--self-test"]),
+        ("folders for a first look", python + ["tools/first_look.py", "--self-test"]),
         ("guard", verify),
         ("import scenarios", python + ["scenarios/import_scenarios.py",
                                        os.path.join(built, "folium-headless")]),

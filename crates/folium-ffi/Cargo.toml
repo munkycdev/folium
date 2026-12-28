@@ -1,6 +1,6 @@
 [package]
 name = "folium-ffi"
-description = "The engine as Swift sees it. In M1 it can only open synthetic media."
+description = "The engine as Swift sees it."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,12 +15,15 @@ folium-catalog.workspace = true
 folium-domain.workspace = true
 folium-engine.workspace = true
 folium-export.workspace = true
-# There is no adapter for real media yet, so the app cannot reach any.
+# The only way to real photos: one read-only disk image, for a first look (ADR 024).
+folium-reader.workspace = true
+# Cards, sources and the archive drive are still synthetic.
 folium-testkit.workspace = true
 uniffi = "0.33"
 
 [dev-dependencies]
 folium-catalog = { workspace = true, features = ["synthetic"] }
+tempfile = "3"
 
 # UniFFI generates the C boundary, so `unsafe_code` cannot be forbidden here.
 # guard/boundaries.py still rejects any `unsafe` written by hand.

@@ -1,0 +1,18 @@
+{
+  "screen": "first-look",
+  "window": [1400, 860],
+  "parts": {"header": [0, 0, 1400, 60], "rail": [0, 60, 55, 770], "sidebar": [55, 60, 216, 770], "first-look": [0, 830, 1400, 30]},
+  "text": [],
+  "colours": {"the line": [900, 850, "#18211C"], "canvas": [600, 85, "#181A19"]},
+  "checks": [
+    {"id": "photos", "says": "The photos of the image are there with their pictures, but for a RAW file that macOS cannot open, and the page says that nothing is archived", "do": [["click", "cell-0"], ["wait"]], "expect": {"total": 8, "without-picture": 1, "text:Temporary copies. Nothing here is archived. Keep your originals.": true, "text:Test image": true, "text:Field SSD": false, "text:Verified": false, "text:Synthetic Mac": false, "part:drive": false, "part:sidebar-archive": false, "part:sidebar-import": false, "part:add-source": false}},
+    {"id": "files", "says": "A file says where it was read, and not that it is safe", "do": [["click", "cell-0"], ["wait"], ["click", "tab-files"], ["wait"]], "expect": {"part:file-0": true, "text:Test image": true, "text:Read from here": true, "text:Only known location": true, "text:Checksum matched": false, "text:Verified": false, "part:files-archive": false}},
+    {"id": "filters", "says": "The filters do not ask about the archive", "do": [["wait"]], "expect": {"part:filter-format": true, "part:filter-archive": false}},
+    {"id": "list", "says": "The list says nothing about an archive, and cannot be sorted by it", "do": [["click", "layout-list"], ["wait"]], "expect": {"part:row-0": true, "part:list-rating": true, "part:list-archive": false, "text:Archive": false, "text:Not yet": false, "text:Verified": false, "text:Only copy": false}},
+    {"id": "several", "says": "Several photos together are not called verified", "do": [["click", "cell-0"], ["click", "cell-1", "command"], ["wait"]], "expect": {"text:2 items selected": true, "part:selection-sum": true, "text:Files verified": false}},
+    {"id": "guide", "says": "The guide speaks of the first look, and not of the archive", "do": [["click", "rail-help"], ["wait"]], "expect": {"text:A quick tour": true, "text:This is a first look": true, "text:Check the archive": false}},
+    {"id": "edit", "says": "A RAW file opens in Edit, and a version of it is stored", "do": [["click", "search"], ["type", "DSCF0004"], ["key", "return"], ["wait"], ["click", "cell-0"], ["click", "rail-edit"], ["wait"], ["expect", {"edit-state": "ready", "edit-file": "DSCF0004.DNG", "part:first-look": true}], ["drag-across", "slider-exposure", 0.5, 0.8], ["wait"], ["click", "save-version"], ["wait"]], "expect": {"edit-version": 0}},
+    {"id": "export", "says": "Export says that a first look only reads", "do": [["click", "search"], ["type", "DSCF0004"], ["key", "return"], ["wait"], ["click", "cell-0"], ["click", "rail-edit"], ["wait"], ["drag-across", "slider-exposure", 0.5, 0.8], ["wait"], ["key", "e", "shift-command"], ["wait"]], "expect": {"text:Folium only reads here": true, "part:dialog": true}},
+    {"id": "map", "says": "The map stays offline, and its settings say why", "do": [["click", "rail-explore"], ["wait"], ["click", "explore-places"], ["wait"], ["expect", {"map-online": false, "map-key": false, "part:first-look": true}], ["click", "map-settings"], ["wait"]], "expect": {"text:Folium only reads here": true, "part:map-key": false}}
+  ]
+}

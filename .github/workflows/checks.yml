@@ -7,6 +7,10 @@ on:
   schedule:
     - cron: "0 9 * * *"
   workflow_dispatch:
+    inputs:
+      release:
+        description: Look at the app as it is built for real photos, which takes 20 minutes longer
+        type: boolean
 
 # Synthetic data only. No secrets, no write access, no deployment.
 permissions:
@@ -117,9 +121,14 @@ jobs:
         if: github.event_name != 'push'
         env:
           PART: ${{ matrix.part }}
-          OPTIONS: ${{ needs.plan.outputs.options }}
+          OPTIONS: ${{ needs.plan.outputs.options }} ${{ inputs.release && '--release' || '' }}
         # The options are several words, so they are not quoted.
         run: python3 -B tools/app.py --kept-helper --shots shots --look --part "$PART" $OPTIONS
+      - name: Take a first look at made up photos, and try to change them
+        if: github.event_name != 'push' && strategy.job-index == 0
+        env:
+          KIND: ${{ inputs.release && 'release' || 'debug' }}
+        run: python3 -B tools/first_look.py --synthetic --kept-helper --build "$KIND"
       - name: Keep what macOS wrote about an app that stopped
         if: ${{ failure() }}
         run: sleep 5; mkdir -p shots/stopped && cp ~/Library/Logs/DiagnosticReports/FoliumApp* shots/stopped/ || true

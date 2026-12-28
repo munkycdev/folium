@@ -37,6 +37,11 @@ A run passes only if all of these hold:
   Its source is kept by its checksum in `boundaries.json`. Everywhere else `boundaries.py` refuses the known ways
   to make a file, but for the finished pictures and recovery points in Folium's own folder and for named tests. To change that crate: change it, put the new checksum there, and have a Claude that did not
   write it check both.
+- **One crate opens real photos, and only to read them** (`folium-reader`, ADR 024). It takes a disk image that macOS
+  keeps read-only and nothing else. Its source is kept by its checksum in `boundaries.json`. Everywhere else in the
+  product `boundaries.py` refuses the known ways to open a file, but for the finished pictures in Folium's own folder
+  and what an export has just made. To change that crate: change it, put the new checksum there, and have a Claude
+  that did not write it check both.
 - **An approved card listing has no contract event.** The contract only knows four
   events. Approved listings stay in the host's own log. An unapproved listing is
   put in the trace, so the contract rejects it.

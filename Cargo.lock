@@ -344,7 +344,9 @@ dependencies = [
  "folium-domain",
  "folium-engine",
  "folium-export",
+ "folium-reader",
  "folium-testkit",
+ "tempfile",
  "uniffi",
 ]
 
@@ -357,6 +359,16 @@ dependencies = [
  "folium-engine",
  "folium-testkit",
  "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "folium-reader"
+version = "0.1.0"
+dependencies = [
+ "folium-domain",
+ "folium-engine",
+ "rustix",
  "tempfile",
 ]
 

@@ -28,11 +28,12 @@ import subprocess
 import sys
 import tempfile
 
+import first_look
 import hand
 import reach
 
 TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-APP = os.path.join(TREE, "apps", "macos", ".build", "debug", "FoliumApp")
+APP = os.path.join(TREE, "apps", "macos", ".build", "%s", "FoliumApp")
 NEAR, TEXT_NEAR, SHADE = 2.0, 9.0, 6
 # With a mouse attached, scroll bars take room from the photos. The mockup has none.
 CALM = ["-AppleShowScrollBars", "WhenScrolling"]
@@ -47,6 +48,7 @@ NEEDS_FRONT = {"drag", "drag-across", "drag-by", "drag-hold", "hover"}
 NOT_DONE = "NOT VERIFIED: "
 NOT_IN_FRONT = "Folium was not in front"
 BEHIND = False
+BUILD = "debug"
 KEEP = None
 
 
@@ -55,7 +57,7 @@ def in_front(options):
     with tempfile.TemporaryDirectory(prefix="folium-look-") as work:
         contents = os.path.join(work, "Folium.app", "Contents")
         os.makedirs(os.path.join(contents, "MacOS"))
-        shutil.copy2(APP, os.path.join(contents, "MacOS", "FoliumApp"))
+        shutil.copy2(APP % BUILD, os.path.join(contents, "MacOS", "FoliumApp"))
         with open(os.path.join(contents, "Info.plist"), "wb") as f:
             plistlib.dump({"CFBundleExecutable": "FoliumApp", "CFBundleIdentifier": "folium.look",
                            "CFBundlePackageType": "APPL", "NSHighResolutionCapable": True}, f)
@@ -87,7 +89,14 @@ def ask(screen, steps):
 
 def once(screen, steps):
     """Runs the app once and returns its reports, its picture and its problems."""
-    options = CALM + ["--show", screen, "--accept", json.dumps(steps)]
+    if screen == "first-look":
+        with first_look.made_up() as folder:
+            return once_with(["--first-look", folder], steps)
+    return once_with(["--show", screen], steps)
+
+
+def once_with(start, steps):
+    options = CALM + start + ["--accept", json.dumps(steps)]
     needs_front = any(step[0] in NEEDS_FRONT for step in steps)
     is_front = needs_front or not BEHIND
     if is_front and is_locked():
@@ -98,7 +107,7 @@ def once(screen, steps):
         said = in_front(options)
     else:
         try:
-            said = subprocess.run([APP] + options, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            said = subprocess.run([APP % BUILD] + options, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                   timeout=90).stdout
         except subprocess.TimeoutExpired:
             said = "FOLIUM-PROBLEM the app did not finish within 90 seconds"
@@ -280,9 +289,10 @@ def main():
     parser.add_argument("--part", metavar="I/N", default="1/1")
     parser.add_argument("--behind", action="store_true")
     parser.add_argument("--keep", metavar="FOLDER")
+    parser.add_argument("--build", choices=["debug", "release"], default="debug")
     args = parser.parse_args()
-    global BEHIND, KEEP
-    BEHIND, KEEP = args.behind, args.keep
+    global BEHIND, KEEP, BUILD
+    BEHIND, KEEP, BUILD = args.behind, args.keep, args.build
     if KEEP and sys.platform == "darwin":
         os.makedirs(KEEP)
     if sys.platform != "darwin":

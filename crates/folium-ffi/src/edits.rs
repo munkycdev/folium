@@ -174,7 +174,7 @@ impl Folium {
     /// The files of a photo that can be edited. The one that was edited last comes first, and
     /// among those that are not edited the RAW file.
     pub fn files_to_edit(&self, capture: i64) -> Result<Vec<EditablePhoto>, FoliumError> {
-        let is_mounted = self.mac.is_mounted(ARCHIVE);
+        let is_mounted = self.drive.is_here();
         Ok(self
             .editable(capture)?
             .into_iter()
@@ -198,7 +198,7 @@ impl Folium {
     pub fn read_to_edit(&self, capture: i64, asset: i64) -> Result<EditableContent, FoliumError> {
         let file = self.editable(capture)?.into_iter().find(|file| file.asset == asset);
         let Some(file) = file else { return Ok(EditableContent::Away) };
-        let archived = file.archived.filter(|_| self.mac.is_mounted(ARCHIVE));
+        let archived = file.archived.filter(|_| self.drive.is_here());
         let Some(job) = archived.or(file.on_card) else { return Ok(EditableContent::Away) };
         Ok(match self.read_image(&job) {
             Image::Read(photo) if ContentDigest::of(&photo).to_string() == file.sha256 => {
