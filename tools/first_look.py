@@ -20,6 +20,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import traceback
 
 import app as builder
@@ -286,6 +287,11 @@ def start(trial, program, wait):
     app = subprocess.Popen([program, "--first-look", trial.path], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                            stderr=open(os.path.join(trial.path, "what Folium said.txt"), "ab"), text=True, errors="replace")
     is_complete = False
+    # Nobody sits in front of a check, so it ends by itself.
+    end = threading.Timer(300, app.kill)
+    end.daemon = True
+    if not wait:
+        end.start()
     for line in app.stdout:
         if line.startswith("FOLIUM-FIRST-LOOK-DONE"):
             is_complete = True
@@ -298,6 +304,7 @@ def start(trial, program, wait):
         else:
             trial.note("what Folium said", line.rstrip("\n"))
     app.wait()
+    end.cancel()
     return is_complete
 
 
