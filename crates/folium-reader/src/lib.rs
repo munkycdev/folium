@@ -51,11 +51,12 @@ impl ReadOnlyImage {
         let there = |_| Refusal::NotThere;
         let above = path.canonicalize().map_err(there)?;
         let above = above.parent().ok_or(Refusal::NotAVolume)?.metadata().map_err(there)?;
-        let image = Self::take(path, volume, is_locked)?;
-        if above.dev() == image.device { Err(Refusal::NotAVolume) } else { Ok(image) }
+        let image = Self::hold(path, volume, is_locked)?;
+        // Asked before anything is listed, because the folder of a large disk has no end.
+        if above.dev() == image.device { Err(Refusal::NotAVolume) } else { image.counted() }
     }
 
-    fn take(
+    fn hold(
         path: &Path,
         volume: VolumeId,
         is_locked: fn(&OwnedFd) -> bool,
@@ -70,11 +71,15 @@ impl ReadOnlyImage {
         if !image.is_there() {
             return Err(Refusal::Writable);
         }
+        Ok(image)
+    }
+
+    fn counted(self) -> Result<Self, Refusal> {
         let is_visible = |entry: &&DriveEntry| !entry.path.split('/').any(|p| p.starts_with('.'));
-        if image.walk().iter().filter(is_visible).count() > MOST {
+        if self.walk().iter().filter(is_visible).count() > MOST {
             return Err(Refusal::TooMany);
         }
-        Ok(image)
+        Ok(self)
     }
 
     /// Whether the image is still mounted and still read-only.

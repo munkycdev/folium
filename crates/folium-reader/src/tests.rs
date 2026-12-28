@@ -15,7 +15,11 @@ fn image() -> VolumeId {
 /// A folder that stands in for an image. What macOS says about a real one is tried on a Mac by
 /// `tools/first_look.py`.
 fn taken(path: &Path) -> ReadOnlyImage {
-    ReadOnlyImage::take(path, image(), |_| true).unwrap_or_else(|e| panic!("{e:?}"))
+    take(path, |_| true).unwrap_or_else(|e| panic!("{e:?}"))
+}
+
+fn take(path: &Path, is_locked: fn(&OwnedFd) -> bool) -> Result<ReadOnlyImage, Refusal> {
+    ReadOnlyImage::hold(path, image(), is_locked)?.counted()
 }
 
 fn paths(image: &mut ReadOnlyImage, after: Option<&str>, limit: usize) -> Vec<String> {
@@ -89,7 +93,7 @@ fn an_image_that_left_is_not_an_image_that_lost_its_files() {
     let top = tempfile::tempdir().unwrap();
     put(&top.path().join("one.jpg"), b"one");
     let is_there = |_: &OwnedFd| IS_THERE.load(Ordering::SeqCst);
-    let mut drive = ReadOnlyImage::take(top.path(), image(), is_there).unwrap_or_else(|_| panic!());
+    let mut drive = take(top.path(), is_there).unwrap_or_else(|_| panic!());
     let other = VolumeId::new("other");
     assert_eq!(drive.revision(&other, "one.jpg"), Err(ArchiveError::WrongVolume));
     assert_eq!(drive.revision(&image(), "two.jpg"), Err(ArchiveError::NotFound));
@@ -122,9 +126,9 @@ fn it_refuses_everything_but_a_small_read_only_image() {
     // What macOS adds does not count.
     put(&many.join(".DS_Store"), b"");
     put(&many.join("last"), b"");
-    assert!(ReadOnlyImage::take(&many, image(), |_| true).is_ok());
+    assert!(take(&many, |_| true).is_ok());
     put(&many.join("too many"), b"");
-    let refused = ReadOnlyImage::take(&many, image(), |_| true).err();
+    let refused = take(&many, |_| true).err();
     assert_eq!(refused, Some(Refusal::TooMany));
     assert_eq!(fs::read_dir(&many).unwrap().count(), MOST + 2);
 }
