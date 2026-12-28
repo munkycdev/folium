@@ -65,13 +65,13 @@ public struct FirstLook: Sendable {
     let folium: Folium
     let helper: Darkroom.Helper?
     /// What macOS says about a file, and whether it can draw it at all.
-    let system: @Sendable (Data) -> SystemFacts?
+    let examine: @Sendable (Data) -> SystemFacts?
     /// Makes the picture that fills a screen.
     let enlarge: @Sendable (Data) -> Data?
 
-    public init(folium: Folium, helper: Darkroom.Helper?, system: @escaping @Sendable (Data) -> SystemFacts?,
+    public init(folium: Folium, helper: Darkroom.Helper?, examine: @escaping @Sendable (Data) -> SystemFacts?,
                 enlarge: @escaping @Sendable (Data) -> Data?) {
-        (self.folium, self.helper, self.system, self.enlarge) = (folium, helper, system, enlarge)
+        (self.folium, self.helper, self.examine, self.enlarge) = (folium, helper, examine, enlarge)
     }
 
     /// Endings that say what a file is. Any other could be part of a name.
@@ -113,7 +113,7 @@ public struct FirstLook: Sendable {
                 var content: Data?
                 row.reading.append(clock.measure { content = read(file) })
                 guard let content else { row.unread += 1; continue }
-                guard let mac = system(content) else { row.notOpened += 1; continue }
+                guard let mac = examine(content) else { row.notOpened += 1; continue }
                 row.drawing.append(clock.measure { _ = enlarge(content) })
                 if let shape = mac.shape { shapes.append(shape) }
                 row.facts[.date, default: .init()].add(details.captured, mac.captured) { $0.prefix(19) == $1.prefix(19) }
@@ -125,7 +125,7 @@ public struct FirstLook: Sendable {
                 }
             }
             // What the grid shows is one picture for all files, so it is judged once.
-            if let shown = thumbnail.flatMap(system)?.shape, !shapes.isEmpty, !shapes.contains(shown) { wrong += 1 }
+            if let shown = thumbnail.flatMap(examine)?.shape, !shapes.isEmpty, !shapes.contains(shown) { wrong += 1 }
         }
         await darkroom?.close()
         var lines = ["\(counted(photos, "photo or video", "photos and videos")). \(counted(pairs, "pair")) of RAW and JPEG. "

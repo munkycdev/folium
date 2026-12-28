@@ -242,6 +242,13 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   the same picture as a file. **NOT VERIFIED:** how the Dock itself shows it.
 - **Merged on 27 December, 10:53 PM Pacific**, pull request 27 with the export, the faster checks and the icon, after a fourth full
   run in which all window checks passed.
+- **A first look at real photos**, on `claude/real-photos` (ADR 024), which Dave chose on 28 December to have built and tried
+  on made up files. `tools/first_look.py FOLDER` turns a folder with about 50 copies into a disk image that macOS keeps
+  read-only, and Folium opens the image and never the folder. One small crate reads it, the guard knows that crate by its checksum, and no
+  other part of the product may open a file. The catalog is new each time. No page says that a photo is archived. A table compares date,
+  camera, lens, place and shape with what macOS reads, and names no photo. A separate Claude challenged the plan before
+  any code and found six faults, all repaired. **Still needed before a real photo is opened:** Dave's yes to what the guard newly
+  allows, and his separate yes that the folder is ready.
 - **Not proven:** RAW files of a real camera, a real source, a real drive, VoiceOver and real scrolling.
 - **Next.** Dave chooses what comes next: a first look at real photos (ADR 024), an app to double-click, more export, or shared albums.
 

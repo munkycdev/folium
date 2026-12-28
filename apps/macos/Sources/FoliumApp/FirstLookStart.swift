@@ -54,7 +54,7 @@ enum FirstLookStart {
         await library.reload()
         guard Acceptance.requested == nil else { return }
         await library.makePreviews()
-        let look = FirstLook(folium: library.folium, helper: .ofThisApp, system: { facts($0) }, enlarge: { shrink($0, to: 2560) })
+        let look = FirstLook(folium: library.folium, helper: .ofThisApp, examine: { facts($0) }, enlarge: { shrink($0, to: 2560) })
         let lines = await Task.detached { try? await look.report(picturesAfter: pictures) }.value
         for line in lines ?? ["The report could not be made."] { print("FOLIUM-FIRST-LOOK " + line) }
         print("FOLIUM-FIRST-LOOK-DONE")

@@ -18,8 +18,8 @@ struct FirstLookTests {
     }
 
     private func report(_ folium: Folium, helper: Darkroom.Helper? = nil,
-                        _ system: @escaping @Sendable (Data) -> SystemFacts?) async throws -> [String] {
-        let look = FirstLook(folium: folium, helper: helper, system: system, enlarge: { $0 })
+                        _ examine: @escaping @Sendable (Data) -> SystemFacts?) async throws -> [String] {
+        let look = FirstLook(folium: folium, helper: helper, examine: examine, enlarge: { $0 })
         return try await Task.detached { try await look.report(picturesAfter: .seconds(2)) }.value
     }
 

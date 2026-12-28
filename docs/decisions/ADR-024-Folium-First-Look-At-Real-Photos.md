@@ -23,7 +23,7 @@ Puts about 50 **copies** into one new folder: some RAW files of the X-T5 with th
 
 ## What is proven first
 
-- With synthetic files on such an image: every request to create, move, change or remove fails, from Folium, from the program that develops photos, and from a test that tries on purpose.
+- With synthetic files on such an image: 14 ways to create, move, change or remove a file fail, tried on purpose from outside Folium. Folium itself has no call that would try, and the program that develops photos cannot open a file at all.
 - The content of each file in the folder and in the image is the same before and after, by checksum.
 - The guard accepts the new crate only without any call that writes, and says so when one is added.
 - The exact version has passed a full run (ADR 011).
@@ -39,14 +39,14 @@ Puts about 50 **copies** into one new folder: some RAW files of the X-T5 with th
 | --- | --- | --- |
 | `tools/first_look.py`, started by hand | Checks the folder, writes down the checksums of its files, makes the image with `hdiutil create -srcfolder` (format UDRO), attaches it with `-readonly -nobrowse -mountpoint` inside the trial's own folder, compares folder and image, starts Folium, and compares both again at the end | Deletes nothing, not even the image. Never opens the folder for writing. Replaces no file: no `-ov`. Never passes `-shadow` or `-skipunreadable`. Never answers a password prompt |
 | `folium-reader`, a new crate | `ReadOnlyImage::open(path)` and the port `DriveReader` | Has no other public function. Its source is kept by checksum in the guard, like that of the exporter |
-| `folium-ffi` | A second constructor, `first_look(folder)`. The drive becomes one field with two cases, synthetic and image, and every place that reads the drive uses it. For an image, `create_new`, `relocate` and `can_move` answer *no* without asking the reader | The card slot and the sources stay synthetic and empty. Every `simulate_…` call does nothing |
-| The app, built for release | `--first-look FOLDER` starts it that way, and never through the synthetic show | Import, sources, the menu of synthetic events, the online map and Export are not there. The key for MapTiler is not read |
+| `folium-ffi` | A second constructor, `first_look(folder)`. The drive becomes one field with two cases, synthetic and image, and every place that reads the drive uses it. For an image, `create_new`, `relocate` and `can_move` answer *no* without asking the reader | The card slot and the sources stay synthetic and empty. What would add a card or a source is refused |
+| The app, built for release | `--first-look FOLDER` starts it that way, and never through the synthetic show. A line stays under every page, and what leads to something that is not there opens one dialog that says so | Import, sources, the menu of synthetic events, the online map and Export are not there. The key for MapTiler is not read |
 
 **One folder holds the whole trial**: `~/Folium First Look/DATE TIME/`, with the image, the place where it is mounted and the catalog. Each start makes a new one. Dave removes it by hand when he no longer needs it. `first_look` takes that folder and nothing else. It refuses if a catalog is already in it. So neither a card with its lock on nor another catalog can be opened by mistake (ADR 006).
 
 **`ReadOnlyImage::open` refuses** a path that is not the top of a mounted volume, a volume that macOS does not report as read-only (`fstatfs`), and one with more than 200 visible files. It keeps the top folder open and reaches every file from there without following a link, and it refuses everything that is not an ordinary file or folder on that same volume. Each call asks macOS again whether the volume is still there and read-only, also after a read that failed. If it is not, the answer is *not connected*, and never *the file is gone*.
 
-**The script refuses** a folder that has more than 200 files or 20 GB, that is inside `Library`, a photo library or another package, that is on another disk, that holds a file of another owner or one that cannot be read, or a file or folder whose content is still in a cloud. Reading such a file would download it. It says which rule applied and does nothing else.
+**The script refuses** a folder that has more than 200 files or 20 GB, that is inside `Library`, a photo library or another package, that is on another disk, that holds a file of another owner or one that cannot be read, that holds a link, or a file or folder whose content is still in a cloud. Reading such a file would download it. It says which rule applied and does nothing else.
 
 **What the trial measures.** The purpose is to see whether things are read *correctly*, so counting what was read is not enough. For each file type the table says how many there are, for how many the date, camera, lens, place and shape agree with what macOS reads from the same file, differ or are missing, how many got a thumbnail and a preview, how many Edit could develop, one at a time, and how long each step took. Then the pairs, the Live Photos and the errors by kind. A short list tells Dave what only eyes can judge: the RAW beside its JPEG, pictures that stand upright, the Live Photo, the video.
 
