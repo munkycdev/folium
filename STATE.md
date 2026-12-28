@@ -244,13 +244,15 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   run in which all window checks passed.
 - **A first look at real photos**, on `claude/real-photos` (ADR 024), which Dave chose on 28 December to have built and tried
   on made up files. `tools/first_look.py FOLDER` turns a folder with about 50 copies into a disk image that macOS keeps
-  read-only, and Folium opens the image and never the folder. One small crate reads it, the guard knows that crate by its checksum, and no
-  other part of the product may open a file. The catalog is new each time. No page says that a photo is archived. A table compares date,
+  read-only, and Folium opens the image and never the folder. One small crate reads it, the guard knows that crate by its checksum, and
+  apart from it only the exporter and the store of finished pictures open files, their own. The catalog is new each time. No page says that a photo is archived. A table compares date,
   camera, lens, place and shape with what macOS reads, and names no photo. A separate Claude challenged the plan before
-  any code and found six faults, all repaired. **Still needed before a real photo is opened:** Dave's yes to what the guard newly
+  any code and found six faults, and two more read the result and found about a dozen, all repaired. On a Mac 14 ways to change
+  such an image were tried and none worked. **Still needed before a real photo is opened:** Dave's yes to what the guard newly
   allows, and his separate yes that the folder is ready.
 - **Not proven:** RAW files of a real camera, a real source, a real drive, VoiceOver and real scrolling.
-- **Next.** Dave chooses what comes next: a first look at real photos (ADR 024), an app to double-click, more export, or shared albums.
+- **Next.** The first look at real photos, once Dave has said yes to it twice. After that he chooses: an app to double-click, more
+  export, or shared albums.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

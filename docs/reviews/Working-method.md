@@ -115,6 +115,9 @@ next three features.
 | Export of finished edits | Review of the code | 6, among them a dialog that waited for ever after one failed try, a damaged picture that was never made again, and a folder window that stayed open for the wrong version | 4, one repaired | 7 minutes, 209,000 tokens |
 | Export of finished edits | Search for unlogged decisions | 6 in use, five of them new, 12 sentences that were not true, and 7 choices that nobody had written down, among them Artist and Copyright, which are left out | 5 | 2 minutes, 157,000 tokens |
 | Export of finished edits | One look at the repairs | 1: a dialog that waited for ever if the photo was still opening in Edit. The fault was there before the repairs, and two reviewers had missed it | 4, three repaired | 6 minutes, 143,000 tokens |
+| A first look at real photos | Challenge to the design, before code | 6, among them a window that would have called the photos safely archived, and names that could leave through error texts | not counted | 3 minutes, 265,000 tokens |
+| A first look at real photos | Review of the code | 7, among them files that Folium could not read and that the table did not mention, and a false alarm that photos had changed | 8, five repaired | 4 minutes, 210,000 tokens |
+| A first look at real photos | Search for unlogged decisions | 8 in use, among them no word that a dragged file is moved, and a table that came without a sign of life until its end. 7 sentences that were not true | 7, two repaired | 2 minutes, 172,000 tokens |
 
 The first full run of the export had one failed check, and it was no weak check: a click in an empty library was lost while
 the library was read again. It had been so since the page was built. Repeating the check 80 times instead of running it
