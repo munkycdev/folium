@@ -14,6 +14,7 @@ import argparse
 import contextlib
 import os
 import plistlib
+import shutil
 import signal
 import subprocess
 import sys
@@ -52,7 +53,12 @@ def memory_disk():
             yield folder if ready else None
         finally:
             if disk:
-                subprocess.run(["hdiutil", "detach", "-force", disk], capture_output=True)
+                # The disk is busy as long as it is mounted, even by force.
+                subprocess.run(["umount", folder], capture_output=True)
+                gone = subprocess.run(["hdiutil", "detach", "-force", disk], capture_output=True, text=True)
+                if gone.returncode != 0:
+                    print("The disk in memory is still there. Remove it with: hdiutil detach -force %s\n   %s"
+                          % (disk, gone.stderr.strip()), flush=True)
 
 
 def run(command, limit=LIMIT, output=None):
@@ -95,8 +101,11 @@ def main():
     args = parser.parse_args()
     python = [sys.executable, "-B"]
     built = os.path.join(TREE, "target", "debug")
-    verify = python + ["guard/verify.py", "--controls", os.path.join(built, "folium-control"),
-                       "--product", os.path.join(built, "folium-headless")]
+    # Cargo puts its programs in place anew while it tests. What is judged must not change meanwhile.
+    judged = os.path.join(TREE, "target", "judged-%d" % os.getpid())
+    programs = ["folium-control", "folium-headless"]
+    verify = python + ["guard/verify.py", "--controls", os.path.join(judged, "folium-control"),
+                       "--product", os.path.join(judged, "folium-headless")]
     if args.evidence:
         verify += ["--evidence", os.path.abspath(args.evidence)]
     one_by_one = [
@@ -114,7 +123,7 @@ def main():
         ("folders for a first look", python + ["tools/first_look.py", "--self-test"]),
         ("guard", verify),
         ("import scenarios", python + ["scenarios/import_scenarios.py",
-                                       os.path.join(built, "folium-headless")]),
+                                       os.path.join(judged, "folium-headless")]),
     ]
     # A step has failed until it says otherwise, also one that dies.
     failed, speaking = [name for name, _command in one_by_one + side_by_side], threading.Lock()
@@ -143,7 +152,11 @@ def main():
             print("Temporary files are %s." % ("in memory" if folder else "on the disk"), flush=True)
             if folder:
                 os.environ["TMPDIR"] = folder
+            os.mkdir(judged)
             with contextlib.ExitStack() as kept:
+                kept.callback(shutil.rmtree, judged)
+                for program in programs:
+                    shutil.copy2(os.path.join(built, program), judged)
                 threads = [threading.Thread(target=step, args=(name, command, kept.enter_context(tempfile.TemporaryFile())))
                            for name, command in side_by_side]
                 try:
