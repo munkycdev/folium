@@ -21,5 +21,6 @@ struct AppIcon: View {
         // The Dock scales it, and asks for points.
         image.size = NSSize(width: 512, height: 512)
         NSApp.applicationIconImage = image
+        if let t = image.tiffRepresentation, let b = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) { try? b.write(to: URL(fileURLWithPath: "/tmp/icon.png")) }
     }
 }
