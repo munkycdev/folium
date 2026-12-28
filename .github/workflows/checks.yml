@@ -184,8 +184,8 @@ jobs:
           key: checks-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'Cargo.toml', '.cargo/config.toml') }}
       - name: All checks
         env:
-          # Each night they also prove themselves on the ordinary disk.
-          DISK: ${{ github.event_name == 'schedule' && '--real-disk' || '' }}
+          # Each night they also prove themselves on the ordinary disk, and when a night is repeated.
+          DISK: ${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && '--real-disk' || '' }}
         run: python3 -B tools/dev.py $DISK
       - name: Keep what is built
         if: steps.built.outputs.cache-hit != 'true'

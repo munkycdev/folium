@@ -25,6 +25,7 @@ TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # The slowest step takes about five minutes on GitHub's slowest Mac. A step that hangs is ended
 # and named, because a job that reaches its own limit leaves no log.
 LIMIT = 15 * 60
+RUNNING = set()
 
 
 @contextlib.contextmanager
@@ -45,9 +46,9 @@ def memory_disk():
         # 3 GB at most, taken from memory only as it fills. The new disk has no name in Finder.
         made = subprocess.run(["hdiutil", "attach", "-nomount", "-plist", "ram://6291456"], capture_output=True)
         disk = plistlib.loads(made.stdout)["system-entities"][0]["dev-entry"] if made.returncode == 0 else None
-        ready = disk and all(subprocess.run(command, capture_output=True).returncode == 0 for command in (
-            ["newfs_hfs", "-v", "folium checks", disk], ["mount", "-t", "hfs", "-o", "nobrowse", disk, folder]))
         try:
+            ready = disk and all(subprocess.run(command, capture_output=True).returncode == 0 for command in (
+                ["newfs_hfs", "-v", "folium checks", disk], ["mount", "-t", "hfs", "-o", "nobrowse", disk, folder]))
             yield folder if ready else None
         finally:
             if disk:
@@ -57,6 +58,7 @@ def memory_disk():
 def run(command, limit=LIMIT, output=None):
     """The exit code of a command, or None if it was still running at the limit."""
     process = subprocess.Popen(command, cwd=TREE, start_new_session=True, stdout=output, stderr=output)
+    RUNNING.add(process)
     try:
         return process.wait(timeout=limit)
     except subprocess.TimeoutExpired:
@@ -72,11 +74,16 @@ def run(command, limit=LIMIT, output=None):
         return None
     finally:
         # Also when somebody presses Ctrl+C: the step is in a group of its own.
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
+        end(process)
         process.wait()
+        RUNNING.discard(process)
+
+
+def end(process):
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
 
 
 def main():
@@ -109,7 +116,8 @@ def main():
         ("import scenarios", python + ["scenarios/import_scenarios.py",
                                        os.path.join(built, "folium-headless")]),
     ]
-    failed, speaking = [], threading.Lock()
+    # A step has failed until it says otherwise, also one that dies.
+    failed, speaking = [name for name, _command in one_by_one + side_by_side], threading.Lock()
 
     def step(name, command, output=None):
         """Runs one step. One that shares the time with others speaks when it has ended."""
@@ -122,10 +130,10 @@ def main():
         with speaking:
             if output is not None:
                 output.seek(0)
-                print(title + "\n" + output.read().decode(errors="replace"), end="")
+                print(title + "\n" + output.read().decode("ascii", "backslashreplace"), end="")
             print("   %s in %.1fs" % (said, time.time() - started), flush=True)
-            if code != 0:
-                failed.append(name)
+            if code == 0:
+                failed.remove(name)
 
     for name, command in one_by_one:
         step(name, command)
@@ -138,10 +146,18 @@ def main():
             with contextlib.ExitStack() as kept:
                 threads = [threading.Thread(target=step, args=(name, command, kept.enter_context(tempfile.TemporaryFile())))
                            for name, command in side_by_side]
-                for thread in threads:
-                    thread.start()
-                for thread in threads:
-                    thread.join()
+                try:
+                    for thread in threads:
+                        thread.start()
+                    for thread in threads:
+                        thread.join()
+                finally:
+                    # After Ctrl+C they still use the folder, which must outlive them.
+                    for process in list(RUNNING):
+                        end(process)
+                    for thread in threads:
+                        if thread.ident:
+                            thread.join()
     print("ALL CHECKS PASSED" if not failed else "FAILED: " + ", ".join(failed))
     sys.exit(1 if failed else 0)
 
