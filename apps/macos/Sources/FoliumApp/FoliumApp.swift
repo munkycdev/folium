@@ -52,7 +52,7 @@ struct FoliumApp: App {
     }
 }
 
-/// A Swift package has no bundle, so the app has to ask to be a regular one.
+/// A Swift package has no bundle, so the app has to ask to be a regular one, and brings its icon itself.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var edit: EditModel?
     @MainActor static var export: ExportModel?
@@ -71,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        AppIcon.show()
         NSApp.activate()
     }
 
