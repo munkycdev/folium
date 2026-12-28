@@ -39,6 +39,23 @@ struct LibraryModelTests {
         #expect(stills.allSatisfy { model.thumbnails[$0.capture] != nil })
     }
 
+    /// The page of an empty library lost a click when its buttons went for a moment.
+    @Test func whatIsOnTheScreenStaysWhileTheSameIsReadAgain() async throws {
+        let model = LibraryModel(folium: try Folium.synthetic(catalogPath: nil), shrink: { $0 }, poster: { _, _ in nil })
+        #expect(!model.isCurrent)
+        await model.reload()
+        #expect(model.isCurrent && model.total == 0)
+        let again = Task { await model.reload() }
+        while !model.isLoading { await Task.yield() }
+        #expect(model.isCurrent)
+        await again.value
+        let other = Task { await model.show(LibraryView(.section(.lightbox))) }
+        while !model.isLoading { await Task.yield() }
+        #expect(!model.isCurrent)
+        await other.value
+        #expect(model.isCurrent)
+    }
+
     @Test func aPhotoStaysSharpWithoutTheDrive() async throws {
         let sharp: @Sendable (Data) -> Data? = { _ in Data("sharp".utf8) }
         let folium = try Folium.synthetic(catalogPath: nil)
