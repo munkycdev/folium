@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import base64
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -52,12 +53,20 @@ def run(command, **options):
     return subprocess.run(command, check=True, **options)
 
 
+def find_cargo():
+    """Homebrew's rustup is not in the PATH of a shell unless somebody has put it there."""
+    for folder in ("~/.cargo/bin", "/opt/homebrew/opt/rustup/bin", "/usr/local/opt/rustup/bin"):
+        if not shutil.which("cargo") and os.path.exists(os.path.join(os.path.expanduser(folder), "cargo")):
+            os.environ["PATH"] += os.pathsep + os.path.expanduser(folder)
+
+
 def build(kept_helper=False, release=False):
     """The engine, the helper and the bindings. The library stays in `debug`, where the package looks for it."""
+    find_cargo()
     fast = dict(os.environ, CARGO_PROFILE_DEV_OPT_LEVEL="3") if release else None
     run(["cargo", "build", "--locked", "--quiet", "-p", "folium-ffi", "-p", "folium-bindgen"], cwd=TREE, env=fast)
     if not (kept_helper and os.path.exists(HELPER)):
-        run(["cargo", "build", "--locked", "--quiet"], cwd=os.path.join(TREE, "develop"))
+        run(["cargo", "build", "--locked", "--quiet"], cwd=os.path.join(TREE, "develop"), env=fast)
     generate = [os.path.join(TREE, "target/debug/folium-bindgen"),
                 os.path.join(TREE, "target/debug/libfolium_ffi.a")]
     sources = os.path.join(PACKAGE, "Sources")

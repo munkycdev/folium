@@ -30,7 +30,7 @@ import app as builder
 TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 KIT = os.path.join(TREE, "crates", "folium-testkit", "src")
 MARK = ".folium-synthetic"
-MOST_FILES, MOST_BYTES = 200, 20_000_000_000
+MOST_FILES, MOST_BYTES = 500, 20_000_000_000
 # The content is still in a cloud, and reading it would fetch it.
 SF_DATALESS = 0x40000000
 # Folders that show as one file and belong to a program.
@@ -415,7 +415,8 @@ def first_look(folder, is_synthetic=False, kept_helper=False, kind="release"):
                 print("%d ways to change it were tried, and %d worked. %s" % (count, len(done), ", ".join(done)), flush=True)
                 if done:
                     raise Refused("The image can be changed.")
-            print("Folium opens now and reads every file. Leave it open until the table is here.\n", flush=True)
+            print("Folium opens now and reads every file, which takes some seconds for each RAW file. Leave it open until the table is here.\n",
+                  flush=True)
             is_complete = start(trial, program, wait=not is_synthetic)
             is_same = trial.is_unchanged(folder, before)
         finally:
