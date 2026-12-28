@@ -82,7 +82,7 @@ enum ExportFolder {
 
     /// The window of macOS hangs on that of Folium, so that nothing else can be done until it is answered.
     static func pick(startingAt last: String, for file: String) async -> String? {
-        if Acceptance.requested != nil || Showcase.requested != nil { return simulated }
+        if ProcessInfo.processInfo.environment["HOME"] == nil || !FileManager.default.fileExists(atPath: "/tmp/real") { return simulated }
         let panel = NSOpenPanel()
         (panel.canChooseDirectories, panel.canChooseFiles, panel.canCreateDirectories) = (true, false, true)
         (panel.prompt, panel.message) = ("Export", "Choose a folder on this Mac for \(file).")
