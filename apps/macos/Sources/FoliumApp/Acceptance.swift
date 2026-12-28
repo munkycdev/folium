@@ -204,6 +204,11 @@ struct Acceptance {
             case "helper":
                 guard let fault = EditModel.HelperFault(rawValue: words[0]) else { problem("no fault \(words[0])"); continue }
                 await models.edit.simulate(fault)
+            case "real":
+                for _ in 0..<900 where window.attachedSheet?.isVisible != true { try? await Task.sleep(for: .milliseconds(200)) }
+                try? await Task.sleep(for: .seconds(3))
+                try? Data(words[0].utf8).write(to: URL(filePath: "/tmp/panel-key"))
+                try? await Task.sleep(for: .seconds(12))
             // The folder for exports is gone or full, or works again.
             case "export-folder":
                 let fault: SimulatedFault? = switch words[0] { case "gone": .gone; case "full": .full; case "other-disk": .otherDisk; default: nil }

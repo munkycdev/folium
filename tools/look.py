@@ -40,7 +40,7 @@ CALM = ["-AppleShowScrollBars", "WhenScrolling"]
 if os.environ.get("CI"):
     # AppKit reads options in pairs. One without a value would make a file name of the next.
     CALM += ["--pointer", "moves"]
-SECONDS = 90
+SECONDS = 400
 
 
 NEEDS_FRONT = {"drag", "drag-across", "drag-by", "drag-hold", "hover"}
@@ -99,7 +99,7 @@ def once(screen, steps):
     else:
         try:
             said = subprocess.run([APP] + options, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                  timeout=90).stdout
+                                  timeout=400).stdout
         except subprocess.TimeoutExpired:
             said = "FOLIUM-PROBLEM the app did not finish within 90 seconds"
     tagged = [line.split(" ", 1) for line in said.splitlines()
