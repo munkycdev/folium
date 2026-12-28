@@ -230,6 +230,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   buttons of an empty library went for a moment whenever the library was read again, and a click just then was lost. The
   faster checks click sooner after the start, so they met it. On GitHub's Mac 18 of 80 such
   clicks were lost. The page now stays, and 80 of 80 arrive.
+- **The second full run of the export** found, before the window checks began, that a version could be called impossible to
+  export although Edit had just opened its photo: about 1 time in 75, when that happened while the catalog was asked. It is
+  repaired, and a test holds the answer back until just then.
 - **Not proven:** RAW files of a real camera, a real source, a real drive, VoiceOver and real scrolling.
 - **Next.** The full window run of the export with the faster checks, and its merge. Then Dave chooses what comes next.
 

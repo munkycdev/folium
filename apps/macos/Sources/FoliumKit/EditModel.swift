@@ -709,6 +709,7 @@ public final class EditModel {
                 (try folium.planExport(edit: version.id).isFinished,
                  try folium.filesToEdit(capture: version.capture).first { $0.asset == version.asset }?.at)
             }
+            await whenAsked?()
             guard let now else { return .failed("Folium's catalog has not answered.") }
             if now.0 { return .done }
             guard let place = now.1, place != .nowhere else { return .failed("Folium knows no place where its original can be read.") }
@@ -722,6 +723,8 @@ public final class EditModel {
                 finishVersions()
             // It goes on when the photo is there.
             case .opening, .away, .nowhere: break
+            // The page has opened it while the catalog was asked.
+            case .ready where file?.asset == version.asset: continue
             default: return .failed("Edit cannot open the photo.")
             }
             try? await Task.sleep(for: .milliseconds(200))
@@ -811,6 +814,9 @@ public final class EditModel {
     }
 
     // MARK: For checks
+
+    /// Holds back what the catalog has answered to `finishNow`.
+    var whenAsked: (@MainActor () async -> Void)?
 
     /// Whether anything is still on its way to the page, or into the catalog.
     public var isBusy: Bool { state == .opening || inLine > 0 || sketching != nil || resting != nil }

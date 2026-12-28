@@ -158,8 +158,24 @@ struct ExportModelTests {
         #expect(edit.state == .opening)
         export.open(version)
         await again.value
-        for _ in 0..<500 where export.state == .finishing { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(edit.state == .ready && export.state == .ready)
+        for _ in 0..<1500 where export.state == .finishing { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(edit.state == .ready)
+        #expect(export.state == .ready)
+    }
+
+    /// The page can be open by the time the catalog has answered.
+    @Test func thePageMayOpenWhileTheCatalogIsAsked() async throws {
+        let version = try await version()
+        let photos = (0..<library.total).compactMap { [library] in library.item(at: $0) }
+        await edit.open(try #require(photos.first { $0.name.hasSuffix("JPG") && $0.capture != photo }).capture)
+        try await settle()
+        edit.whenAsked = { [edit] in
+            for _ in 0..<1500 where edit.state == .opening { try? await Task.sleep(for: .milliseconds(20)) }
+        }
+        let again = Task { await edit.open(photo) }
+        while edit.state != .opening { await Task.yield() }
+        #expect(await edit.finishNow(version) == .done)
+        await again.value
     }
 
     @Test func aFolderIsForTheVersionItWasPickedFor() async throws {
