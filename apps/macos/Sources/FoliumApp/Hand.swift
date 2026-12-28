@@ -20,7 +20,10 @@ enum Hand {
         asked += 1
         print("FOLIUM-HAND \(kind.rawValue) \(point.x) \(main.frame.height - point.y) \(count)")
         fflush(stdout)
-        for _ in 0..<400 where ((try? Data(contentsOf: answers).count) ?? 0) < asked {
+        // A Mac of GitHub can stand still for seconds. Whoever goes on without the hand looks before it has clicked.
+        let limit = ContinuousClock.now + .seconds(30)
+        while ((try? Data(contentsOf: answers).count) ?? 0) < asked {
+            guard ContinuousClock.now < limit else { return print("FOLIUM-PROBLEM the pointer has not answered") }
             try? await Task.sleep(for: .milliseconds(5))
         }
     }
@@ -36,7 +39,7 @@ enum Hand {
         }
         defer { if let watch { NSEvent.removeMonitor(watch) } }
         await perform(kind, at: point, count: count)
-        let limit = ContinuousClock.now + (kind == .leftMouseDown ? .seconds(5) : .milliseconds(700))
+        let limit = ContinuousClock.now + (kind == .leftMouseDown ? .seconds(5) : .seconds(2))
         while !hasCome, !isKept(), ContinuousClock.now < limit { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
