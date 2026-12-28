@@ -203,7 +203,7 @@ private struct Upkeep: ViewModifier {
                 // Waits for a pause in typing.
                 await Parts.whileUnderway {
                     try? await Task.sleep(for: .milliseconds(150))
-                    if !Task.isCancelled { await models.library.find(models.library.searchText) }
+                    
                 }
             }
             // A scene says itself which photos have a large picture. Otherwise a slow Mac has more.

@@ -7,7 +7,7 @@ enum Palette {
     static let sidebar = Color(0x1C2420)
     static let ivory = Color(0xF3F0E8)
     static let sage = Color(0x8FB49A)
-    static let copper = Color(0xD18B54)
+    static let copper = Color(0xBE8B70)
 
     static let header = Color(0x202421)
     static let headerSide = Color(0x202622)
