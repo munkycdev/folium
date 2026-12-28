@@ -14,6 +14,7 @@ crate-type = ["lib", "staticlib"]
 folium-catalog.workspace = true
 folium-domain.workspace = true
 folium-engine.workspace = true
+folium-export.workspace = true
 # There is no adapter for real media yet, so the app cannot reach any.
 folium-testkit.workspace = true
 uniffi = "0.33"

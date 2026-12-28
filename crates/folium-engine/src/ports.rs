@@ -6,8 +6,8 @@
 use alloc::{string::String, vec::Vec};
 use core::fmt;
 use folium_domain::{
-    ArchivePath, CaptureTime, CardId, ContentDigest, ItemId, ListingPass, MediaFacts, MediaKind,
-    ReadPass, VolumeId,
+    ArchivePath, CaptureTime, CardId, ContentDigest, ExportName, ItemId, ListingPass, MediaFacts,
+    MediaKind, ReadPass, VolumeId,
 };
 
 /// A file as its source describes it.
@@ -98,6 +98,18 @@ pub trait ArchiveVolume {
         volume: &VolumeId,
         path: &ArchivePath,
     ) -> Result<ContentDigest, ArchiveError>;
+}
+
+/// A folder that the photographer picked for an export. New files can be made in it, and they can be
+/// read back. There is no way to open, change, rename or remove one.
+pub trait ExportFolder {
+    /// A file being created.
+    type File: NewFile;
+    /// Creates a file that must not exist. The adapter makes sure, as part of the same operation,
+    /// that the folder is still the one that was picked.
+    fn create_new(&mut self, name: &ExportName) -> Result<Self::File, ArchiveError>;
+    /// Reads a file that was just made and returns the digest of its bytes.
+    fn read_back(&mut self, name: &ExportName) -> Result<ContentDigest, ArchiveError>;
 }
 
 /// A file this process has just created. Dropping it keeps whatever was written.

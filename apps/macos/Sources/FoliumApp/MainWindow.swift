@@ -10,6 +10,7 @@ struct Models {
     let lastChange: LastChange
     let moves: MovesModel
     let edit: EditModel
+    let export: ExportModel
     let places: PlacesModel
     let map: MapTilerMap
     @MainActor var library: LibraryModel { navigator.library }
@@ -32,7 +33,7 @@ struct Models {
 
     /// The latest of what was said.
     @MainActor var notice: Notice? {
-        [albums.notice, library.notice, edit.notice].compactMap { $0 }.max { $0.at < $1.at }
+        [albums.notice, library.notice, edit.notice, export.notice].compactMap { $0 }.max { $0.at < $1.at }
     }
 
     /// Opens the selected photo for editing. Of a video there is only a still to see.
@@ -42,6 +43,22 @@ struct Models {
             navigator.toggleQuickLook()
         } else {
             library.say("A video cannot be edited.")
+        }
+    }
+
+    /// Finds the version to export: the one on the page in Edit, and otherwise the one that the Catalog shows.
+    @MainActor func export(_ ask: @escaping @MainActor (PhotoEdit) -> Void) {
+        Task {
+            if navigator.module == .edit {
+                if let version = await edit.versionToExport() { ask(version) }
+            } else if library.selected.count > 1 {
+                library.say("Select one photo. Folium exports one version at a time.")
+            } else if let photo = library.selection {
+                let listed = await edit.list(photo)
+                if let version = listed.versions.first(where: { $0.id == listed.chosen }) { return ask(version) }
+                library.say(listed.versions.isEmpty ? "This photo has no version yet. Edit it first."
+                    : "The Catalog shows the original. Choose a version under Versions first.")
+            }
         }
     }
 
@@ -759,6 +776,7 @@ private struct Keys: ViewModifier {
         guard navigator.showsPhotos else { return false }
         switch flags {
         case .command where key == "a": Task { await library.selectAll() }
+        case [.command, .shift] where key == "e": models.export { asking = .export($0) }
         case .shift where key == "f": navigator.toggleFocus()
         case .shift where key == "t": Task { await navigator.steer() }
         case []: return handlePlain(key, in: event.window)
@@ -774,6 +792,7 @@ private struct Keys: ViewModifier {
         case ([], "\u{1B}"): if edit.isDark { edit.isDark = false } else { models.leaveEdit() }
         case (.command, "z"): edit.undo()
         case ([.command, .shift], "z"): edit.redo()
+        case ([.command, .shift], "e"): models.export { asking = .export($0) }
         case ([], "l"): if edit.isDark || edit.after != nil { edit.isDark.toggle() }
         case ([], "\u{F702}"): models.stepInEdit(-1)
         case ([], "\u{F703}"): models.stepInEdit(1)

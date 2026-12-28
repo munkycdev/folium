@@ -421,11 +421,32 @@ public final class EditModel {
             guard unsaved[asset] == nil else { return }
             guard let edit = draft?.edit, !edit.state.isPlain else { return say("Original preserved. Change something first.") }
             guard edit.name == nil else { return say("This version is already saved.") }
-            let name = nextName
-            guard await attempt({ try $0.saveEditVersion(asset: asset, name: name) }) != nil else { return }
-            await readVersions(asset)
-            say("\(name) is saved.")
+            await keepVersion(asset)
         }
+    }
+
+    private func keepVersion(_ asset: Int64) async {
+        let name = nextName
+        guard await attempt({ try $0.saveEditVersion(asset: asset, name: name) }) != nil else { return }
+        await readVersions(asset)
+        say("\(name) is saved.")
+    }
+
+    /// The version on the page. What has no name yet gets one, because only a version is exported.
+    public func versionToExport() async -> PhotoEdit? {
+        guard state == .ready, let asset = file?.asset else { return nil }
+        letGo()
+        var found: PhotoEdit?
+        stand { [self] in
+            if let set = unsaved[asset] { await store(set, asset) }
+            guard unsaved[asset] == nil else { return }
+            guard let edit = draft?.edit, !edit.state.isPlain else { return say("This is the original, which is a file already. Change something first.") }
+            if edit.name == nil { await keepVersion(asset) }
+            guard let open = draft?.edit?.version else { return }
+            found = versions.first { $0.id == open }
+        }
+        await line?.value
+        return found
     }
 
     private var nextName: String {
@@ -646,9 +667,57 @@ public final class EditModel {
         }
     }
 
+    /// How it went to finish one version at once.
+    public enum Finishing: Equatable, Sendable {
+        case done
+        /// The drive or the card with the original is not connected.
+        case away
+        case failed(String)
+    }
+
+    /// Finishes a version that somebody waits for. While its photo is on the page the helper there does
+    /// it, because two of them would share the memory. Otherwise it is made with those of the Catalog.
+    public func finishNow(_ version: PhotoEdit) async -> Finishing {
+        if state == .ready, file?.asset == version.asset, let darkroom {
+            guard room() >= Self.reserve else { return .failed("There is too little room on this Mac.") }
+            guard let set = Self.set(of: version) else { return .failed("A newer Folium has made this version.") }
+            do {
+                let made = try await darkroom.finish(set, over: version.state.instructions)
+                try await keep(made, version)
+                return .done
+            } catch { return .failed(error.sentence) }
+        }
+        given.remove(version.id)
+        while !Task.isCancelled {
+            let folium = folium
+            let now = await attempt { _ in
+                (try folium.planExport(edit: version.id).isFinished,
+                 try folium.filesToEdit(capture: version.capture).first { $0.asset == version.asset }?.at)
+            }
+            guard let now else { return .failed("Folium's catalog has not answered.") }
+            if now.0 { return .done }
+            if now.1 != .here { return .away }
+            if given.contains(version.id) { return .failed("The photo could not be developed.") }
+            if room() < Self.reserve { return .failed("There is too little room on this Mac.") }
+            guard helper != nil else { return .failed("This copy of Folium cannot develop photos.") }
+            finishVersions()
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return .failed("")
+    }
+
+    private func keep(_ made: Developed, _ edit: PhotoEdit) async throws {
+        let (folium, encode) = (folium, encode)
+        try await Task.detached {
+            guard let jpeg = encode(made) else { throw DarkroomError.notDeveloped("The picture cannot be written.") }
+            try folium.keepFinished(picture: FinishedPicture(edit: edit.id, release: made.release, width: UInt32(made.width),
+                                                             height: UInt32(made.height), jpeg: jpeg))
+        }.value
+    }
+
     /// Returns false if the file is away.
     private func finish(_ edit: PhotoEdit, _ finisher: Darkroom) async throws -> Bool {
-        let (folium, encode) = (folium, encode)
+        let folium = folium
         let read = Task.detached {
             (try folium.readToEdit(capture: edit.capture, asset: edit.asset),
              try folium.filesToEdit(capture: edit.capture).first { $0.asset == edit.asset }?.isRaw)
@@ -663,12 +732,7 @@ public final class EditModel {
         try await finisher.open(bytes, isRaw: isRaw)
         try Task.checkCancellation()
         let made = try await finisher.finish(set, over: edit.state.instructions)
-        let keep = Task.detached {
-            guard let jpeg = encode(made) else { throw DarkroomError.notDeveloped("The picture cannot be written.") }
-            try folium.keepFinished(picture: FinishedPicture(edit: edit.id, release: made.release, width: UInt32(made.width),
-                                                             height: UInt32(made.height), jpeg: jpeg))
-        }
-        try await keep.value
+        try await keep(made, edit)
         return true
     }
 

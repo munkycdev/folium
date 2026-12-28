@@ -10,6 +10,7 @@ extern crate alloc;
 
 mod consent;
 mod content;
+mod export;
 mod facts;
 mod media;
 mod path;
@@ -21,6 +22,7 @@ pub use consent::{
     CardDesk, CardId, Denied, ItemId, ListingPass, MountId, ReadPass, Standing, VolumeId,
 };
 pub use content::{ContentDigest, ContentHasher, ParseDigestError};
+pub use export::{Described, ExportName, NotAJpeg, describe};
 pub use facts::{MediaFacts, Ratio, read_facts};
 pub use media::{
     ASIDE, CaptureTime, Day, MediaKind, ParseCaptureTimeError, ShootCount, UNDATED,

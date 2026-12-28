@@ -10,6 +10,9 @@ mod collections;
 mod edits;
 #[cfg(test)]
 mod edits_tests;
+mod exports;
+#[cfg(test)]
+mod exports_tests;
 mod library;
 mod marks;
 mod moves;
@@ -23,10 +26,12 @@ use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MediaKind, Mount
 use folium_engine::inventory::Question;
 use folium_engine::ports::{Attention, SourceError};
 use folium_engine::{Decision, Engine, Step};
+use folium_testkit::export::SyntheticFolder;
 use folium_testkit::library::{RAMP, mixed_card, photo_after_the_trip, trip_card};
 use folium_testkit::providers::SyntheticServices;
 use folium_testkit::synthetic::{SyntheticFile, SyntheticMac, contract_shoot};
 use library::{CARD_PART, FileKind, Movie, MovieCard, read_whole};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -274,6 +279,8 @@ pub struct Folium {
     checks_identical: AtomicBool,
     /// How many others read or write now. The reader of the rest waits for them.
     busy: AtomicU32,
+    /// Synthetic folders for exports, by their paths.
+    folders: Mutex<HashMap<String, SyntheticFolder>>,
 }
 
 /// Holds back the reader of the rest of the drive as long as it lives.
@@ -371,6 +378,7 @@ impl Folium {
             reading: AtomicBool::new(false),
             checks_identical: AtomicBool::new(false),
             busy: AtomicU32::new(0),
+            folders: Mutex::default(),
         }))
     }
 
