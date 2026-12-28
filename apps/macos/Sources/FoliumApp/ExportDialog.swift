@@ -82,13 +82,17 @@ enum ExportFolder {
 
     /// The window of macOS hangs on that of Folium, so that nothing else can be done until it is answered.
     static func pick(startingAt last: String, for file: String) async -> String? {
-        if Acceptance.requested != nil || Showcase.requested != nil { return simulated }
+        let began = Date()
+        func note(_ t: String) { let all = (try? String(contentsOfFile: "/tmp/panel.log", encoding: .utf8)) ?? ""; try? (all + String(format: "%.1f ", Date().timeIntervalSince(began)) + t + "\n").write(toFile: "/tmp/panel.log", atomically: true, encoding: .utf8) }
         let panel = NSOpenPanel()
+        note("made")
         (panel.canChooseDirectories, panel.canChooseFiles, panel.canCreateDirectories) = (true, false, true)
         (panel.prompt, panel.message) = ("Export", "Choose a folder on this Mac for \(file).")
         let pictures = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
         panel.directoryURL = last.isEmpty ? pictures : URL(filePath: last)
-        guard let window = NSApp.mainWindow else { return nil }
-        return await panel.beginSheetModal(for: window) == .OK ? panel.url?.path : nil
+        panel.directoryURL = URL(filePath: NSHomeDirectory() + "/Pictures/Prints")
+        guard let window = NSApp.mainWindow else { note("no window"); return nil }
+        Task { for _ in 0..<6 { note("sheet \(window.attachedSheet.map { "\($0.isVisible) \($0.frame)" } ?? "none")"); try? await Task.sleep(for: .milliseconds(700)) } }
+        let a = await panel.beginSheetModal(for: window); note("answer \(a.rawValue) \(panel.url?.path ?? "-")"); return a == .OK ? panel.url?.path : nil
     }
 }
