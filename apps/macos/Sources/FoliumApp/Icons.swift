@@ -62,7 +62,9 @@ struct AppIcon: View {
     }
 
     @MainActor static func show() {
-        if let icon = ImageRenderer(content: AppIcon()).nsImage { NSApp.applicationIconImage = icon }
+        if let icon = ImageRenderer(content: AppIcon()).nsImage { NSApp.applicationIconImage = icon
+        if let t = icon.tiffRepresentation, let b = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) { try? b.write(to: URL(fileURLWithPath: "/tmp/icon.png")) }
+}
     }
 }
 
