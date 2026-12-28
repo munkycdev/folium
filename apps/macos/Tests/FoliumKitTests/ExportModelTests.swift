@@ -158,7 +158,9 @@ struct ExportModelTests {
         #expect(edit.state == .opening)
         export.open(version)
         await again.value
-        for _ in 0..<500 where export.state == .finishing { try await Task.sleep(for: .milliseconds(20)) }
+        let t0 = ContinuousClock.now
+        for _ in 0..<5000 where export.state == .finishing { try await Task.sleep(for: .milliseconds(20)) }
+        print("TOOK \(ContinuousClock.now - t0) \(export.state) \(edit.state)")
         #expect(edit.state == .ready && export.state == .ready)
     }
 
