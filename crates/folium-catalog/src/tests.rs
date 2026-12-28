@@ -113,6 +113,15 @@ fn only_cards_are_to_be_kept() {
     assert_eq!((unsaved[0].photos, unsaved[0].videos, unsaved[0].others), (1, 0, 0));
 }
 
+/// The checks keep their catalogs in memory. That must never become a reason to write a real one carelessly.
+#[test]
+fn a_catalog_is_written_through_to_the_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let catalog = SqliteCatalog::open(&dir.path().join("catalog.db")).unwrap();
+    let is = |name| catalog.db.pragma_query_value(None, name, |row| row.get::<_, i64>(0)).unwrap();
+    assert_eq!((is("synchronous"), is("fullfsync")), (2, 1));
+}
+
 #[test]
 fn an_open_attempt_survives_reopening_and_blocks_its_name() {
     let dir = tempfile::tempdir().unwrap();

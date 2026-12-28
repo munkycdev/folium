@@ -220,7 +220,16 @@ fn random_rule(chance: &mut Chance, levels: usize) -> Rule {
 
 #[test]
 fn the_catalog_and_the_rules_agree() {
-    let mut chance = Chance(20_261_225);
+    // Each on a catalog of its own, side by side.
+    std::thread::scope(|scope| {
+        for part in 0..4 {
+            scope.spawn(move || compare_with_rules(20_261_225 + part, 375));
+        }
+    });
+}
+
+fn compare_with_rules(seed: u64, amount: usize) {
+    let mut chance = Chance(seed);
     let mut catalog = SqliteCatalog::in_memory().unwrap();
     let captures: Vec<_> = (0..150)
         .map(|number| {
@@ -246,7 +255,7 @@ fn the_catalog_and_the_rules_agree() {
         .filter(|(_, facts)| facts.files.iter().any(|f| f.kind != MediaKind::Sidecar))
         .collect();
     let mut seen = [0; 3];
-    for _ in 0..1500 {
+    for _ in 0..amount {
         let rule = random_rule(&mut chance, 4);
         let with = |wanted| -> Vec<i64> {
             facts.iter().filter(|(_, f)| rule.judge(f) == wanted).map(|(c, _)| *c).collect()
@@ -264,7 +273,7 @@ fn the_catalog_and_the_rules_agree() {
         rules::store(&catalog.db, stored(&catalog), &rule).unwrap();
         assert_eq!(rules::load(&catalog.db, stored(&catalog)).unwrap(), rule);
     }
-    assert!(seen.iter().all(|&count| count > 500), "every answer is exercised: {seen:?}");
+    assert!(seen.iter().all(|&count| count > amount / 3), "every answer is exercised: {seen:?}");
 }
 
 /// A Smart Album whose rule the test above keeps changing.

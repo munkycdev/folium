@@ -31,3 +31,7 @@ allow_attributes_without_reason = "deny"
 
 [profile.dev]
 debug = "line-tables-only"
+
+# Checksums and SQLite take most of the time of a test. They change seldom, so they are compiled once.
+[profile.dev.package."*"]
+opt-level = 3
