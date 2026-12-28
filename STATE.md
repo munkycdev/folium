@@ -233,7 +233,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **The second full run of the export** found, before the window checks began, that a version could be called impossible to
   export although Edit had just opened its photo: about 1 time in 75, when that happened while the catalog was asked. It is
   repaired, and a test holds the answer back until just then.
-- **Icon**, on `claude/app-icon`. Dave asked for the mark with one copper leaf. The app draws it at the
+- **The third full run of the export** passed all window checks but one, `albums/open-rule`. The rule had opened, but later than the
+  check looked, on a Mac so slow that this one check took a minute. A check now waits until the app has its click.
+- **Icon**, merged with the export. Dave asked for the mark with one copper leaf. The app draws it at the
   start, because it has no bundle yet, and `app-icon` checks which leaf is copper. A bundle will need
   the same picture as a file. **NOT VERIFIED:** how the Dock itself shows it.
 - **Not proven:** RAW files of a real camera, a real source, a real drive, VoiceOver and real scrolling.
