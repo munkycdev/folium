@@ -12,6 +12,7 @@ mod editable;
 mod edits;
 #[cfg(test)]
 mod edits_tests;
+mod exports;
 mod feeds;
 mod located;
 #[cfg(test)]
@@ -41,6 +42,7 @@ pub use collections::{Choice, Collection, Discovery, Found, Theme};
 pub use departed::Departed;
 pub use editable::EditableFile;
 pub use edits::{Draft, Edit, NewEdit};
+pub use exports::Exportable;
 pub use feeds::{FeedReport, MissingParts, Provider};
 pub use located::{Place, PlaceCount, Places, Whereabouts};
 pub use marks::{Mark, Pin, Tally, Together, Verdict};

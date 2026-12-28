@@ -3,7 +3,7 @@
 use folium_develop::{Adjustments, Developed, Failure, Photo, Ratio};
 use greycard_core::decode::{Decoder, RawlerDecoder};
 use std::io::Cursor;
-use synthetic::raw;
+use synthetic::{held, raw};
 
 mod synthetic;
 
@@ -227,4 +227,19 @@ fn a_smaller_picture_has_its_long_side_as_asked() {
     let text = photo.instructions(Adjustments::default(), None).unwrap();
     let small = photo.develop(&text, Some(48)).unwrap();
     assert_eq!((small.width, small.height), (48, 32));
+}
+
+/// A finished picture goes out of Folium without a word about how the camera was held. So it has to
+/// stand upright by itself.
+#[test]
+fn a_photo_taken_upright_is_developed_upright() {
+    use greycard_core::raw::Orientation;
+    let lying = develop(&mut Photo::open(&raw(600, 400), true).unwrap(), Adjustments::default());
+    assert!(lying.width > lying.height);
+    let raw = held(600, 400, Orientation::Rotate90);
+    let upright = develop(&mut Photo::open(&raw, true).unwrap(), Adjustments::default());
+    assert_eq!((upright.width, upright.height), (lying.height, lying.width));
+    // The ramp went from left to right, so after a quarter turn clockwise it goes downwards.
+    let row = |y: u32| upright.rgb[(y * upright.width + upright.width / 2) as usize * 3 + 1];
+    assert!(row(upright.height * 9 / 10) > row(upright.height / 10) + 30);
 }

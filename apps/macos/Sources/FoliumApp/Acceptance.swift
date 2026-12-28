@@ -14,6 +14,16 @@ enum Parts {
     /// The part that came last is the one on the screen.
     static var frames: [String: CGRect] { owners.compactMapValues(\.last?.frame) }
 
+    /// Work that starts after a pause, such as a search while somebody types. Until it is over, the
+    /// window only looks as if it had come to rest.
+    private(set) static var underway = 0
+
+    @MainActor static func whileUnderway(_ work: @MainActor () async -> Void) async {
+        underway += 1
+        defer { underway -= 1 }
+        await work()
+    }
+
     fileprivate static func place(_ name: String, _ owner: UUID, _ frame: CGRect) {
         if let index = owners[name]?.firstIndex(where: { $0.owner == owner }) {
             owners[name]?[index].frame = frame
@@ -103,12 +113,18 @@ struct Acceptance {
     private func play(_ steps: [[Any]]) async {
         models.library.markLasts = .seconds(5)
         await settle()
+        // Whether nothing was done since the window came to rest.
+        var isAtRest = true
         for step in steps {
             guard let name = step.first as? String else { continue }
+            let wasAtRest = isAtRest
+            isAtRest = ["report", "wait", "wait-for-edits", "wait-for-drive"].contains(name)
             let words = step.dropFirst().compactMap { $0 as? String }
             let numbers = step.compactMap { $0 is String ? nil : ($0 as? NSNumber)?.doubleValue }
             switch name {
-            case "report": await settle(); report()
+            case "report":
+                if !wasAtRest { await settle() }
+                report()
             case "picture": Snapshot.draw(window)
             case "wait": await settle()
             case "wait-for-mark":
@@ -188,6 +204,10 @@ struct Acceptance {
             case "helper":
                 guard let fault = EditModel.HelperFault(rawValue: words[0]) else { problem("no fault \(words[0])"); continue }
                 await models.edit.simulate(fault)
+            // The folder for exports is gone or full, or works again.
+            case "export-folder":
+                let fault: SimulatedFault? = switch words[0] { case "gone": .gone; case "full": .full; case "other-disk": .otherDisk; default: nil }
+                models.library.folium.simulateExportFolder(path: ExportFolder.simulated, fault: fault)
             // The archive drive comes or goes while something is on the screen.
             case "drive":
                 models.importer.simulateArchive(words[0] == "in" ? "field" : nil)
@@ -214,8 +234,8 @@ struct Acceptance {
             looks += 1
             try? await Task.sleep(for: .milliseconds(300))
             // A slow Mac can have the answer and still be placing the parts. What never comes to rest is not waited for.
-        } while models.library.isLoading || models.importer.isWorking || models.moves.isMoving || models.moves.isReading
-            || models.edit.isBusy || models.places.isLoading || models.map.isBusy
+        } while Parts.underway > 0 || models.library.isLoading || models.importer.isWorking || models.moves.isMoving || models.moves.isReading
+            || models.edit.isBusy || models.export.isBusy || models.places.isLoading || models.map.isBusy
             || models.importer.picker.map { $0.isReading || $0.picturesMissing > 0 } == true
             || (looks < 20 && (Parts.frames != before || Parts.frames["actual-reading"] != nil))
     }
@@ -266,8 +286,12 @@ struct Acceptance {
             }
             await mouse(.mouseMoved, place, byHand: true)
             for click in 1...count {
-                await mouse(.leftMouseDown, place, count: click, byHand: true)
-                await mouse(.leftMouseUp, place, count: click, byHand: true)
+                for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    if Hand.isLent {
+                        await Hand.press(kind, at: window.convertPoint(toScreen: place), count: click) { Self.menu != nil }
+                        try? await Task.sleep(for: .milliseconds(30))
+                    } else { await mouse(kind, place, count: click, byHand: true) }
+                }
             }
             if Hand.isLent && Self.menu == nil { await Hand.go(to: rest) }
         } else {
@@ -515,6 +539,7 @@ struct Acceptance {
             "texts": buttons.texts.sorted(),
             "named-buttons": buttons.named,
             "unnamed-buttons": buttons.unnamed.count,
+            "icon-leaves": iconLeaves(),
         ]
         if !buttons.unnamed.isEmpty { print("unnamed: \(buttons.unnamed)") }
         state["lead-position"] = library.selectedIndex
@@ -579,6 +604,22 @@ struct Acceptance {
         print("FOLIUM-REPORT " + String(decoding: text, as: UTF8.self))
     }
 
+    /// Which of the six leaves in the app's icon are copper. The one at the upper right is the first,
+    /// and the others follow clockwise. macOS gives the icon back in the colours of the display, so
+    /// copper is what has far more red than blue. Everything else in the icon is green or nearly black.
+    private func iconLeaves() -> [Int] {
+        guard let image = NSApp.applicationIconImage?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        else { return [] }
+        let (colours, width) = (NSBitmapImageRep(cgImage: image), Double(image.width))
+        return (0..<6).filter { leaf in
+            // The middle of a leaf, in the square of 32 that the mark is drawn in.
+            let (angle, reach) = (Double(leaf) * .pi / 3 - 52 * .pi / 180, 9.5 / 32 * AppIcon.share)
+            guard let found = colours.colorAt(x: Int(width * (0.5 + reach * cos(angle))),
+                                              y: Int(width * (0.5 + reach * sin(angle)))) else { return false }
+            return found.redComponent - found.blueComponent > 0.25
+        }
+    }
+
     private func report(edit: EditModel, into state: inout [String: Any]) {
         let values = edit.values
         state["edit-state"] = edit.state.rawValue
@@ -597,6 +638,7 @@ struct Acceptance {
         state["edit-seen"] = Self.brightness(edit.onStage?.picture)
         state["edit-colour"] = edit.after.map { Self.colour($0.picture) }
         let folium = models.library.folium
+        state["exports"] = folium.simulatedExports(path: ExportFolder.simulated).map(\.name)
         if let photo = models.library.selection {
             let versions = ((try? folium.filesToEdit(capture: photo)) ?? []).flatMap { (try? folium.editVersions(asset: $0.asset)) ?? [] }
             let shown = (try? folium.preferredEdit(capture: photo)).flatMap { $0 }?.version

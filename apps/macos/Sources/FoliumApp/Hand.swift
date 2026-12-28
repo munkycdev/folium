@@ -20,9 +20,27 @@ enum Hand {
         asked += 1
         print("FOLIUM-HAND \(kind.rawValue) \(point.x) \(main.frame.height - point.y) \(count)")
         fflush(stdout)
-        for _ in 0..<400 where ((try? Data(contentsOf: answers).count) ?? 0) < asked {
+        // A Mac of GitHub can stand still for seconds. Whoever goes on without the hand looks before it has clicked.
+        let limit = ContinuousClock.now + .seconds(30)
+        while ((try? Data(contentsOf: answers).count) ?? 0) < asked {
+            guard ContinuousClock.now < limit else { return print("FOLIUM-PROBLEM the pointer has not answered") }
             try? await Task.sleep(for: .milliseconds(5))
         }
+    }
+
+    /// Presses or lets go of the button, and waits until Folium has it. On a slow Mac an event is on its way
+    /// for longer than a window needs to come to rest, which then only looks as if it had. A menu and
+    /// some controls of macOS keep the event for themselves, so nobody waits for ever.
+    static func press(_ kind: NSEvent.EventType, at point: NSPoint, count: Int, until isKept: () -> Bool) async {
+        var hasCome = false
+        let watch = NSEvent.addLocalMonitorForEvents(matching: NSEvent.EventTypeMask(type: kind)) { event in
+            hasCome = true
+            return event
+        }
+        defer { if let watch { NSEvent.removeMonitor(watch) } }
+        await perform(kind, at: point, count: count)
+        let limit = ContinuousClock.now + (kind == .leftMouseDown ? .seconds(5) : .seconds(2))
+        while !hasCome, !isKept(), ContinuousClock.now < limit { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
     /// Goes to a point as a person does, and not in one jump.

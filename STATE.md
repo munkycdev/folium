@@ -215,10 +215,32 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   use painted squares, never the network. They were written first, and all failed without the code. A review found 9 faults with a
   consequence and one look at the repairs 6 more, all repaired. The Keychain and the refusal to follow an answer elsewhere were tried on GitHub's Mac. **NOT VERIFIED:** Dave's map with a
   real key, and what macOS asks when Folium is built anew.
-- **A rule on `main`** since 27 December, 12:21 PM Pacific, asks for a check named `build`, which Folium does not have. Dave
-  changes the rule himself. Until then nothing can be merged.
+- **Both maps are in `main`** since 27 December, 4:16 PM Pacific, pull requests 25 and 26, after full runs in which all window
+  checks passed. Dave took the required check `build`, which Folium does not have, out of the rule on `main`.
+- **Export of finished edits**, on `claude/export` (ADR 026), which Dave chose on 27 December. *Export…* makes a new JPEG of
+  one version, in full size, in a folder that is picked each time. Dave said yes to new files there, for exports only.
+  One small crate makes them, and the guard knows it by its checksum. Nothing there can be replaced, moved or removed. A challenge to
+  the design found 8 weak points before the code. The window checks were written before the page, all 11 failed without it and
+  passed with it at the first run. Two separate reviews found no way to replace or remove a file, and 11 faults with a
+  consequence, among them a dialog that waited for ever and a damaged picture that was never made again. One look at the repairs
+  found one more way to wait for ever. All are repaired, each with a test but for the wiring of the window.
+- **Faster window checks**, on the same branch. Colours are read by macOS instead of by Python, and nothing is waited for
+  twice. Building the engine with optimisation would save about 1 second of each start and cost 4 to 6 minutes, so it is left out.
+- **The first full run of the export** passed all window checks but one, `archive/from-empty`, and that one was right: the
+  buttons of an empty library went for a moment whenever the library was read again, and a click just then was lost. The
+  faster checks click sooner after the start, so they met it. On GitHub's Mac 18 of 80 such
+  clicks were lost. The page now stays, and 80 of 80 arrive.
+- **The second full run of the export** found, before the window checks began, that a version could be called impossible to
+  export although Edit had just opened its photo: about 1 time in 75, when that happened while the catalog was asked. It is
+  repaired, and a test holds the answer back until just then.
+- **The third full run of the export** passed all window checks but one, `albums/open-rule`. The rule had opened, but later than the
+  check looked, on a Mac so slow that this one check took a minute. The app had given the real pointer 2 seconds to click and went
+  on without it. It now waits until it has the click, and says so if none comes.
+- **Icon**, merged with the export. Dave asked for the mark with one copper leaf. The app draws it at the
+  start, because it has no bundle yet, and `app-icon` checks which leaf is copper. A bundle will need
+  the same picture as a file. **NOT VERIFIED:** how the Dock itself shows it.
 - **Not proven:** RAW files of a real camera, a real source, a real drive, VoiceOver and real scrolling.
-- **Next.** The full window runs and the merges of the map and of Dave's MapTiler map. Then export of edited versions.
+- **Next.** The full window run of the export with the faster checks, and its merge. Then Dave chooses what comes next.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

@@ -111,6 +111,14 @@ next three features.
 | The map of MapTiler | Check of the change to the guard, before the rest | 5, among them a key that would have got into a log, and files of the app that could still have read from an address they were given | not counted | 9 minutes, 94,000 tokens |
 | The map of MapTiler | One review of the result, code and pictures | 9, among them a map that stayed empty after a wrong replacement key, a removed key that was used again if macOS had not let it go, and a check for the rule on `main` that a run by hand could have given. All 37 window checks had passed. 5 unlogged choices | not counted | 4 minutes, 153,000 tokens |
 | The map of MapTiler | One look at the repairs | 6, among them macOS asking for the Keychain several times at once, and a reason that vanished with the dialog. Both came from the repairs | 5 | 3 minutes, 108,000 tokens |
+| Export of finished edits | Challenge to the design, before code | 8, among them a waiting export that would have written into a folder nobody thinks of any more, and the place in the file | not counted | not recorded |
+| Export of finished edits | Review of the code | 6, among them a dialog that waited for ever after one failed try, a damaged picture that was never made again, and a folder window that stayed open for the wrong version | 4, one repaired | 7 minutes, 209,000 tokens |
+| Export of finished edits | Search for unlogged decisions | 6 in use, five of them new, 12 sentences that were not true, and 7 choices that nobody had written down, among them Artist and Copyright, which are left out | 5 | 2 minutes, 157,000 tokens |
+| Export of finished edits | One look at the repairs | 1: a dialog that waited for ever if the photo was still opening in Edit. The fault was there before the repairs, and two reviewers had missed it | 4, three repaired | 6 minutes, 143,000 tokens |
+
+The first full run of the export had one failed check, and it was no weak check: a click in an empty library was lost while
+the library was read again. It had been so since the page was built. Repeating the check 80 times instead of running it
+once more showed how often: 18 times. A check that fails once is repeated until its cause is known.
 
 The first run that was shared by three Macs found a check that depended on the one before it. It had passed
 in every run, because the pointer still lay where the other had left it.

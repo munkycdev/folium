@@ -50,8 +50,10 @@ struct RuleEditor: View {
         .padding(25)
         .task(id: Written(name: editing.wrappedValue.name, rule: editing.wrappedValue.draft.rule)) {
             // Waits for a pause in typing.
-            try? await Task.sleep(for: .milliseconds(200))
-            if !Task.isCancelled { await model.countDraft() }
+            await Parts.whileUnderway {
+                try? await Task.sleep(for: .milliseconds(200))
+                if !Task.isCancelled { await model.countDraft() }
+            }
         }
     }
 

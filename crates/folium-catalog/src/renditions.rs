@@ -184,8 +184,12 @@ impl SqliteCatalog {
         Ok(())
     }
 
-    /// Whether the folder has the finished picture of a state. The picture itself is not read.
+    /// Whether the folder has the finished picture of a state. The picture itself is not read. One that
+    /// was found to be damaged does not count.
     pub fn is_finished(&self, edit: i64) -> Result<bool> {
+        if self.damaged.borrow().contains(&self.owner(edit)?) {
+            return Ok(false);
+        }
         let kept: Vec<(String, u64)> = self
             .db
             .prepare_cached(
@@ -218,7 +222,15 @@ impl SqliteCatalog {
             )
             .and_then(|mut s| s.query_map([edit], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
             .map_err(failed)?;
-        Ok(Finished { edit, files, store: self.renditions.clone() })
+        Ok(Finished { edit: self.owner(edit)?, files, store: self.renditions.clone() })
+    }
+
+    /// The state that a finished picture belongs to: a version may be the same as an earlier state.
+    fn owner(&self, edit: i64) -> Result<i64> {
+        self.db
+            .prepare_cached("SELECT coalesce((SELECT same_as FROM edits WHERE id = ?1), ?1)")
+            .and_then(|mut s| s.query_row([edit], |r| r.get(0)))
+            .map_err(failed)
     }
 
     /// None of these pictures could be read, so the state needs a new one.

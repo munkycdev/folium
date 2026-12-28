@@ -27,7 +27,6 @@ import struct
 import subprocess
 import sys
 import tempfile
-import zlib
 
 import hand
 import reach
@@ -121,42 +120,27 @@ def once(screen, steps):
 
 
 def pixels(png):
-    """The colours of a PNG with 8 bits a channel, by position."""
-    at, packed = 8, b""
-    while at < len(png):
-        size, kind = struct.unpack(">I4s", png[at:at + 8])
-        data = png[at + 8:at + 8 + size]
-        if kind == b"IHDR":
-            width, height, depth, colour, _, _, interlaced = struct.unpack(">IIBBBBB", data)
-            if depth != 8 or colour not in (2, 6) or interlaced:
-                raise ValueError("an unexpected kind of PNG")
-        elif kind == b"IDAT":
-            packed += data
-        at += size + 12
-    channels = 3 if colour == 2 else 4
-    stride, raw = width * channels, zlib.decompress(packed)
-    rows, before = [], bytearray(stride)
-    for y in range(height):
-        start = y * (stride + 1)
-        row = bytearray(raw[start + 1:start + 1 + stride])
-        for i in range(stride):
-            left = row[i - channels] if i >= channels else 0
-            corner = before[i - channels] if i >= channels else 0
-            up, how = before[i], raw[start]
-            if how == 1:
-                row[i] = (row[i] + left) & 255
-            elif how == 2:
-                row[i] = (row[i] + up) & 255
-            elif how == 3:
-                row[i] = (row[i] + (left + up) // 2) & 255
-            elif how == 4:
-                guess = left + up - corner
-                _, _, value = min((abs(guess - left), 0, left), (abs(guess - up), 1, up),
-                                  (abs(guess - corner), 2, corner))
-                row[i] = (row[i] + value) & 255
-        rows.append(row)
-        before = row
-    return width, height, lambda x, y: tuple(rows[y][x * channels:x * channels + 3])
+    """The colours of a PNG, by position. macOS unpacks it, because Python takes seconds for that."""
+    with tempfile.TemporaryDirectory(prefix="folium-colours-") as work:
+        packed, plain = os.path.join(work, "picture.png"), os.path.join(work, "picture.bmp")
+        with open(packed, "wb") as f:
+            f.write(png)
+        subprocess.run(["sips", "-s", "format", "bmp", packed, "--out", plain], check=True,
+                       stdout=subprocess.DEVNULL)
+        with open(plain, "rb") as f:
+            raw = f.read()
+    start, = struct.unpack_from("<I", raw, 10)
+    width, height, _, depth, packing = struct.unpack_from("<iiHHI", raw, 18)
+    if depth not in (24, 32) or packing not in (0, 3):
+        raise ValueError("an unexpected kind of BMP")
+    size, tall = depth // 8, abs(height)
+    stride = (width * size + 3) // 4 * 4
+
+    def colour(x, y):
+        # The rows go up from the last one, unless the height is negative. Blue comes first.
+        at = start + (y if height < 0 else tall - 1 - y) * stride + x * size
+        return raw[at + 2], raw[at + 1], raw[at]
+    return width, tall, colour
 
 
 def misplaced(spec, report):

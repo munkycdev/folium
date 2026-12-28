@@ -34,7 +34,7 @@ struct EditScreen: View {
                 EditMeta(models: models)
                 EditStrip(models: models)
             }
-            EditSettings(models: models)
+            EditSettings(models: models, asking: $asking)
                 .frame(width: Navigator.width(right, in: Navigator.inspectorWidths, window: window) - 1)
                 .background(Palette.inspector)
                 .padding(.leading, 1)
@@ -529,6 +529,7 @@ private struct EditSide: View {
                 edit.open(version)
             } menu: {
                 choice(version)
+                Button("Export…") { asking = .export(version) }
                 Button("Rename…") { asking = .versionName(version) }
                 Button("Put away") { edit.putAway(version) }.disabled(edit.chosen == version.id)
             }
@@ -603,6 +604,7 @@ extension VersionRow where Entries == EmptyView {
 
 private struct EditSettings: View {
     let models: Models
+    @Binding var asking: Asking?
     @AppStorage("edit folds light") private var foldsLight = false
     @AppStorage("edit folds color") private var foldsColour = false
     @AppStorage("edit folds crop") private var foldsCrop = false
@@ -643,6 +645,12 @@ private struct EditSettings: View {
                     Button { edit.save() } label: { Signed("Save version", .files) }
                         .buttonStyle(FoliumButtonStyle(isWide: true))
                         .part("save-version-below")
+                    Button { models.export { asking = .export($0) } } label: { Signed("Export…", .share) }
+                        .buttonStyle(FoliumButtonStyle(isWide: true))
+                        .disabled(edit.values.isPlain)
+                        .help("Makes a new file of this version. What is not saved yet is saved as a version first. ⇧⌘E")
+                        .part("edit-export")
+                        .padding(.top, 9)
                 }
                 .disabled(!isUsable)
                 .opacity(isUsable ? 1 : 0.45)

@@ -247,8 +247,8 @@ public final class LibraryModel {
         waiting = []
     }
 
-    /// Whether the rows on the screen belong to what was asked for last.
-    private var isCurrent: Bool { answered == view }
+    /// Whether the rows on the screen belong to what was asked for last. They do while the same is read again.
+    public var isCurrent: Bool { answered == view }
 
     private struct Snapshot: Sendable {
         var revision: UInt64
