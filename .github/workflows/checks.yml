@@ -120,7 +120,7 @@ jobs:
         uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
           path: target
-          key: libraries-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'Cargo.toml') }}
+          key: libraries-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'Cargo.toml', '.cargo/config.toml') }}
       - name: Build the libraries
         if: steps.libraries.outputs.cache-hit != 'true'
         run: cargo build --locked --quiet -p folium-ffi -p folium-bindgen
@@ -176,8 +176,23 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           command -v strace || sudo apt-get install -y strace
+      - name: Look for what is built already
+        id: built
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: target
+          key: checks-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'Cargo.toml', '.cargo/config.toml') }}
       - name: All checks
-        run: python3 -B tools/dev.py
+        env:
+          # Each night they also prove themselves on the ordinary disk.
+          DISK: ${{ github.event_name == 'schedule' && '--real-disk' || '' }}
+        run: python3 -B tools/dev.py $DISK
+      - name: Keep what is built
+        if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: target
+          key: ${{ steps.built.outputs.cache-primary-key }}
       - name: Judge with the guard from the base revision
         if: github.event_name == 'pull_request'
         env:

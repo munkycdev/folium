@@ -3,14 +3,22 @@
   python3 -B tools/dev.py            format, lint, test, boundaries, guard, scenarios
   python3 -B tools/dev.py --fix      format first, then run the same checks
   --evidence DIR                     keep the guard's results and traces
+  --real-disk                        keep temporary files on the ordinary disk, as each night
+
+What only runs goes side by side. Tests make thousands of catalogs that nobody keeps, and Folium has
+each of them written through to the disk. So their temporary files are in memory otherwise.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
+import plistlib
 import signal
 import subprocess
 import sys
+import tempfile
+import threading
 import time
 
 TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -19,9 +27,36 @@ TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LIMIT = 15 * 60
 
 
-def run(command, limit=LIMIT):
+@contextlib.contextmanager
+def memory_disk():
+    """A folder for temporary files in memory, or None where there can't be one."""
+    if sys.platform != "darwin":
+        try:
+            room = os.statvfs("/dev/shm")
+            if room.f_bavail * room.f_frsize > 2 * 1024 ** 3:
+                with tempfile.TemporaryDirectory(prefix="folium-checks-", dir="/dev/shm") as folder:
+                    yield folder
+                    return
+        except OSError:
+            pass
+        yield None
+        return
+    with tempfile.TemporaryDirectory(prefix="folium-checks-") as folder:
+        # 3 GB at most, taken from memory only as it fills. The new disk has no name in Finder.
+        made = subprocess.run(["hdiutil", "attach", "-nomount", "-plist", "ram://6291456"], capture_output=True)
+        disk = plistlib.loads(made.stdout)["system-entities"][0]["dev-entry"] if made.returncode == 0 else None
+        ready = disk and all(subprocess.run(command, capture_output=True).returncode == 0 for command in (
+            ["newfs_hfs", "-v", "folium checks", disk], ["mount", "-t", "hfs", "-o", "nobrowse", disk, folder]))
+        try:
+            yield folder if ready else None
+        finally:
+            if disk:
+                subprocess.run(["hdiutil", "detach", "-force", disk], capture_output=True)
+
+
+def run(command, limit=LIMIT, output=None):
     """The exit code of a command, or None if it was still running at the limit."""
-    process = subprocess.Popen(command, cwd=TREE, start_new_session=True)
+    process = subprocess.Popen(command, cwd=TREE, start_new_session=True, stdout=output, stderr=output)
     try:
         return process.wait(timeout=limit)
     except subprocess.TimeoutExpired:
@@ -49,6 +84,7 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--fix", action="store_true")
     parser.add_argument("--evidence")
+    parser.add_argument("--real-disk", action="store_true")
     args = parser.parse_args()
     python = [sys.executable, "-B"]
     built = os.path.join(TREE, "target", "debug")
@@ -56,12 +92,15 @@ def main():
                        "--product", os.path.join(built, "folium-headless")]
     if args.evidence:
         verify += ["--evidence", os.path.abspath(args.evidence)]
-    steps = [
+    one_by_one = [
         ("format", ["cargo", "fmt", "--all"] + ([] if args.fix else ["--check"])),
         ("lint", ["cargo", "clippy", "--workspace", "--all-targets", "--locked", "--quiet",
                   "--", "-D", "warnings"]),
-        ("test", ["cargo", "test", "--workspace", "--locked", "--quiet"]),
         ("build", ["cargo", "build", "--workspace", "--locked", "--quiet"]),
+        ("build the tests", ["cargo", "test", "--workspace", "--locked", "--quiet", "--no-run"]),
+    ]
+    side_by_side = [
+        ("test", ["cargo", "test", "--workspace", "--locked", "--quiet", "--no-fail-fast"]),
         ("contract self-test", python + ["checks/import_contract.py"]),
         ("boundaries", python + ["guard/boundaries.py", "--self-test"]),
         ("choice of window checks", python + ["tools/reach.py", "--self-test"]),
@@ -70,15 +109,39 @@ def main():
         ("import scenarios", python + ["scenarios/import_scenarios.py",
                                        os.path.join(built, "folium-headless")]),
     ]
-    failed = []
-    for name, command in steps:
-        print("== %s: %s" % (name, " ".join(command).replace(sys.executable, "python3")), flush=True)
+    failed, speaking = [], threading.Lock()
+
+    def step(name, command, output=None):
+        """Runs one step. One that shares the time with others speaks when it has ended."""
+        title = "== %s: %s" % (name, " ".join(command).replace(sys.executable, "python3"))
+        if output is None:
+            print(title, flush=True)
         started = time.time()
-        code = run(command)
+        code = run(command, output=output)
         said = {0: "ok", None: "FAILED (still running, ended)"}.get(code, "FAILED (exit %s)" % code)
-        print("   %s in %.1fs" % (said, time.time() - started), flush=True)
-        if code != 0:
-            failed.append(name)
+        with speaking:
+            if output is not None:
+                output.seek(0)
+                print(title + "\n" + output.read().decode(errors="replace"), end="")
+            print("   %s in %.1fs" % (said, time.time() - started), flush=True)
+            if code != 0:
+                failed.append(name)
+
+    for name, command in one_by_one:
+        step(name, command)
+    # What was not built can't be judged, and an older build must not be judged in its place.
+    if not any(name.startswith("build") for name in failed):
+        with contextlib.nullcontext() if args.real_disk else memory_disk() as folder:
+            print("Temporary files are %s." % ("in memory" if folder else "on the disk"), flush=True)
+            if folder:
+                os.environ["TMPDIR"] = folder
+            with contextlib.ExitStack() as kept:
+                threads = [threading.Thread(target=step, args=(name, command, kept.enter_context(tempfile.TemporaryFile())))
+                           for name, command in side_by_side]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join()
     print("ALL CHECKS PASSED" if not failed else "FAILED: " + ", ".join(failed))
     sys.exit(1 if failed else 0)
 

@@ -1,0 +1,4 @@
+# SQLite counts its memory behind one lock for the whole program, and threads wait there for each
+# other. Folium never asks for the count. SQLite's own advice is to leave it out.
+[env]
+LIBSQLITE3_FLAGS = "-DSQLITE_DEFAULT_MEMSTATUS=0"

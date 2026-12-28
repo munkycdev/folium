@@ -14,6 +14,7 @@ import os
 import sys
 import tempfile
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ARGS = argparse.ArgumentParser(description=__doc__,
@@ -918,8 +919,10 @@ def whole_shoot_with_a_restart():
     return "259 created, 12 existing, 271 verified, then 0 created on repeat"
 
 
+# The longest go first, so that none of them is left over at the end.
 SCENARIOS = [
-    crash_everywhere, swap_drive_everywhere, pull_card_everywhere, both_devices_leave,
+    crash_everywhere, duplicates_go_aside, a_dated_photo_leaves_undated,
+    swap_drive_everywhere, pull_card_everywhere, both_devices_leave,
     archive_absent_then_returns, full_drive, drive_fills_mid_copy, names_already_taken,
     repeated_names_and_repeated_content, same_name_new_content_later, changed_before_resume,
     card_changes_between_reads, mismatch_then_retry, cancel_mid_copy, picker,
@@ -927,19 +930,24 @@ SCENARIOS = [
     crash_before_the_inventory, unusual_files, whole_shoot_with_a_restart,
     copies_that_changed_while_nobody_looked, a_drive_that_was_never_scanned,
     the_drive_leaves_during_the_listing, a_folder_that_cannot_be_opened, many_copies_gone_at_once,
-    duplicates_go_aside, a_dated_photo_leaves_undated, files_that_change_before_they_move,
-    nothing_moves_by_itself,
+    files_that_change_before_they_move, nothing_moves_by_itself,
 ]
+
+
+def judge(scenario):
+    try:
+        return scenario() or "", True
+    except (AssertionError, CandidateFailed) as exc:
+        return "%s: %s" % (type(exc).__name__, exc), False
 
 
 def main():
     results, failed = {}, 0
-    for scenario in SCENARIOS:
+    # Each has a host, a catalog and a process of its own, so they go side by side.
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        judged = pool.map(judge, SCENARIOS)
+    for scenario, (detail, ok) in zip(SCENARIOS, judged):
         name = scenario.__name__.replace("_", " ")
-        try:
-            detail, ok = scenario() or "", True
-        except (AssertionError, CandidateFailed) as exc:
-            detail, ok = "%s: %s" % (type(exc).__name__, exc), False
         failed += not ok
         results[name] = {"passed": ok, "detail": detail}
         print("  %-38s %s %s" % (name, "pass" if ok else "FAIL", detail[:600]), flush=True)

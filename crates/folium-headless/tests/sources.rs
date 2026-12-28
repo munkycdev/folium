@@ -706,57 +706,75 @@ fn a_moved_copy_is_found_and_not_fetched() {
     assert_eq!(rig.services.requests(&onedrive()), opened);
 }
 
-/// Stops the work at every possible point, in every way, and lets it recover.
+#[derive(Clone, Copy, Debug)]
+enum Trouble {
+    Quit,
+    Unplug,
+    WrongDrive,
+    SourceLost,
+}
+
 #[test]
-fn any_interruption_recovers_without_loss_or_repetition() {
-    #[derive(Clone, Copy, Debug, PartialEq)]
-    enum Trouble {
-        Quit,
-        Unplug,
-        WrongDrive,
-        SourceLost,
-    }
+fn quitting_at_any_point_recovers_without_loss_or_repetition() {
+    interrupt_everywhere(Trouble::Quit);
+}
+
+#[test]
+fn unplugging_at_any_point_recovers_without_loss_or_repetition() {
+    interrupt_everywhere(Trouble::Unplug);
+}
+
+#[test]
+fn another_drive_at_any_point_recovers_without_loss_or_repetition() {
+    interrupt_everywhere(Trouble::WrongDrive);
+}
+
+#[test]
+fn a_source_lost_at_any_point_recovers_without_loss_or_repetition() {
+    interrupt_everywhere(Trouble::SourceLost);
+}
+
+/// Stops the work at every possible point and lets it recover.
+fn interrupt_everywhere(trouble: Trouble) {
     let contents: [&[u8]; 4] = [b"shared by both", b"the still", b"the motion", b"changed twice"];
-    for trouble in [Trouble::Quit, Trouble::Unplug, Trouble::WrongDrive, Trouble::SourceLost] {
-        for at in 0.. {
-            let mut rig = Rig::new();
-            let still = RemoteFile::new("IMG_1.HEIC", contents[1]).with_motion("IMG_1.MOV");
-            let files = vec![
-                still,
-                RemoteFile::new("IMG_1.MOV", contents[2]),
-                RemoteFile::new("s.jpg", contents[0]),
-            ];
-            rig.services.deliver(&apple(), None, files);
-            rig.services.put(&onedrive(), RemoteFile::new("x/s.jpg", contents[0]));
-            rig.services.put(&onedrive(), RemoteFile::new("y.jpg", contents[3]));
-            let mut finished = false;
-            for _ in 0..at {
-                finished = rig.step().unwrap() == Step::Idle(Waiting::Nothing);
-            }
-            match trouble {
-                Trouble::Quit => rig.restart(),
-                Trouble::Unplug => rig.mac.attach_archive(None),
-                Trouble::WrongDrive => rig.mac.attach_archive(Some("another drive")),
-                Trouble::SourceLost => rig.services.out_of_reach(&apple(), Some("signed out")),
-            }
-            rig.run();
-            let held = rig.drive();
-            rig.services.out_of_reach(&apple(), None);
-            rig.mac.attach_archive(Some(ARCHIVE));
-            rig.archive_changed();
-            assert_eq!(rig.check(), Waiting::Nothing, "{trouble:?} at {at}");
-            check_claims(&rig);
-            for bytes in contents {
-                assert_eq!(rig.verified(bytes), 1, "{trouble:?} at {at}");
-            }
-            let drive = rig.drive();
-            assert!(held.iter().all(|(path, bytes)| drive[path] == *bytes), "{trouble:?} at {at}");
-            assert!(drive.len() <= contents.len() + 1, "{trouble:?} at {at}: {}", drive.len());
-            assert_eq!(rig.mac.files_on("another drive"), 0);
-            if finished {
-                assert!(at > 20, "the sweep covered the work");
-                break;
-            }
+    for at in 0.. {
+        let mut rig = Rig::new();
+        let still = RemoteFile::new("IMG_1.HEIC", contents[1]).with_motion("IMG_1.MOV");
+        let files = vec![
+            still,
+            RemoteFile::new("IMG_1.MOV", contents[2]),
+            RemoteFile::new("s.jpg", contents[0]),
+        ];
+        rig.services.deliver(&apple(), None, files);
+        rig.services.put(&onedrive(), RemoteFile::new("x/s.jpg", contents[0]));
+        rig.services.put(&onedrive(), RemoteFile::new("y.jpg", contents[3]));
+        let mut finished = false;
+        for _ in 0..at {
+            finished = rig.step().unwrap() == Step::Idle(Waiting::Nothing);
+        }
+        match trouble {
+            Trouble::Quit => rig.restart(),
+            Trouble::Unplug => rig.mac.attach_archive(None),
+            Trouble::WrongDrive => rig.mac.attach_archive(Some("another drive")),
+            Trouble::SourceLost => rig.services.out_of_reach(&apple(), Some("signed out")),
+        }
+        rig.run();
+        let held = rig.drive();
+        rig.services.out_of_reach(&apple(), None);
+        rig.mac.attach_archive(Some(ARCHIVE));
+        rig.archive_changed();
+        assert_eq!(rig.check(), Waiting::Nothing, "{trouble:?} at {at}");
+        check_claims(&rig);
+        for bytes in contents {
+            assert_eq!(rig.verified(bytes), 1, "{trouble:?} at {at}");
+        }
+        let drive = rig.drive();
+        assert!(held.iter().all(|(path, bytes)| drive[path] == *bytes), "{trouble:?} at {at}");
+        assert!(drive.len() <= contents.len() + 1, "{trouble:?} at {at}: {}", drive.len());
+        assert_eq!(rig.mac.files_on("another drive"), 0);
+        if finished {
+            assert!(at > 20, "the sweep covered the work");
+            break;
         }
     }
 }
