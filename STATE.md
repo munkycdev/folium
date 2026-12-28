@@ -234,13 +234,16 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   export although Edit had just opened its photo: about 1 time in 75, when that happened while the catalog was asked. It is
   repaired, and a test holds the answer back until just then.
 - **The third full run of the export** passed all window checks but one, `albums/open-rule`. The rule had opened, but later than the
-  check looked, on a Mac so slow that this one check took a minute. The app had given the real pointer 2 seconds to click and went
-  on without it. It now waits until it has the click, and says so if none comes.
+  check looked, on a Mac so slow that this one check took a minute. 40 repeats on a busy Mac and a pointer that was late did not
+  bring it back. A click that macOS hands over 1.5 seconds late did, 4 times in 4, with the very same lines. A check now
+  waits until the app has its click, and says so if the pointer never answers.
 - **Icon**, merged with the export. Dave asked for the mark with one copper leaf. The app draws it at the
   start, because it has no bundle yet, and `app-icon` checks which leaf is copper. A bundle will need
   the same picture as a file. **NOT VERIFIED:** how the Dock itself shows it.
+- **Merged on 27 December, 10:53 PM Pacific**, pull request 27 with the export, the faster checks and the icon, after a fourth full
+  run in which all window checks passed.
 - **Not proven:** RAW files of a real camera, a real source, a real drive, VoiceOver and real scrolling.
-- **Next.** The full window run of the export with the faster checks, and its merge. Then Dave chooses what comes next.
+- **Next.** Dave chooses what comes next: a first look at real photos (ADR 024), an app to double-click, more export, or shared albums.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,
