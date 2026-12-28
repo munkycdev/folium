@@ -582,6 +582,7 @@ struct Acceptance {
             state["map-middle"] = [short(frame.middle.latitude), short(frame.middle.longitude)]
         }
         state["map-online"] = models.map.isOn
+        state["app-icon"] = Self.icon()
         state["map-key"] = models.map.hasKey
         state["map-missing"] = models.map.missing
         state["map-asked"] = PaintedMap.asked.withLock { $0 }
@@ -627,6 +628,25 @@ struct Acceptance {
         // Everything that was ever asked of the drive but reading.
         let effects = try? JSONSerialization.jsonObject(with: Data(folium.simulatedTrace().utf8)) as? [Any]
         state["drive-changes"] = effects?.count
+    }
+
+    /// What the Dock shows at five places of the icon.
+    private static func icon() -> String? {
+        guard let image = NSApp.applicationIconImage?.tiffRepresentation.flatMap(NSBitmapImageRep.init) else { return nil }
+        let known: [(name: String, red: Double, green: Double, blue: Double)] = [
+            ("copper", 0xD1, 0x8B, 0x54), ("line", 0xBC, 0xD3, 0xC1), ("green", 0x22, 0x2A, 0x25), ("white", 0xFF, 0xFF, 0xFF),
+        ]
+        let places = [(0.02, 0.02), (0.15, 0.5), (0.58, 0.358), (0.42, 0.642), (0.252, 0.5)]
+        return places.map { x, y in
+            let place = (Int(x * Double(image.pixelsWide)), Int(y * Double(image.pixelsHigh)))
+            guard let colour = image.colorAt(x: place.0, y: place.1)?.usingColorSpace(.sRGB) else { return "nothing" }
+            guard colour.alphaComponent > 0.1 else { return "clear" }
+            let far = known.map { one in
+                (one.name, hypot(hypot(colour.redComponent * 255 - one.red, colour.greenComponent * 255 - one.green),
+                                 colour.blueComponent * 255 - one.blue))
+            }.min { $0.1 < $1.1 }
+            return far.map { $0.1 < 25 ? $0.0 : "another" } ?? "nothing"
+        }.joined(separator: " ")
     }
 
     private static func brightness(_ picture: Developed?) -> Int? {
