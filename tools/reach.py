@@ -72,7 +72,7 @@ def reached(paths, found):
             names |= uses(found, path, ways.split())
         elif os.path.dirname(path) == SPECS and kind == ".json" and name in found:
             names |= {id_of(unit) for unit in units(found) if unit[1] and unit[0] == name}
-        elif path.startswith(("crates/", SOURCES, "develop/")) and not name.endswith("tests"):
+        elif path.startswith(("crates/", SOURCES, "develop/")) and not re.search(r"tests(\.rs$|/)", path):
             # The names of the crates would say *catalog* for everything in it.
             screens = {screen for pattern, those in AREAS if re.search(pattern, path.replace("folium-catalog", "catalog").replace(SOURCES, "")) for screen in those.split()}
             names |= {id_of(unit) for unit in units(found) if unit[1] and unit[0] in screens}

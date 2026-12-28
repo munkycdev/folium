@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 from collections import Counter, namedtuple
 from datetime import date
 from hashlib import sha256
@@ -457,7 +458,7 @@ class Candidate:
             line = self.process.stdout.readline()
             if not line:
                 self.host.candidate_gone()
-                raise CandidateFailed("candidate exited during %r" % cmd)
+                raise CandidateFailed("candidate exited during %r%s" % (cmd, self.how_it_ended()))
             try:
                 message = json.loads(line)
                 if not isinstance(message, dict):
@@ -476,4 +477,10 @@ class Candidate:
             self.process.stdin.write(json.dumps(message) + "\n")
             self.process.stdin.flush()
         except (BrokenPipeError, ValueError):
-            raise CandidateFailed("candidate closed its input")
+            raise CandidateFailed("candidate closed its input%s" % self.how_it_ended())
+
+    def how_it_ended(self):
+        try:
+            return ", exit code %d" % self.process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            return ", still running"

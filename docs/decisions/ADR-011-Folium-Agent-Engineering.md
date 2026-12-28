@@ -93,6 +93,7 @@ Dave decides what the product does, accepts changes in risk and approves steps t
 - **A change to `guard/` or `checks/` is checked by a separate agent.** If it allows something new, or touches the preservation rule, Dave gets one plain question about that before it merges.
 - Bring a question once, with a recommendation, and continue with whatever does not depend on it.
 - Check a fact before reporting it. That includes whether something really waits for Dave.
+- A question that Dave has not answered gets the conservative answer (Dave, 28 December 2026). Say which one was taken and keep it easy to change. What touches photos or a safety check always waits for his yes.
 - Show the few choices most likely to surprise, with their consequences, as described above.
 - Show a screen after its checks have passed and the reviewer has compared it with the design.
 - Keep standing permissions in `CLAUDE.md` with their date. An approval that exists only in a conversation does not reach the next session.
