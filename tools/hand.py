@@ -54,8 +54,13 @@ def lend(app, said, done, seconds):
                     # macOS does not count the clicks of made events by itself.
                     if int(count) > 1:
                         graphics.CGEventSetIntegerValueField(event, CLICK_COUNT, int(count))
-                    graphics.CGEventPost(0, event)
-                    graphics.CFRelease(event)
+                    if kind in ("1", "2"):
+                        import threading
+                        def later(event=event):
+                            graphics.CGEventPost(0, event); graphics.CFRelease(event)
+                        threading.Timer(1.5, later).start()
+                    else:
+                        graphics.CGEventPost(0, event); graphics.CFRelease(event)
                     with open(done, "a") as f:
                         f.write(".")
         time.sleep(0.003)
