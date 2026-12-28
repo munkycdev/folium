@@ -3,11 +3,11 @@
   python3 -B tools/first_look.py FOLDER        a first look at the copies in this folder
   python3 -B tools/first_look.py --synthetic   the same with files that are made here, and every way to change one is tried
 
-The copies are read once to make a disk image. macOS mounts it read-only, and Folium sees the image and never the folder.
-The image, the catalog and all that is noted stay in a new folder below `~/Folium First Look`. Nothing is deleted there or
-anywhere else: when you no longer need that folder, remove it by hand.
+The copies are only read: once to note their checksums, once to make a disk image, and once more at the end to compare. macOS
+mounts the image read-only, and Folium sees the image and never the folder. The image, the catalog and all that is noted stay in
+a new folder below `~/Folium First Look`. None of it is deleted: when you no longer need that folder, remove it by hand.
 
-What is printed holds only numbers and fixed words. Everything else, such as file names, stays in that new folder.
+What is printed holds only numbers and fixed words. Everything else, such as file names, stays below `~/Folium First Look`.
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ import contextlib
 import datetime
 import hashlib
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -36,8 +37,15 @@ PACKAGES = (".app", ".aplibrary", ".bundle", ".fcpbundle", ".imovielibrary", ".l
             ".musiclibrary", ".photolibrary", ".photoslibrary", ".plugin", ".rtfd", ".tvlibrary")
 
 
+BELOW = os.path.join(os.path.expanduser("~"), "Folium First Look")
+
+
 class Refused(Exception):
-    """Why nothing was done, in words that name no file."""
+    """Why nothing was done, in words that name no file. Which file it was is kept apart."""
+
+    def __init__(self, why, path=None):
+        super().__init__(why)
+        self.path = path
 
 
 # MARK: The folder
@@ -53,7 +61,8 @@ def look(folder, stat=os.lstat, home=None):
     if stat(folder).st_dev != stat(home).st_dev:
         raise Refused("The folder is on another disk. Put the copies on this Mac.")
     parts = folder.split(os.sep)
-    if folder.startswith((os.path.join(home, "Library") + os.sep, "/Library/", "/System/")):
+    # macOS takes `library` for the same folder.
+    if folder.lower().startswith((os.path.join(home, "Library").lower() + os.sep, "/library/", "/system/")):
         raise Refused("The folder is inside Library, where programs keep their files.")
     if any(part.lower().endswith(PACKAGES) for part in parts):
         raise Refused("The folder is inside a library of a program.")
@@ -66,33 +75,35 @@ def look(folder, stat=os.lstat, home=None):
             path = os.path.join(here, name)
             about = stat(path)
             if os.path.islink(path):
-                raise Refused("The folder holds a link. Put copies in it, and no links.")
+                raise Refused("The folder holds a link. Put copies in it, and no links.", path)
             if os.path.isdir(path):
                 if name.lower().endswith(PACKAGES):
-                    raise Refused("The folder holds a library of a program. Put copies of single files in it.")
+                    raise Refused("The folder holds a library of a program. Put copies of single files in it.", path)
                 todo.append(path)
                 continue
             allow(about, path)
             if name == MARK:
-                raise Refused("The folder holds the mark of made up files.")
+                raise Refused("The folder holds the mark of made up files.", path)
             if not os.path.isfile(path):
-                raise Refused("The folder holds something that is no file.")
-            if not name.startswith("."):
-                size += about.st_size
+                raise Refused("The folder holds something that is no file.", path)
+            # Finder rewrites its own hidden files whenever it likes, so these are neither counted nor compared.
+            if hidden(os.path.relpath(path, folder)):
+                continue
+            size += about.st_size
             found[os.path.relpath(path, folder)] = about.st_size
-            if sum(1 for each in found if not hidden(each)) > MOST_FILES or size > MOST_BYTES:
+            if len(found) > MOST_FILES or size > MOST_BYTES:
                 raise Refused("The folder holds more than %d files or %d GB." % (MOST_FILES, MOST_BYTES // 10**9))
-    if not any(not hidden(path) for path in found):
+    if not found:
         raise Refused("The folder is empty.")
     return folder, found
 
 
 def allow(about, path):
     if getattr(about, "st_flags", 0) & SF_DATALESS:
-        raise Refused("A file or folder is still in a cloud. Reading it would download it, so nothing was read.")
+        raise Refused("A file or folder is still in a cloud. Reading it would download it, so nothing was read.", path)
     # Otherwise macOS would ask for a password to copy it.
     if about.st_uid != os.getuid() or not os.access(path, os.R_OK):
-        raise Refused("A file or folder belongs to somebody else or cannot be read.")
+        raise Refused("A file or folder belongs to somebody else or cannot be read.", path)
 
 
 def hidden(path):
@@ -116,7 +127,7 @@ class Trial:
     """The new folder of one first look."""
 
     def __init__(self, below=None):
-        below = below or os.path.join(os.path.expanduser("~"), "Folium First Look")
+        below = below or BELOW
         os.makedirs(below, exist_ok=True)
         now = datetime.datetime.now().strftime("%Y-%m-%d %H.%M.%S")
         self.path = os.path.join(os.path.realpath(below), now)
@@ -148,7 +159,8 @@ class Trial:
             raise Refused("The disk image is not read-only, so Folium does not see it.")
 
     def detach(self):
-        return self.run("hdiutil", "detach", self.mount)
+        """Whether the image is not mounted any more. It may never have been."""
+        return not os.path.ismount(self.mount) or self.run("hdiutil", "detach", self.mount)
 
     def holds(self, sums):
         """Whether the image has every copy, byte for byte. macOS may have added hidden files of its own."""
@@ -241,7 +253,7 @@ def attempts(mount):
         "change its date": lambda: os.utime(photo, (0, 0)),
         "change who may read it": lambda: os.chmod(photo, 0o600),
         "rename a photo": lambda: os.rename(at("Drawing.png"), at("Other.png")),
-        "move a photo away": lambda: os.rename(at("Saved.webp"), at("../Saved.webp")),
+        "move a photo to another folder": lambda: os.rename(at("Saved.webp"), at("Trip/Saved.webp")),
         "put another in its place": lambda: os.replace(at("DSCF0002.JPG"), photo),
         "remove a photo": lambda: os.unlink(at("Trip/DSCF0003.JPG")),
         "remove a folder": lambda: os.rmdir(at("Empty")),
@@ -295,8 +307,14 @@ def start(trial, program, wait):
     for line in app.stdout:
         if line.startswith("FOLIUM-FIRST-LOOK-DONE"):
             is_complete = True
-            if not wait:
+            if wait:
+                print(EYES, flush=True)
+            else:
                 app.terminate()
+        elif line.startswith("FOLIUM-FIRST-LOOK-AT "):
+            done, of = (int(word) for word in line.split()[1:3])
+            if done % 10 == 0:
+                print("  %d of %d" % (done, of), flush=True)
         elif line.startswith("FOLIUM-FIRST-LOOK "):
             words = line.rstrip("\n").split(" ", 1)[1]
             trial.note("table", words)
@@ -308,18 +326,59 @@ def start(trial, program, wait):
     return is_complete
 
 
-def first_look(folder, is_synthetic=False):
+@contextlib.contextmanager
+def kept(path):
+    """Everything that is printed meanwhile goes to a file, also by the programs that are started. It could hold names."""
+    sys.stdout.flush()
+    before = os.dup(1), os.dup(2)
+    with open(path, "ab") as f:
+        os.dup2(f.fileno(), 1)
+        os.dup2(f.fileno(), 2)
+        try:
+            yield
+        finally:
+            sys.stdout.flush()
+            for number, old in zip((1, 2), before):
+                os.dup2(old, number)
+                os.close(old)
+
+
+BEFORE = """
+The copies take %.1f GB, and the disk image as much again. The catalog holds small pictures of them, and where they were taken
+if the files say so. Folium does not encrypt it. Backups of this Mac include all of that until you remove the folder by hand:
+  ~/Folium First Look/%s
+"""
+EYES = """
+The table is complete. It does not see what only you can see. Please look in the window at:
+  - a RAW file beside its JPEG: colours and brightness
+  - pictures that you took upright: none stands on its side or on its head
+  - the Live Photo: it moves
+  - the video: it plays
+
+When you have seen enough, quit Folium with Command-Q. Then the copies are compared once more.
+"""
+
+
+def first_look(folder, is_synthetic=False, kept_helper=False, kind="release"):
+    folder, found = look(folder)
+    size = sum(found.values())
+    if shutil.disk_usage(os.path.expanduser("~")).free < 2 * size + 5 * 10**9:
+        raise Refused("There is not enough room on this Mac for a second set of these copies.")
     trial = Trial()
-    print("Everything of this first look is in ~/Folium First Look/%s" % os.path.basename(trial.path), flush=True)
+    print(BEFORE % (size / 10**9, os.path.basename(trial.path)), flush=True)
     try:
-        folder, found = look(folder)
+        print("Building Folium. The first time that takes a while, because it compiles the program that develops RAW files.", flush=True)
+        with kept(os.path.join(trial.path, "building.txt")):
+            builder.build(kept_helper, release=kind == "release")
+            program = builder.build_window(kind)
+        print("Reading the copies and making the disk image.", flush=True)
         before = checksums(folder, found)
         trial.note("checksums before", "\n".join("%s  %s" % (digest, path) for path, digest in before.items()))
         if is_synthetic:
             open(os.path.join(folder, MARK), "xb").close()
         trial.make(folder)
-        trial.attach()
         try:
+            trial.attach()
             if not trial.holds(before):
                 raise Refused("The disk image does not hold the same as the folder, so Folium does not see it.")
             print("The image is read-only and holds %d files, byte for byte." % len(before), flush=True)
@@ -328,14 +387,18 @@ def first_look(folder, is_synthetic=False):
                 print("%d ways to change it were tried, and %d worked. %s" % (count, len(done), ", ".join(done)), flush=True)
                 if done:
                     raise Refused("The image can be changed.")
-            is_complete = start(trial, builder.build_window("release"), wait=not is_synthetic)
+            print("Folium opens now and reads every file. Leave it open until the table is here.\n", flush=True)
+            is_complete = start(trial, program, wait=not is_synthetic)
             is_same = trial.holds(before) and checksums(folder, found) == before
         finally:
             if not trial.detach():
-                print("The image is still mounted. Eject it in Finder, or restart the Mac.")
+                print("The disk image is still open. Close it with this, or restart the Mac:\n"
+                      "  hdiutil detach \"$HOME/Folium First Look/%s/image\"" % os.path.basename(trial.path))
     except Refused:
         raise
-    except Exception:
+    except KeyboardInterrupt:
+        raise Refused("You stopped it.") from None
+    except (Exception, SystemExit):
         trial.note("what went wrong", traceback.format_exc())
         raise Refused("Something went wrong. What it was is in the new folder.") from None
     print("\nThe copies and the image are the same as before, byte for byte." if is_same
@@ -381,8 +444,8 @@ def self_test():
         up = folder("up")
         make_up(up)
         wrong = [
-            ("a good folder", said(good), "read 3 files"),
-            ("as many as there may be", said(many), "read %d files" % (MOST_FILES + 1)),
+            ("a good folder, without hidden files", said(good), "read 2 files"),
+            ("as many as there may be", said(many), "read %d files" % MOST_FILES),
             ("one more", said(folder("more", *["%d.jpg" % n for n in range(MOST_FILES + 1)])), "more than"),
             ("too large", said(good, seen("a.jpg", st_size=MOST_BYTES + 1)), "more than"),
             ("the home folder", said(home), "more than copies"),
@@ -393,6 +456,7 @@ def self_test():
             ("a library in it", said(folder("holds", "a.jpg", "My.photoslibrary/b.jpg")), "library of a program"),
             ("a folder in a library", said(folder("My.photoslibrary/originals", "b.jpg")), "inside a library"),
             ("Library", said(folder("Library/OneDrive", "a.jpg"), home=work), "inside Library"),
+            ("Library in small letters", said(folder("home/library/OneDrive", "a.jpg"), home=os.path.join(work, "home")), "inside Library"),
             ("another disk", said(good, seen("good", st_dev=-1)), "another disk"),
             ("a file in a cloud", said(good, seen("a.jpg", st_flags=SF_DATALESS)), "in a cloud"),
             ("a folder in a cloud", said(good, seen("in", st_flags=SF_DATALESS)), "in a cloud"),
@@ -400,6 +464,16 @@ def self_test():
             ("the mark of made up files", said(folder("marked", "a.jpg", MARK)), "made up"),
             ("the files that are made up", said(up)[:4], "read"),
         ]
+        # Nothing of what programs print while Folium is built may be seen, because it holds the name of the home folder.
+        with kept(os.path.join(work, "said.txt")):
+            print("python")
+            subprocess.run(["echo", "program"], check=True)
+        with open(os.path.join(work, "said.txt")) as f:
+            wrong.append(("what is printed meanwhile", f.read().replace("\n", " "), "python program"))
+        # A wrong command may hold the name of a folder, and argparse would print it.
+        said_so = subprocess.run([sys.executable, "-B", os.path.abspath(__file__), "/x/Photos", "of", "Anna"], stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, text=True).stdout
+        wrong.append(("a name without quotation marks", "kept" if "Anna" not in said_so and "quotation" in said_so else said_so, "kept"))
         # A way to change a file that works must be noticed. This folder is not read-only.
         count, done = attempts(up)
         wrong.append(("ways to change a file", "%d of %d" % (len(done), count), "%d of %d" % (count, count)))
@@ -413,27 +487,35 @@ def self_test():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    # Its own words would repeat what was typed, and that can hold a name.
+    parser.error = lambda _: sys.exit("NOT DONE. Name one folder with copies, in quotation marks, or --synthetic.")
     parser.add_argument("folder", nargs="?")
     parser.add_argument("--synthetic", action="store_true")
     parser.add_argument("--kept-helper", action="store_true", help="take the helper that is there")
+    parser.add_argument("--build", choices=["debug", "release"], default="release", help="a check takes what it has built already")
     parser.add_argument("--self-test", action="store_true", help="whether the wrong folders are refused, on any computer")
     args = parser.parse_args()
     if args.self_test:
         return self_test()
     if bool(args.folder) == args.synthetic:
-        parser.error("name one folder with copies, or --synthetic")
+        parser.error("")
     if sys.platform != "darwin":
         sys.exit("NOT DONE. This needs macOS.")
-    builder.build(args.kept_helper, release=True)
     try:
         if not args.synthetic:
-            sys.exit(0 if first_look(args.folder) else 1)
+            sys.exit(0 if first_look(args.folder, False, args.kept_helper, args.build) else 1)
         # Among the temporary files, because nobody needs these again.
         with tempfile.TemporaryDirectory(prefix="folium-made-up-") as folder:
             make_up(folder)
-            sys.exit(0 if first_look(folder, is_synthetic=True) else 1)
+            sys.exit(0 if first_look(folder, True, args.kept_helper, args.build) else 1)
     except Refused as why:
-        sys.exit("NOT DONE. " + str(why))
+        where = ""
+        if why.path:
+            os.makedirs(BELOW, exist_ok=True)
+            with open(os.path.join(BELOW, "not done.txt"), "a", encoding="utf-8", errors="replace") as f:
+                f.write("%s\n%s\n\n" % (why, why.path))
+            where = " Which one it was is in ~/Folium First Look/not done.txt."
+        sys.exit("NOT DONE. " + str(why) + where)
 
 
 if __name__ == "__main__":

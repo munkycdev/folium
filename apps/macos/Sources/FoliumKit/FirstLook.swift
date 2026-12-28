@@ -29,7 +29,19 @@ public struct SystemFacts: Equatable, Sendable {
 /// no name, place or picture can leave the Mac with it.
 public struct FirstLook: Sendable {
     /// Something that Folium and macOS both read.
-    enum Fact: String, CaseIterable { case date, camera, lens, place }
+    enum Fact: CaseIterable {
+        case date, camera, lens, place
+
+        /// Folium has one date and one place for all files of a photo.
+        var title: String {
+            switch self {
+            case .date: "Date of the photo"
+            case .camera: "Camera"
+            case .lens: "Lens"
+            case .place: "Place of the photo"
+            }
+        }
+    }
 
     struct Agreement: Equatable {
         /// Both say the same, or something else.
@@ -46,15 +58,17 @@ public struct FirstLook: Sendable {
             }
         }
 
+        static let nothing = "neither says one"
+
         var words: String {
             let parts = [(same, "same"), (different, "DIFFERENT"), (onlyMac, "missed by Folium"), (onlyFolium, "read by Folium only")]
             let said = parts.filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }
-            return said.isEmpty ? "none says one" : said.joined(separator: ", ")
+            return said.isEmpty ? Self.nothing : said.joined(separator: ", ")
         }
     }
 
     struct Row {
-        var files = 0, unread = 0, notOpened = 0
+        var files = 0, videos = 0, unread = 0, tooLarge = 0, notOpened = 0
         var bytes: UInt64 = 0
         var facts: [Fact: Agreement] = [:]
         var developed = 0, turned = 0
@@ -83,8 +97,12 @@ public struct FirstLook: Sendable {
         return known.contains(ending) ? ending : "Other"
     }
 
+    /// More than this is not held in memory at once.
+    private static let most: UInt64 = 256 << 20
+
     /// Reads all photos one after the other. Takes a few seconds for each RAW file, so call it away from the main thread.
-    public func report(picturesAfter: Duration) async throws -> [String] {
+    /// Says before each photo how many are done, and of how many.
+    public func report(picturesAfter: Duration, progress: @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> [String] {
         var rows: [String: Row] = [:]
         var photos = 0, pairs = 0, live = 0, still = 0, thumbnails = 0, previews = 0, wrong = 0
         let days = try folium.libraryDays(filter: LibraryFilter())
@@ -92,6 +110,7 @@ public struct FirstLook: Sendable {
                                                 limit: days.reduce(0) { $0 + $1.captures })
         let darkroom = helper.map { Darkroom($0) }
         for photo in all {
+            progress(photos, all.count)
             photos += 1
             if photo.hasRaw && photo.hasImage { pairs += 1 }
             if photo.hasImage && photo.hasVideo { live += 1 }
@@ -108,20 +127,26 @@ public struct FirstLook: Sendable {
                 var row = rows[Self.type(file.name)] ?? Row()
                 defer { rows[Self.type(file.name)] = row }
                 (row.files, row.bytes) = (row.files + 1, row.bytes + file.size)
-                guard file.kind != .video else { continue }
+                guard file.kind != .video else { row.videos += 1; continue }
+                guard file.size <= Self.most else { row.tooLarge += 1; continue }
                 let clock = ContinuousClock()
                 var content: Data?
                 row.reading.append(clock.measure { content = read(file) })
                 guard let content else { row.unread += 1; continue }
-                guard let mac = examine(content) else { row.notOpened += 1; continue }
-                row.drawing.append(clock.measure { _ = enlarge(content) })
-                if let shape = mac.shape { shapes.append(shape) }
-                row.facts[.date, default: .init()].add(details.captured, mac.captured) { $0.prefix(19) == $1.prefix(19) }
-                row.facts[.camera, default: .init()].add(file.camera, mac.camera) { $0.localizedCaseInsensitiveContains($1) }
-                row.facts[.lens, default: .init()].add(file.lens, mac.lens) { $0 == $1 }
-                row.facts[.place, default: .init()].add(place, mac.place) { abs($0.x - $1.x) < 0.0005 && abs($0.y - $1.y) < 0.0005 }
+                let mac = examine(content)
+                if let mac {
+                    row.drawing.append(clock.measure { _ = enlarge(content) })
+                    if let shape = mac.shape { shapes.append(shape) }
+                    row.facts[.date, default: .init()].add(details.captured, mac.captured) { $0.prefix(19) == $1.prefix(19) }
+                    row.facts[.camera, default: .init()].add(file.camera, mac.camera) { $0.localizedCaseInsensitiveContains($1) }
+                    row.facts[.lens, default: .init()].add(file.lens, mac.lens) { $0 == $1 }
+                    row.facts[.place, default: .init()].add(place, mac.place) { abs($0.x - $1.x) < 0.0005 && abs($0.y - $1.y) < 0.0005 }
+                } else {
+                    row.notOpened += 1
+                }
+                // Also where macOS cannot open the file, because that is when it matters most.
                 if let darkroom, let asset = editable.first(where: { $0.name == file.name }) {
-                    await develop(asset, of: photo.capture, in: darkroom, expecting: mac.shape, &row)
+                    await develop(asset, of: photo.capture, in: darkroom, expecting: mac?.shape, &row)
                 }
             }
             // What the grid shows is one picture for all files, so it is judged once.
@@ -131,14 +156,14 @@ public struct FirstLook: Sendable {
         var lines = ["\(counted(photos, "photo or video", "photos and videos")). \(counted(pairs, "pair")) of RAW and JPEG. "
             + "\(counted(live, "Live Photo")), and \(still) without its motion.",
             "Small pictures: \(thumbnails) of \(photos), all of them \(Self.seconds(picturesAfter)) after the start. "
-            + "Large pictures: \(previews). In the grid \(wrong) \(wrong == 1 ? "stands" : "stand") in another way than the file."]
-        if let other = try folium.archiveReport().scan?.other, other > 0 { lines.append("Not shown, because the type is unknown: \(counted(Int(other), "file")).") }
+            + "Large pictures: \(previews). In the grid \(wrong) \(wrong == 1 ? "is" : "are") upright where the file is wide, or the other way round."]
+        if let scan = try folium.archiveReport().scan { lines += Self.notShown(scan) }
         for (type, row) in rows.sorted(by: { $0.key < $1.key }) { lines += Self.lines(type, row, canDevelop: helper != nil) }
         return lines
     }
 
     private func read(_ file: LibraryFile) -> Data? {
-        guard let place = file.places.first, file.size <= 256 << 20 else { return nil }
+        guard let place = file.places.first else { return nil }
         let content = MovieContent(folium: folium, movie: Movie(path: place.path, size: file.size, card: nil))
         var whole = Data(capacity: Int(file.size))
         while UInt64(whole.count) < file.size {
@@ -169,6 +194,14 @@ public struct FirstLook: Sendable {
         }
     }
 
+    /// Files that are no photo of the library, and so in no line below. Only how many, because the rest names them.
+    static func notShown(_ scan: ScanAccount) -> [String] {
+        let counts = [("COULD NOT BE READ", scan.unreadable.count), ("NOT READ YET", Int(scan.unread)),
+                      ("Left out, as libraries of other programs", scan.libraries.count),
+                      ("Left out, because they are hidden or Folium does not know their type", Int(scan.other))]
+        return counts.filter { $0.1 > 0 }.map { "\($0.0): \($0.1)" }
+    }
+
     /// Without the words of the engine, which could hold anything.
     static func kind(_ error: DarkroomError) -> String {
         switch error {
@@ -193,9 +226,11 @@ public struct FirstLook: Sendable {
         var lines = ["", "\(type) · \(counted(row.files, "file")), \(Int64(row.bytes / UInt64(max(row.files, 1)) / 1_000_000)) MB on average"]
         if row.unread > 0 { lines.append("  NOT READ: \(row.unread)") }
         if row.notOpened > 0 { lines.append("  macOS cannot open: \(row.notOpened)") }
-        guard !row.drawing.isEmpty else { return lines }
+        if row.tooLarge > 0 { lines.append("  NOT COMPARED, larger than 256 MB: \(row.tooLarge)") }
+        if row.videos > 0 { lines.append("  Not compared, because they are videos: \(row.videos)") }
+        guard !row.reading.isEmpty else { return lines }
         for fact in Fact.allCases {
-            lines.append("  \(fact.rawValue.capitalized): \(row.facts[fact]?.words ?? "none says one")")
+            lines.append("  \(fact.title): \(row.facts[fact]?.words ?? Agreement.nothing)")
         }
         lines.append("  Reading: \(times(row.reading))")
         lines.append("  Large picture: \(times(row.drawing))")

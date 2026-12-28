@@ -38,7 +38,11 @@ impl Folium {
         // The image, its place and what the script noted are there. Anything else is another trial.
         for entry in fs::read_dir(folder).map_err(unusable)? {
             let name = entry.map_err(unusable)?.file_name().to_string_lossy().into_owned();
-            if name != IMAGE && !name.ends_with(".dmg") && !name.ends_with(".txt") {
+            // Finder puts the last one everywhere.
+            let is_expected = [IMAGE, ".DS_Store"].contains(&name.as_str())
+                || name.ends_with(".dmg")
+                || name.ends_with(".txt");
+            if !is_expected {
                 return Err(refused("This trial has been used. Each one starts in a new folder."));
             }
         }

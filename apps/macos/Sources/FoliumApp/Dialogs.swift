@@ -639,7 +639,10 @@ private struct SourcesDialog: View {
 
 private struct Guide: View {
     let close: () -> Void
+    @Environment(\.isFirstLook) private var isFirstLook
 
+    /// Takes the place of what is said about the archive.
+    private static let firstLook = ("This is a first look", FirstLookLine.words + " What you do here stays in the catalog of this first look.")
     private static let topics = [
         ("Collect in the Lightbox", "Press B to collect the selected photos. Open the Lightbox with ⇧⌘B, and compare them there or save them as an album. Taking a photo out only changes the Lightbox."),
         ("Make it yours", "Pin a view to keep it in the sidebar, and fold the sections you do not need. F, I and T show and hide the filters, the inspector and the timeline."),
@@ -658,8 +661,8 @@ private struct Guide: View {
         Grid(alignment: .topLeading, horizontalSpacing: 8, verticalSpacing: 8) {
             ForEach(Array(stride(from: 0, to: Self.topics.count, by: 2)), id: \.self) { row in
                 GridRow {
-                    topic(Self.topics[row])
-                    topic(Self.topics[row + 1])
+                    topic(row)
+                    topic(row + 1)
                 }
             }
         }
@@ -668,8 +671,9 @@ private struct Guide: View {
         Words(Self.keys, size: 12).padding(.top, 11)
     }
 
-    private func topic(_ topic: (title: String, text: String)) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func topic(_ index: Int) -> some View {
+        let topic: (title: String, text: String) = isFirstLook && index == 6 ? Self.firstLook : Self.topics[index]
+        return VStack(alignment: .leading, spacing: 6) {
             Text(topic.title).font(.ui(15, .medium)).foregroundStyle(Palette.lit).frame(height: 19.5)
                 .accessibilityAddTraits(.isHeader)
             Words(topic.text, size: 12, line: 1.4)

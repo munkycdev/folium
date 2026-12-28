@@ -54,9 +54,21 @@ enum FirstLookStart {
         await library.reload()
         guard Acceptance.requested == nil else { return }
         await library.makePreviews()
-        let look = FirstLook(folium: library.folium, helper: .ofThisApp, examine: { facts($0) }, enlarge: { shrink($0, to: 2560) })
-        let lines = await Task.detached { try? await look.report(picturesAfter: pictures) }.value
-        for line in lines ?? ["The report could not be made."] { print("FOLIUM-FIRST-LOOK " + line) }
+        // Without the pools, 50 large pictures could stay in memory together.
+        let look = FirstLook(folium: library.folium, helper: .ofThisApp, examine: { data in autoreleasepool { facts(data) } },
+                             enlarge: { data in autoreleasepool { shrink(data, to: 2560) } })
+        let lines = await Task.detached {
+            try? await look.report(picturesAfter: pictures) { done, all in
+                print("FOLIUM-FIRST-LOOK-AT \(done) \(all)")
+                fflush(stdout)
+            }
+        }.value
+        guard let lines else {
+            print("FOLIUM-FIRST-LOOK The table could not be made.")
+            fflush(stdout)
+            return
+        }
+        for line in lines { print("FOLIUM-FIRST-LOOK " + line) }
         print("FOLIUM-FIRST-LOOK-DONE")
         fflush(stdout)
         library.say("The first look is complete. Its table is in the window where you started it.")
@@ -132,7 +144,7 @@ struct FirstLookDialog: View {
     var body: some View {
         DialogHead(eyebrow: "First look", title: "Folium only reads here", close: close)
         Words(FirstLookLine.words + " Stars, albums and edits stay in the catalog of this first look.").padding(.top, 12)
-        Words("Import, sources, archive, export and the online map come back when you start Folium in the usual way.").padding(.top, 8)
+        Words("Import, sources, archive, export and the online map are not part of a first look.").padding(.top, 8)
         Finish(title: "Done", sign: .check, action: close).padding(.top, 20)
     }
 }

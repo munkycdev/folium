@@ -264,8 +264,10 @@ private struct SeveralTab: View {
                 SectionTitle("Selection").frame(height: 14.7).padding(.bottom, 20)
                 Fact("Photos", (photos - videos).formatted())
                 Fact("Videos", videos.formatted())
-                Fact("Files verified", sum?.files == 0 ? "No files left" : "\((sum?.verified ?? 0).formatted()) of \((sum?.files ?? 0).formatted())",
-                     warns: sum.map { $0.verified < $0.files } ?? false)
+                if !models.isFirstLook {
+                    Fact("Files verified", sum?.files == 0 ? "No files left" : "\((sum?.verified ?? 0).formatted()) of \((sum?.files ?? 0).formatted())",
+                         warns: sum.map { $0.verified < $0.files } ?? false)
+                }
             }
             .part("selection-sum")
             .task(id: "\(library.selected.hashValue) \(library.revision ?? 0)") {

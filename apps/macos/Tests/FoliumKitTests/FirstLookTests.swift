@@ -1,5 +1,6 @@
 import FoliumBindings
 import Foundation
+import Synchronization
 import Testing
 @testable import FoliumKit
 
@@ -33,12 +34,29 @@ struct FirstLookTests {
         let right = try await report(library.folium) { _ in SystemFacts(camera: "X-T5", shape: .wide) }
         #expect(try line("Camera:", of: "RAF", in: right).contains(" same"))
         #expect(try !line("Camera:", of: "RAF", in: right).contains("DIFFERENT"))
-        #expect(try line("Date:", of: "RAF", in: right).contains("read by Folium only"))
+        #expect(try line("Date of the photo:", of: "RAF", in: right).contains("read by Folium only"))
         let wrong = try await report(library.folium) { _ in SystemFacts(captured: "1999-01-01T00:00:00", camera: "Other", lens: "Lens") }
-        #expect(try line("Date:", of: "RAF", in: wrong).contains("DIFFERENT"))
+        #expect(try line("Date of the photo:", of: "RAF", in: wrong).contains("DIFFERENT"))
         #expect(try line("Camera:", of: "RAF", in: wrong).contains("DIFFERENT"))
         let closed = try await report(library.folium) { _ in nil }
         #expect(try line("macOS cannot open:", of: "JPG", in: closed).count > 0)
+    }
+
+    /// A file that is in no line of the table must not go unnoticed.
+    @Test func itCountsWhatIsNotShown() {
+        let scan = ScanAccount(finished: 1, media: 9, unread: 2, other: 3, unreadable: ["Anna/a.RAF"], libraries: [], missing: 0, restored: 0,
+                               interrupted: false)
+        let said = FirstLook.notShown(scan)
+        #expect(said == ["COULD NOT BE READ: 1", "NOT READ YET: 2",
+                         "Left out, because they are hidden or Folium does not know their type: 3"])
+    }
+
+    @Test func itSaysHowFarItIs() async throws {
+        let folium = try await library().folium
+        let steps = Mutex([Int]())
+        let look = FirstLook(folium: folium, helper: nil, examine: { _ in nil }, enlarge: { $0 })
+        _ = try await Task.detached { try await look.report(picturesAfter: .zero) { done, _ in steps.withLock { $0.append(done) } } }.value
+        #expect(steps.withLock { $0 == Array(0..<$0.count) && $0.count > 20 })
     }
 
     /// It is the only thing that leaves the Mac.
@@ -68,5 +86,8 @@ struct FirstLookTests {
         #expect(try line("Edit:", of: "DNG", in: said).contains("1 developed"))
         #expect(try line("Edit:", of: "DNG", in: said).contains("1 TURNED WRONGLY"))
         #expect(try line("Edit:", of: "RAF", in: said).contains("cannot be opened"))
+        // That macOS cannot open a file is no reason to leave it out.
+        let closed = try await report(library.folium, helper: helper) { _ in nil }
+        #expect(try line("Edit:", of: "DNG", in: closed).contains("1 developed"))
     }
 }

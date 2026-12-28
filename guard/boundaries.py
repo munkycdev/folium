@@ -45,8 +45,10 @@ EXPORTER = "crates/folium-export/src/lib.rs"
 READER = "crates/folium-reader/src/lib.rs"
 # What opens a file to read it. In the product only the files below do so. The catalog reads its own finished pictures,
 # and the exporter reads back what it has just made.
-RUST_READ = re.compile(r"\bFile\s*::\s*open\b|\bfs\s*::\s*(read|read_to_string|read_dir|read_link)\b|\b(openat2?|rustix)\b|"
-    r"\bfs\s*::\s*(\{|\*)[^;]*\b(read|read_to_string|read_dir)\b")
+RUST_READ = re.compile(r"\bFile\s*(>\s*)?::\s*open\b|\bfs\s*::\s*(read|read_to_string|read_dir|read_link)\b|\b(openat2?|rustix)\b|"
+    r"\bfs\s*::\s*\*|\bfs\s*::\s*\{[^;]*\b(read|read_to_string|read_dir)\b|\bOpenOptions\b|\.\s*read_(dir|link)\s*\(")
+# Files that hold only tests, which are not in the product.
+TESTS = re.compile(r"^crates/[\w-]+/(tests/\w+|src/(\w+_)?tests)\.rs$")
 OPENERS = {
     READER: {"File::open", "openat", "rustix"},
     EXPORTER: {"File::open"},
@@ -179,11 +181,12 @@ def check(tree, policy):
             found += scan(path, code, RUST_NETWORK, "reaches the network")
             found += [f for f in scan(path, code, RUST_NEW, "makes a file")
                       if re.sub(r"\s", "", f.rsplit(": ", 1)[1]) not in MAKERS.get(path, ())]
-            is_test = path.endswith("tests.rs") or not path.startswith("crates/") or crates.get(path.split("/")[1], {}).get("kind") == "test"
+            is_test = TESTS.match(path) or not path.startswith("crates/") or crates.get(path.split("/")[1], {}).get("kind") == "test"
             if not is_test:
                 found += [f for f in scan(path, code, RUST_READ, "opens a file to read it")
                           if re.sub(r"\s", "", f.rsplit(": ", 1)[1]) not in OPENERS.get(path, ())]
-            if re.search(r"(allow|expect)\s*\([^)]*disallowed_(methods|types)", code):
+            # The lints that forbid a call are part of clippy's groups `style` and `all`.
+            if re.search(r"(allow|expect)\s*\([^)]*(disallowed_(methods|types)|clippy\s*::\s*(all|style)|\bwarnings)\b", code):
                 found.append(path + ": opts out of the preservation lints")
         found += scan(path, code, SQL, "destructive SQL")
     exporter = os.path.join(tree, EXPORTER)
@@ -319,6 +322,18 @@ MUTATIONS = [
      edit("crates/folium-ffi/src/library.rs", lambda s: s + "\nfn x() { let _ = std::fs::File::open(\"a\"); }\n")),
     ("another crate reads a file", "opens a file to read it: fs::read",
      edit("crates/folium-catalog/src/edits.rs", lambda s: s + "\nfn x() { let _ = std::fs::read(\"a\"); }\n")),
+    ("another crate opens a file in other words", "opens a file to read it: File>::open",
+     edit("crates/folium-catalog/src/edits.rs", lambda s: s + "\nfn x() { let _ = <std::fs::File>::open(\"a\"); }\n")),
+    ("another crate lists a folder", "opens a file to read it: .read_dir(",
+     edit("crates/folium-ffi/src/library.rs", lambda s: s + "\nfn x() { let _ = Path::new(\"a\").read_dir(); }\n")),
+    ("another crate takes all calls for files", "opens a file to read it: fs::*",
+     edit("crates/folium-ffi/src/library.rs", lambda s: s + "\nuse std::fs::*; fn x() { let _ = read(\"a\"); }\n")),
+    ("another crate opens a file to write", "opens a file to read it: OpenOptions",
+     edit("crates/folium-ffi/src/library.rs", lambda s: s + "\nfn x() { let _ = std::fs::OpenOptions::new().write(true).open(\"a\"); }\n")),
+    ("a file with a name like a test opens a file", "opens a file to read it: File::open",
+     edit("crates/folium-ffi/src/contests.rs", lambda _: "fn x() { let _ = std::fs::File::open(\"a\"); }\n")),
+    ("a crate opts out of all lints", "opts out",
+     edit("crates/folium-ffi/src/library.rs", lambda s: "#![allow(clippy::all)]\n" + s)),
     ("the reader makes a file", "makes a file: OFlags::CREATE",
      edit(READER, lambda s: s.replace("OFlags::RDONLY", "OFlags::CREATE"))),
     ("the reader makes a folder", "makes a file: mkdirat",
