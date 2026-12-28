@@ -15,6 +15,7 @@ enum Asking: Equatable {
     case archive(coverage: Bool)
     case albumDetails(Int64)
     case versionName(PhotoEdit)
+    case export(PhotoEdit)
     case help
     /// Files on the archive drive that can move.
     case identical, undated
@@ -102,6 +103,7 @@ struct Dialog: View {
         case .album(let tab): AlbumDialog(models: models, tab: tab, close: close)
         case .albumName(let id): RenameDialog(models: models, album: id, close: close)
         case .versionName(let version): VersionNameDialog(edit: models.edit, version: version, close: close)
+        case .export(let version): ExportDialog(model: models.export, version: version, close: close)
         case .albumDetails(let id): AlbumDetailsDialog(models: models, album: id, close: close)
         case .keywords: KeywordsDialog(models: models, close: close)
         case .editKeywords: EditKeywordsDialog(models: models, close: close)
@@ -645,7 +647,7 @@ private struct Guide: View {
         ("Check the archive", "Choose Archive status in the sidebar. A file counts as archived only when its copy was read back and matched."),
         ("Originals stay", "Folium never deletes a photo or a video. Ratings, keywords and albums live in the catalog, and the files are only read."),
     ]
-    private static let keys = "⌘ [ / ] history   /   B Lightbox   /   ⇧⌘B open it   /   F filters   /   ⇧F focus   /   G grid   /   ⌘K search   /   ⌘A all   /   0–5 rate   /   P flag   /   X reject   /   I inspector   /   T timeline   /   C compare   /   E edit   /   Space preview   /   Z zoom   /   L lights   /   ⌘Z undo   /   ← → ↑ ↓ move   /   Esc back"
+    private static let keys = "⌘ [ / ] history   /   B Lightbox   /   ⇧⌘B open it   /   F filters   /   ⇧F focus   /   G grid   /   ⌘K search   /   ⌘A all   /   0–5 rate   /   P flag   /   X reject   /   I inspector   /   T timeline   /   C compare   /   E edit   /   ⇧⌘E export   /   Space preview   /   Z zoom   /   L lights   /   ⌘Z undo   /   ← → ↑ ↓ move   /   Esc back"
 
     var body: some View {
         DialogHead(eyebrow: "Folium · Your library", title: "A quick tour", close: close)

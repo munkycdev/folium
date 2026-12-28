@@ -25,7 +25,7 @@ struct InspectorPanel: View {
                             switch tab {
                             case .details: DetailsTab(models: models, asking: $asking, details: details, first: first)
                             case .files: FilesTab(models: models, asking: $asking, details: details)
-                            case .versions: VersionsTab(models: models)
+                            case .versions: VersionsTab(models: models, asking: $asking)
                             }
                         }
                     }
@@ -549,6 +549,7 @@ private struct FilesTab: View {
 
 private struct VersionsTab: View {
     let models: Models
+    @Binding var asking: Asking?
     @State private var listed = EditModel.Listed()
     @State private var photo: Int64?
 
@@ -559,7 +560,11 @@ private struct VersionsTab: View {
                 VStack(spacing: 0) {
                     VersionRow(title: "Original", isOn: listed.chosen == nil, part: "original") { choose(nil) }
                     ForEach(Array(listed.versions.enumerated()), id: \.element.id) { index, version in
-                        VersionRow(title: listed.title(version), isOn: listed.chosen == version.id, part: "\(index)") { choose(version) }
+                        VersionRow(title: listed.title(version), isOn: listed.chosen == version.id, part: "\(index)") {
+                            choose(version)
+                        } menu: {
+                            Button("Export…") { asking = .export(version) }
+                        }
                     }
                 }
                 .padding(.top, 12)

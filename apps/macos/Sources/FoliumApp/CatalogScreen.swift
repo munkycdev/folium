@@ -526,7 +526,8 @@ struct PhotoGrid<Head: View>: View {
 
     /// What to do when nothing is here. It says so and leads on.
     @ViewBuilder private var empty: some View {
-        if library.isLoading {
+        // It stays while the same is read again. A button that goes for a moment loses the click on it.
+        if !library.isCurrent {
             Color.clear.frame(height: 200)
         } else {
             VStack(spacing: 0) {

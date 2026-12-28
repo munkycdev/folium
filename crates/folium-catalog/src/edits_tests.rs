@@ -298,13 +298,20 @@ fn finished_pictures_are_kept_beside_the_catalog_and_missed_by_name() {
     drop(catalog);
     let mut catalog = SqliteCatalog::open(&copy).unwrap();
     assert_eq!(next(&catalog), Some(one), "the short one is noticed without reading it");
-    assert_eq!(catalog.rendition(two).unwrap(), None);
+    assert!(catalog.is_finished(two).unwrap());
+    // It is noticed as well when a later state is asked for that is the same.
+    catalog.open_edit(a, one).unwrap();
+    let same = catalog.open_edit(a, two).unwrap().edit.unwrap().id;
+    assert_ne!(same, two);
+    assert_eq!(catalog.rendition(same).unwrap(), None);
     assert_eq!(next(&catalog), Some(two), "and the other one when it is read");
+    assert!(!catalog.is_finished(two).unwrap() && !catalog.is_finished(same).unwrap());
     for other in 3..20 {
         place(format!("{name}-{other}.jpg"), b"a disk that was full many times");
     }
     catalog.keep_rendition(two, "greycard 0", (6, 4), b"second").unwrap();
     assert_eq!(catalog.rendition(two).unwrap().unwrap(), b"second");
+    assert!(catalog.is_finished(two).unwrap() && catalog.is_finished(same).unwrap());
     assert_eq!(next(&catalog), Some(one));
     drop(catalog);
     let mut catalog = SqliteCatalog::open(&path).unwrap();

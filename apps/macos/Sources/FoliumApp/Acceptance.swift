@@ -14,6 +14,16 @@ enum Parts {
     /// The part that came last is the one on the screen.
     static var frames: [String: CGRect] { owners.compactMapValues(\.last?.frame) }
 
+    /// Work that starts after a pause, such as a search while somebody types. Until it is over, the
+    /// window only looks as if it had come to rest.
+    private(set) static var underway = 0
+
+    @MainActor static func whileUnderway(_ work: @MainActor () async -> Void) async {
+        underway += 1
+        defer { underway -= 1 }
+        await work()
+    }
+
     fileprivate static func place(_ name: String, _ owner: UUID, _ frame: CGRect) {
         if let index = owners[name]?.firstIndex(where: { $0.owner == owner }) {
             owners[name]?[index].frame = frame
@@ -103,12 +113,18 @@ struct Acceptance {
     private func play(_ steps: [[Any]]) async {
         models.library.markLasts = .seconds(5)
         await settle()
+        // Whether nothing was done since the window came to rest.
+        var isAtRest = true
         for step in steps {
             guard let name = step.first as? String else { continue }
+            let wasAtRest = isAtRest
+            isAtRest = ["report", "wait", "wait-for-edits", "wait-for-drive"].contains(name)
             let words = step.dropFirst().compactMap { $0 as? String }
             let numbers = step.compactMap { $0 is String ? nil : ($0 as? NSNumber)?.doubleValue }
             switch name {
-            case "report": await settle(); report()
+            case "report":
+                if !wasAtRest { await settle() }
+                report()
             case "picture": Snapshot.draw(window)
             case "wait": await settle()
             case "wait-for-mark":
@@ -188,6 +204,10 @@ struct Acceptance {
             case "helper":
                 guard let fault = EditModel.HelperFault(rawValue: words[0]) else { problem("no fault \(words[0])"); continue }
                 await models.edit.simulate(fault)
+            // The folder for exports is gone or full, or works again.
+            case "export-folder":
+                let fault: SimulatedFault? = switch words[0] { case "gone": .gone; case "full": .full; case "other-disk": .otherDisk; default: nil }
+                models.library.folium.simulateExportFolder(path: ExportFolder.simulated, fault: fault)
             // The archive drive comes or goes while something is on the screen.
             case "drive":
                 models.importer.simulateArchive(words[0] == "in" ? "field" : nil)
@@ -214,8 +234,8 @@ struct Acceptance {
             looks += 1
             try? await Task.sleep(for: .milliseconds(300))
             // A slow Mac can have the answer and still be placing the parts. What never comes to rest is not waited for.
-        } while models.library.isLoading || models.importer.isWorking || models.moves.isMoving || models.moves.isReading
-            || models.edit.isBusy || models.places.isLoading || models.map.isBusy
+        } while Parts.underway > 0 || models.library.isLoading || models.importer.isWorking || models.moves.isMoving || models.moves.isReading
+            || models.edit.isBusy || models.export.isBusy || models.places.isLoading || models.map.isBusy
             || models.importer.picker.map { $0.isReading || $0.picturesMissing > 0 } == true
             || (looks < 20 && (Parts.frames != before || Parts.frames["actual-reading"] != nil))
     }
@@ -614,6 +634,7 @@ struct Acceptance {
         state["edit-seen"] = Self.brightness(edit.onStage?.picture)
         state["edit-colour"] = edit.after.map { Self.colour($0.picture) }
         let folium = models.library.folium
+        state["exports"] = folium.simulatedExports(path: ExportFolder.simulated).map(\.name)
         if let photo = models.library.selection {
             let versions = ((try? folium.filesToEdit(capture: photo)) ?? []).flatMap { (try? folium.editVersions(asset: $0.asset)) ?? [] }
             let shown = (try? folium.preferredEdit(capture: photo)).flatMap { $0 }?.version

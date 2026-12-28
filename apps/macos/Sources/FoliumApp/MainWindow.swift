@@ -10,6 +10,7 @@ struct Models {
     let lastChange: LastChange
     let moves: MovesModel
     let edit: EditModel
+    let export: ExportModel
     let places: PlacesModel
     let map: MapTilerMap
     @MainActor var library: LibraryModel { navigator.library }
@@ -32,7 +33,7 @@ struct Models {
 
     /// The latest of what was said.
     @MainActor var notice: Notice? {
-        [albums.notice, library.notice, edit.notice].compactMap { $0 }.max { $0.at < $1.at }
+        [albums.notice, library.notice, edit.notice, export.notice].compactMap { $0 }.max { $0.at < $1.at }
     }
 
     /// Opens the selected photo for editing. Of a video there is only a still to see.
@@ -42,6 +43,22 @@ struct Models {
             navigator.toggleQuickLook()
         } else {
             library.say("A video cannot be edited.")
+        }
+    }
+
+    /// Finds the version to export: the one on the page in Edit, and otherwise the one that the Catalog shows.
+    @MainActor func export(_ ask: @escaping @MainActor (PhotoEdit) -> Void) {
+        Task {
+            if navigator.module == .edit {
+                if let version = await edit.versionToExport() { ask(version) }
+            } else if library.selected.count > 1 {
+                library.say("Select one photo. Folium exports one version at a time.")
+            } else if let photo = library.selection {
+                let listed = await edit.list(photo)
+                if let version = listed.versions.first(where: { $0.id == listed.chosen }) { return ask(version) }
+                library.say(listed.versions.isEmpty ? "This photo has no version yet. Edit it first."
+                    : "The Catalog shows the original. Choose a version under Versions first.")
+            }
         }
     }
 
@@ -184,8 +201,10 @@ private struct Upkeep: ViewModifier {
         content
             .task(id: models.library.searchText) {
                 // Waits for a pause in typing.
-                try? await Task.sleep(for: .milliseconds(150))
-                if !Task.isCancelled { await models.library.find(models.library.searchText) }
+                await Parts.whileUnderway {
+                    try? await Task.sleep(for: .milliseconds(150))
+                    if !Task.isCancelled { await models.library.find(models.library.searchText) }
+                }
             }
             // A scene says itself which photos have a large picture. Otherwise a slow Mac has more.
             .task { await models.library.follow(makesPreviews: Showcase.requested == nil) }
@@ -694,6 +713,8 @@ private struct Keys: ViewModifier {
 
     /// Whether the event ends here.
     private func take(_ event: NSEvent) -> Bool {
+        // A window that hangs on this one, such as the one for a folder, has its own keys.
+        if event.window?.isSheet == true || event.window?.attachedSheet != nil { return false }
         if event.type == .keyDown { return handle(event) }
         // A click beside a text field ends the typing. The keys then belong to the photos.
         if let window = event.window, window.firstResponder is NSText {
@@ -748,6 +769,10 @@ private struct Keys: ViewModifier {
             Task { await models.takeBack() }
             return true
         }
+        if navigator.overlay == .quickLook, flags == [.command, .shift], key == "e" {
+            models.export { asking = .export($0) }
+            return true
+        }
         if navigator.overlay != nil {
             if flags == .shift, navigator.zoom.isOn { return moveZoom(key) }
             return flags.isEmpty && handleLarge(key)
@@ -759,6 +784,7 @@ private struct Keys: ViewModifier {
         guard navigator.showsPhotos else { return false }
         switch flags {
         case .command where key == "a": Task { await library.selectAll() }
+        case [.command, .shift] where key == "e": models.export { asking = .export($0) }
         case .shift where key == "f": navigator.toggleFocus()
         case .shift where key == "t": Task { await navigator.steer() }
         case []: return handlePlain(key, in: event.window)
@@ -774,6 +800,7 @@ private struct Keys: ViewModifier {
         case ([], "\u{1B}"): if edit.isDark { edit.isDark = false } else { models.leaveEdit() }
         case (.command, "z"): edit.undo()
         case ([.command, .shift], "z"): edit.redo()
+        case ([.command, .shift], "e"): models.export { asking = .export($0) }
         case ([], "l"): if edit.isDark || edit.after != nil { edit.isDark.toggle() }
         case ([], "\u{F702}"): models.stepInEdit(-1)
         case ([], "\u{F703}"): models.stepInEdit(1)

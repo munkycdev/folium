@@ -43,15 +43,15 @@ struct DriveReadingTests {
 
     /// That it really waits is shown in `crates/folium-ffi/src/background_tests.rs`.
     @Test func aCardDoesNotWaitForIt() async throws {
-        let (importer, library) = try newDrive(slow: 15)
+        // So slow that the drive is still read at the end, however busy this computer is.
+        let (importer, library) = try newDrive(slow: 150)
         importer.startWork()
         await importer.settle()
-        while await unread(library) > 40 { try await Task.sleep(for: .milliseconds(5)) }
+        let all = await unread(library)
+        while await unread(library) >= all { try await Task.sleep(for: .milliseconds(5)) }
         #expect(importer.isReadingDrive)
         importer.simulateCardInserted()
         await importer.settle()
-        // So slow that the drive is still read afterwards, however busy this computer is.
-        importer.folium.simulateSlowDriveReads(milliseconds: 150)
         importer.importNew()
         await importer.settle()
         #expect(importer.phase == .finished)

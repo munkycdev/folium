@@ -378,10 +378,12 @@ struct LargePicture: View {
             // Of a video there is only a still.
             guard !isVideo else { return actual = (capture, .init(remark: "This is a still. A video has no actual size here.")) }
             // Whoever holds an arrow key passes photos without reading each of them.
-            try? await Task.sleep(for: .milliseconds(120))
-            guard !Task.isCancelled else { return }
-            let answer = await ActualPicture.read(capture, library)
-            if !Task.isCancelled { actual = (capture, answer) }
+            await Parts.whileUnderway {
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled else { return }
+                let answer = await ActualPicture.read(capture, library)
+                if !Task.isCancelled { actual = (capture, answer) }
+            }
         }
     }
 

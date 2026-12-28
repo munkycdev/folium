@@ -128,7 +128,7 @@ pub struct LargeEdit {
 
 impl Folium {
     /// Reads a finished picture while the catalog is free for others.
-    fn read_finished(&self, finished: &Finished) -> Option<Vec<u8>> {
+    pub(crate) fn read_finished(&self, finished: &Finished) -> Option<Vec<u8>> {
         let jpeg = finished.read();
         if jpeg.is_none() {
             self.engine().catalog().note_damaged(finished);

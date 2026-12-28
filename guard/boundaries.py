@@ -9,7 +9,9 @@ are no_std, so they have no file, network or process API to call.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -29,6 +31,30 @@ SWIFT = re.compile(
     r"\b(removeItem|trashItem|moveItem|replaceItem\w*|copyItem|unlink(at)?|rmdir|rename(at)?|renamex_np|renameatx_np|setResourceValues?|truncate\w*|recycle|"
     r"createFile|forWritingTo|forUpdating|PHPhotoLibrary|deleteAssets)\b|"
     r"\.write\(to")
+# What makes a new file. In Rust that is a power of the files below and of no other. The first of them keeps
+# finished edits beside the catalog. The second makes exports in a folder that Dave picked (ADR 026), and
+# boundaries.json keeps its content. The others are tests, which make their folders themselves.
+RUST_NEW = re.compile(r"\bFile\s*::\s*create_new\b|\bcreate_new\s*\(\s*true|\bcreate_dir(_all)?\b|\bDirBuilder\b|"
+    # Another name for these would hide the rest.
+    r"\bFile\s+as\b|\bself\s+as\b|\btype\s+\w+\s*=[^;\n]*\bFile\s*;|\bfs(\s*::\s*self)?\s+as\b|\bVACUUM\s+INTO\b")
+EXPORTER = "crates/folium-export/src/lib.rs"
+MAKERS = {
+    "crates/folium-catalog/src/renditions.rs": {"File::create_new", "create_dir"},
+    "crates/folium-catalog/src/recovery.rs": {"VACUUMINTO"},
+    EXPORTER: {"File::create_new"},
+    "crates/folium-catalog/src/tests.rs": {"File::create_new", "VACUUMINTO"},
+    "crates/folium-catalog/src/edits_tests.rs": {"File::create_new", "create_dir", "create_dir_all"},
+    "crates/folium-export/src/tests.rs": {"File::create_new", "create_dir", "create_dir_all"},
+}
+# The app makes no file at all. It hands bytes to the engine.
+SWIFT_NEW = re.compile(
+    r"\b(freopen|fopen|creat|mkdir(at)?|mkd?temp|mkstemps?|mkfifo|mknod|clonefile(at)?|f?copyfile|symlink(at)?|linkat|O_(CREAT|WRONLY|RDWR|APPEND)|"
+    r"OutputStream|NSOutputStream|FileWrapper|create(Directory|SymbolicLink)|linkItem|fileExporter|fileMover|NSSavePanel|"
+    r"FileDocument|ReferenceFileDocument|DocumentGroup|NSDocument\w*|NSFilePromise\w*|FileRepresentation|"
+    r"CG(ImageDestination|DataConsumer|PDFContext)CreateWithURL|AVAsset(Writer|ExportSession)\w*|AVCapture\w+|AVAudio(File|Recorder)|"
+    r"archiveRootObject|savingURL|toFileAtPath)\b|\bCG(DataConsumer|Context)\s*\(\s*url\s*:|\b(FileManager|NSData|NSString)\b[^\n;]*\btoFile\b")
+# A test keeps its catalog in a folder of its own, among the temporary files.
+SWIFT_MAKERS = {"apps/macos/Tests/FoliumKitTests/LibraryModelTests.swift": "createDirectory"}
 # The one place that may start a program, and only in its sandbox (ADR 021). `guard/helper.py` tries it.
 STARTER = "apps/macos/Sources/FoliumKit/Darkroom.swift"
 STARTS = re.compile(
@@ -134,15 +160,21 @@ def check(tree, policy):
         if path not in excepted:
             found += scan(path, code, RUST, "forbidden call")
             found += scan(path, code, RUST_NETWORK, "reaches the network")
+            found += [f for f in scan(path, code, RUST_NEW, "makes a file")
+                      if re.sub(r"\s", "", f.rsplit(": ", 1)[1]) not in MAKERS.get(path, ())]
             if re.search(r"(allow|expect)\s*\([^)]*disallowed_(methods|types)", code):
                 found.append(path + ": opts out of the preservation lints")
         found += scan(path, code, SQL, "destructive SQL")
+    exporter = os.path.join(tree, EXPORTER)
+    if os.path.exists(exporter) and hashlib.sha256(read(tree, EXPORTER).encode()).hexdigest() != policy["exporter"]:
+        found.append(EXPORTER + ": makes files and is not the file that was checked")
     for path in files(tree, ".sql"):
         found += scan(path, re.sub(r"--.*", "", read(tree, path)), SQL, "destructive SQL")
     for path in files(tree, ".swift"):
         if "/Generated/" not in path:
             code = without_comments(read(tree, path))
             found += scan(path, code, SWIFT, "forbidden call")
+            found += [f for f in scan(path, code, SWIFT_NEW, "makes a file") if not f.endswith(": " + SWIFT_MAKERS.get(path, "-"))]
             if path != STARTER:
                 found += scan(path, code, STARTS, "starts a program")
             if path in (ONLINE, ONLINE_TEST):
@@ -247,19 +279,50 @@ MUTATIONS = [
      edit("crates/folium-testkit/src/lib.rs", lambda s: s + "\nfn x() { let _ = std::net::TcpStream::connect(\"a\"); }\n")),
     ("a crate renames in the system's way", "forbidden call: renamex_np",
      edit("crates/folium-testkit/src/lib.rs", lambda s: s + "\nfn x() { sys::renamex_np(); }\n")),
+    ("another crate makes a file", "makes a file: File::create_new",
+     edit("crates/folium-catalog/src/edits.rs", lambda s: s + "\nfn x() { let _ = std::fs::File::create_new(\"a\"); }\n")),
+    ("another crate makes a folder", "makes a file: create_dir_all",
+     edit("crates/folium-ffi/src/edits.rs", lambda s: s + "\nfn x() { let _ = std::fs::create_dir_all(\"a\"); }\n")),
+    ("another crate gives a file another name", "makes a file: File as",
+     edit("crates/folium-catalog/src/edits.rs", lambda s: s + "\nuse std::fs::File as F; fn x() { let _ = F::create_new(\"a\"); }\n")),
+    ("the exporter makes folders", "makes a file: create_dir",
+     edit(EXPORTER, lambda s: s + "\nfn x() { let _ = std::fs::create_dir(\"a\"); }\n")),
+    ("the exporter accepts every disk", "makes files and is not the file that was checked",
+     edit(EXPORTER, lambda s: s.replace("return Err(Refusal::OtherDisk);", ""))),
+    ("the exporter gets a crate that can do more", "dependency not allowed: rusqlite",
+     edit("crates/folium-export/Cargo.toml", lambda s: s.replace("[dependencies]", "[dependencies]\nrusqlite = \"*\""))),
+    ("the app opens a file to write", "makes a file: fopen",
+     edit("apps/macos/X.swift", lambda _: "let f = fopen(path, \"w\")\n")),
+    ("the app opens one in the system's way", "makes a file: O_CREAT",
+     edit("apps/macos/X.swift", lambda _: "let f = open(path, O_CREAT | O_TRUNC, 0o644)\n")),
+    ("the app writes a stream", "makes a file: OutputStream",
+     edit("apps/macos/X.swift", lambda _: "let s = OutputStream(toFileAtPath: p, append: false)\n")),
+    ("the app offers to replace a file", "makes a file: NSSavePanel",
+     edit("apps/macos/X.swift", lambda _: "let p = NSSavePanel()\n")),
+    ("the app writes a picture", "makes a file: CGImageDestinationCreateWithURL",
+     edit("apps/macos/X.swift", lambda _: "let d = CGImageDestinationCreateWithURL(u as CFTypeRef as! CFURL, t, 1, nil)\n")),
+    ("the app has SwiftUI write", "makes a file: fileExporter",
+     edit("apps/macos/X.swift", lambda _: "view.fileExporter(isPresented: $a, item: i) { _ in }\n")),
     ("clippy stops banning rename", "no longer disallows std::fs::rename",
      edit("clippy.toml", lambda s: s.replace("fs::rename", "fs::exists"))),
 ]
 
 
+def rejected(number, tree, policy):
+    """What is found in a copy of the tree that breaks one rule."""
+    _, expected, mutate = MUTATIONS[number]
+    with tempfile.TemporaryDirectory(prefix="folium-mutant-") as work:
+        copy = os.path.join(os.path.realpath(work), "tree")
+        shutil.copytree(tree, copy, ignore=shutil.ignore_patterns(*SKIP))
+        mutate(copy)
+        return [f for f in check(copy, policy) if expected in f]
+
+
 def self_test(tree, policy):
     failed = False
-    for label, expected, mutate in MUTATIONS:
-        with tempfile.TemporaryDirectory(prefix="folium-mutant-") as work:
-            copy = os.path.join(os.path.realpath(work), "tree")
-            shutil.copytree(tree, copy, ignore=shutil.ignore_patterns(*SKIP))
-            mutate(copy)
-            hits = [f for f in check(copy, policy) if expected in f]
+    with concurrent.futures.ProcessPoolExecutor() as pool:
+        found = list(pool.map(rejected, range(len(MUTATIONS)), itertools.repeat(tree), itertools.repeat(policy)))
+    for (label, _, _), hits in zip(MUTATIONS, found):
         failed |= not hits
         print("  %-34s %s" % (label, "rejected: " + hits[0] if hits else "NOT CAUGHT"))
     return not failed

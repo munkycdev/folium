@@ -21,12 +21,13 @@ struct FoliumApp: App {
             let albums = AlbumsModel(folium: importer.folium, today: Showcase.requested == nil ? AlbumsModel.thisDay
                                         : { DayOfYear(month: 7, day: 19) }, changes: library.changes)
             let edit = EditModel(folium: importer.folium, helper: .ofThisApp, changes: library.changes) { finished($0) }
-            AppDelegate.edit = edit
+            let export = ExportModel(folium: importer.folium, edit: edit)
+            (AppDelegate.edit, AppDelegate.export) = (edit, export)
             _models = State(initialValue: Models(navigator: Navigator(library: library), importer: importer,
                                                  sources: SourcesModel(folium: importer.folium), albums: albums,
                                                  lastChange: LastChange(library: library, albums: albums),
                                                  moves: MovesModel(importer: importer, changes: library.changes),
-                                                 edit: edit, places: PlacesModel(folium: importer.folium), map: .forThisStart()))
+                                                 edit: edit, export: export, places: PlacesModel(folium: importer.folium), map: .forThisStart()))
         } catch {
             fatalError("The synthetic catalog could not be created: \(error.localizedDescription)")
         }
@@ -54,12 +55,15 @@ struct FoliumApp: App {
 /// A Swift package has no bundle, so the app has to ask to be a regular one.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var edit: EditModel?
+    @MainActor static var export: ExportModel?
 
-    /// The last change to a photo is stored first.
+    /// The last change to a photo is stored first, and a file that is being exported is written to its end.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let edit = Self.edit, edit.hasToStore else { return .terminateNow }
+        let (edit, export) = (Self.edit, Self.export)
+        guard edit?.hasToStore == true || export?.isWriting == true else { return .terminateNow }
         Task {
-            await edit.storeBeforeQuit()
+            if edit?.hasToStore == true { await edit?.storeBeforeQuit() }
+            await export?.writeBeforeQuit()
             sender.reply(toApplicationShouldTerminate: true)
         }
         return .terminateLater
@@ -159,6 +163,7 @@ enum Showcase: String {
 
     @MainActor
     func play(on models: Models) async {
+        models.library.folium.simulateExportFolder(path: ExportFolder.simulated, fault: nil)
         switch self {
         case .sources, .sourcesFilled:
             // The window starts with the dialog.
