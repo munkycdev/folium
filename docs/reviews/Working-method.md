@@ -118,6 +118,7 @@ next three features.
 | A first look at real photos | Challenge to the design, before code | 6, among them a window that would have called the photos safely archived, and names that could leave through error texts | not counted | 3 minutes, 265,000 tokens |
 | A first look at real photos | Review of the code | 7, among them files that Folium could not read and that the table did not mention, and a false alarm that photos had changed | 8, five repaired | 4 minutes, 210,000 tokens |
 | A first look at real photos | Search for unlogged decisions | 8 in use, among them no word that a dragged file is moved, and a table that came without a sign of life until its end. 7 sentences that were not true | 7, two repaired | 2 minutes, 172,000 tokens |
+| A first look at real photos | One look at the repairs | 4, among them a table that said *neither says one* where only Folium had read something, which came from a repair, and names that an error of macOS would have printed | 6, five repaired | 2 minutes, 151,000 tokens |
 
 The first full run of the export had one failed check, and it was no weak check: a click in an empty library was lost while
 the library was read again. It had been so since the page was built. Repeating the check 80 times instead of running it
