@@ -247,7 +247,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   read-only, and Folium opens the image and never the folder. One small crate reads it, the guard knows that crate by its checksum, and
   apart from it only the exporter and the store of finished pictures open files, their own. The catalog is new each time. No page says that a photo is archived. A table compares date,
   camera, lens, place and shape with what macOS reads, and names no photo. A separate Claude challenged the plan before
-  any code and found six faults, and two more read the result and found about a dozen, all repaired. On a Mac 14 ways to change
+  any code and found six faults, and two more read the result and found about a dozen, which are repaired but for two that ADR 024 names. On a Mac 14 ways to change
   such an image were tried and none worked. **Still needed before a real photo is opened:** Dave's yes to what the guard newly
   allows, and his separate yes that the folder is ready.
 - **Not proven:** RAW files of a real camera, a real source, a real drive, VoiceOver and real scrolling.

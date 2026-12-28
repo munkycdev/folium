@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import traceback
 
 import app as builder
@@ -50,12 +51,25 @@ class Refused(Exception):
 
 # MARK: The folder
 
-def look(folder, stat=os.lstat, home=None):
+def look(folder, stat=os.lstat, home=None, below=BELOW):
+    """What `survey` says, and what macOS does not allow is a refusal like the others."""
+    try:
+        return survey(folder, stat, home, below)
+    except OSError as error:
+        # Its own words hold the path.
+        raise Refused("macOS does not let this window read a file or folder there, or it has just gone. If macOS asked whether "
+                      "Terminal may use the folder, allow it, or put the copies into a new folder in your home folder.",
+                      str(error.filename)) from None
+
+
+def survey(folder, stat, home, below):
     """Every file below a folder, by its path from there. Refuses before anything is read that must not be."""
     folder = os.path.realpath(folder)
     home = os.path.realpath(home or os.path.expanduser("~"))
     if not os.path.isdir(folder):
         raise Refused("There is no such folder.")
+    if (folder + os.sep).lower().startswith(os.path.realpath(below).lower() + os.sep):
+        raise Refused("This is the folder of an earlier first look. Name the one with your copies.")
     if os.path.commonpath([folder, home]) == folder:
         raise Refused("This folder holds more than copies for a trial.")
     if stat(folder).st_dev != stat(home).st_dev:
@@ -86,11 +100,10 @@ def look(folder, stat=os.lstat, home=None):
                 raise Refused("The folder holds the mark of made up files.", path)
             if not os.path.isfile(path):
                 raise Refused("The folder holds something that is no file.", path)
-            # Finder rewrites its own hidden files whenever it likes, so these are neither counted nor compared.
-            if hidden(os.path.relpath(path, folder)):
-                continue
             size += about.st_size
-            found[os.path.relpath(path, folder)] = about.st_size
+            # Finder rewrites its own hidden files whenever it likes, so these are neither counted nor compared.
+            if not hidden(os.path.relpath(path, folder)):
+                found[os.path.relpath(path, folder)] = about.st_size
             if len(found) > MOST_FILES or size > MOST_BYTES:
                 raise Refused("The folder holds more than %d files or %d GB." % (MOST_FILES, MOST_BYTES // 10**9))
     if not found:
@@ -160,7 +173,20 @@ class Trial:
 
     def detach(self):
         """Whether the image is not mounted any more. It may never have been."""
-        return not os.path.ismount(self.mount) or self.run("hdiutil", "detach", self.mount)
+        for wait in (0, 2, 4):
+            # A program that has just ended may still hold a file.
+            time.sleep(wait)
+            if not os.path.ismount(self.mount) or self.run("hdiutil", "detach", self.mount):
+                return True
+        return False
+
+    def is_unchanged(self, folder, sums):
+        """Whether folder and image are as they were. A file that is gone or cannot be read is a difference too."""
+        try:
+            return self.holds(sums) and checksums(folder, sums) == sums
+        except OSError:
+            self.note("what went wrong", traceback.format_exc())
+            return False
 
     def holds(self, sums):
         """Whether the image has every copy, byte for byte. macOS may have added hidden files of its own."""
@@ -372,6 +398,8 @@ def first_look(folder, is_synthetic=False, kept_helper=False, kind="release"):
             builder.build(kept_helper, release=kind == "release")
             program = builder.build_window(kind)
         print("Reading the copies and making the disk image.", flush=True)
+        # Somebody may have added a file meanwhile, and that one must be looked at as well.
+        folder, found = look(folder)
         before = checksums(folder, found)
         trial.note("checksums before", "\n".join("%s  %s" % (digest, path) for path, digest in before.items()))
         if is_synthetic:
@@ -389,7 +417,7 @@ def first_look(folder, is_synthetic=False, kept_helper=False, kind="release"):
                     raise Refused("The image can be changed.")
             print("Folium opens now and reads every file. Leave it open until the table is here.\n", flush=True)
             is_complete = start(trial, program, wait=not is_synthetic)
-            is_same = trial.holds(before) and checksums(folder, found) == before
+            is_same = trial.is_unchanged(folder, before)
         finally:
             if not trial.detach():
                 print("The disk image is still open. Close it with this, or restart the Mac:\n"
@@ -397,7 +425,7 @@ def first_look(folder, is_synthetic=False, kept_helper=False, kind="release"):
     except Refused:
         raise
     except KeyboardInterrupt:
-        raise Refused("You stopped it.") from None
+        raise Refused("You stopped it, so the copies were not compared at the end.") from None
     except (Exception, SystemExit):
         trial.note("what went wrong", traceback.format_exc())
         raise Refused("Something went wrong. What it was is in the new folder.") from None
@@ -414,9 +442,9 @@ def self_test():
     """Tries folders that must be refused. Each one is made here."""
     home = os.path.realpath(os.path.expanduser("~"))
 
-    def said(folder, stat=os.lstat, home=home):
+    def said(folder, stat=os.lstat, home=home, below=BELOW):
         try:
-            return "read %d files" % len(look(folder, stat, home)[1])
+            return "read %d files" % len(look(folder, stat, home, below)[1])
         except Refused as why:
             return str(why)
 
@@ -441,6 +469,13 @@ def self_test():
         many = folder("many", *["%d.jpg" % n for n in range(MOST_FILES)] + [".DS_Store"])
         linked = folder("linked", "a.jpg")
         os.symlink(good, os.path.join(linked, "in"))
+        vanishing = folder("vanishing", "Anna.jpg")
+
+        def gone(path):
+            if path.endswith("Anna.jpg"):
+                raise FileNotFoundError(2, "gone", path)
+            return os.lstat(path)
+
         up = folder("up")
         make_up(up)
         wrong = [
@@ -452,6 +487,7 @@ def self_test():
             ("the folder above it", said(os.path.dirname(home)), "more than copies"),
             ("none", said(os.path.join(work, "none")), "no such folder"),
             ("an empty one", said(folder("empty", ".DS_Store")), "is empty"),
+            ("a folder that vanishes", said(vanishing, gone), "does not let"),
             ("a link in it", said(linked), "holds a link"),
             ("a library in it", said(folder("holds", "a.jpg", "My.photoslibrary/b.jpg")), "library of a program"),
             ("a folder in a library", said(folder("My.photoslibrary/originals", "b.jpg")), "inside a library"),
@@ -474,6 +510,14 @@ def self_test():
         said_so = subprocess.run([sys.executable, "-B", os.path.abspath(__file__), "/x/Photos", "of", "Anna"], stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, text=True).stdout
         wrong.append(("a name without quotation marks", "kept" if "Anna" not in said_so and "quotation" in said_so else said_so, "kept"))
+        # A copy that is gone is a difference, and no reason to stop with an error.
+        trial = Trial(os.path.join(work, "trials"))
+        lost = trial.is_unchanged(good, {"gone.jpg": ""})
+        os.rmdir(trial.mount)
+        trial.mount = good
+        sums = checksums(good, look(good)[1])
+        wrong.append(("a copy that is gone", str([lost, trial.is_unchanged(good, sums), trial.is_unchanged(up, sums)]), "[False, True, False]"))
+        wrong.append(("an earlier first look", said(trial.path, below=work), "earlier first look"))
         # A way to change a file that works must be noticed. This folder is not read-only.
         count, done = attempts(up)
         wrong.append(("ways to change a file", "%d of %d" % (len(done), count), "%d of %d" % (count, count)))
@@ -516,6 +560,8 @@ def main():
                 f.write("%s\n%s\n\n" % (why, why.path))
             where = " Which one it was is in ~/Folium First Look/not done.txt."
         sys.exit("NOT DONE. " + str(why) + where)
+    except KeyboardInterrupt:
+        sys.exit("NOT DONE. You stopped it.")
 
 
 if __name__ == "__main__":

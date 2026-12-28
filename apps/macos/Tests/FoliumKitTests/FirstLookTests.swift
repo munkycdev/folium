@@ -40,6 +40,7 @@ struct FirstLookTests {
         #expect(try line("Camera:", of: "RAF", in: wrong).contains("DIFFERENT"))
         let closed = try await report(library.folium) { _ in nil }
         #expect(try line("macOS cannot open:", of: "JPG", in: closed).count > 0)
+        #expect(try line("Camera:", of: "RAF", in: closed).contains("read by Folium only"))
     }
 
     /// A file that is in no line of the table must not go unnoticed.

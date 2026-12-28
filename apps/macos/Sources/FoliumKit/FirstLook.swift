@@ -137,13 +137,13 @@ public struct FirstLook: Sendable {
                 if let mac {
                     row.drawing.append(clock.measure { _ = enlarge(content) })
                     if let shape = mac.shape { shapes.append(shape) }
-                    row.facts[.date, default: .init()].add(details.captured, mac.captured) { $0.prefix(19) == $1.prefix(19) }
-                    row.facts[.camera, default: .init()].add(file.camera, mac.camera) { $0.localizedCaseInsensitiveContains($1) }
-                    row.facts[.lens, default: .init()].add(file.lens, mac.lens) { $0 == $1 }
-                    row.facts[.place, default: .init()].add(place, mac.place) { abs($0.x - $1.x) < 0.0005 && abs($0.y - $1.y) < 0.0005 }
                 } else {
                     row.notOpened += 1
                 }
+                row.facts[.date, default: .init()].add(details.captured, mac?.captured) { $0.prefix(19) == $1.prefix(19) }
+                row.facts[.camera, default: .init()].add(file.camera, mac?.camera) { $0.localizedCaseInsensitiveContains($1) }
+                row.facts[.lens, default: .init()].add(file.lens, mac?.lens) { $0 == $1 }
+                row.facts[.place, default: .init()].add(place, mac?.place) { abs($0.x - $1.x) < 0.0005 && abs($0.y - $1.y) < 0.0005 }
                 // Also where macOS cannot open the file, because that is when it matters most.
                 if let darkroom, let asset = editable.first(where: { $0.name == file.name }) {
                     await develop(asset, of: photo.capture, in: darkroom, expecting: mac?.shape, &row)
@@ -228,7 +228,7 @@ public struct FirstLook: Sendable {
         if row.notOpened > 0 { lines.append("  macOS cannot open: \(row.notOpened)") }
         if row.tooLarge > 0 { lines.append("  NOT COMPARED, larger than 256 MB: \(row.tooLarge)") }
         if row.videos > 0 { lines.append("  Not compared, because they are videos: \(row.videos)") }
-        guard !row.reading.isEmpty else { return lines }
+        guard row.reading.count > row.unread else { return lines }
         for fact in Fact.allCases {
             lines.append("  \(fact.title): \(row.facts[fact]?.words ?? Agreement.nothing)")
         }

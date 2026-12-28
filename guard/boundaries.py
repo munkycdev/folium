@@ -46,7 +46,7 @@ READER = "crates/folium-reader/src/lib.rs"
 # What opens a file to read it. In the product only the files below do so. The catalog reads its own finished pictures,
 # and the exporter reads back what it has just made.
 RUST_READ = re.compile(r"\bFile\s*(>\s*)?::\s*open\b|\bfs\s*::\s*(read|read_to_string|read_dir|read_link)\b|\b(openat2?|rustix)\b|"
-    r"\bfs\s*::\s*\*|\bfs\s*::\s*\{[^;]*\b(read|read_to_string|read_dir)\b|\bOpenOptions\b|\.\s*read_(dir|link)\s*\(")
+    r"\bfs\s*::\s*\*|\bfs\s*::\s*\{[^;]*\b(read|read_to_string|read_dir)\b|\bOpenOptions\b|(\.|\bPath\s*(>\s*)?::)\s*read_(dir|link)\b")
 # Files that hold only tests, which are not in the product.
 TESTS = re.compile(r"^crates/[\w-]+/(tests/\w+|src/(\w+_)?tests)\.rs$")
 OPENERS = {
@@ -324,8 +324,10 @@ MUTATIONS = [
      edit("crates/folium-catalog/src/edits.rs", lambda s: s + "\nfn x() { let _ = std::fs::read(\"a\"); }\n")),
     ("another crate opens a file in other words", "opens a file to read it: File>::open",
      edit("crates/folium-catalog/src/edits.rs", lambda s: s + "\nfn x() { let _ = <std::fs::File>::open(\"a\"); }\n")),
-    ("another crate lists a folder", "opens a file to read it: .read_dir(",
+    ("another crate lists a folder", "opens a file to read it: .read_dir",
      edit("crates/folium-ffi/src/library.rs", lambda s: s + "\nfn x() { let _ = Path::new(\"a\").read_dir(); }\n")),
+    ("another crate lists a folder in other words", "opens a file to read it: Path::read_dir",
+     edit("crates/folium-ffi/src/library.rs", lambda s: s + "\nfn x() { let _ = Path::read_dir(Path::new(\"a\")); }\n")),
     ("another crate takes all calls for files", "opens a file to read it: fs::*",
      edit("crates/folium-ffi/src/library.rs", lambda s: s + "\nuse std::fs::*; fn x() { let _ = read(\"a\"); }\n")),
     ("another crate opens a file to write", "opens a file to read it: OpenOptions",

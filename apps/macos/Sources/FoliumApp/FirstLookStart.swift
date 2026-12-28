@@ -64,7 +64,7 @@ enum FirstLookStart {
             }
         }.value
         guard let lines else {
-            print("FOLIUM-FIRST-LOOK The table could not be made.")
+            print("FOLIUM-FIRST-LOOK The table could not be made. Quit Folium with Command-Q, and the copies are compared once more.")
             fflush(stdout)
             return
         }
