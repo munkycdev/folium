@@ -82,13 +82,27 @@ enum ExportFolder {
 
     /// The window of macOS hangs on that of Folium, so that nothing else can be done until it is answered.
     static func pick(startingAt last: String, for file: String) async -> String? {
-        if Acceptance.requested != nil || Showcase.requested != nil { return simulated }
+        let kind = (try? String(contentsOfFile: "/tmp/kind", encoding: .utf8)) ?? ""
+        let began = Date()
+        func note(_ text: String) {
+            let all = (try? String(contentsOfFile: "/tmp/panel.log", encoding: .utf8)) ?? ""
+            try? (all + "\(kind) \(String(format: "%.1f", Date().timeIntervalSince(began))) \(text)\n").write(toFile: "/tmp/panel.log", atomically: true, encoding: .utf8)
+        }
+        func windows() -> String {
+            NSApp.windows.map { "\(type(of: $0)) \($0.windowNumber) vis=\($0.isVisible) main=\($0.isMainWindow) key=\($0.isKeyWindow) sheet=\($0.isSheet) has=\($0.attachedSheet.map { "\(type(of: $0)) \($0.isVisible) \($0.frame)" } ?? "-") \($0.frame)" }.joined(separator: " | ")
+        }
+        note("before \(windows())")
         let panel = NSOpenPanel()
+        note("made")
         (panel.canChooseDirectories, panel.canChooseFiles, panel.canCreateDirectories) = (true, false, true)
         (panel.prompt, panel.message) = ("Export", "Choose a folder on this Mac for \(file).")
-        let pictures = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
-        panel.directoryURL = last.isEmpty ? pictures : URL(filePath: last)
-        guard let window = NSApp.mainWindow else { return nil }
-        return await panel.beginSheetModal(for: window) == .OK ? panel.url?.path : nil
+        panel.directoryURL = URL(filePath: NSHomeDirectory() + "/Pictures/Prints")
+        Task { for _ in 0..<8 { try? await Task.sleep(for: .seconds(4)); note(windows()) } }
+        let answer: NSApplication.ModalResponse
+        if kind.hasPrefix("sheet"), let window = NSApp.mainWindow { answer = await panel.beginSheetModal(for: window) }
+        else if kind.hasPrefix("begin") { answer = await panel.begin() }
+        else { answer = panel.runModal() }
+        note("answer \(answer.rawValue) \(panel.url?.path ?? "-")")
+        return answer == .OK ? panel.url?.path : nil
     }
 }
