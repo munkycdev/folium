@@ -48,6 +48,7 @@ def lend(app, said, done, seconds):
             for line in lines:
                 if line.startswith(ASKED):
                     kind, x, y, count = line[len(ASKED):].split()
+                    if kind in "12": time.sleep(3.5)
                     # Quartz and AppKit number these events alike.
                     event = graphics.CGEventCreateMouseEvent(None, int(kind), Point(float(x), float(y)),
                                                              int(int(kind) in RIGHT))
