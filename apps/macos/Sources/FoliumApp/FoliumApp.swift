@@ -28,7 +28,7 @@ struct FoliumApp: App {
                                                  sources: SourcesModel(folium: importer.folium), albums: albums,
                                                  lastChange: LastChange(library: library, albums: albums),
                                                  moves: MovesModel(importer: importer, changes: library.changes),
-                                                 edit: edit, export: export, places: PlacesModel(folium: importer.folium), map: .forThisStart(isFirstLook: trial != nil),
+                                                 edit: edit, export: export, places: PlacesModel(folium: importer.folium), map: .forThisStart(isFirstLook: trial != nil), player: MoviePlayer(library: library),
                                                  isFirstLook: trial != nil))
         } catch {
             fatalError("The synthetic catalog could not be created: \(error.localizedDescription)")
@@ -113,6 +113,8 @@ enum Showcase: String {
     case sources, explore, gear, places, edit, shared
     /// A RAW file that can really be developed, opened in Edit.
     case editRaw = "edit-raw"
+    /// The library with a Live Photo, on a drive that is here.
+    case moving
     /// A drive full of photos that Folium has listed and not read.
     case unread
     /// A drive with one file of each type that other programs write, and settings beside a photo.
@@ -248,6 +250,7 @@ enum Showcase: String {
             if self == .untidyUnread { library.folium.simulateFileOnArchive(path: "Duplicates/From before/Old notes.pdf", bytes: Data("notes".utf8)) }
         }
         if self == .editRaw { library.folium.simulateRawPhoto() }
+        if self == .moving { library.folium.simulateLivePhoto() }
         await readDrive(models)
         repeat {
             await library.makeThumbnails()
@@ -282,7 +285,7 @@ enum Showcase: String {
         }
         if self == .paired { await library.confirmPairs() }
         // Developing needs the files themselves.
-        if self != .edit && self != .editRaw { library.folium.simulateArchive(volume: nil) }
+        if ![.edit, .editRaw, .moving].contains(self) { library.folium.simulateArchive(volume: nil) }
         await library.reload()
         switch self {
         case .gap: await library.show(.notArchived)

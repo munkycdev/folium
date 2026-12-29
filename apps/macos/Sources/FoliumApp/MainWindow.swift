@@ -13,6 +13,7 @@ struct Models {
     let export: ExportModel
     let places: PlacesModel
     let map: MapTilerMap
+    let player: MoviePlayer
     let isFirstLook: Bool
     @MainActor var library: LibraryModel { navigator.library }
 
@@ -45,6 +46,14 @@ struct Models {
         } else {
             library.say("A video cannot be edited.")
         }
+    }
+
+    /// Shows the selected video large and plays it.
+    @MainActor func play() async {
+        guard let photo = library.selection else { return }
+        if navigator.overlay == nil { navigator.toggleQuickLook() }
+        await player.show(photo)
+        if player.state == .ready { await player.toggle() }
     }
 
     /// Finds the version to export: the one on the page in Edit, and otherwise the one that the Catalog shows.
@@ -112,6 +121,7 @@ struct MainWindow: View {
             .allowsHitTesting(!isCovered)
             .accessibilityHidden(isCovered)
             .overlay { Viewer(models: models) }
+            .onChange(of: navigator.overlay == .quickLook) { if navigator.overlay != .quickLook { models.player.stop() } }
             .overlay { if edit.isDark { EditAlone(models: models) } }
             .overlay { Dialog(asking: $asking, models: models) }
             .overlay(alignment: .bottom) { Toast(models: models) }
@@ -846,6 +856,7 @@ private struct Keys: ViewModifier {
         let isAlone = navigator.overlay == .quickLook
         switch key {
         case _ where !isAlone: return handleCompare(key)
+        case "\r" where !navigator.zoom.isOn: Task { await Parts.whileUnderway { await models.player.toggle() } }
         case " ": navigator.close()
         case "l" where navigator.isDark: navigator.close()
         case "l": navigator.toggleDark()

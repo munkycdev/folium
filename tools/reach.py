@@ -34,6 +34,7 @@ TABLE = {
     KIT + "Anniversary.swift": ("explore", "ExploreScreen", ""),
     APP + "Albums.swift": ("albums", "Inspector", "smart-album"),
     APP + "RuleEditor.swift": ("rules", "Dialogs", "rule-editor edit-rule"),
+    APP + "Playing.swift": ("movies", "FoliumApp MainWindow Overlays", "moving"),
     APP + "MonthPicker.swift": ("catalog", "Dialogs", ""),
 }
 # What a part of the engine or a model is about, and the screens that show it. A path can be in several.
@@ -48,6 +49,7 @@ AREAS = [
     (r"rules|Rule[A-Z]|collections|Albums", "rules albums"),
     (r"library|Library|browse|marks|pairing|previews|thumbnails|Catalog|Inspector|Overlays|Timeline|Navigator|Sidebar|"
      r"Comparison|Zoom|Arrangement|PhotoDrag|Poster|Videos|(catalog|ffi)/src/lib\.rs|media\.rs|text\.rs|words\.rs|/Wording|Notice|Toast|MainWindow|Dialogs\.swift|Folders", "catalog"),
+    (r"Poster|Overlays|previews|card_pictures|ffi/src/library\.rs", "movies"),
     (r"Explore|Facet", "explore"),
     (r"first_look|FirstLook|folium-reader|/drive\.rs", "first-look"),
 ]

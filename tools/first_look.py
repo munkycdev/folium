@@ -403,7 +403,8 @@ EYES = """
 The table is complete. It does not see what only you can see. Please look in the window at:
   - a RAW file beside its JPEG: colours and brightness
   - pictures that you took upright: none stands on its side or on its head
-Videos and Live Photos stand still, because Folium has no player yet.
+  - a video: select it, press Space and then Return. It plays, with its sound, and the line can be dragged
+  - a Live Photo, if there is one: the same keys play it once
 
 When you have seen enough, quit Folium with Command-Q. Then the copies are compared once more.
 """

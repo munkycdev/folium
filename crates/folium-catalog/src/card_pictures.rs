@@ -121,6 +121,12 @@ impl SqliteCatalog {
             .map_err(failed)
     }
 
+    /// Where the video that a photo is or has lies on the cards.
+    pub fn card_video(&self, batches: &[i64], capture: i64) -> Result<Option<ThumbnailJob>> {
+        let sql = format!("{JOB} {PHOTO} AND a.kind = 4 LIMIT 1");
+        self.first(&sql, params![list(batches), capture])
+    }
+
     /// Where a whole file is on the cards.
     pub(crate) fn whole_on_card(
         &self,

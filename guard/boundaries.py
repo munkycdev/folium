@@ -98,9 +98,11 @@ READ = re.compile(
     r"\b[A-Z]\w*\s*(\.\s*init\s*)?\(\s*(contentsOf|url)\s*:|\.init\s*\(\s*(contentsOf|url)\s*:|\b(resourceBytes|AV(URL)?Asset|AVPlayer\w*|"
     r"CGImageSourceCreateWithURL|CGDataProviderCreateWithURL|documentType)\b|\bmarkdown\s*:|\.html\b")
 READERS = {
-    "apps/macos/Sources/FoliumApp/Hand.swift": "Data(contentsOf:",
-    "apps/macos/Sources/FoliumApp/Poster.swift": "AVURLAsset(url:",
-    "apps/macos/Tests/FoliumKitTests/ContractTests.swift": "Data(contentsOf:",
+    "apps/macos/Sources/FoliumApp/Hand.swift": ("Data(contentsOf:",),
+    "apps/macos/Sources/FoliumApp/Poster.swift": ("AVURLAsset(url:", "AVURLAsset"),
+    # The names alone. With an address behind them, such as `AVPlayer(url:`, they are refused here too.
+    "apps/macos/Sources/FoliumApp/Playing.swift": ("AVPlayer", "AVPlayerItem", "AVPlayerLayer"),
+    "apps/macos/Tests/FoliumKitTests/ContractTests.swift": ("Data(contentsOf:",),
 }
 IMPORT = re.compile(
     r"(?:^|;)[ \t]*(?:(?:@\w+(?:\([^)\n]*\))?|public|package|internal|fileprivate|private)\s+)*"
@@ -210,7 +212,7 @@ def check(tree, policy):
             else:
                 found += scan(path, code, NETWORK, "reaches the network")
                 found += [f for f in scan(path, code, READ, "reads from an address")
-                          if not f.endswith(": " + READERS.get(path, "-"))]
+                          if not f.endswith(tuple(": " + name for name in READERS.get(path, ("-",))))]
             for name in IMPORT.findall(code):
                 if name not in policy["imports"] and not (name == "FoundationNetworking" and path in (ONLINE, ONLINE_TEST)):
                     found.append("%s: import not allowed: %s" % (path, name))
@@ -296,6 +298,12 @@ MUTATIONS = [
      edit("apps/macos/X.swift", lambda _: "let a = try NSAttributedString(data: d, options: [.documentType: t])\n")),
     ("the app plays from an address", "reads from an address: AVPlayer",
      edit("apps/macos/X.swift", lambda _: "let p = AVPlayer(url: page)\n")),
+    ("the player gets an address", "reads from an address: AVPlayer(url:",
+     edit("apps/macos/Sources/FoliumApp/Playing.swift", lambda s: s.replace("AVPlayer()", "AVPlayer(url: page)"))),
+    ("the player gets an address in another way", "reads from an address: AVPlayerItem(url:",
+     edit("apps/macos/Sources/FoliumApp/Playing.swift", lambda s: s.replace("AVPlayerItem(asset: asset)", "AVPlayerItem(url: page)"))),
+    ("the player gets a list", "reads from an address: AVPlayerLooper",
+     edit("apps/macos/Sources/FoliumApp/Playing.swift", lambda s: s + "\nlet l = AVPlayerLooper(player: p)\n")),
     ("the app keeps something in iCloud", "reaches the network: NSUbiquitousKeyValueStore",
      edit("apps/macos/X.swift", lambda _: "NSUbiquitousKeyValueStore.default.set(1, forKey: k)\n")),
     ("the app brings in a package", "brings in other code: .package(",

@@ -260,8 +260,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   more than six minutes and take about 80 seconds, because they go side by side and keep the catalogs of tests in memory.
   Each night they use the ordinary disk.
 - **Not proven:** a real source, a real drive, VoiceOver and real scrolling.
-- **Next.** Playing videos and Live Photos, which the first look showed to be missing. After that Dave chooses: an app to double-click,
-  more export, or shared albums.
+- **Videos and Live Photos play** in Quick Look (ADR 027), on `claude/play-videos`. A Mac found that the clock stood still and
+  the Live button lay in the wrong place, and one separate review found seven faults, among them a clock that stops after dragging and
+  sound without a picture. All are repaired. A made up RAW file of 40 megapixels now develops in about 5 instead of 7 seconds.
+- **Next.** Dave looks at the real files once more: the RAW files that had no picture, and a video. After that Dave chooses: an app to
+  double-click, more export, or shared albums.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

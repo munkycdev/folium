@@ -87,7 +87,7 @@ struct QuickLook: View {
             .padding(.leading, 19)
             .padding(.trailing, 20)
             .frame(height: 56)
-            LargePicture(library: library, capture: library.selection, isVideo: item?.isVideo == true, zoom: navigator.zoom)
+            LargePicture(library: library, capture: library.selection, isVideo: item?.isVideo == true, zoom: navigator.zoom, player: models.player)
                 .frame(height: height)
                 .background(Palette.behind)
                 .overlay(alignment: .leading) { step(-1, "Previous photo", .back).padding(.leading, 12) }
@@ -143,7 +143,7 @@ struct QuickLook: View {
     /// "2 of 38 · Preview". Originals can be offline, so it says what this is.
     private func place(_ item: GridPhoto?) -> String {
         let number = library.selectedIndex.map { "\(($0 + 1).formatted()) of \(library.total.formatted())" }
-        let kind = item.map { $0.isVideo ? "Video still · \($0.badge)" : version.flatMap { $0.photo == library.selection ? $0.name : nil } ?? "Preview" }
+        let kind = item.map { $0.isVideo ? (models.player.hasBar ? "Video" : "Video still") + " · \($0.badge)" : version.flatMap { $0.photo == library.selection ? $0.name : nil } ?? "Preview" }
         return [number, kind].compactMap { $0 }.joined(separator: " · ")
     }
 
@@ -160,7 +160,7 @@ struct DarkPicture: View {
 
     var body: some View {
         LargePicture(library: models.library, capture: models.library.selection,
-                     isVideo: models.library.selectedIndex.flatMap { models.library.item(at: $0) }?.isVideo == true, zoom: models.navigator.zoom)
+                     isVideo: models.library.selectedIndex.flatMap { models.library.item(at: $0) }?.isVideo == true, zoom: models.navigator.zoom, player: models.player)
             .background(Color(0x080808))
             .overlay(alignment: .topTrailing) {
                 IconButton(name: "Lights on · L", sign: .close, size: 17, action: models.navigator.close).padding(14)
@@ -320,6 +320,8 @@ struct LargePicture: View {
     var zoom: Zoom?
     /// The name of the picture in its actual size, for the acceptance checks.
     var part = "actual"
+    /// Nil where nothing plays.
+    var player: MoviePlayer?
 
     @Environment(EditModel.self) private var edit
     /// The version that was chosen for this photo, if there is one.
@@ -351,8 +353,14 @@ struct LargePicture: View {
                 ActualPicture(picture: picture, zoom: zoom, part: part)
             }
         }
+        .overlay { if let player, !isZoomed, player.capture == capture { MovieStage(player: player) } }
+        // The motion of a Live Photo can become known after its picture.
+        .task(id: "\(capture ?? 0) \(library.revision ?? 0)") { await Parts.whileUnderway { await player?.show(capture) } }
+        // The actual size is that of the still.
+        .onChange(of: isZoomed) { if isZoomed { player?.stop() } }
         .overlay(alignment: .bottom) {
-            if let remark {
+            // What the player says stands in the same place.
+            if let remark, player?.remark == nil {
                 Text(remark.text)
                     .font(.ui(12)).foregroundStyle(.white)
                     .padding(.horizontal, 10)
