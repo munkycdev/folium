@@ -1,7 +1,7 @@
 //! A first look at real photos: one disk image, for reading only (ADR 024).
 
 use crate::drive::{Drive, Image};
-use crate::{ARCHIVE, ARCHIVE_NAME, Folium, FoliumError, refused};
+use crate::{ARCHIVE, ARCHIVE_NAME, Folium, FoliumError, Reads, refused};
 use folium_catalog::SqliteCatalog;
 use folium_domain::VolumeId;
 use folium_reader::{ReadOnlyImage, Refusal};
@@ -13,18 +13,23 @@ use std::sync::{Arc, Mutex};
 /// Where the image is mounted, in the folder of a trial.
 pub(crate) const IMAGE: &str = "image";
 const CATALOG: &str = "catalog.sqlite";
-pub(crate) const NAME: &str = "Test image";
+const NAME: &str = "Test image";
 /// A file that `tools/first_look.py --synthetic` puts among those that it made itself.
 const MARK: &str = ".folium-synthetic";
-const ONLY_SYNTHETIC: &str = "A first look only reads. It has no cards, no sources and no export.";
+const ONLY_SYNTHETIC: &str =
+    "Folium only reads these photos. It has no cards, no sources and no export for them.";
 
 impl Folium {
     /// What the drive in the place of the archive is called.
-    pub(crate) fn drive_name(&self) -> &'static str {
-        if self.drive.is_image() { NAME } else { ARCHIVE_NAME }
+    pub(crate) fn drive_name(&self) -> &str {
+        match &self.reads {
+            Reads::Everything => ARCHIVE_NAME,
+            Reads::TestImage => NAME,
+            Reads::Folder { name, .. } => name,
+        }
     }
 
-    /// Refuses what a first look does not have. Nothing made up may appear beside real photos.
+    /// Refuses what is not there while Folium only reads. Nothing made up may appear beside real photos.
     pub(crate) fn only_synthetic(&self) -> Result<(), FoliumError> {
         if self.drive.is_image() { Err(refused(ONLY_SYNTHETIC)) } else { Ok(()) }
     }
@@ -49,7 +54,8 @@ impl Folium {
         let catalog = SqliteCatalog::open(&folder.join(CATALOG));
         let catalog = catalog.map_err(|_| refused("The catalog of the trial cannot be made."))?;
         let drive = Drive::Image(Arc::new(Mutex::new(image)));
-        let folium = Self::around(SyntheticMac::default(), drive, catalog);
+        let mut folium = Self::around(SyntheticMac::default(), drive, catalog);
+        folium.reads = Reads::TestImage;
         folium.drive_replaced();
         Ok(Arc::new(folium))
     }
@@ -76,7 +82,7 @@ impl Folium {
 
     /// Whether this is a first look, and not the synthetic Mac.
     pub fn is_first_look(&self) -> bool {
-        self.drive.is_image()
+        matches!(self.reads, Reads::TestImage)
     }
 
     /// Whether everything that Folium shows was made for a check. Only then may a check take

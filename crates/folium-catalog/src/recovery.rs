@@ -10,7 +10,11 @@ use folium_domain::{ContentDigest, ContentHasher};
 use folium_engine::ports::CatalogError;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, params};
+use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+const ENDING: &str = "foliumcatalog";
 
 /// A recovery point whose contents were read back and matched its seal.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,7 +34,48 @@ pub struct RecoveryPoint {
     pub pictures_missing: u64,
 }
 
+/// A file that says that it is a recovery point. Nobody has read it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PossiblePoint {
+    /// The file.
+    pub path: PathBuf,
+    /// When it was written.
+    pub written: SystemTime,
+    /// Its length in bytes.
+    pub size: u64,
+}
+
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+/// Nothing here is ever removed. One of a large library each day would fill the disk in a year.
+const LARGE: u64 = 20 << 20;
+
 impl SqliteCatalog {
+    /// The recovery points in a folder, the newest first.
+    pub fn recovery_points(folder: &Path) -> Result<Vec<PossiblePoint>> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(folder).map_err(failed)? {
+            let entry = entry.map_err(failed)?;
+            let path = entry.path();
+            if path.extension().is_some_and(|ending| ending == ENDING) {
+                let about = entry.metadata().map_err(failed)?;
+                let written = about.modified().map_err(failed)?;
+                found.push(PossiblePoint { path, written, size: about.len() });
+            }
+        }
+        found.sort_by(|a, b| (b.written, &b.path).cmp(&(a.written, &a.path)));
+        Ok(found)
+    }
+
+    /// Saves one if the last is a day old, or a week if it is large.
+    pub fn save_recovery_point_if_due(&self, folder: &Path) -> Result<Option<RecoveryPoint>> {
+        let is_due = Self::recovery_points(folder)?.first().is_none_or(|last| {
+            // A clock that was set back makes none.
+            let age = last.written.elapsed().unwrap_or_default();
+            age >= if last.size > LARGE { 7 * DAY } else { DAY }
+        });
+        if is_due { save(&self.db, folder).map(Some) } else { Ok(None) }
+    }
+
     /// Saves a new recovery point in `folder` and reads it back.
     pub fn save_recovery_point(&self, folder: &Path) -> Result<RecoveryPoint> {
         save(&self.db, folder)
@@ -65,11 +110,11 @@ pub(crate) fn save(db: &Connection, folder: &Path) -> Result<RecoveryPoint> {
     let name: String = db
         .query_row("SELECT strftime('Folium catalog %Y-%m-%d %H%M%S', 'now')", [], |r| r.get(0))
         .map_err(failed)?;
-    let mut path = folder.join(format!("{name}.foliumcatalog"));
+    let mut path = folder.join(format!("{name}.{ENDING}"));
     let mut attempt = 1;
     while path.try_exists().map_err(failed)? {
         attempt += 1;
-        path = folder.join(format!("{name} {attempt}.foliumcatalog"));
+        path = folder.join(format!("{name} {attempt}.{ENDING}"));
     }
     copy(db, &path)?;
     seal(&path, fingerprint(db)?)?;

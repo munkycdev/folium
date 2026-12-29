@@ -2,7 +2,6 @@
 //! thumbnails.
 
 use crate::collections::SmartRule;
-use crate::first_look::NAME;
 use crate::{ARCHIVE, ARCHIVE_NAME, Folium, FoliumError, count, refused};
 use folium_catalog::{
     Bucket, FileEvidence, GridEntry, Left, Loss, NextPreview, OnCard, Order, Pairing, Set,
@@ -524,12 +523,12 @@ fn storage(name: String) -> String {
     if name == ARCHIVE { ARCHIVE_NAME.into() } else { name }
 }
 
-/// What a first look says instead of *archived*: Folium has seen these copies, and nobody may think
+/// What is said instead of *archived* while Folium only reads: it has seen these files, and nobody may think
 /// that the photos are safe because of that.
-fn only_seen(file: &mut LibraryFile) {
+fn only_seen(file: &mut LibraryFile, name: &str) {
     (file.archived, file.only_copy) = (false, false);
     for place in file.places.iter_mut().filter(|place| place.on_archive) {
-        (place.on_archive, place.lasting, place.storage) = (false, false, NAME.into());
+        (place.on_archive, place.lasting, place.storage) = (false, false, name.into());
         if place.state == PlaceState::Verified {
             place.state = PlaceState::Seen;
         }
@@ -857,8 +856,8 @@ impl Folium {
         let catalog = engine.catalog_mut();
         let files = catalog.evidence(capture).map_err(refused)?;
         let mut files: Vec<_> = files.into_iter().map(file).collect();
-        if self.is_first_look() {
-            files.iter_mut().for_each(only_seen);
+        if self.is_only_reading() {
+            files.iter_mut().for_each(|file| only_seen(file, self.drive_name()));
         }
         let mut pairs = Vec::new();
         for pairing in catalog.pairings_of(capture).map_err(refused)? {
@@ -870,7 +869,7 @@ impl Folium {
         let lacks_motion = catalog.lacks_motion(capture).map_err(refused)?;
         let facts = catalog.facts(capture, &crate::collections::archive()).map_err(refused)?;
         let (companions, companions_on_archive) = catalog.companions(capture).map_err(refused)?;
-        let companions_on_archive = companions_on_archive && !self.is_first_look();
+        let companions_on_archive = companions_on_archive && !self.is_only_reading();
         Ok(LibraryDetails {
             rating: facts.rating,
             flagged: facts.flagged,
@@ -1322,8 +1321,8 @@ pub(crate) enum Image {
 impl Folium {
     pub(crate) fn item(&self, entry: GridEntry) -> GridPhoto {
         let mut photo = item(entry);
-        if self.is_first_look() && photo.archived {
-            (photo.archived, photo.source) = (false, NAME.into());
+        if self.is_only_reading() && photo.archived {
+            (photo.archived, photo.source) = (false, self.drive_name().into());
         }
         photo
     }

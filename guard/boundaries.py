@@ -57,12 +57,16 @@ OPENERS = {
     EXPORTER: {"File::open"},
     "crates/folium-catalog/src/renditions.rs": {"File::open", "fs::read"},
     "crates/folium-ffi/src/first_look.rs": {"fs::read_dir"},
+    # The copies of the catalog that Folium has made itself.
+    "crates/folium-catalog/src/recovery.rs": {"fs::read_dir"},
 }
 MAKERS = {
     "crates/folium-catalog/src/renditions.rs": {"File::create_new", "create_dir"},
     "crates/folium-catalog/src/recovery.rs": {"VACUUMINTO"},
     EXPORTER: {"File::create_new"},
     "crates/folium-ffi/src/first_look_tests.rs": {"create_dir"},
+    # The place where Folium keeps its catalog, never the folder that it reads.
+    "crates/folium-ffi/src/own.rs": {"create_dir_all"},
     "crates/folium-reader/src/folder_tests.rs": {"File::create_new", "create_dir", "create_dir_all"},
     "crates/folium-reader/src/tests.rs": {"File::create_new", "create_dir", "create_dir_all", "mknodat"},
     "crates/folium-catalog/src/tests.rs": {"File::create_new", "VACUUMINTO"},

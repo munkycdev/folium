@@ -53,7 +53,7 @@ pub use moves::{
 };
 pub use pairing::{Pairing, Suggestion};
 pub use previews::NextPreview;
-pub use recovery::RecoveryPoint;
+pub use recovery::{PossiblePoint, RecoveryPoint};
 pub use renditions::{Finished, Kept, Store};
 pub use scans::ScanReport;
 pub use thumbnails::ThumbnailJob;
