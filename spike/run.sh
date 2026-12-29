@@ -7,9 +7,11 @@ make() { A=$1.app/Contents; mkdir -p $A/MacOS; cp probe $A/MacOS/probe
 make a 1; make b 2
 t() { perl -e 'alarm 8; exec @ARGV' "$@"; r=$?; [ $r = 0 ] || echo "   $2 $3 ENDED WITH $r"; }
 a() { t a.app/Contents/MacOS/probe "$@"; }; b() { t b.app/Contents/MacOS/probe "$@"; }
-echo "== first"; for n in one two three four five six; do a add $n; done; a read one
+echo "== first"; for n in one two three four five; do a add $n; done; a read one
 echo "== second"
-b read one; b list x; b label one; b other one; b empty two; b rename three; b delete four; b add seven; b read seven; b add five; b delete seven; b read seven
-echo "== first again"; for n in one two three three-removed four; do a read $n; done; a list x
-echo "== with questions allowed"; export ASK=1; b delete five; b empty six; b read six; a read six
-screencapture -x ../s.png; true
+b delete two; b list x; b add two; b read two; a read two; a delete two; b list x
+b read one; b delete one; b list x; b add one; b read one
+b empty three; a read three; b delete three; b list x
+a read five; b rename five; b list x
+b read four; a read four
+true
