@@ -272,6 +272,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   folder's card and page, and a bundle in Apple's App Sandbox with a service for developing. **Dave allowed it to read real
   photos** on 28 December ("From now on"), for each folder that Dave picks, together with what the guard newly allows.
   Dave decided on 28 December that a photo which another program changes in the folder starts without stars. The old entry keeps them.
+  All window checks passed in a full run at 3a6c45a. The rehearsal of the real bundle never got a folder dialog there: GitHub's Macs
+  with an Intel processor hang when a program asks for the icon of a folder. It has a job of its own now, `open`, on a Mac with Apple's
+  processor. On Dave's Mac the dialog opens within seconds. **NOT VERIFIED:** an external disk, what macOS asks for Documents and
+  Desktop, and the double click in Finder.
 - **Next.** Dave installs the app and picks a folder. What Dave finds comes first. To do without a question: a large picture
   of their own for RAW files that hold only a small one.
 

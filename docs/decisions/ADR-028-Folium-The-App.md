@@ -58,7 +58,8 @@ Each of these is a default of Claude's, in the terms of somebody who uses Folium
 - **Stars of other programs** are not taken over, neither from the files nor from settings files beside them. The page of the folder says so, and that a photo which another program changes starts without stars.
 - **Export** is still in its places and says that this Folium only reads, before anybody edits a photo for it. *Add date* and the condition *Card or source* are left out.
 - **What the pages say** changes with the place: where a sentence spoke of an archive, it now names the folder.
-- **A rehearsal** (`tools/bundle.py --try`) runs the same app under another identifier, with its own container, so that it never meets the catalog of the real one.
+- **A rehearsal** (`tools/bundle.py --try`) runs the same app under another identifier, with its own container, so that it never meets the catalog of the real one. It runs on a Mac of GitHub with Apple's processor. Their Macs with an Intel processor hang for minutes when a program of any kind asks for the icon of a folder, and macOS then drops its folder dialog after 60 seconds.
+- **If macOS never shows its folder dialog**, Folium says so instead of waiting for ever.
 
 ## Tried on a Mac before it was built
 
