@@ -58,7 +58,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Skipped.** Input by a person: clicks, keys, right clicks, scrolling and VoiceOver on a real Mac. The
   checks create their events inside the app, which cannot show that macOS delivers them.
 - **Owner decisions.** Dave adopted the rules for finished work in ADR 011 on 25 December 2026. Dave allowed pushing branches, and
-  on 26 December merging finished pull requests. Deploying is not allowed. Exact RAW and JPEG pairs join without asking. The app must match the
+  on 26 December merging finished pull requests. Deploying is not allowed, except for the site that Dave asked for on 28 December: Dave runs its setup, and later versions wait for a start by hand. Exact RAW and JPEG pairs join without asking. The app must match the
   mockups. `design/` stays out of Git while the repository is public.
 - **Waiting for Dave.** ADR 012 items 1 and 2: where interrupted files live, and
   the folder layout.
@@ -272,6 +272,13 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   folder's card and page, and a bundle in Apple's App Sandbox with a service for developing. **Dave allowed it to read real
   photos** on 28 December ("From now on"), for each folder that Dave picks, together with what the guard newly allows.
   Dave decided on 28 December that a photo which another program changes in the folder starts without stars. The old entry keeps them.
+  All window checks passed in a full run at 3a6c45a. The rehearsal of the real bundle never got a folder dialog there: GitHub's Macs
+  with an Intel processor hang when a program asks for the icon of a folder. It has a job of its own now, `open`, on a Mac with Apple's
+  processor. On Dave's Mac the dialog opens within seconds. **NOT VERIFIED:** an external disk, what macOS asks for Documents and
+  Desktop, and the double click in Finder.
+- **The site** (ADR 029). Dave asked on 28 December for a landing page at folium.munkyc.dev that also begins shared albums, and chose
+  the page only for its launch. `web/` has it, with 11 checks of the server and 91 in a browser. The door for guests is built and
+  reviewed, and waits in the history. **NOT VERIFIED:** Safari, VoiceOver, and everything about Azure, because it is not live yet.
 - **Next.** Dave installs the app and picks a folder. What Dave finds comes first. To do without a question: a large picture
   of their own for RAW files that hold only a small one.
 

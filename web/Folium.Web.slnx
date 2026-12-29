@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Folium.Web/Folium.Web.csproj" />
+  <Project Path="tests/Folium.Web.Tests/Folium.Web.Tests.csproj" />
+</Solution>

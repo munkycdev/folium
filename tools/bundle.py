@@ -239,7 +239,7 @@ def rehearse(kind, keep=None):
         app = make(work, kind, REHEARSAL + secrets.token_hex(4))
         find = [["click", "search"], ["type", "DSCF0004"], ["key", "return"], ["wait"], ["click", "cell-0"], ["wait"]]
         reports, problems, wrong = use(app, folder, [["wait-for-drive"], ["wait"], ["report"], *find, ["key", "4"], ["wait"],
-                                                     ["click", "rail-edit"], ["wait"], ["report"], ["wait"], ["picture"]], picks=True, keep=keep)
+                                                     ["click", "rail-edit"], ["wait"], ["report"], ["stay", 6]], picks=True, keep=keep)
         expect("the first start ends well" + "".join("\n            " + problem for problem in problems), not problems)
         if len(reports) == 2:
             expect("all 10 photos of the picked folder are there, and the folder has its name", reports[0]["total"] == 10 and "Holidays" in reports[0]["texts"])

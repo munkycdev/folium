@@ -134,6 +134,10 @@ once more showed how often: 18 times. A check that fails once is repeated until 
 The first run that was shared by three Macs found a check that depended on the one before it. It had passed
 in every run, because the pointer still lay where the other had left it.
 
+Several runs went into a folder dialog that never came on GitHub's Mac, each with the whole app. Then a program of ten lines
+asked for the icon of a folder on two kinds of their Macs, and in two minutes it was clear that the machine was at fault
+and which one works. When something of macOS fails on a runner, try the smallest program first.
+
 Both found four of the same: what happens at the end of Compare, twice, a camera's JPEG that passed for
 the actual size, and a step back that did not return each file's own mark. All 18 window checks had
 passed before. Every finding of the first kind was proved with a test or by reading the lines, and none
