@@ -70,7 +70,8 @@ fn it_lists_by_the_whole_path_in_pages_of_any_length() {
         "20240.jpg",
         "Z.jpg",
         "a.jpg",
-        "Ä/ü.jpg",
+        // Spelled as an older Mac disk spells everything, so that no disk changes it.
+        "A\u{308}/u\u{308}.jpg",
         "2024/01-x/y.jpg",
     ];
     for name in names {
@@ -92,6 +93,16 @@ fn it_lists_by_the_whole_path_in_pages_of_any_length() {
     drive.list(&folder(), None, 7).unwrap();
     let next = drive.list(&folder(), Some(&first[2].path), 2).unwrap();
     assert_eq!(paths(&next), expected[3..5]);
+}
+
+#[test]
+fn a_file_is_found_under_the_name_that_was_listed_however_the_disk_spells_it() {
+    let top = tempfile::tempdir().unwrap();
+    create_dir(top.path().join("\u{c4}")).unwrap();
+    put(&top.path().join("\u{c4}/\u{fc}.jpg"), b"u");
+    let listed = all(top.path(), 1, true);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(picked(top.path()).revision(&folder(), &listed[0].path).unwrap().size, 1);
 }
 
 #[test]
