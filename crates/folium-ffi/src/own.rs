@@ -237,10 +237,10 @@ impl Folium {
         }
     }
 
-    /// Makes a copy of the catalog if the last one is too old. Returns whether it did. Call it away
-    /// from the main thread.
-    pub fn save_work(&self, place: String) -> Result<bool, FoliumError> {
-        let saved = self.engine().catalog().save_recovery_point_if_due(Path::new(&place));
+    /// Makes a copy of the catalog if the last one is too old. Returns whether it did. `free`
+    /// is the space on the disk, if known. Call it away from the main thread.
+    pub fn save_work(&self, place: String, free: Option<u64>) -> Result<bool, FoliumError> {
+        let saved = self.engine().catalog().save_recovery_point_if_due(Path::new(&place), free);
         saved.map(|point| point.is_some()).map_err(refused)
     }
 

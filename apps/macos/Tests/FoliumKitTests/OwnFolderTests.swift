@@ -143,6 +143,24 @@ struct OwnFolderTests {
         _ = await started()
         #expect(mac.opened.last == "/own/holidays Travels /Volumes/Travels")
         #expect(mac.change { $0.known.map(\.identity) } == ["travels", ""], "nothing is forgotten")
+        // And once more the other way. Both have the catalogs they had.
+        own = await started()
+        mac.pick(PretendFolders.folder("Travels"))
+        await own.choose()
+        #expect(own.question == .init(known: "Holidays", picked: "Travels"))
+        await own.answer(isSame: false)
+        #expect(own.name == "Holidays" && own.seat == .away && own.next == "Travels" && mac.change { !$0.isIn })
+        own = await started()
+        #expect(mac.opened.last == "/own/travels Travels /Volumes/Travels")
+        #expect(mac.change { $0.known.map(\.identity) } == ["travels", "holidays"])
+        // Who says it twice is not asked again.
+        for question in [OwnFolder.Question(known: "Lakes", picked: "Holidays"), nil] {
+            mac.pick(PretendFolders.folder("Holidays"))
+            await own.choose()
+            #expect(own.question == question)
+            await own.answer(isSame: true)
+            #expect(own.next == "Holidays")
+        }
     }
 
     @Test func aSecondStartOpensNothingTwice() async {

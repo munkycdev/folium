@@ -53,7 +53,7 @@ enum OwnShowcase {
             mac.move(what)
             importer.simulateArchive(what == "back" ? "field" : nil)
             // Once to notice that it is gone, and once to see what is there instead.
-            for _ in 0..<2 { await own?.tend(isIdle: false) }
+            for _ in 0..<2 { await own?.tend(.nothing) }
         }
         await importer.settle()
         await library.reload()

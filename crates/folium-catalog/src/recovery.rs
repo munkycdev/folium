@@ -66,8 +66,25 @@ impl SqliteCatalog {
         Ok(found)
     }
 
-    /// Saves one if the last whole one is a day old, or a week if it is large.
-    pub fn save_recovery_point_if_due(&self, folder: &Path) -> Result<Option<RecoveryPoint>> {
+    /// Saves one if the last whole one is a day old, or a week if it is large. `free` is the space
+    /// on the disk, if that is known.
+    pub fn save_recovery_point_if_due(
+        &self,
+        folder: &Path,
+        free: Option<u64>,
+    ) -> Result<Option<RecoveryPoint>> {
+        let size: u64 = self
+            .db
+            .query_row(
+                "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(failed)?;
+        // What is written until the disk is full would stay, and the stars need room, too.
+        if free.is_some_and(|free| free < 2 * size + (500 << 20)) {
+            return Ok(None);
+        }
         // One that was cut off has no seal and is none.
         let last = Self::recovery_points(folder)?.into_iter().find(|point| is_sealed(&point.path));
         let is_due = last.is_none_or(|last| {

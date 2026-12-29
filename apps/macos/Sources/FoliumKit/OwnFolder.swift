@@ -54,9 +54,17 @@ public struct KnownFolder: Codable, Equatable, Sendable {
     /// Whether it was open once, so that its catalog has to be there.
     var hasCatalog: Bool
     /// What it was before somebody said that it is at a new place. That can have been a mistake.
-    var former: [String]?
+    var former: [Former]?
     /// The place of the folder that this one is not, as somebody said.
     var isNot: String?
+
+    struct Former: Codable, Equatable, Sendable {
+        let identity: String
+        let name: String
+        let bookmark: Data
+    }
+
+    func was(_ folder: FoundFolder) -> Bool { former?.contains { $0.identity == folder.identity } == true }
 }
 
 /// What Folium needs from macOS and from the engine to open such a folder. Checks have their own.
@@ -130,6 +138,8 @@ public final class OwnFolder {
     public private(set) var folium: Folium?
     /// Why the last folder that was picked is not open.
     public private(set) var remark: String?
+    /// Whether the folder is there and Folium cannot open it, as `remark` says.
+    public private(set) var isClosed = false
     /// The folder that is shown when Folium starts again.
     public private(set) var next: String?
     public private(set) var isBusy = false
@@ -138,7 +148,7 @@ public final class OwnFolder {
 
     private var known: [KnownFolder] = []
     private var current: KnownFolder?
-    private var asked: (known: KnownFolder, picked: FoundFolder)?
+    private var asked: (known: KnownFolder, picked: FoundFolder, name: String)?
     private var copy: String?
     private var looked = ContinuousClock.now
     private var saved: ContinuousClock.Instant?
@@ -162,7 +172,7 @@ public final class OwnFolder {
     public private(set) var isRefused = false
 
     public var name: String { current?.name ?? "" }
-    public var question: Question? { asked.map { Question(known: $0.known.name, picked: $0.picked.name) } }
+    public var question: Question? { asked.map { Question(known: $0.name, picked: $0.picked.name) } }
 
     // MARK: Opening
 
@@ -187,34 +197,66 @@ public final class OwnFolder {
         // Before anything is kept about it, and before it takes the place of one that works.
         if let why = await Task.detached(operation: { system.refusal(picked.path) }).value { return remark = why }
         if var same = known.first(where: { $0.identity == picked.identity }) {
-            // Whoever picks it once more after a no may have found out that it was a mistake.
-            if let other = known.first(where: { $0.place == same.isNot }), await !isThere(other) { return asked = (other, picked) }
+            // Whoever picks it once more after an answer may have found out that it was a mistake.
+            if let was = same.former?.last { return asked = (same, picked, was.name) }
+            if let other = known.first(where: { $0.place == same.isNot && !$0.identity.isEmpty }), await !isThere(other) {
+                return asked = (other, picked, other.name)
+            }
             (same.bookmark, same.name) = (picked.bookmark, picked.name)
             return await take(same)
         }
-        if let folder = known.first(where: { $0.former?.contains(picked.identity) == true }) { return asked = (folder, picked) }
-        for folder in known where await !isThere(folder) { return asked = (folder, picked) }
+        if let folder = known.first(where: { $0.was(picked) && !$0.identity.isEmpty }) { return asked = (folder, picked, folder.name) }
+        for folder in known where !folder.identity.isEmpty {
+            if await !isThere(folder) { return asked = (folder, picked, folder.name) }
+        }
         await take(new(picked))
     }
 
     /// Whether the picked folder is the known one at a new place.
     public func answer(isSame: Bool) async {
-        guard let (folder, picked) = asked, !isBusy else { return }
+        guard let (folder, picked, _) = asked, !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
         asked = nil
-        let taken = known.firstIndex { $0.identity == picked.identity }
-        guard isSame else {
-            var other = taken.map { known[$0] } ?? new(picked)
-            (other.bookmark, other.name, other.isNot) = (picked.bookmark, picked.name, folder.place)
-            return await take(other)
+        let taken = known.firstIndex { $0.identity == picked.identity && $0.place != folder.place }
+        if isSame {
+            var same = folder
+            if folder.identity != picked.identity {
+                // One that has a catalog already gives up its name and keeps the catalog, for the case that this is a mistake.
+                if let taken {
+                    known[taken].former = [.init(identity: picked.identity, name: known[taken].name, bookmark: known[taken].bookmark)]
+                    known[taken].identity = ""
+                }
+                same.former = (folder.former ?? []).filter { $0.identity != picked.identity }
+                    + [.init(identity: folder.identity, name: folder.name, bookmark: folder.bookmark)]
+            } else {
+                // Said twice, so nobody asks a third time.
+                same.former = nil
+            }
+            (same.identity, same.bookmark, same.name) = (picked.identity, picked.bookmark, picked.name)
+            return await take(same)
         }
-        // What was begun for it by mistake stays, and is no folder any more.
-        if let taken, known[taken].place != folder.place { known[taken].identity = "" }
-        var same = folder
-        same.former = (folder.former ?? []).filter { $0 != picked.identity } + [folder.identity]
-        (same.identity, same.bookmark, same.name) = (picked.identity, picked.bookmark, picked.name)
-        await take(same)
+        if folder.identity == picked.identity { takeBack(folder) }
+        let own = known.firstIndex { $0.identity == picked.identity } ?? known.firstIndex { $0.identity.isEmpty && $0.was(picked) }
+        var other = own.map { known[$0] } ?? new(picked)
+        (other.identity, other.bookmark, other.name) = (picked.identity, picked.bookmark, picked.name)
+        (other.former, other.isNot) = (nil, folder.place)
+        await take(other)
+    }
+
+    /// This folder is not at the place where somebody said it was. It is where it was before.
+    private func takeBack(_ folder: KnownFolder) {
+        guard var former = folder.former, let was = former.popLast() else { return }
+        var back = folder
+        (back.identity, back.name, back.bookmark, back.former) = (was.identity, was.name, was.bookmark, former.isEmpty ? nil : former)
+        known = known.map { $0.place == back.place ? back : $0 }
+        guard current?.place == back.place else { return }
+        current = back
+        // What is open now belongs to the other one.
+        if page == .open {
+            folium?.letGoOfFolder()
+            leave()
+        }
     }
 
     /// Goes on with the newest copy of the catalog. The copy stays.
@@ -337,7 +379,10 @@ public final class OwnFolder {
             saved = now
             let place = system.place(current.place)
             // If there is no room for a copy, the catalog itself is still there.
-            _ = await Task.detached(priority: .utility) { try? folium.saveWork(place: place) }.value
+            _ = await Task.detached(priority: .utility) {
+                let free = LibraryModel.freeSpace()
+                return try? folium.saveWork(place: place, free: free == 0 ? nil : free)
+            }.value
         }
     }
 
@@ -374,7 +419,7 @@ public final class OwnFolder {
         guard let folium, var current else { return }
         let (system, bookmark) = (system, current.bookmark)
         let found = await Task.detached { system.enter(bookmark) }.value
-        guard let found else { return seat = .away }
+        guard let found else { return (seat, isClosed) = (.away, false) }
         guard found.identity == current.identity else {
             system.leave()
             return seat = .other
@@ -383,7 +428,7 @@ public final class OwnFolder {
             try await Task.detached { try folium.folderIsAt(path: found.path) }.value
         } catch {
             system.leave()
-            (seat, remark) = (.away, error.sentence)
+            (seat, remark, isClosed) = (.away, error.sentence, true)
             return
         }
         if current.bookmark != found.bookmark {
@@ -393,7 +438,7 @@ public final class OwnFolder {
             self.current = current
             system.save(known)
         }
-        (seat, path, remark) = (.here, found.path, nil)
+        (seat, path, remark, isClosed) = (.here, found.path, nil, false)
         look()
     }
 }

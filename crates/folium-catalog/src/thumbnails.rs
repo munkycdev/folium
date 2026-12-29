@@ -57,13 +57,20 @@ pub(crate) fn attach(db: &Connection, catalog: Option<&Path>) -> Result<()> {
         open(":memory:").map_err(failed)?;
     }
     // A new, replaced or older thumbnail file means that some have to be made again.
-    db.execute(
-        "UPDATE assets SET thumbnail = NULL WHERE thumbnail = 1 AND NOT EXISTS
-             (SELECT 1 FROM thumbnails.pictures p
-              WHERE p.asset_id = assets.id AND p.sha256 = assets.sha256)",
-        [],
-    )
-    .map_err(failed)?;
+    let compare = || {
+        db.execute(
+            "UPDATE assets SET thumbnail = NULL WHERE thumbnail = 1 AND NOT EXISTS
+                 (SELECT 1 FROM thumbnails.pictures p
+                  WHERE p.asset_id = assets.id AND p.sha256 = assets.sha256)",
+            [],
+        )
+    };
+    if compare().is_err() {
+        // A damaged thumbnail file must not pass for a damaged catalog.
+        db.execute_batch("DETACH thumbnails").map_err(failed)?;
+        open(":memory:").map_err(failed)?;
+        compare().map_err(failed)?;
+    }
     db.execute_batch(
         // Nothing is removed from these. What was set aside before the last visit of a drive or
         // a card does not count any more.

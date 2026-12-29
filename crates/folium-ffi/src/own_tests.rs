@@ -213,8 +213,8 @@ fn a_catalog_that_is_gone_is_not_begun_anew() {
     let folium = start(home.path(), Some(&Files::samples()));
     let photo = photos(&folium)[0].capture;
     folium.mark_photos(vec![photo], crate::marks::PhotoMark::Rating { stars: 3 }).unwrap();
-    assert!(folium.save_work(place.clone()).unwrap());
-    assert!(!folium.save_work(place.clone()).unwrap(), "one a day");
+    assert!(folium.save_work(place.clone(), None).unwrap());
+    assert!(!folium.save_work(place.clone(), None).unwrap(), "one a day");
     assert_eq!(kept_work(place.clone()), KeptWork::Catalog);
     // Only one can keep the work.
     let second = Folium::own(home.path(), "Holidays".into(), None).err().unwrap().to_string();
@@ -247,7 +247,7 @@ fn with_a_copy(home: &Path) -> i64 {
     let folium = start(home, Some(&Files::samples()));
     let photo = photos(&folium)[0].capture;
     folium.mark_photos(vec![photo], crate::marks::PhotoMark::Rating { stars: 3 }).unwrap();
-    assert!(folium.save_work(home.display().to_string()).unwrap());
+    assert!(folium.save_work(home.display().to_string(), None).unwrap());
     photo
 }
 
@@ -289,6 +289,25 @@ fn a_damaged_catalog_and_a_restore_that_broke_off_leave_the_copy_in_reach() {
 }
 
 #[test]
+fn damaged_thumbnails_are_no_damaged_catalog() {
+    let home = tempfile::tempdir().unwrap();
+    let photo = with_a_copy(home.path());
+    // The catalog of another day, with a file of thumbnails that is none.
+    let other = tempfile::tempdir().unwrap();
+    let other_place = other.path().display().to_string();
+    let KeptWork::OnlyCopy { path, .. } = kept_copy(home.path().display().to_string()) else {
+        panic!("no copy")
+    };
+    let whole = std::fs::read(home.path().join("catalog.thumbnails")).unwrap();
+    let mut bad = whole.clone();
+    bad[4096..].fill(b'x');
+    broken(other.path(), "catalog.thumbnails", &bad);
+    restore_work(path, other_place).unwrap();
+    let folium = start(other.path(), None);
+    assert_eq!(photos(&folium).into_iter().find(|p| p.capture == photo).unwrap().rating, 3);
+}
+
+#[test]
 fn a_new_catalog_begins_beside_a_damaged_one() {
     let home = tempfile::tempdir().unwrap();
     let place = home.path().display().to_string();
@@ -306,8 +325,9 @@ fn a_copy_that_was_cut_off_does_not_count_as_the_last_one() {
     let place = home.path().display().to_string();
     let folium = start(home.path(), Some(&Files::samples()));
     broken(home.path(), "Folium catalog 2026.foliumcatalog", &[b'x'; 5000]);
-    assert!(folium.save_work(place.clone()).unwrap());
-    assert!(!folium.save_work(place).unwrap());
+    assert!(!folium.save_work(place.clone(), Some(9 << 20)).unwrap(), "there is no room");
+    assert!(folium.save_work(place.clone(), Some(9 << 30)).unwrap());
+    assert!(!folium.save_work(place, None).unwrap());
 }
 
 #[test]

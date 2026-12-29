@@ -17,7 +17,7 @@ extension OwnFolder {
         let media = Double(scan?.media ?? 0)
         let share = media == 0 ? 0 : (media - Double(scan?.unread ?? 0)) / media
         switch seat {
-        case .away: return Summary(state: "Not here", line: remark == nil ? "Is its disk connected?" : "Folium cannot open it", isCalm: false, share: share)
+        case .away: return Summary(state: "Not here", line: isClosed ? "Folium cannot open it" : "Is its disk connected?", isCalm: false, share: share)
         case .other: return Summary(state: "Not here", line: "Another folder is in its place", isCalm: false, share: share)
         case .here: break
         }
