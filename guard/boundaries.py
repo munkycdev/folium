@@ -41,8 +41,10 @@ RUST_NEW = re.compile(r"\bFile\s*::\s*create_new\b|\bcreate_new\s*\(\s*true|\bcr
     r"\b(mkdirat|linkat|symlinkat|mknodat|mkfifoat|f?clonefile(at)?|f?copyfile)\b|\bOFlags\s*::\s*(CREATE|CREAT|WRONLY|RDWR|TRUNC|APPEND|EXCL|TMPFILE)\b|"
     r"\bO_(CREAT|WRONLY|RDWR|APPEND)\b")
 EXPORTER = "crates/folium-export/src/lib.rs"
-# The only place that opens real photos, and only those of a read-only disk image (ADR 024). boundaries.json keeps it.
+# The only place that opens real photos: those of a read-only disk image (ADR 024), and those of a folder that somebody
+# picked and that macOS lets Folium only read (ADR 028). boundaries.json keeps the content of both files.
 READER = "crates/folium-reader/src/lib.rs"
+FOLDER = "crates/folium-reader/src/folder.rs"
 # What opens a file to read it. In the product only the files below do so. The catalog reads its own finished pictures,
 # and the exporter reads back what it has just made.
 RUST_READ = re.compile(r"\bFile\s*(>\s*)?::\s*open\b|\bfs\s*::\s*(read|read_to_string|read_dir|read_link)\b|\b(openat2?|rustix)\b|"
@@ -51,6 +53,7 @@ RUST_READ = re.compile(r"\bFile\s*(>\s*)?::\s*open\b|\bfs\s*::\s*(read|read_to_s
 TESTS = re.compile(r"^crates/[\w-]+/(tests/\w+|src/(\w+_)?tests)\.rs$")
 OPENERS = {
     READER: {"File::open", "openat", "rustix"},
+    FOLDER: {"openat", "rustix"},
     EXPORTER: {"File::open"},
     "crates/folium-catalog/src/renditions.rs": {"File::open", "fs::read"},
     "crates/folium-ffi/src/first_look.rs": {"fs::read_dir"},
@@ -60,6 +63,7 @@ MAKERS = {
     "crates/folium-catalog/src/recovery.rs": {"VACUUMINTO"},
     EXPORTER: {"File::create_new"},
     "crates/folium-ffi/src/first_look_tests.rs": {"create_dir"},
+    "crates/folium-reader/src/folder_tests.rs": {"File::create_new", "create_dir", "create_dir_all"},
     "crates/folium-reader/src/tests.rs": {"File::create_new", "create_dir", "create_dir_all", "mknodat"},
     "crates/folium-catalog/src/tests.rs": {"File::create_new", "VACUUMINTO"},
     "crates/folium-catalog/src/edits_tests.rs": {"File::create_new", "create_dir", "create_dir_all"},
@@ -194,9 +198,10 @@ def check(tree, policy):
     exporter = os.path.join(tree, EXPORTER)
     if os.path.exists(exporter) and hashlib.sha256(read(tree, EXPORTER).encode()).hexdigest() != policy["exporter"]:
         found.append(EXPORTER + ": makes files and is not the file that was checked")
-    reader = os.path.join(tree, READER)
-    if os.path.exists(reader) and hashlib.sha256(read(tree, READER).encode()).hexdigest() != policy.get("reader"):
-        found.append(READER + ": opens photos and is not the file that was checked")
+    for reader in (READER, FOLDER):
+        if os.path.exists(os.path.join(tree, reader)) \
+                and hashlib.sha256(read(tree, reader).encode()).hexdigest() != policy["readers"].get(reader):
+            found.append(reader + ": opens photos and is not the file that was checked")
     for path in files(tree, ".sql"):
         found += scan(path, re.sub(r"--.*", "", read(tree, path)), SQL, "destructive SQL")
     for path in files(tree, ".swift"):
@@ -356,6 +361,12 @@ MUTATIONS = [
      edit(READER, lambda s: s.replace("return Err(Refusal::Writable);", ""))),
     ("the reader follows links", "opens photos and is not the file that was checked",
      edit(READER, lambda s: s.replace(" | OFlags::NOFOLLOW", ""))),
+    ("the reader makes a file in the folder", "makes a file: OFlags::CREATE",
+     edit(FOLDER, lambda s: s.replace("OFlags::RDONLY", "OFlags::CREATE"))),
+    ("the reader takes a folder that can be written to", FOLDER + ": opens photos and is not the file that was checked",
+     edit(FOLDER, lambda s: s.replace("Err(Refusal::Writable)", "Ok(folder)"))),
+    ("the reader follows links in the folder", FOLDER + ": opens photos and is not the file that was checked",
+     edit(FOLDER, lambda s: s.replace(" | OFlags::NOFOLLOW", ""))),
     ("the reader gets a crate that can do more", "dependency not allowed: rusqlite",
      edit("crates/folium-reader/Cargo.toml", lambda s: s.replace("[dependencies]", "[dependencies]\nrusqlite = \"*\""))),
     ("the app opens a file to write", "makes a file: fopen",

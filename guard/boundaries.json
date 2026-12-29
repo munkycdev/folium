@@ -24,7 +24,10 @@
     "apps/macos/Tests/FoliumKitTests/MapTilerTests.swift": "e7887b237ad93b4d3f7010510b3a2c992047007d7308c9d6dbca4c43c6b0f906"
   },
   "exporter": "33dcd7deb0f4f66c0fb3cee1f002b45a8790ef50eabcb8d58758540ee9672c9b",
-  "reader": "7e2c60c8595ee0f772ec46c1569a7fd224f960a3f4840b0f9f3cad6e19cfc62b",
+  "readers": {
+    "crates/folium-reader/src/lib.rs": "13ebb15c9147eb8111986ae59a5d61f2d20f004691b220552aa5a7fe7ac70be7",
+    "crates/folium-reader/src/folder.rs": "b36d13e3c3e2630e6661e129ca0acd2e3b7c32a904532d0226a71f77d382973f"
+  },
   "imports": [
     "AppKit", "AVFoundation", "CoreGraphics", "FoliumBindings", "FoliumKit", "Foundation", "ImageIO", "Observation", "PackageDescription",
     "Security", "SwiftUI", "Synchronization", "Testing", "UniformTypeIdentifiers", "folium_ffiFFI"
