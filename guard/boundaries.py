@@ -9,7 +9,6 @@ are no_std, so they have no file, network or process API to call.
 from __future__ import annotations
 
 import argparse
-import ast
 import concurrent.futures
 import hashlib
 import itertools
@@ -108,11 +107,11 @@ RIGHTS = {
     "Helper.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.inherit"},
     "Map.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.network.client"},
 }
-# Which program is signed with which of them, and where that is done.
-MAKER = "tools/bundle.py"
+# Which program is signed with which of them. `tools/bundle.py` takes it from here, and compares what it has signed.
 SIGNED = {"FoliumApp": "Folium", "FoliumDevelop": "Service", "folium-develop": "Helper", "FoliumMap": "Map"}
-# What the services are built from. Neither has a part of Folium that knows a photo.
-BUILT_FROM = {"FoliumDevelop": ["FoliumLink"], "FoliumMap": ["FoliumLink", "FoliumMapTiler"], "FoliumLink": [], "FoliumMapTiler": []}
+# What each program is built from. Neither service may get a part of Folium that knows a photo, so this is kept in
+# boundaries.json like the file that goes online.
+PARTS = "apps/macos/Package.swift"
 # What the app says about itself. It opens no type of document and no address, so that nobody hands it a file.
 SAYS = {"CFBundleDevelopmentRegion", "CFBundleExecutable", "CFBundleIconFile", "CFBundleIdentifier", "CFBundleInfoDictionaryVersion", "CFBundleName",
         "CFBundlePackageType", "CFBundleShortVersionString", "CFBundleVersion", "LSApplicationCategoryType", "LSMinimumSystemVersion",
@@ -269,10 +268,6 @@ def check(tree, policy):
                     found.append("%s: import not allowed: %s" % (path, name))
             if os.path.basename(path).startswith("Package"):
                 found += scan(path, code, PACKAGE, "brings in other code")
-                for name, parts in BUILT_FROM.items():
-                    said = re.findall(r'arget\(\s*name:\s*"%s"([^)]*)\)' % name, code)
-                    if said != [", dependencies: [%s]" % ", ".join('"%s"' % part for part in parts) if parts else ""]:
-                        found.append("%s: %s is not built from what was agreed on" % (path, name))
     for name in sorted(os.listdir(os.path.join(tree, BUNDLE))) if os.path.isdir(os.path.join(tree, BUNDLE)) else ():
         if not name.endswith((".entitlements", ".plist")):
             continue
@@ -282,9 +277,8 @@ def check(tree, policy):
             found += ["%s%s: says more than it may: %s" % (BUNDLE, name, key) for key in sorted(set(said) - SAYS)]
         elif said != {right: True for right in RIGHTS.get(name, ())}:
             found.append(BUNDLE + name + ": has not the rights that were agreed on")
-    signed = re.findall(r"^RIGHTS = (\{.*\})$", read(tree, MAKER), re.M)
-    if len(signed) != 1 or ast.literal_eval(signed[0]) != SIGNED:
-        found.append(MAKER + ": gives a program other rights than were agreed on")
+    if os.path.exists(os.path.join(tree, PARTS)) and hashlib.sha256(read(tree, PARTS).encode()).hexdigest() != policy["parts"]:
+        found.append(PARTS + ": says what each program is built from and is not the file that was checked")
     for path in files(os.path.join(tree, "apps"), *OTHER_CODE):
         found.append("apps/%s: only Swift is looked at here" % path)
     lints = read(tree, "clippy.toml")
@@ -455,12 +449,8 @@ MUTATIONS = [
      edit(BUNDLE + "Service.entitlements", lambda s: s.replace("<dict>", "<dict><key>com.apple.security.files.user-selected.read-only</key><true/>"))),
     ("the map may read files", "has not the rights that were agreed on",
      edit(BUNDLE + "Map.entitlements", lambda s: s.replace("<dict>", "<dict><key>com.apple.security.files.user-selected.read-only</key><true/>"))),
-    ("the app gets the rights of the map", "other rights than were agreed on",
-     edit(MAKER, lambda s: s.replace('"FoliumApp": "Folium"', '"FoliumApp": "Map"'))),
-    ("the map is built with what reads photos", "FoliumMap is not built from what was agreed on",
-     edit("apps/macos/Package.swift", lambda s: s.replace('"FoliumMap", dependencies: [', '"FoliumMap", dependencies: ["FoliumKit", '))),
-    ("the file online brings a part of Folium", "FoliumMapTiler is not built from what was agreed on",
-     edit("apps/macos/Package.swift", lambda s: s.replace('name: "FoliumMapTiler")', 'name: "FoliumMapTiler", dependencies: ["FoliumKit"])'))),
+    ("the map is built with what reads photos", "is not the file that was checked",
+     edit(PARTS, lambda s: s + '\ntargets.last!.dependencies.append("FoliumKit")\n')),
     ("the installed app leaves its sandbox", "has not the rights that were agreed on",
      edit(BUNDLE + "Folium.entitlements", lambda s: s.replace("<true/>", "<false/>", 1))),
     ("the installed app takes documents", "says more than it may: CFBundleDocumentTypes",

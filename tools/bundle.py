@@ -27,14 +27,17 @@ import first_look
 import hand
 import made_up_map
 
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "guard"))
+import boundaries
+
 TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PARTS = os.path.join(TREE, "apps", "macos", "Bundle")
 ICON = os.path.join(PARTS, "Folium.png")
 NAME, REHEARSAL = "me.folium.app", "me.folium.rehearsal."
 TARGET = os.path.join(os.path.expanduser("~"), "Applications", "Folium.app")
 MARK = first_look.MARK
-# What macOS lets each program do, by the name of its file in apps/macos/Bundle. `guard/boundaries.py` has the same list.
-RIGHTS = {"FoliumApp": "Folium", "FoliumDevelop": "Service", "folium-develop": "Helper", "FoliumMap": "Map"}
+# What macOS may let each program do stands in the guard, and only there.
+RIGHTS = boundaries.SIGNED
 
 
 def quiet(*command, **options):
@@ -70,7 +73,11 @@ def make(folder, kind, identifier=NAME):
             # Without the times at which it was compiled it only changes with its code. macOS asks for the password of
             # the Mac before a changed program may read the key that the last one stored.
             quiet("strip", "-S", os.path.join(inside, "MacOS", name))
-        tell(inside, "Service-Info.plist", CFBundleIdentifier=identifier + last, CFBundleExecutable=name, CFBundleName=name)
+        more = {}
+        if name == "FoliumMap":
+            # Otherwise macOS gives it a session of its own, without the Keychain of the person.
+            more["XPCService"] = {"ServiceType": "Application", "JoinExistingSession": True}
+        tell(inside, "Service-Info.plist", CFBundleIdentifier=identifier + last, CFBundleExecutable=name, CFBundleName=name, **more)
         if name == "FoliumDevelop":
             put("folium-develop", inside, "Helpers", source=os.path.dirname(builder.HELPER))
             signed.append((os.path.join(inside, "Helpers", "folium-develop"), "folium-develop", identifier + ".develop.helper"))
@@ -85,7 +92,7 @@ def make(folder, kind, identifier=NAME):
     quiet("codesign", "--verify", "--deep", "--strict", app)
     for path, name, _ in signed:
         given = plistlib.loads(subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", path], check=True, capture_output=True).stdout)
-        if given != about(RIGHTS[name] + ".entitlements"):
+        if given != {right: True for right in boundaries.RIGHTS[RIGHTS[name] + ".entitlements"]}:
             sys.exit("FAILED: %s may do something else than it should: %s" % (os.path.basename(path), given))
     return app
 
@@ -212,7 +219,8 @@ def who_goes_online(work):
     with open(os.path.join(place, "knock.c"), "x") as f:
         f.write(KNOCK)
     quiet("cc", "-o", os.path.join(place, "knock"), os.path.join(place, "knock.c"))
-    identifier, found = REHEARSAL + "knock." + secrets.token_hex(4), {}
+    # Always the same names, so that macOS makes a place for each only once.
+    identifier, found = REHEARSAL + "knock", {}
     with socket.create_server(("127.0.0.1", 0)) as server:
         for name in ("FoliumApp", "FoliumDevelop", "FoliumMap"):
             contents = os.path.join(place, name + ".app", "Contents")
@@ -352,7 +360,9 @@ def rehearse(kind, keep=None, with_map=False):
 
         steps = [["wait-for-drive"], ["wait"], ["report"], *find, ["key", "4"], ["wait"], ["click", "rail-edit"], ["wait"], ["report"]]
         if with_map:
-            steps += [*places, ["report"], *enter("not-this-key"), ["key", "escape"], ["wait"], *enter(made_up_map.KEY), ["picture"]]
+            steps += [*places, ["report"], *enter("not-this-key"), ["key", "escape"], ["wait"], *enter(made_up_map.KEY), ["picture"],
+                      # The program that develops photos ends with the page Edit, and all four are asked together.
+                      ["click", "rail-edit"], ["wait"]]
         reports, problems, wrong = use(app, folder, steps + [["stay", 6]], picks=True, keep=keep, with_map=with_map)
         ends_well("the first start ends well", problems)
         if len(reports) == (5 if with_map else 2):
@@ -403,7 +413,7 @@ def try_map(expect, reports, asked, identifier):
     expect("the catalog is in the place of the app, and the service has a place of its own",
            any("catalog" in path for path in files) and os.path.isdir(os.path.join(os.path.expanduser("~"), "Library", "Containers", identifier + ".map")))
     secret = (made_up_map.KEY.encode(), b"01a2ab11-449a", b"@2x.png")
-    expect("no file on this Mac has the key or a square that was looked at", not [path for path, data in files.items() if any(word in data for word in secret)])
+    expect("no file in the places of the app and its service has the key or a square that was looked at", not [path for path, data in files.items() if any(word in data for word in secret)])
 
 
 def main():
