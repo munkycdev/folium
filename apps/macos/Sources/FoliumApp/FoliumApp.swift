@@ -434,8 +434,18 @@ enum Snapshot {
     ]
     guard let source = CGImageSourceCreateWithData(image as CFData, nil),
           let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-    else { return nil }
+    else { return shrinkInside(image, to: pixels) }
     return jpeg(small)
+}
+
+/// The same with the picture that the camera has put inside a RAW file, for one that macOS does not know.
+private func shrinkInside(_ raw: Data, to pixels: Int) -> Data? {
+    guard let inside = pictureInside(content: raw), let source = CGImageSourceCreateWithData(inside.jpeg as CFData, nil),
+          let picture = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+    let own = (CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])?[kCGImagePropertyOrientation]
+    if own != nil || inside.orientation == 1 { return shrink(inside.jpeg, to: pixels) }
+    // Only the RAW file says how the camera was held, so the picture is told first.
+    return jpeg(picture, quality: 0.95, orientation: inside.orientation).flatMap { shrink($0, to: pixels) }
 }
 
 /// The picture of a version as it is kept for good.
@@ -454,10 +464,11 @@ extension Darkroom.Helper {
     }
 }
 
-func jpeg(_ small: CGImage, quality: Double = 0.75) -> Data? {
+func jpeg(_ small: CGImage, quality: Double = 0.75, orientation: UInt8 = 1) -> Data? {
     let data = NSMutableData()
     let type = UTType.jpeg.identifier as CFString
     guard let output = CGImageDestinationCreateWithData(data, type, 1, nil) else { return nil }
-    CGImageDestinationAddImage(output, small, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+    let properties: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: quality, kCGImagePropertyOrientation: orientation]
+    CGImageDestinationAddImage(output, small, properties as CFDictionary)
     return CGImageDestinationFinalize(output) ? data as Data : nil
 }

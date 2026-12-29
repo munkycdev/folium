@@ -72,6 +72,91 @@ pub fn read_facts<E>(
     failure.map_or(Ok(facts), Err)
 }
 
+/// A JPEG that a camera or a converter has put inside a RAW file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Rendering {
+    /// Where it is in the file.
+    pub at: Range<u64>,
+    /// How the picture has to be turned, from 1 to 8, unless the JPEG says so itself.
+    pub orientation: u8,
+}
+
+/// The largest JPEG inside the content of a RAW file. For a camera that the system does not know, it
+/// is the only picture there is without developing the file.
+pub fn rendering_inside(content: &[u8]) -> Option<Rendering> {
+    let size = content.len() as u64;
+    let mut fetch = |offset: u64, buffer: &mut [u8]| {
+        let rest = content.get(usize::try_from(offset).ok()?..)?;
+        let count = rest.len().min(buffer.len());
+        buffer[..count].copy_from_slice(&rest[..count]);
+        Some(count)
+    };
+    let mut file = File { fetch: &mut fetch, size, block: None, held: Vec::new(), budget: 512 };
+    let mut facts = MediaFacts::default();
+    let _ = examine(&mut file, &mut facts);
+    if let Some(at) = facts.embedded_image {
+        return Some(Rendering { at, orientation: 1 });
+    }
+    file.budget = 512;
+    let (little, first) = tiff_start(&mut file, 0)?;
+    let (mut directories, mut next) = (vec![first], 0);
+    let (mut largest, mut orientation) = ((0, 0..0), 1);
+    while let Some(&directory) = directories.get(next) {
+        next += 1;
+        let all = entries(&mut file, 0, directory, little);
+        let mut value = |tag| {
+            let entry = all.iter().find(|entry| entry.tag == tag)?;
+            // Several strips are no JPEG that could be taken out.
+            (entry.count == 1).then(|| number(&mut file, entry, little))?
+        };
+        if next == 1 {
+            orientation = value(0x0112).filter(|o| (1..=8).contains(o)).map_or(1, |o| o as u8);
+        }
+        let named = value(0x0201).zip(value(0x0202));
+        let is_jpeg = matches!(value(0x0103), Some(6 | 7));
+        let strip = value(0x0111).zip(value(0x0117)).filter(|_| is_jpeg);
+        for (at, length) in [named, strip].into_iter().flatten() {
+            let range = u64::from(at)..u64::from(at) + u64::from(length);
+            let pixels = if range.end <= size { pixels(&mut file, range.start) } else { None };
+            if pixels.is_some_and(|pixels| pixels > largest.0) {
+                largest = (pixels?, range);
+            }
+        }
+        let mut more = vec![];
+        for entry in all.iter().filter(|entry| entry.tag == 0x014A) {
+            more.extend((0..entry.count.min(16)).map(|index| entry.at + index * 4));
+        }
+        more.push(u64::from(directory) + 2 + all.len() as u64 * 12);
+        for at in more {
+            // In a damaged file they can lead to each other.
+            let found = tiff_u32(&mut file, at, little).filter(|found| *found != 0);
+            directories.extend(
+                found.filter(|found| directories.len() < 32 && !directories.contains(found)),
+            );
+        }
+    }
+    (largest.0 > 0).then_some(Rendering { at: largest.1, orientation })
+}
+
+/// How many pixels a JPEG has. The kind without loss holds the values of a sensor, and is no picture.
+fn pixels(file: &mut File<'_>, base: u64) -> Option<u64> {
+    if file.array(base)? != [0xFF, 0xD8] {
+        return None;
+    }
+    let mut at = base + 2;
+    loop {
+        let [mark, code] = file.array(at)?;
+        match (mark, code) {
+            (0xFF, 0xC0..=0xC2) => {
+                return Some(u64::from(file.u16(at + 5)?) * u64::from(file.u16(at + 7)?));
+            }
+            (0xFF, 0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF | 0xDA) => return None,
+            (0xFF, _) => at += 2 + u64::from(file.u16(at + 2)?).max(2),
+            _ => return None,
+        }
+    }
+}
+
 struct File<'a> {
     fetch: &'a mut dyn FnMut(u64, &mut [u8]) -> Option<usize>,
     size: u64,
@@ -774,6 +859,55 @@ mod tests {
         assert_eq!(raf.dimensions, None, "the rendering is not the photograph");
         let range = raf.embedded_image.unwrap();
         assert_eq!(&RAF[range.start as usize..range.end as usize], JPEG);
+    }
+
+    /// A RAW file like those of Sony, Nikon and Adobe: directories that name one JPEG each.
+    fn raw(directories: &[(&[(u16, u32)], u32)], jpegs: &[&[u8]]) -> Vec<u8> {
+        let mut file = b"II*\0\x08\0\0\0".to_vec();
+        for (entries, next) in directories {
+            file.extend((entries.len() as u16).to_le_bytes());
+            for (tag, value) in *entries {
+                file.extend([tag.to_le_bytes(), 4u16.to_le_bytes()].concat());
+                file.extend([1u32.to_le_bytes(), value.to_le_bytes()].concat());
+            }
+            file.extend(next.to_le_bytes());
+        }
+        file.resize(512, 0);
+        jpegs.iter().for_each(|jpeg| file.extend(*jpeg));
+        file
+    }
+
+    #[test]
+    fn the_largest_picture_inside_a_raw_is_found() {
+        let frame = |code: u8, side: u8| {
+            [0xFF, 0xD8, 0xFF, code, 0, 11, 8, 0, side, 0, side, 1, 1, 0x11, 0]
+        };
+        let (small, large, sensor) = (frame(0xC0, 16), frame(0xC0, 90), frame(0xC3, 200));
+        let jpegs: [&[u8]; 3] = [&small, &large, &sensor];
+        // The first directory ends at 62, where the next begins. Its orientation counts for all.
+        let first = [(0x0112, 6), (0x0201, 512), (0x0202, 15), (0x014A, 62)];
+        let inner = [(0x0103, 7), (0x0111, 527), (0x0117, 15)];
+        let file = raw(
+            &[(&first, 0), (&inner, 104), (&[(0x0103, 7), (0x0111, 542), (0x0117, 15)], 0)],
+            &jpegs,
+        );
+        assert_eq!(rendering_inside(&file), Some(Rendering { at: 527..542, orientation: 6 }));
+        assert_eq!(&file[527..542], &large);
+        // The values of a sensor alone are no picture, nor is one that is cut off or packed otherwise.
+        assert_eq!(rendering_inside(&raw(&[(&[(0x0201, 542), (0x0202, 15)], 0)], &jpegs)), None);
+        assert_eq!(rendering_inside(&raw(&[(&[(0x0201, 542), (0x0202, 16)], 0)], &jpegs)), None);
+        assert_eq!(
+            rendering_inside(&raw(&[(&[(0x0103, 1), (0x0111, 527), (0x0117, 15)], 0)], &jpegs)),
+            None
+        );
+        // Directories that lead to themselves come to an end.
+        assert_eq!(rendering_inside(&raw(&[(&[(0x014A, 8)], 8)], &jpegs)), None);
+        for end in 0..file.len() {
+            let _ = rendering_inside(&file[..end]);
+        }
+        let raf = rendering_inside(RAF).unwrap();
+        assert_eq!((Some(raf.at), raf.orientation), (facts(RAF).embedded_image, 1));
+        assert_eq!(rendering_inside(JPEG), None);
     }
 
     /// The TIFF block inside the camera JPEG.

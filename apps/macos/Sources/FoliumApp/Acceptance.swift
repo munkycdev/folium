@@ -534,6 +534,9 @@ struct Acceptance {
             "names-without-picture": (0..<min(library.total, 100)).compactMap { library.item(at: $0) }
                 .filter { ((try? library.folium.thumbnail(capture: $0.capture)) ?? nil) == nil }
                 .map { ($0.name as NSString).lastPathComponent }.sorted(),
+            "names-upright": library.visibleCaptures
+                .filter { library.thumbnails[$0].flatMap(NSImage.init(data:)).map { $0.size.height > $0.size.width } ?? false }
+                .compactMap { try? library.folium.libraryDetails(capture: $0).files.first?.name }.sorted(),
             "notice": models.notice?.text ?? "",
             "focused": navigator.isFocused,
             "texts": buttons.texts.sorted(),

@@ -256,6 +256,13 @@ def make_up(folder):
                          ("types/webp.webp", "Saved.webp")):
         with open(os.path.join(KIT, source), "rb") as f:
             put(name, f.read())
+    # A RAW file of a camera that nobody knows, held on its side. Only the picture that lies inside it can be shown.
+    with open(os.path.join(KIT, "scenes", "04.jpg"), "rb") as f:
+        inside = f.read()
+    block = exif("2024:05:01 12:00:00", True, (48.057, -123.81))[10:]
+    after = 10 + 12 * int.from_bytes(block[8:10], "big")
+    more = struct.pack(">HHHIIHHIII", 2, 0x0201, 4, 1, len(block) + 30, 0x0202, 4, 1, len(inside), 0)
+    put("DSC00007.ARW", block[:after] + struct.pack(">I", len(block)) + block[after + 4:] + more + inside)
     put("notes.txt", b"Made up.")
     if sys.platform == "darwin":
         subprocess.run(["sips", "-s", "format", "heic", os.path.join(folder, "DSCF0002.JPG"), "--out", os.path.join(folder, "IMG_0006.HEIC")],
@@ -378,8 +385,7 @@ EYES = """
 The table is complete. It does not see what only you can see. Please look in the window at:
   - a RAW file beside its JPEG: colours and brightness
   - pictures that you took upright: none stands on its side or on its head
-  - the Live Photo: it moves
-  - the video: it plays
+Videos and Live Photos stand still, because Folium has no player yet.
 
 When you have seen enough, quit Folium with Command-Q. Then the copies are compared once more.
 """

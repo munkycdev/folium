@@ -1243,6 +1243,22 @@ impl Folium {
     }
 }
 
+/// The picture that a camera or a converter has put inside a RAW file.
+#[derive(uniffi::Record)]
+pub struct PictureInside {
+    pub jpeg: Vec<u8>,
+    /// How it has to be turned, from 1 to 8, unless the JPEG says so itself.
+    pub orientation: u8,
+}
+
+/// The largest picture inside the content of a RAW file, for one that macOS cannot open.
+#[uniffi::export]
+pub fn picture_inside(content: Vec<u8>) -> Option<PictureInside> {
+    let found = folium_domain::rendering_inside(&content)?;
+    let range = usize::try_from(found.at.start).ok()?..usize::try_from(found.at.end).ok()?;
+    Some(PictureInside { jpeg: content.get(range)?.to_vec(), orientation: found.orientation })
+}
+
 /// Larger images are left without a thumbnail for now.
 const MAX_IMAGE: u64 = 256 << 20;
 

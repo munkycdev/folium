@@ -149,10 +149,14 @@ extension Asking {
 
 /// Opens in place of everything that a first look does not have.
 struct FirstLookDialog: View {
+    let asking: Asking
     let close: () -> Void
 
     var body: some View {
         DialogHead(eyebrow: "First look", title: "Folium only reads here", close: close)
+        if case .map = asking {
+            Words("A first look stays offline, so it takes no MapTiler key. You can enter it in the normal Folium.").padding(.top, 12)
+        }
         Words(FirstLookLine.words + " Stars, albums and edits stay in the catalog of this first look.").padding(.top, 12)
         Words("Import, sources, archive, export and the online map are not part of a first look.").padding(.top, 8)
         Finish(title: "Done", sign: .check, action: close).padding(.top, 20)

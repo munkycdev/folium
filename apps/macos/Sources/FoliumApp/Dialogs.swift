@@ -73,7 +73,7 @@ struct Dialog: View {
             let isNotHere = models.isFirstLook && asking.isNotInFirstLook
             box(width: asking == .help ? 820 : asking.isList && !isNotHere ? 640 : 500) { limit in
                 if isNotHere {
-                    VStack(alignment: .leading, spacing: 0) { FirstLookDialog(close: close) }.padding(25)
+                    VStack(alignment: .leading, spacing: 0) { FirstLookDialog(asking: asking, close: close) }.padding(25)
                 } else if case .archive = asking {
                     ArchiveDialog(asking: $asking, models: models, limit: limit)
                 } else if asking == .identical {
