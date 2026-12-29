@@ -19,7 +19,9 @@ final class MoviePlayer {
     private(set) var isLive = false
     /// Why it does not play.
     private(set) var remark: String?
-    private(set) var (seconds, length) = (0.0, 0.0)
+    // One by one, because Swift does not observe two that are declared together.
+    private(set) var seconds = 0.0
+    private(set) var length = 0.0
     private(set) var capture: Int64?
     /// Until Folium is quit.
     var isSilent = false { didSet { player.isMuted = isSilent || Parts.areWatched } }
@@ -138,6 +140,8 @@ struct MovieStage: View {
             }
             if !player.isLive, player.state == .ready { playButton }
         }
+        // Without a moving picture a Live Photo has nothing here that would fill the place.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay(alignment: .topLeading) { if player.isLive, player.state != .nothing { liveButton.padding(12) } }
         .overlay(alignment: .bottom) {
             if player.hasBar {

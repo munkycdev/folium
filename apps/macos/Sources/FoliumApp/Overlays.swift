@@ -143,7 +143,7 @@ struct QuickLook: View {
     /// "2 of 38 · Preview". Originals can be offline, so it says what this is.
     private func place(_ item: GridPhoto?) -> String {
         let number = library.selectedIndex.map { "\(($0 + 1).formatted()) of \(library.total.formatted())" }
-        let kind = item.map { $0.isVideo ? "Video still · \($0.badge)" : version.flatMap { $0.photo == library.selection ? $0.name : nil } ?? "Preview" }
+        let kind = item.map { $0.isVideo ? (models.player.hasBar ? "Video" : "Video still") + " · \($0.badge)" : version.flatMap { $0.photo == library.selection ? $0.name : nil } ?? "Preview" }
         return [number, kind].compactMap { $0 }.joined(separator: " · ")
     }
 
