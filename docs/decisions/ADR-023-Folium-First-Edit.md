@@ -80,6 +80,14 @@ Chosen by Claude, and to be told to Dave in plain words:
 - A row under *Versions* opens the version in Edit, and chooses it for the Catalog in the inspector. In Edit the choice is in the menu of the row.
 - A photo on a card can be edited while its import runs, until it is copied. After that it needs the drive.
 
+**RAW and JPEG side by side.** Dave asked how to see both files of a photo beside each other (28 December 2026). ⇧C, a button in Details and the menu of a photo show them in the frame of Compare. Chosen without Dave:
+
+- Both are developed by the helper from the files themselves. The tile and the large view of a RAW file show the picture that the camera has put into it, so they would only compare the camera with itself.
+- Both are shown without changes, also when one of them has been edited, and the line below says so. A saved version is not offered there yet.
+- C still compares two photos. ⇧C is about one photo, so keys for stars, flag and rejection do nothing in it, and neither do the arrows.
+- A photo with more than two files shows its first RAW file and the first other one.
+- All pixels are developed at once, so that Z needs no wait. No version is finished meanwhile, because two helpers would share the memory.
+
 **Has to come with the page**, and its checks say so first: the page and the large view say when a chosen version has no finished picture yet instead of showing the original without a word, a large view that is open follows another choice, and zoom shows the version or says that it shows the original. The last values are stored before the page leaves a photo, and the JPEG says that its colours are Display P3.
 
 ## What the challenge changed

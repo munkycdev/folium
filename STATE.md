@@ -253,9 +253,13 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **The first look has run** on 28 December, by Dave's own hand. Every photo was read and developed, every date, camera, lens and
   place that macOS reads too was the same, and the copies and the image were unchanged at the end. It found that the RAW files of one
   camera had no picture, because macOS cannot open them. Folium now takes the picture that the camera has put inside, also
-  where macOS shows only the small stamp at the beginning of a RAW file, and in the picker of a card. On `claude/first-look-repairs`,
-  with a pointing hand over the stars, a table that comes before the developing, and at most 12 files of each kind to develop. **NOT
+  where macOS shows only the small stamp at the beginning of a RAW file, and in the picker of a card.   in `main`, with a pointing hand over the stars, a table that comes before the developing, and at most 12 files of each kind to develop. **NOT
   VERIFIED:** Live Photos, and whether colours are right.
+- **The second look**, the same evening: all 269 photos have a picture, RAW files take 4 to 5 seconds to develop, and the copies
+  were unchanged. Some RAW files hold only a picture of 1616 pixels, which looks soft in Quick Look. The JPEGs beside Dave's RAW
+  files were edited by hand, so they say nothing about Folium's colours.
+- **RAW and JPEG side by side** (ADR 023), on `claude/raw-beside-jpeg`, because Dave looked for it. ⇧C shows both files of a
+  photo in the frame of Compare, developed and without changes. Checks in `docs/acceptance/beside.json`.
 - **Shorter checks** (Dave, 28 December, ADR 011). Before a merge only targeted window checks run. The engine's checks took
   more than six minutes and take about 80 seconds, because they go side by side and keep the catalogs of tests in memory.
   Each night they use the ordinary disk.

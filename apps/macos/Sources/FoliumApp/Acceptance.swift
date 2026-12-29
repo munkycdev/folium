@@ -235,7 +235,7 @@ struct Acceptance {
             try? await Task.sleep(for: .milliseconds(300))
             // A slow Mac can have the answer and still be placing the parts. What never comes to rest is not waited for.
         } while Parts.underway > 0 || models.library.isLoading || models.importer.isWorking || models.moves.isMoving || models.moves.isReading
-            || models.edit.isBusy || models.export.isBusy || models.places.isLoading || models.map.isBusy
+            || models.edit.isBusy || models.navigator.beside?.isBusy == true || models.export.isBusy || models.places.isLoading || models.map.isBusy
             || models.importer.picker.map { $0.isReading || $0.picturesMissing > 0 } == true
             || (looks < 20 && (Parts.frames != before || Parts.frames["actual-reading"] != nil))
     }
@@ -588,6 +588,10 @@ struct Acceptance {
                     "\($0.rating)" + ($0.flagged ? " flagged" : "") + ($0.rejected ? " rejected" : "")
                 }
             }
+        }
+        for (index, side) in (navigator.beside?.sides ?? []).enumerated() {
+            state["beside-\(index)-shows"] = side.trouble != nil ? "trouble" : side.shown.map { $0.isWhole ? "whole" : "quick" } ?? "nothing"
+            state["beside-\(index)-brightness"] = Self.brightness(side.shown?.picture)
         }
         report(edit: models.edit, into: &state)
         if let frame = models.places.frame {

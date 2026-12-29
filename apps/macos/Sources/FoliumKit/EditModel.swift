@@ -80,11 +80,11 @@ public final class EditModel {
     static let largest = 2560
     private static let lookSide = 204
 
-    private let folium: Folium
+    let folium: Folium
     private let darkroom: Darkroom?
     /// Finishes versions while the page is closed.
     private let finisher: Darkroom?
-    private let helper: Darkroom.Helper?
+    let helper: Darkroom.Helper?
     private let encode: @Sendable (Developed) -> Data?
 
     private var draft: PhotoDraft?
@@ -104,6 +104,8 @@ public final class EditModel {
     private var sketching: Task<Void, Never>?
     private var resting: Task<Void, Never>?
     private var finishing: Task<Void, Never>?
+    /// How many others develop files at this moment. Versions wait for them.
+    var lent = 0
     /// What cannot be finished. It is tried again when Folium starts.
     private var given: Set<Int64> = []
     /// The version that somebody waits for. It is finished before the others.
@@ -640,7 +642,7 @@ public final class EditModel {
     /// Makes the pictures of versions that have none, as long as the page is closed. It is asked for
     /// again and again, and does nothing while nothing is new.
     public func finishVersions() {
-        guard state == .closed, finishing == nil, let finisher else { return }
+        guard state == .closed, lent == 0, finishing == nil, let finisher else { return }
         let revision = folium.libraryRevision()
         if let finished, finished.revision == revision,
            !finished.isWaiting || ContinuousClock.now - finished.at < .seconds(2) { return }
@@ -762,7 +764,7 @@ public final class EditModel {
         return true
     }
 
-    private func stopFinishing() {
+    func stopFinishing() {
         guard let finishing, let finisher else { return }
         finishing.cancel()
         Task { await finisher.close() }

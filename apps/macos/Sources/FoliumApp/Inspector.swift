@@ -468,6 +468,7 @@ private struct DetailsTab: View {
             }
             .buttonStyle(.plain)
             .part("inspect-files")
+            BesideButton(models: models)
         }
     }
 

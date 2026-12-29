@@ -40,6 +40,7 @@ screen on GitHub's Mac showed that it is.
 | Photos deleted at their source | `departed.json`: 17 checks of the line in Archive status, the view behind it, and what the Catalog leaves out. The mockup has none of this |
 | Album details | `albums.json`: 18 checks, two of them with positions, one with colours |
 | Rule editor | `rules.json`: 8 positions, 3 colours, 13 checks of what clicks and keys do. The mockup has no such dialog, so the numbers come from its others |
+| RAW and JPEG side by side | `beside.json`: 3 positions, 1 colour, 8 checks. The mockup does not show it, so it has the frame of its Compare |
 | Edit | `edit.json`: 45 positions, 16 colours, 37 checks of what clicks and keys do, from opening a photo to the version that the Catalog shows |
 | Export | `export.json`: 1 position, 13 checks of the dialog, of the ways to it, and of the names that lie in the folder afterwards. The folder exists only in memory. The mockup has no such dialog. The folder window of macOS itself is NOT VERIFIED |
 | First look | `first-look.json`: 4 positions, 9 checks, all on a real read-only disk image with made up files. No page may say that something is archived. `tools/first_look.py --synthetic` tries 14 ways to change the image and prints the table. The mockup has no such page |
@@ -129,7 +130,7 @@ that it does not exist.
 | Start a catalog, or restore one | Missing in the window |
 | Edit: adjustments, presets, crop, before and after, undo, versions | Checked: `edit/edit-slide`, `edit-preset`, `edit-crop`, `edit-split`, `edit-save`, `edit-choose` |
 | Edit: RAW | Checked with a synthetic DNG: `edit/edit-raw`. No RAW file of a real camera was tried. **NOT VERIFIED** |
-| Edit: the camera's JPEG at hand for comparison | Built in part: the title opens the other file. Not side by side |
+| Edit: the camera's JPEG at hand for comparison | Checked: `beside.json`. ⇧C shows both files side by side, and in Edit the title opens the other file |
 | Edit: exports | Checked: `export.json`. One version at a time, in full size. An export that waits for its original (*deferred*) is missing |
 | Edit: masks | Missing |
 | Shared: editions, invitations, preview | Missing |

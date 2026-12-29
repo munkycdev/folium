@@ -35,6 +35,7 @@ TABLE = {
     APP + "Albums.swift": ("albums", "Inspector", "smart-album"),
     APP + "RuleEditor.swift": ("rules", "Dialogs", "rule-editor edit-rule"),
     APP + "MonthPicker.swift": ("catalog", "Dialogs", ""),
+    APP + "BesideView.swift": ("beside", "Inspector Overlays", "raw-pair beside"),
 }
 # What a part of the engine or a model is about, and the screens that show it. A path can be in several.
 AREAS = [
@@ -43,6 +44,7 @@ AREAS = [
     (r"[Mm]oves|LastChange|/drive\.rs", "moves"),
     (r"departed|feeds|[Ss]ources", "departed archive"),
     (r"^develop/|/edit|Edit[A-Z]|Darkroom|renditions|unsaved", "edit"),
+    (r"FilesBeside", "beside"),
     (r"[Ee]xport", "export"),
     (r"atlas|[Pp]laces|located|position|/Map|OnlineMap|facts\.rs", "places"),
     (r"rules|Rule[A-Z]|collections|Albums", "rules albums"),

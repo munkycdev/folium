@@ -113,6 +113,8 @@ enum Showcase: String {
     case sources, explore, gear, places, edit, shared
     /// A RAW file that can really be developed, opened in Edit.
     case editRaw = "edit-raw"
+    /// Such a file with a JPEG of the same photo.
+    case rawPair = "raw-pair"
     /// A drive full of photos that Folium has listed and not read.
     case unread
     /// A drive with one file of each type that other programs write, and settings beside a photo.
@@ -248,6 +250,7 @@ enum Showcase: String {
             if self == .untidyUnread { library.folium.simulateFileOnArchive(path: "Duplicates/From before/Old notes.pdf", bytes: Data("notes".utf8)) }
         }
         if self == .editRaw { library.folium.simulateRawPhoto() }
+        if self == .rawPair { library.folium.simulateRawPair() }
         await readDrive(models)
         repeat {
             await library.makeThumbnails()
@@ -282,7 +285,7 @@ enum Showcase: String {
         }
         if self == .paired { await library.confirmPairs() }
         // Developing needs the files themselves.
-        if self != .edit && self != .editRaw { library.folium.simulateArchive(volume: nil) }
+        if self != .edit && self != .editRaw && self != .rawPair { library.folium.simulateArchive(volume: nil) }
         await library.reload()
         switch self {
         case .gap: await library.show(.notArchived)
@@ -303,6 +306,7 @@ enum Showcase: String {
         let raw = (0..<library.total).last { library.item(at: $0)?.name == "DSCF6072.DNG" }
         // An album opens with its first photo selected. Another one here would depend on which comes first.
         library.select(self == .smartAlbum ? 0 : self == .edit ? 1 : self == .editRaw ? raw : (0..<library.total).first { library.item(at: $0)?.hasRaw == true })
+        if self == .rawPair { library.select((0..<library.total).first { library.item(at: $0)?.name == "DSCF6080.DNG" }) }
         if self == .edit || self == .editRaw { models.navigator.open(Module.edit) }
         if self == .files { models.navigator.tab = .files }
         if self == .quickLook { models.navigator.toggleQuickLook() }
