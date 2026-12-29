@@ -120,20 +120,28 @@ def may(process, what, path=None):
     return system.sandbox_check(process, what.encode(), kind, *more) == 0
 
 
-def running(path):
-    found = subprocess.run(["pgrep", "-f", path], stdout=subprocess.PIPE, text=True).stdout.split()
-    return int(found[0]) if found else None
+def running(app, program="/Contents/MacOS/Folium"):
+    """The number of a program of this app that runs, by the file that macOS started. `pgrep` misses the one of a service."""
+    system = ctypes.CDLL("/usr/lib/libproc.dylib")
+    numbers, path = (ctypes.c_int * 8192)(), ctypes.create_string_buffer(4096)
+    for number in numbers[:system.proc_listallpids(numbers, ctypes.sizeof(numbers))]:
+        if system.proc_pidpath(number, path, len(path)) > 0:
+            of = os.fsdecode(path.value)
+            if of.startswith(app + "/") and of.endswith(program):
+                return number
+    return None
 
 
 CHANGES = ("file-write-data", "file-write-create", "file-write-unlink", "file-write-mode", "file-write-times", "file-write-xattr", "file-write-flags")
 
 
 def powers(app, folder):
-    """What the three programs can do that they must not, asked while all of them run. None if one is not there."""
-    names = {"Folium": "Contents/MacOS/Folium", "the service": "MacOS/FoliumDevelop", "the developer": "Helpers/folium-develop"}
-    numbers = {name: running(app + ("/" if name == "Folium" else ".*") + path) for name, path in names.items()}
-    if None in numbers.values():
-        return None
+    """What the three programs can do that they must not, asked while all of them run. If one is not there, its name."""
+    names = {"Folium": "/Contents/MacOS/Folium", "the service": "/MacOS/FoliumDevelop", "the developer": "/Helpers/folium-develop"}
+    numbers = {name: running(app, path) for name, path in names.items()}
+    missing = [name for name, number in numbers.items() if number is None]
+    if missing:
+        return "NOT ASKED, because this never ran: " + ", ".join(missing)
     photo, wrong = os.path.join(folder, "DSCF0001.JPG"), []
     for name, number in numbers.items():
         for path in (folder, photo, os.path.join(folder, "Trip"), os.path.join(os.path.expanduser("~"), "Desktop")):
@@ -152,21 +160,21 @@ def use(app, folder, steps, picks, keep=None):
     """Opens the app like somebody who double clicks it, answers its folder dialog, and returns what it said."""
     with tempfile.TemporaryDirectory(prefix="folium-said-") as work:
         unseen = []
-        said, asked, wrong, end = os.path.join(work, "said"), False, None, time.monotonic() + 150
+        said, asked, wrong, end = os.path.join(work, "said"), False, "", time.monotonic() + 150
         opened = subprocess.Popen(["open", "-n", "-W", "--stdout", said, "--stderr", os.path.join(work, "errors"), app, "--args", "--accept", json.dumps(steps)])
         try:
             while opened.poll() is None and time.monotonic() < end:
                 text = open(said, errors="replace").read() if os.path.exists(said) else ""
                 if picks and not asked and "FOLIUM-PICKS" in text:
                     asked = True
-                    if not answer(folder, running(app + "/Contents/MacOS/Folium"), keep):
+                    if not answer(folder, running(app), keep):
                         unseen = ["Folium was not in front, so nobody answered its folder dialog"]
                         break
-                if wrong is None:
+                if isinstance(wrong, str):
                     wrong = powers(app, folder)
                 time.sleep(0.1)
         finally:
-            number = running(app + "/Contents/MacOS/Folium")
+            number = running(app)
             if number:
                 look_at_it(keep, "stuck")
                 os.kill(number, 9)
@@ -246,7 +254,7 @@ def rehearse(kind, keep=None):
             expect("a RAW file is developed by the program behind the service", reports[1].get("edit-state") == "ready")
             expect("no word says that a photo is archived", not any("erified" in text or "Archive" in text for text in reports[0]["texts"]))
         expect("Folium can only read the folder, and the other two cannot even do that: %s"
-               % ("nothing else was allowed" if wrong == [] else wrong or "NOT ASKED, they never ran together"), wrong == [])
+               % ("nothing else was allowed" if wrong == [] else wrong), wrong == [])
         reports, problems, _ = use(app, folder, [["wait-for-drive"], ["wait"], *find, ["report"]], picks=False, keep=keep)
         expect("the second start opens the folder by itself" + "".join("\n            " + problem for problem in problems), not problems)
         if len(reports) == 1:
