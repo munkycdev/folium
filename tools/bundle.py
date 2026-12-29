@@ -8,6 +8,7 @@ macOS lets the app read the one folder that somebody picks, and only the part fo
 from __future__ import annotations
 
 import argparse
+import base64
 import contextlib
 import ctypes
 import hashlib
@@ -271,6 +272,9 @@ def use(app, folder, steps, picks, keep=None, with_map=False):
     reports = [json.loads(line.split(" ", 1)[1]) for line in text.splitlines() if line.startswith("FOLIUM-REPORT ")]
     problems = [line for line in text.splitlines() if line.startswith("FOLIUM-PROBLEM")]
     problems += unseen
+    for number, line in enumerate(line for line in text.splitlines() if keep and line.startswith("FOLIUM-SNAPSHOT ")):
+        with open(os.path.join(keep, "%s-window-%d.png" % (time.strftime("%H%M%S"), number)), "xb") as f:
+            f.write(base64.b64decode(line.split(" ", 1)[1]))
     if "FOLIUM-DONE" not in text:
         problems.append("it did not get to the end. " + errors[-600:])
     return reports, problems, wrong
@@ -356,11 +360,11 @@ def rehearse(kind, keep=None, with_map=False):
         places = [["click", "rail-explore"], ["wait"], ["click", "explore-places"], ["wait"]]
 
         def enter(key):
-            return [["click", "map-settings"], ["wait"], ["type", key], ["key", "return"], ["wait"], ["wait"], ["report"]]
+            return [["click", "map-settings"], ["wait"], ["type", key], ["key", "return"], ["wait"], ["wait"], ["report"], ["picture"]]
 
         steps = [["wait-for-drive"], ["wait"], ["report"], *find, ["key", "4"], ["wait"], ["click", "rail-edit"], ["wait"], ["report"]]
         if with_map:
-            steps += [*places, ["report"], *enter("not-this-key"), ["key", "escape"], ["wait"], *enter(made_up_map.KEY), ["picture"],
+            steps += [*places, ["report"], *enter("not-this-key"), ["key", "escape"], ["wait"], *enter(made_up_map.KEY),
                       # The program that develops photos ends with the page Edit, and all four are asked together.
                       ["click", "rail-edit"], ["wait"]]
         reports, problems, wrong = use(app, folder, steps + [["stay", 6]], picks=True, keep=keep, with_map=with_map)
