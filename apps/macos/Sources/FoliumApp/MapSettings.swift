@@ -1,4 +1,5 @@
 import FoliumKit
+import FoliumMapTiler
 import ImageIO
 import Synchronization
 import SwiftUI
@@ -6,18 +7,24 @@ import SwiftUI
 typealias MapTilerMap = OnlineMap<CGImage>
 
 extension OnlineMap where Picture == CGImage {
-    /// The map of MapTiler for this start of the app. While somebody checks the app, its pictures are painted here,
-    /// and neither the network nor the Keychain is used.
-    static func forThisStart(isOffline: Bool) -> MapTilerMap {
-        // Folium stays offline where it only reads, and does not even ask whether there is a key.
-        if isOffline { return MapTilerMap(place: PaintedMap.Pocket(), settings: Snapshot.settings, connect: { _ in nil }) { _ in nil } }
+    /// The map of MapTiler for this start of the app.
+    static func forThisStart(isFirstLook: Bool) -> MapTilerMap {
         let isChecked = Acceptance.requested != nil || Showcase.requested != nil || Snapshot.isRequested
-        let place: any MapKeyPlace = isChecked ? PaintedMap.Pocket() : MapKeychain()
-        let connect: @Sendable (String) -> (any MapPictures)? = { key in
-            if isChecked { return PaintedMap(key: key) }
-            return MapTiler(key: key)
+        if InstalledApp.isThis {
+            // Also in a rehearsal, which is there to try exactly this. The app cannot go online, and its service can.
+            let service = InstalledApp.mapService
+            return make(MapKeyLink(service: service), .standard) { MapLink(service: service, key: $0) }
         }
-        return MapTilerMap(place: place, settings: Snapshot.settings, connect: connect) { data in
+        // A first look stays offline, and does not even ask whether there is a key.
+        if isFirstLook { return make(PaintedMap.Pocket(), Snapshot.settings) { _ in nil } }
+        // While somebody checks the app, its pictures are painted here, and neither the network nor the Keychain is used.
+        if isChecked { return make(PaintedMap.Pocket(), Snapshot.settings) { PaintedMap(key: $0) } }
+        return make(MapKeychain(), Snapshot.settings) { MapTiler(key: $0) }
+    }
+
+    private static func make(_ place: any MapKeyPlace, _ settings: UserDefaults,
+                             connect: @escaping @Sendable (String) -> (any MapPictures)?) -> MapTilerMap {
+        MapTilerMap(place: place, settings: settings, connect: connect) { data in
             let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
             return CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, options) }
         }
@@ -36,6 +43,7 @@ struct MapSettingsDialog: View {
         Words("Use your custom Folium map with your pins, or keep browsing the offline map.").padding(.top, 11)
         Words("The live map sends your key and the area you look at to MapTiler. Your photos, filenames and tags stay here. The key is kept in the Keychain of this Mac.")
             .padding(.top, 15)
+        Words("The map opens where most of your photos were taken.").padding(.top, 8)
         HStack(spacing: 10) {
             link("Map in MapTiler Cloud", .map, "map-link-map")
             Text("·").foregroundStyle(Palette.quiet)
@@ -154,8 +162,7 @@ final class PaintedMap: MapPictures {
 
     /// What cannot be a key is turned down as MapTiler's own part does it.
     init?(key: String) {
-        guard let unused = MapTiler(key: key) else { return nil }
-        unused.close()
+        guard MapTiler.isKey(key) else { return nil }
         switch key {
         case "refusedkey": trouble = .refused
         case "usedupkey": trouble = .tooMany

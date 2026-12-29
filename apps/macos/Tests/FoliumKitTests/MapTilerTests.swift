@@ -1,4 +1,4 @@
-@testable import FoliumKit
+@testable import FoliumMapTiler
 import Foundation
 #if canImport(FoundationNetworking)
     import FoundationNetworking
@@ -51,6 +51,7 @@ struct MapTilerTests {
     @Test func nothingIsKeptAndNothingElseIsTold() {
         let settings = MapTiler.settings()
         #expect(settings.urlCache == nil && settings.httpCookieStorage == nil && !settings.httpShouldSetCookies && settings.urlCredentialStorage == nil)
+        #expect(settings.timeoutIntervalForResource == 30, "an answer that trickles in ends as well")
         #expect(settings.httpAdditionalHeaders as? [String: String] == ["User-Agent": "Folium", "Accept-Language": "en"])
     }
 
