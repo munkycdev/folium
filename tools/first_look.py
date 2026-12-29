@@ -1,4 +1,4 @@
-"""Lets Folium read about 50 copies of photos, and makes sure that nothing can change them (ADR 024).
+"""Lets Folium read up to 500 copies of photos, and makes sure that nothing can change them (ADR 024).
 
   python3 -B tools/first_look.py FOLDER        a first look at the copies in this folder
   python3 -B tools/first_look.py --synthetic   the same with files that are made here, and every way to change one is tried
@@ -415,8 +415,8 @@ def first_look(folder, is_synthetic=False, kept_helper=False, kind="release"):
                 print("%d ways to change it were tried, and %d worked. %s" % (count, len(done), ", ".join(done)), flush=True)
                 if done:
                     raise Refused("The image can be changed.")
-            print("Folium opens now and reads every file, which takes some seconds for each RAW file. Leave it open until the table is here.\n",
-                  flush=True)
+            print("Folium opens now and reads every file. After that it develops up to 12 of each kind, which takes some minutes.\n"
+                  "Leave it open until the table is complete.\n", flush=True)
             is_complete = start(trial, program, wait=not is_synthetic)
             is_same = trial.is_unchanged(folder, before)
         finally:

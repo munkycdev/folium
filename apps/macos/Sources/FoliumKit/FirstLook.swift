@@ -71,6 +71,8 @@ public struct FirstLook: Sendable {
         var files = 0, videos = 0, unread = 0, tooLarge = 0, notOpened = 0
         var bytes: UInt64 = 0
         var facts: [Fact: Agreement] = [:]
+        /// Photos that Edit can open, with the shape they should have.
+        var editable: [(photo: EditablePhoto, capture: Int64, shape: SystemFacts.Shape?)] = []
         var developed = 0, turned = 0
         var failures: [String: Int] = [:]
         var reading: [Duration] = [], drawing: [Duration] = [], developing: [Duration] = []
@@ -100,15 +102,19 @@ public struct FirstLook: Sendable {
     /// More than this is not held in memory at once.
     private static let most: UInt64 = 256 << 20
 
-    /// Reads all photos one after the other. Takes a few seconds for each RAW file, so call it away from the main thread.
-    /// Says before each photo how many are done, and of how many.
-    public func report(picturesAfter: Duration, progress: @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> [String] {
+    /// So many files of each kind are developed. A large RAW file takes many seconds, and hundreds of them more than an hour.
+    static let mostDeveloped = 12
+
+    /// Reads all photos one after the other, and develops some of each kind after that. Call it away from the main thread.
+    /// Says before each photo how many are done, and of how many. What was read is said before anything is developed, so that
+    /// it is not lost when somebody quits.
+    public func report(picturesAfter: Duration, progress: @Sendable (Int, Int) -> Void = { _, _ in },
+                       say: @Sendable ([String]) -> Void) async throws {
         var rows: [String: Row] = [:]
         var photos = 0, pairs = 0, live = 0, still = 0, thumbnails = 0, previews = 0, wrong = 0
         let days = try folium.libraryDays(filter: LibraryFilter())
         let all = try folium.libraryPageInOrder(filter: LibraryFilter(), order: .newest, skip: 0,
                                                 limit: days.reduce(0) { $0 + $1.captures })
-        let darkroom = helper.map { Darkroom($0) }
         for photo in all {
             progress(photos, all.count)
             photos += 1
@@ -145,21 +151,36 @@ public struct FirstLook: Sendable {
                 row.facts[.lens, default: .init()].add(file.lens, mac?.lens) { $0 == $1 }
                 row.facts[.place, default: .init()].add(place, mac?.place) { abs($0.x - $1.x) < 0.0005 && abs($0.y - $1.y) < 0.0005 }
                 // Also where macOS cannot open the file, because that is when it matters most.
-                if let darkroom, let asset = editable.first(where: { $0.name == file.name }) {
-                    await develop(asset, of: photo.capture, in: darkroom, expecting: mac?.shape, &row)
-                }
+                if let asset = editable.first(where: { $0.name == file.name }) { row.editable.append((asset, photo.capture, mac?.shape)) }
             }
             // What the grid shows is one picture for all files, so it is judged once.
             if let shown = thumbnail.flatMap(examine)?.shape, !shapes.isEmpty, !shapes.contains(shown) { wrong += 1 }
         }
-        await darkroom?.close()
         var lines = ["\(counted(photos, "photo or video", "photos and videos")). \(counted(pairs, "pair")) of RAW and JPEG. "
             + "\(counted(live, "Live Photo")), and \(still) without its motion.",
             "Small pictures: \(thumbnails) of \(photos), all of them \(Self.seconds(picturesAfter)) after the start. "
             + "Large pictures: \(previews). In the grid \(wrong) \(wrong == 1 ? "is" : "are") upright where the file is wide, or the other way round."]
         if let scan = try folium.archiveReport().scan { lines += Self.notShown(scan) }
-        for (type, row) in rows.sorted(by: { $0.key < $1.key }) { lines += Self.lines(type, row, canDevelop: helper != nil) }
-        return lines
+        for (type, row) in rows.sorted(by: { $0.key < $1.key }) { lines += Self.lines(type, row) }
+        say(lines)
+        guard let helper else { return say(["", "Edit: NOT TRIED, the developer was not built"]) }
+        say(["", "Edit, tried with up to \(Self.mostDeveloped) files of each kind"])
+        let darkroom = Darkroom(helper)
+        for (type, row) in rows.sorted(by: { $0.key < $1.key }) where !row.editable.isEmpty {
+            var row = row
+            let some = Self.spread(row.editable.count, most: Self.mostDeveloped)
+            for number in some {
+                let one = row.editable[number]
+                await develop(one.photo, of: one.capture, in: darkroom, expecting: one.shape, &row)
+            }
+            say([Self.developed(type, row, of: some.count)])
+        }
+        await darkroom.close()
+    }
+
+    /// Which of so many to take, from the first to the last, because neighbours are often alike.
+    static func spread(_ count: Int, most: Int) -> [Int] {
+        count <= most ? Array(0..<count) : (0..<most).map { $0 * (count - 1) / (most - 1) }
     }
 
     private func read(_ file: LibraryFile) -> Data? {
@@ -222,7 +243,7 @@ public struct FirstLook: Sendable {
         return "\(seconds(times.sorted()[times.count / 2])) in the middle, \(seconds(most)) at most"
     }
 
-    static func lines(_ type: String, _ row: Row, canDevelop: Bool) -> [String] {
+    static func lines(_ type: String, _ row: Row) -> [String] {
         var lines = ["", "\(type) · \(counted(row.files, "file")), \(Int64(row.bytes / UInt64(max(row.files, 1)) / 1_000_000)) MB on average"]
         if row.unread > 0 { lines.append("  NOT READ: \(row.unread)") }
         if row.notOpened > 0 { lines.append("  macOS cannot open: \(row.notOpened)") }
@@ -234,10 +255,13 @@ public struct FirstLook: Sendable {
         }
         lines.append("  Reading: \(times(row.reading))")
         lines.append("  Large picture: \(times(row.drawing))")
-        guard canDevelop else { return lines + ["  Edit: NOT TRIED, the developer was not built"] }
-        let failed = row.failures.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }
-        lines.append("  Edit: " + (["\(row.developed) developed"] + failed + (row.turned > 0 ? ["\(row.turned) TURNED WRONGLY"] : [])).joined(separator: ", "))
-        if !row.developing.isEmpty { lines.append("  Developing: \(times(row.developing))") }
         return lines
+    }
+
+    static func developed(_ type: String, _ row: Row, of tried: Int) -> String {
+        let failed = row.failures.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key)" }
+        return "  \(type), \(tried) of \(row.editable.count): "
+            + (["\(row.developed) developed"] + failed + (row.turned > 0 ? ["\(row.turned) TURNED WRONGLY"] : [])).joined(separator: ", ")
+            + (row.developing.isEmpty ? "" : ". Each took \(times(row.developing))")
     }
 }

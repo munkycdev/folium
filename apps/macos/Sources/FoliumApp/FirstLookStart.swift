@@ -57,18 +57,25 @@ enum FirstLookStart {
         // Without the pools, 50 large pictures could stay in memory together.
         let look = FirstLook(folium: library.folium, helper: .ofThisApp, examine: { data in autoreleasepool { facts(data) } },
                              enlarge: { data in autoreleasepool { shrink(data, to: 2560) } })
-        let lines = await Task.detached {
-            try? await look.report(picturesAfter: pictures) { done, all in
-                print("FOLIUM-FIRST-LOOK-AT \(done) \(all)")
-                fflush(stdout)
+        let isComplete = await Task.detached {
+            do {
+                try await look.report(picturesAfter: pictures) { done, all in
+                    print("FOLIUM-FIRST-LOOK-AT \(done) \(all)")
+                    fflush(stdout)
+                } say: { lines in
+                    for line in lines { print("FOLIUM-FIRST-LOOK " + line) }
+                    fflush(stdout)
+                }
+                return true
+            } catch {
+                return false
             }
         }.value
-        guard let lines else {
-            print("FOLIUM-FIRST-LOOK The table could not be made. Quit Folium with Command-Q, and the copies are compared once more.")
+        guard isComplete else {
+            print("FOLIUM-FIRST-LOOK The table could not be finished. Quit Folium with Command-Q, and the copies are compared once more.")
             fflush(stdout)
             return
         }
-        for line in lines { print("FOLIUM-FIRST-LOOK " + line) }
         print("FOLIUM-FIRST-LOOK-DONE")
         fflush(stdout)
         library.say("The first look is complete. Its table is in the window where you started it.")
