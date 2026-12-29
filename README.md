@@ -29,6 +29,9 @@ python3 -B tools/dev.py
 On a Mac, `python3 -B tools/app.py --run` also tests and opens the app. It uses a
 synthetic card and drive.
 
+`python3 -B tools/app.py --install` makes the app that opens with a double click and puts it into `~/Applications`.
+It reads one folder that you pick, and macOS lets it do nothing else there (ADR 028). It is **not yet approved for real photos**.
+
 This needs Rust through `rustup`, and Python 3.9 or later. See [the guard](guard/README.md).
 
 ## Navigate
@@ -67,7 +70,10 @@ This needs Rust through `rustup`, and Python 3.9 or later. See [the guard](guard
 - [ADR 021 · Edit builds on Greycard](docs/decisions/ADR-021-Folium-Edit-on-Greycard.md)
 - [ADR 022 · Photos that were deleted at their source](docs/decisions/ADR-022-Folium-Deleted-At-Their-Source.md)
 - [ADR 023 · The first edit](docs/decisions/ADR-023-Folium-First-Edit.md)
+- [ADR 024 · A first look at real photos](docs/decisions/ADR-024-Folium-First-Look-At-Real-Photos.md)
 - [ADR 025 · Places and the map](docs/decisions/ADR-025-Folium-Places-And-The-Map.md)
+- [ADR 027 · Playing videos and Live Photos](docs/decisions/ADR-027-Folium-Playing-Videos.md)
+- [ADR 028 · The app that reads Dave's photos](docs/decisions/ADR-028-Folium-The-App.md)
 
 ## Data inside the app
 

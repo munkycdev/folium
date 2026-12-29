@@ -121,6 +121,7 @@ next three features.
 | A first look at real photos | One look at the repairs | 4, among them a table that said *neither says one* where only Folium had read something, which came from a repair, and names that an error of macOS would have printed | 6, five repaired | 2 minutes, 151,000 tokens |
 | Repairs after the first look | One review of the result | 2 in use: the picker read whole RAW files from a card only for their picture, and the table said nothing of files that macOS cannot open | not counted | not recorded |
 | Playing videos | One review of the result | 7, among them sound that went on without a picture, a clock that stopped after a drag, and a card video that broke off when its import ended. All window checks had passed | not counted | not recorded |
+| The app to double-click | Challenge to the design, before code | 15, among them a reading that would have stopped for good after 21 changed files, a top folder without permission that made every photo *missing*, and a reused file name that handed stars to another picture | not counted | 12 minutes, 237,000 tokens |
 | RAW and JPEG side by side | One review of the result | 6, among them a RAW file that was developed unseen after the view was closed, and a dragged JPEG that moved the RAW beside it to its middle. All 8 window checks had passed | 4 | 5 minutes, 152,000 tokens |
 
 The first full run of the export had one failed check, and it was no weak check: a click in an empty library was lost while

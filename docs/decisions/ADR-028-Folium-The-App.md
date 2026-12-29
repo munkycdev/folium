@@ -1,7 +1,7 @@
 # ADR 028 · The app that reads Dave's photos
 
 **28 December 2026** · Under ADR 001, 002, 006, 009, 011, 012 and 024
-**Status** · Dave chose on 28 December 2026, 7:54 PM Pacific, that the app to double-click opens "My own photos, read only", over one that shows made up photos first. Corrected after a trial and a challenge, not built. Dave is asked again before it opens real photos.
+**Status** · Dave chose on 28 December 2026, 7:54 PM Pacific, that the app to double-click opens "My own photos, read only", over one that shows made up photos first. Corrected after a trial and a challenge, and built on made up files. Dave is asked again before it opens real photos.
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy.
 
@@ -39,6 +39,21 @@ Folium has a window, an engine and Edit, but started normally it shows a made up
 15. **No word says that a photo is safe.** The words of the first look stay, without *copies* and *trial*. A line says *Folium only reads this folder. It is no backup.*
 16. **Not in this version:** import, cards, sources, the archive with its moves, export and the online map. Export needs the right to write to a folder that is picked, and macOS gives that for every folder that is picked, also for that of the photos. It will need a service of its own.
 17. **One command makes the app and puts it into `~/Applications`:** `python3 -B tools/app.py --install`. It is signed for this Mac only (*ad hoc*), and is given to nobody. An app of another maker with that name is not replaced. If macOS no longer accepts the remembered folder after an update, the app asks for it again and finds its catalog.
+
+## Chosen while it was built
+
+Each of these is a default of Claude's, in the terms of somebody who uses Folium.
+
+- **The first page** says what Folium will do and not do, and has one button, *Choose a folder*. Nothing is read before it is pressed.
+- **A card in the sidebar** shows the folder, whether it is here, and how far the reading is. A click on it opens a page with what was found, what was left out and why, when Folium last looked, and *Choose another folder*.
+- **Another folder opens at the next start.** Folium keeps the first one open until then and says so. A folder and the folder around it are two folders with two catalogs, so stars from one are not in the other.
+- **A folder that moved** is asked about: *Is this the same folder?* Folium asks about the last one it used that is absent, and *No* makes a new catalog. It knows a folder by the volume's identity and the folder's file number, not by its name.
+- **It looks again** every ten minutes, when Folium comes to the front after more than a minute, and when the folder comes back. Ejecting a disk lets go of the folder for ten seconds, so that macOS can eject it.
+- **An empty folder** where there were photos loses nothing. Folium says that it looks empty and waits.
+- **Recovery points** are made at most once a day, and tried each hour while something changed.
+- **A lost catalog** is only begun anew by a click. Folium first offers the newest recovery point.
+- **What the pages say** changes with the place: where a sentence spoke of an archive, it now names the folder.
+- **A rehearsal** (`tools/bundle.py --try`) runs the same app under another identifier, with its own container, so that it never meets the catalog of the real one.
 
 ## Tried on a Mac before it was built
 

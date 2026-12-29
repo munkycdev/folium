@@ -258,7 +258,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **The second look**, the same evening: all 269 photos have a picture, RAW files take 4 to 5 seconds to develop, and the copies
   were unchanged. Some RAW files hold only a picture of 1616 pixels, which looks soft in Quick Look. The JPEGs beside Dave's RAW
   files were edited by hand, so they say nothing about Folium's colours.
-- **RAW and JPEG side by side** (ADR 023), on `claude/raw-beside-jpeg`, because Dave looked for it. ⇧C shows both files of a
+- **RAW and JPEG side by side** (ADR 023), in `main`, because Dave looked for it. ⇧C shows both files of a
   photo in the frame of Compare, developed and without changes. Checks in `docs/acceptance/beside.json`.
 - **Shorter checks** (Dave, 28 December, ADR 011). Before a merge only targeted window checks run. The engine's checks took
   more than six minutes and take about 80 seconds, because they go side by side and keep the catalogs of tests in memory.
@@ -267,8 +267,14 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Videos and Live Photos play** in Quick Look (ADR 027), in `main` since Dave tried them on real files. A Mac found that the clock stood still and
   the Live button lay in the wrong place, and one separate review found seven faults, among them a clock that stops after dragging and
   sound without a picture. All are repaired. A made up RAW file of 40 megapixels now develops in about 5 instead of 7 seconds.
-- **Next.** Dave chooses: an app to double-click, more export, or shared albums. To do without a question: a large picture of
-  their own for RAW files that hold only a small one.
+- **An app to double-click** (ADR 028), on `claude/the-app`. Dave chose it on 28 December, and that it opens Dave's own photos, read
+  only. Built on made up files: a reader for a folder that keeps changing, a catalog of its own for each folder, the first page, the
+  folder's card and page, and a bundle in Apple's App Sandbox with a service for developing. **It may not open real photos yet.**
+  Dave is asked once more, together with what the guard newly allows.
+- **Waits for Dave's answer:** whether stars go along when another program changes a photo in the folder. Until then the changed
+  photo starts fresh.
+- **Next.** Finish the reviews and the rehearsal of the app on made up files, then ask Dave. To do without a question: a large picture
+  of their own for RAW files that hold only a small one.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

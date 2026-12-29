@@ -147,6 +147,11 @@ jobs:
         env:
           KIND: ${{ inputs.release && 'release' || 'debug' }}
         run: python3 -B tools/first_look.py --synthetic --kept-helper --build "$KIND"
+      - name: Open the app like somebody who double clicks it, with made up photos
+        if: github.event_name != 'push' && strategy.job-index == 0
+        env:
+          KIND: ${{ inputs.release && 'release' || 'debug' }}
+        run: python3 -B tools/bundle.py --try --build "$KIND"
       - name: Keep what macOS wrote about an app that stopped
         if: ${{ failure() }}
         run: sleep 5; mkdir -p shots/stopped && cp ~/Library/Logs/DiagnosticReports/FoliumApp* shots/stopped/ || true
