@@ -35,7 +35,7 @@ A key pair. The private half is made on Dave's Mac inside its security chip (Sec
 
 **Tried on Dave's Mac** (macOS 27.4, 29 December 2026): a closed-off service in an app that is signed for this Mac only makes such a key with CryptoKit and keeps its wrapped form in a file of its own. It was still good after a second start and after an update, and macOS asked nothing. **Not tried:** after a restart of the Mac, or while its screen is locked. Another program of the same user that can read that file could probably sign with it as well, on this Mac only.
 
-**What the key does not protect from:** a new version of the site can show albums or change who may publish, and each merge goes live by itself (Dave, 29 December 2026). So a change to these doors or the store always gets two reviewers. After each rollout the job asks the live site for an album page and a picture without a code and with one that was taken back. If either is shown, it goes back to the version before.
+**What the key does not protect from:** a new version of the site can show albums or change who may publish, and each merge goes live by itself (Dave, 29 December 2026). So a change to these doors or the store always gets two reviewers. After each rollout the job asks the live site for an album page and a picture without a code, with a wrong code, and to publish without a signature (`web/infra/probe.sh`). If it gets any of them, it goes back to the version before. It can't notice a version that lets a code in which was taken back, because nothing is published yet: that needs an invitation of its own on the live site, and comes with step 4. Before a rollout the checks in CI try exactly that.
 
 ## On the Mac
 
@@ -90,8 +90,13 @@ Dave wants albums to use the online map in the future, and asked for its key in 
 10. A guest stays signed in for 30 days. An invitation has no end unless Dave sets one (step 5).
 11. Pictures and titles lie in Dave's Azure account in West US, in one data centre. Microsoft encrypts the disks, but an administrator of the account can read them.
 12. Published pictures are no backup and never count as one.
-13. One Mac publishes. Setting up another ends the first.
-14. Folium can't see that a photo itself shows a house number or a sign with a place. The review says so.
+13. One Mac publishes. Setting up another ends the first. The site can do it already, `setup.ps1` can't yet and says so (step 4).
+14. A guest without a code sees *This album needs a code* for every album address, also for one that never existed. So nobody can find out which albums there are, and a guest whose link has a typing mistake is asked for a code too.
+15. After ten wrong codes in a minute from one connection, that connection waits for the next minute. People who share a connection share it.
+16. The code can be typed in small letters, and with or without dashes and spaces.
+17. The page of an album begins with its cover, large, with title and number of photos on it, as in the mockup's *Approve guest view*. Then come the introduction and all photos, cropped to one of two shapes. A photo that is opened shows whole.
+18. The first page of the site stays as it is and has no field for a code until the first real album is live.
+19. Folium can't see that a photo itself shows a house number or a sign with a place. The review says so.
 
 ## What is proven first
 

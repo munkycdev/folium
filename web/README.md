@@ -1,6 +1,6 @@
 # folium.munkyc.dev
 
-The landing page, and later the place where guests open shared albums. [ADR 029](../docs/decisions/ADR-029-Folium-Site-And-Shared-Albums.md) has the steps. Everything it shows is made up.
+The landing page, and the place where guests open shared albums. [ADR 029](../docs/decisions/ADR-029-Folium-Site-And-Shared-Albums.md) is about the site and [ADR 030](../docs/decisions/ADR-030-Folium-Publishing-Albums.md) about the albums. Nothing is published yet.
 
 It needs the .NET 11 SDK. In PowerShell:
 
@@ -18,8 +18,26 @@ cd out; dotnet Folium.Web.dll --urls http://localhost:5088   # in a second windo
 node tests/look.mjs http://localhost:5088 pictures
 ```
 
+Without a store the site has no albums. With a folder as its store and a made-up key, the same checks publish a drawn album and visit it. Start the site like this instead:
+
+```powershell
+$env:Publisher__Keys__0__Key = node tests/mac.mjs mac.key
+$env:Store__Folder = (New-Item -ItemType Directory store).FullName
+cd out; dotnet Folium.Web.dll --urls http://localhost:5088
+# and in the second window
+$env:KEY = 'mac.key'; node tests/look.mjs http://localhost:5088 pictures
+```
+
+`AZURITE=http://127.0.0.1:10000` makes the tests also try the storage of Azure on [Azurite](https://learn.microsoft.com/azure/storage/common/storage-use-azurite). CI always does.
+
 `python art/landscapes.py` draws the evening behind the first words again. It needs numpy and Pillow. `art/windows.py` makes the windows of Folium and the album, with photos of the National Park Service. They need a Mac: Dave's, or one of GitHub's with the label `windows` on a pull request, which is not proven yet.
 
 ## Going live
 
-`infra/setup.ps1` makes everything in Azure once and prints the two DNS records. It also puts the first version live. Later ones go live by themselves: each merge into `main` that changes `web/` does it once the checks of the workflow *web* pass there. A version that does not start leaves the one before it online.
+`infra/setup.ps1` makes everything in Azure once and prints the two DNS records. It also puts the first version live. Later ones go live by themselves: each merge into `main` that changes `web/` does it once the checks of the workflow *web* pass there. A version that does not start leaves the one before it online. One that starts and shows something without a code is taken back by the workflow (`infra/probe.sh`).
+
+| | |
+| --- | --- |
+| `infra/setup.ps1 -Albums` | makes the private storage for albums, which the site can read and add to, and nothing else |
+| `infra/setup.ps1 -Publisher KEY` | lets one Mac publish |
+| `infra/setup.ps1 -CloseGuests` | shuts all guests out at once, for a Mac that is lost. `-OpenGuests` takes it back |

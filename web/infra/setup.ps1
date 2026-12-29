@@ -10,12 +10,19 @@
     and an app registration that GitHub Actions deploys with. That registration may change this one app and nothing else.
     There are no secrets.
 
+    With -Albums it also makes the private storage for shared albums, which only ever grows (ADR 030). The site may
+    read there and add new files. It has no right to change or remove one, and the script stops if it finds more rights.
+
 .EXAMPLE
     ./web/infra/setup.ps1
 
 .EXAMPLE
     # Once the DNS records it printed are in place:
     ./web/infra/setup.ps1 -BindDomain
+
+.EXAMPLE
+    # Shuts every guest out of every album, for a Mac that is lost or broken. -OpenGuests takes it back.
+    ./web/infra/setup.ps1 -CloseGuests
 #>
 #Requires -Version 7.3
 [CmdletBinding(PositionalBinding = $false)]
@@ -31,7 +38,16 @@ param(
     [string] $NeighbourResourceGroup = 'rg-bibliotaph',
 
     # Adds the domain and its free certificate. Needs the DNS records first.
-    [switch] $BindDomain
+    [switch] $BindDomain,
+
+    # Makes the storage for shared albums.
+    [switch] $Albums,
+
+    # The public half of the key of the Mac that may publish, as Folium shows it.
+    [string] $Publisher,
+
+    [switch] $CloseGuests,
+    [switch] $OpenGuests
 )
 
 $ErrorActionPreference = 'Stop'
@@ -83,6 +99,33 @@ function Grant([string] $principal, [string] $role, [string] $scope) {
     }
 }
 
+# Changes settings of the site and waits until the version with them is the one that answers. The image stays.
+function Set-SiteSetting([string[]] $settings) {
+    az containerapp update -n $App -g $ResourceGroup --set-env-vars @settings -o none
+    for ($attempt = 1; $attempt -le 36; $attempt++) {
+        $state = (Find containerapp show -n $App -g $ResourceGroup).properties
+        if ($state.latestRevisionName -eq $state.latestReadyRevisionName) { return }
+        Start-Sleep -Seconds 5
+    }
+    throw "$($state.latestRevisionName) did not start, so the settings do not count yet. See: az containerapp logs show -n $App -g $ResourceGroup --revision $($state.latestRevisionName)"
+}
+
+# Nothing else is looked at first, because this may be urgent.
+if ($CloseGuests -and $OpenGuests) { throw 'Either -CloseGuests or -OpenGuests.' }
+if ($CloseGuests -or $OpenGuests) {
+    Step $(if ($CloseGuests) { 'Shutting all guests out' } else { 'Letting guests with a good code in again' })
+    Set-SiteSetting "Guests__Closed=$($CloseGuests.ToString().ToLowerInvariant())"
+    Write-Host '  done. The version before may answer for a few more seconds'
+    return
+}
+if ($Publisher) {
+    $key = [Security.Cryptography.ECDsa]::Create()
+    $read = 0
+    try { $key.ImportSubjectPublicKeyInfo([Convert]::FromBase64String($Publisher), [ref] $read) }
+    catch { throw "-Publisher is not the public half of a key: $($_.Exception.Message)" }
+    if ($key.ExportParameters($false).Curve.Oid.FriendlyName -notin 'nistP256', 'ECDSA_P256') { throw '-Publisher is a key of another kind than P-256.' }
+}
+
 Step 'Container Apps environment'
 $neighbour = Find containerapp show -n $NeighbourApp -g $NeighbourResourceGroup
 if (-not $neighbour) { throw "$NeighbourApp is not in $NeighbourResourceGroup. Name another app with -NeighbourApp and -NeighbourResourceGroup." }
@@ -130,6 +173,70 @@ else {
     Write-Host "  Add these in Namecheap (munkyc.dev, Advanced DNS), then run this again with -BindDomain:"
     Write-Host "    CNAME record   host $under         value $address"
     Write-Host "    TXT record     host asuid.$under   value $($environment.properties.customDomainConfiguration.customDomainVerificationId)"
+}
+
+if ($Albums) {
+    Step 'Storage for shared albums'
+    # The name has to be free in all of Azure, so it ends in something that only this subscription has.
+    $subscription = az account show --query id -o tsv
+    $sum = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($subscription)))
+    $storage = 'stfolium' + $sum.Substring(0, 12).ToLowerInvariant()
+    $container = 'albums'
+    if (-not (Find storage account show -n $storage -g $ResourceGroup)) {
+        az storage account create -n $storage -g $ResourceGroup -l $location --kind StorageV2 --sku Standard_LRS --access-tier Hot -o none
+    }
+    # Said each time, so that a setting which somebody changed by hand comes back.
+    az storage account update -n $storage -g $ResourceGroup --https-only true --min-tls-version TLS1_2 `
+        --allow-blob-public-access false --allow-shared-key-access false -o none
+    # A file that somebody with more rights than the site replaces or removes by mistake can be brought back for a year.
+    az storage account blob-service-properties update --account-name $storage -g $ResourceGroup --enable-versioning true `
+        --enable-delete-retention true --delete-retention-days 365 --enable-container-delete-retention true --container-delete-retention-days 365 -o none
+    if (Find storage account management-policy show --account-name $storage -g $ResourceGroup) {
+        throw "$storage has a rule that moves or removes files by itself. Folium never makes one. Look at it in Azure (Lifecycle management) before you go on."
+    }
+    if (-not (Find storage container-rm show --storage-account $storage -g $ResourceGroup -n $container)) {
+        az storage container-rm create --storage-account $storage -g $ResourceGroup -n $container --public-access off -o none
+    }
+    $account = Find storage account show -n $storage -g $ResourceGroup
+    if (-not (@(Find lock list --resource $account.id) | Where-Object level -eq 'CanNotDelete')) {
+        az lock create --name 'keep the albums' --lock-type CanNotDelete --resource $account.id --notes 'Folium never deletes photos.' -o none
+    }
+    Write-Host "  $storage, private, keeps every version, locked against removal"
+
+    $may = @('Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action', 'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read')
+    $role = 'Folium albums, read and add'
+    if (-not (Find role definition list --name $role)) {
+        WithJsonFile @{
+            Name = $role; Description = 'Read files and add new ones. Not replace, change or remove any.'
+            Actions = @(); DataActions = $may; AssignableScopes = @("/subscriptions/$subscription/resourceGroups/$ResourceGroup")
+        } { param($file) az role definition create --role-definition "@$file" -o none }
+    }
+    $visitor = (Find containerapp identity show -n $App -g $ResourceGroup).principalId
+    if (-not $visitor) { $visitor = az containerapp identity assign -n $App -g $ResourceGroup --system-assigned --query principalId -o tsv }
+    $place = "$($account.id)/blobServices/default/containers/$container"
+    Grant $visitor $role $place
+
+    # What the site may really do, also by a group or a right from further up. It has to be exactly the two rights.
+    $rights = @(Find role assignment list --assignee $visitor --all) + @(Find role assignment list --assignee $visitor --scope $place --include-inherited --include-groups)
+    $other = @($rights | Where-Object { $_.roleDefinitionName -ne $role -or $_.scope -ne $place })
+    if ($other) { throw "The site has more rights than it needs, so the albums are not connected: $($other.ForEach({ "$($_.roleDefinitionName) on $($_.scope)" }) -join '; ')" }
+    $allowed = @((Find role definition list --name $role).permissions)
+    if ($allowed.Count -ne 1 -or $allowed[0].actions -or (Compare-Object @($allowed[0].dataActions) $may)) {
+        throw "The role '$role' was changed in Azure and allows something else than reading and adding, so the albums are not connected."
+    }
+    Write-Host '  the site can read there and add, and nothing else'
+    Set-SiteSetting "Store__Container=$($account.primaryEndpoints.blob)$container"
+}
+
+if ($Publisher) {
+    Step 'The Mac that may publish'
+    $settings = @{}
+    foreach ($one in (Find containerapp show -n $App -g $ResourceGroup).properties.template.containers[0].env) { $settings[$one.name] = $one.value }
+    if (-not $settings['Store__Container']) { throw 'There is no storage for albums yet. Run this with -Albums first.' }
+    $known = $settings['Publisher__Keys__0__Key']
+    if ($known -and $known -ne $Publisher) { throw 'Another Mac may publish already. Handing over to a new one is not built yet.' }
+    if (-not $known) { Set-SiteSetting "Publisher__Keys__0__Key=$Publisher" }
+    Write-Host '  this Mac may publish, and no other'
 }
 
 Step 'What GitHub Actions deploys with'
