@@ -109,8 +109,7 @@ if (-not $site) {
     catch {
         throw "${Image}:main can't be pulled without signing in ($($_.Exception.Message)). Either the workflow web has not finished on main yet, or the package is private: make it public at https://github.com/users/munkycdev/packages/container/folium-web/settings (Change visibility). Then run this again."
     }
-    # One replica that is always on, so that nobody waits for a start, and never two: the key of the guests'
-    # sessions is in its memory (ADR 029).
+    # One replica that is always on, so that nobody waits for a start.
     az containerapp create -n $App -g $ResourceGroup --environment $environment.id --image "${Image}:main" `
         --ingress external --target-port 8080 --min-replicas 1 --max-replicas 1 --cpu 0.25 --memory 0.5Gi -o none
     $site = Find containerapp show -n $App -g $ResourceGroup

@@ -38,7 +38,7 @@ jobs:
       - name: Format
         working-directory: web
         run: dotnet format Folium.Web.slnx --verify-no-changes
-      - name: What guests may and may not see
+      - name: What the page says and loads
         working-directory: web
         run: dotnet test --solution Folium.Web.slnx
       - name: The setup script can be read

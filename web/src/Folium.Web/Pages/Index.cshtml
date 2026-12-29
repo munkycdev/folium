@@ -20,12 +20,12 @@
   </picture>
   <header>
     <partial name="_Mark" />
-    <a href="https://github.com/munkycdev/folium">Source on GitHub</a>
+    <a href="#shared">Shared albums</a>
   </header>
   <div class="intro">
     <h1>For photo collections bigger than your Mac</h1>
     <p>Folium is a photo catalog and editor for people whose pictures live on a big drive and in several clouds. It’s still being built, so there’s no download yet.</p>
-    <partial name="_CodeForm" model="new CodeForm()" />
+    <a class="button" href="https://github.com/munkycdev/folium">Follow the work on GitHub</a>
   </div>
 </div>
 <main>
@@ -58,22 +58,21 @@
     </article>
   </section>
 
-  <section class="share">
+  <section class="share" id="shared">
     <div>
-      <h2>Share an album, not your library</h2>
-      <p>Your guests will get a code and open the album in their browser. They’ll see the pictures you chose for it and nothing else, and you’ll be able to take a code back at any time.</p>
-      <p>This part has just been started. The sample album already checks the code for every picture. Publishing your own from the Mac app comes later.</p>
-      <form method="post" action="/open"><button name="code" value="@SampleAlbum.Code">Open the sample album</button></form>
+      <h2>Shared albums are coming</h2>
+      <p>Share an album, not your library. Your guests will get an invite code and open the album here, in their browser, without an account or an app.</p>
+      <p>They’ll see the pictures you chose for it and nothing else, and you’ll be able to take a code back at any time.</p>
     </div>
-    <img src="~/pictures/album.webp" alt="Four pictures of the sample album: snowy mountains, a misty forest, a red sunset and a full moon" width="1200" height="900" loading="lazy">
+    <img src="~/pictures/album.webp" alt="Four made-up pictures: snowy mountains, a misty forest, a red sunset and a full moon" width="1200" height="900" loading="lazy">
   </section>
 
   <section class="state">
     <h2>What works today</h2>
     <dl>
       <div><dt>Works with test photos</dt><dd>Catalog, search, timeline and map. RAW development and export. Copies to an archive drive, which is still a simulated one.</dd></div>
-      <div><dt>Being built</dt><dd>An app that opens your own photos, read only. Shared albums.</dd></div>
-      <div><dt>Planned</dt><dd>Apple Photos, Google Photos and OneDrive. Finding people and pets.</dd></div>
+      <div><dt>Being built</dt><dd>An app that opens your own photos, read only.</dd></div>
+      <div><dt>Planned</dt><dd>Shared albums. Apple Photos, Google Photos and OneDrive. Finding people and pets.</dd></div>
     </dl>
   </section>
 </main>

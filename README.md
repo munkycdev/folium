@@ -69,7 +69,7 @@ This needs Rust through `rustup`, and Python 3.9 or later. See [the guard](guard
 - [ADR 022 · Photos that were deleted at their source](docs/decisions/ADR-022-Folium-Deleted-At-Their-Source.md)
 - [ADR 023 · The first edit](docs/decisions/ADR-023-Folium-First-Edit.md)
 - [ADR 025 · Places and the map](docs/decisions/ADR-025-Folium-Places-And-The-Map.md)
-- [ADR 029 · The site, and the first shared album](docs/decisions/ADR-029-Folium-Site-And-First-Shared-Album.md)
+- [ADR 029 · The site, and the way to shared albums](docs/decisions/ADR-029-Folium-Site-And-Shared-Albums.md)
 
 ## Data inside the app
 

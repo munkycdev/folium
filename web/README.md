@@ -1,13 +1,13 @@
 # folium.munkyc.dev
 
-The landing page, and the place where guests open shared albums. [ADR 029](../docs/decisions/ADR-029-Folium-Site-And-First-Shared-Album.md) says how it works and what is still missing. Everything it shows is made up.
+The landing page, and later the place where guests open shared albums. [ADR 029](../docs/decisions/ADR-029-Folium-Site-And-Shared-Albums.md) has the steps. Everything it shows is made up.
 
 It needs the .NET 11 SDK. In PowerShell:
 
 ```powershell
 cd web
 dotnet run --project src/Folium.Web                # http://localhost:5000
-dotnet test --solution Folium.Web.slnx             # what guests may and may not see
+dotnet test --solution Folium.Web.slnx             # what the page says and loads
 ```
 
 The checks in a browser need Node and Playwright, and use the site as it is published:

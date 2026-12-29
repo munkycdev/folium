@@ -42,13 +42,13 @@ async function contrast(page, selector) {
 }
 const reader = await browser.newPage();
 
-for (const [name, width, height, touch] of [["desktop", 1440, 900, false], ["pane", 720, 900, false], ["phone", 390, 844, true]]) {
-  const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, reducedMotion: "reduce" });
+for (const [name, width, height] of [["desktop", 1440, 900], ["pane", 720, 900], ["phone", 390, 844]]) {
+  const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   const says = (text) => `${name}: ${text}`;
   page.on("console", (m) => { if (m.type() === "error" && !m.text().startsWith("Failed to load resource")) faults.push(says("console: " + m.text())); });
-  // A closed album and a wrong code answer with an error on purpose. Nothing on a page may.
+  // A page that is not there answers with an error on purpose. Nothing on a page may.
   page.on("response", (r) => { if (r.status() >= 400 && r.request().resourceType() !== "document") faults.push(says(r.status() + " " + r.url())); });
   page.on("pageerror", (e) => faults.push(says("script: " + e)));
 
@@ -73,96 +73,18 @@ for (const [name, width, height, touch] of [["desktop", 1440, 900, false], ["pan
     if (folder) await page.screenshot({ path: `${folder}/${name}-${title}.png`, fullPage: title === "first" });
   };
 
-  // Does something that leads to another page, and waits until it is there.
-  const go = async (act) => {
-    const from = page.url();
-    await act();
-    await page.waitForURL((url) => url.href !== from);
-  };
-
   await page.goto(address);
   await look("first");
-  const field = await page.getByLabel("Have an invite code?").boundingBox();
-  check(field.y + field.height < height, says("the field for a code is below the first screen"));
-
-  const weak = await contrast(page, ".dusk h1, .dusk .intro > p, .dusk label, .dusk .sample, .dusk header a");
+  const weak = await contrast(page, ".dusk h1, .dusk .intro > p, .dusk header a");
   check(!weak.length, says("too little contrast with the picture behind it: " + weak.join(", ")));
-
-  await page.getByLabel("Have an invite code?").fill("birch-000");
-  await page.getByRole("button", { name: "Open album" }).click();
-  check(await page.getByRole("alert").isVisible(), says("a wrong code is not explained"));
-  check(await page.locator("#code:focus").inputValue().catch(() => "") === "birch-000", says("a wrong code cannot be corrected at once"));
-  await look("wrong-code");
-  await page.keyboard.type("maple-000");
-  check(await page.locator("#code").inputValue() === "maple-000", says("a new code is added to the wrong one"));
-  await page.goto(address + "/a/evenings-in-the-hills");
-  await look("closed");
-
-  await page.getByLabel("Have an invite code?").fill("cedar-482");
-  await page.keyboard.press("Enter");
-  await page.locator(".wall").waitFor(); // the address was the same before
-  await look("album");
-  if (folder) await page.screenshot({ path: `${folder}/${name}-album-whole.png`, fullPage: true });
-  const flat = await page.locator(".tall").evaluateAll((all) => all.filter((e) => e.offsetHeight < 1.2 * e.offsetWidth).length);
-  check(!flat, says(`${flat} upright pictures are not shown upright`));
-  const widths = await page.locator(".wall li").evaluateAll((all) => new Set(all.map((e) => Math.round(e.offsetWidth))).size);
-  check(widths === 1, says("the pictures of the album have different widths"));
-  const album = page.url();
-
-  await go(() => page.locator(".wall a").first().click());
-  await look("photo");
-  const first = page.url();
-  check(await page.locator("#before").count() === 0, says("the first picture has one before it"));
-  await go(() => page.keyboard.press("ArrowRight"));
-  await go(() => page.keyboard.press("ArrowLeft"));
-  check(page.url() === first, says("the arrow keys do not lead there and back"));
-  if (touch) {
-    const swipe = (from, to) => page.evaluate(([a, b]) => {
-      const at = (x) => new Touch({ identifier: 1, target: document.body, clientX: x, clientY: 400 });
-      document.body.dispatchEvent(new TouchEvent("touchstart", { bubbles: true, touches: [at(a)], changedTouches: [at(a)] }));
-      document.body.dispatchEvent(new TouchEvent("touchend", { bubbles: true, touches: [], changedTouches: [at(b)] }));
-    }, [from, to]);
-    await go(() => swipe(320, 80));
-  }
-  let pictures = 1;
-  await page.goto(first);
-  while (await page.locator("#after").count()) {
-    await go(() => page.locator("#after").click());
-    pictures++;
-  }
-  check(pictures === 10, says(`${pictures} of 10 pictures can be reached with Next`));
-  await page.goto(first);
-  await page.locator("#after").focus();
-  for (const n of [2, 3]) {
-    await go(() => page.keyboard.press("Enter"));
-    check(await page.locator("#after:focus").count() === 1, says("Next loses the focus of the keyboard"));
-    check((await page.title()).startsWith(`${n} of 10`), says("the title does not say which picture it is"));
-  }
-  await page.locator("#close").focus();
-  await go(() => page.keyboard.press("Enter"));
-  await go(() => page.locator(".wall a").first().click());
-  check(await page.locator("#close:focus").count() === 0, says("the way out has the focus when a picture opens"));
-  await go(() => page.keyboard.press("Escape"));
-  check(page.url().startsWith(album + "#"), says("Escape does not lead back to the album"));
-  await page.goto(album);
-  await go(() => page.locator(".wall a").first().click());
-  for (let n = 0; n < 3; n++) await go(() => page.locator("#after").click());
-  await go(() => page.goBack());
-  check(page.url() === album, says("Back goes through every picture instead of to the album"));
+  const button = await page.locator(".button").boundingBox();
+  check(button.y + button.height < height, says("the way to GitHub is below the first screen"));
+  await page.getByRole("link", { name: "Shared albums" }).click();
+  check((await page.locator("#shared").boundingBox()).y < height / 2, says("the link to shared albums does not lead there"));
+  await page.goto(address + "/nowhere");
+  await look("lost");
   await context.close();
 }
-
-// Without scripts everything but the keys and the swipe still works.
-const plain = await browser.newContext({ javaScriptEnabled: false });
-const page = await plain.newPage();
-await page.goto(address + "/a/evenings-in-the-hills/k8vse");
-await page.getByRole("button", { name: "CEDAR-482" }).click();
-check(page.url().endsWith("/k8vse"), "the sample code forgets the picture that the link led to");
-await page.goto(address);
-await page.getByRole("button", { name: "Open the sample album" }).click();
-await page.locator(".wall a").nth(2).click();
-await page.waitForURL("**/a/*/*");
-check(/3 of 10/.test(await page.content()), "without scripts: the third picture does not open");
 await browser.close();
 console.log(faults.length ? faults.join("\n") : `All ${done} checks passed.`);
 process.exit(faults.length ? 1 : 0);

@@ -1,6 +1,6 @@
 """Draws every picture that folium.munkyc.dev shows, apart from the windows of Folium itself.
 
-  python3 -B web/art/landscapes.py [name ...]     needs numpy and Pillow
+  python3 -B web/art/landscapes.py [album] [dusk] [dusk-tall]     needs numpy and Pillow
 
 Nobody took these pictures and no place looks like this, so they can be public. The same numbers
 always give the same picture.
@@ -11,10 +11,9 @@ import os
 import sys
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 WEB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ALBUM = os.path.join(WEB, "src/Folium.Web/Albums/evenings-in-the-hills")
 PUBLIC = os.path.join(WEB, "src/Folium.Web/wwwroot/pictures")
 
 
@@ -119,28 +118,17 @@ def draw(seed, size, sky, far, close, sun=None, glow="#FFE3B0", glows=1.0, layer
     return Image.fromarray((np.clip(image, 0, 1) * 255).astype(np.uint8))
 
 
-WIDE, TALL = (2000, 1333), (1333, 2000)
-PICTURES = {
-    "7g2kq": dict(seed=11, size=WIDE, sky=["#3B4A6B", "#B9727A", "#F2A66B"], far="#A55C5C", close="#1F1A24",
-                  sun=(.68, .36, .042), glow="#FFD9A0", firs=(.10, 2)),
-    "m4xwd": dict(seed=23, size=WIDE, sky=["#5C86B8", "#A9C6DC", "#E5E6DC"], far="#7FA0B8", close="#16302F",
+WIDE = (2000, 1333)
+# The four of "Shared albums are coming", in their order.
+ALBUM = {
+    "noon": dict(seed=23, size=WIDE, sky=["#5C86B8", "#A9C6DC", "#E5E6DC"], far="#7FA0B8", close="#16302F",
                   sun=(.25, .2, .03), glow="#FFF6DC", glows=.7, snow=True, reach=.24, firs=(.12, 2), rough=.55),
-    "t9rcn": dict(seed=37, size=TALL, sky=["#1D2440", "#4B3F69", "#C77E77"], far="#5C4A72", close="#0F1119",
-                  sun=(.4, .39, .02), glow="#FFC9A6", stars=140, firs=(.11, 2), horizon=.45),
-    "b6hzp": dict(seed=41, size=WIDE, sky=["#7E9C9E", "#B4C6C0", "#DCE2D6"], far="#8FA9A6", close="#1C302C",
+    "mist": dict(seed=41, size=WIDE, sky=["#7E9C9E", "#B4C6C0", "#DCE2D6"], far="#8FA9A6", close="#1C302C",
                   sun=(.55, .26, .03), glow="#F8FAEE", glows=.8, mist=.7, firs=(.17, 3)),
-    "w3jfa": dict(seed=58, size=WIDE, sky=["#33406B", "#8E6C93", "#F0A98C"], far="#80608A", close="#1A1828",
-                  sun=(.47, .44, .034), glow="#FFD8B8", lake=(.70, 1), layers=5, horizon=.46, firs=(.07, 2)),
-    "k8vse": dict(seed=62, size=WIDE, sky=["#070B18", "#16233F", "#34506E"], far="#2B4059", close="#070B10",
+    "sunset": dict(seed=11, size=WIDE, sky=["#3B4A6B", "#B9727A", "#F2A66B"], far="#A55C5C", close="#1F1A24",
+                  sun=(.68, .36, .042), glow="#FFD9A0", firs=(.10, 2)),
+    "moon": dict(seed=62, size=WIDE, sky=["#070B18", "#16233F", "#34506E"], far="#2B4059", close="#070B10",
                   sun=(.74, .2, .045), glow="#DCE8F5", glows=.55, stars=420, moon=True, firs=(.13, 2)),
-    "q5nyt": dict(seed=74, size=TALL, sky=["#C5673F", "#EDA05C", "#F9D79A"], far="#C2744A", close="#2A1712",
-                  sun=(.6, .3, .06), glow="#FFF0C4", reach=.13, firs=(.09, 1)),
-    "d2umb": dict(seed=85, size=WIDE, sky=["#8893A8", "#B7BCC6", "#D9D5D0"], far="#99A2B0", close="#262E36",
-                  mist=.8, firs=(.2, 3), reach=.2),
-    "z7ela": dict(seed=93, size=WIDE, sky=["#2E5A86", "#6EA3BE", "#F2D7A8"], far="#5E8BA0", close="#12242B",
-                  sun=(.18, .42, .03), glow="#FFEBC2", lake=(.66, 1), layers=5, horizon=.45, reach=.22, snow=True, rough=.55),
-    "h1pgo": dict(seed=104, size=WIDE, sky=["#241B3A", "#6B3B63", "#E0705A"], far="#7A3F5E", close="#140E18",
-                  sun=(.33, .43, .05), glow="#FFB48A", stars=60, firs=(.08, 2)),
 }
 OPEN = {
     # The dusk behind the first words of the page, and its shape on a phone.
@@ -151,17 +139,21 @@ OPEN = {
 }
 
 
+def side_by_side(pictures, gap=10, width=1200, height=900):
+    """Four pictures as one, each cut to its part from the middle."""
+    whole = Image.new("RGB", (width, height), "#24352D")
+    wide, high = (width - gap) // 2, (height - gap) // 2
+    for n, picture in enumerate(pictures):
+        part = ImageOps.fit(picture, (wide, high), Image.LANCZOS, centering=(.8 if n == 3 else .5, .5)) # with the moon
+        whole.paste(part, (n % 2 * (wide + gap), n // 2 * (high + gap)))
+    return whole
+
+
 def main():
     wanted = set(sys.argv[1:])
-    os.makedirs(ALBUM, exist_ok=True)
     os.makedirs(PUBLIC, exist_ok=True)
-    for name, how in PICTURES.items():
-        if wanted and name not in wanted:
-            continue
-        picture = draw(**how)
-        picture.save(os.path.join(ALBUM, name + "-large.jpg"), quality=84, optimize=True, progressive=True)
-        picture.thumbnail((900, 900), Image.LANCZOS)
-        picture.save(os.path.join(ALBUM, name + "-small.jpg"), quality=80, optimize=True, progressive=True)
+    if not wanted or "album" in wanted:
+        side_by_side([draw(**how) for how in ALBUM.values()]).save(os.path.join(PUBLIC, "album.webp"), quality=84, method=6)
     for name, how in OPEN.items():
         if not wanted or name in wanted:
             draw(**how).save(os.path.join(PUBLIC, name + ".webp"), quality=82, method=6)

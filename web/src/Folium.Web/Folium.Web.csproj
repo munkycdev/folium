@@ -1,7 +1,1 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
-  <ItemGroup>
-    <!-- Outside of wwwroot, so that nothing but the check of an invitation leads to a picture. -->
-    <Content Remove="Albums/**" />
-    <Content Include="Albums/**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-  </ItemGroup>
-</Project>
+<Project Sdk="Microsoft.NET.Sdk.Web" />
