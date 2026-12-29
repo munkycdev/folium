@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  open:
+  open1:
     # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
     # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
     runs-on: macos-26
@@ -64,7 +64,267 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: opened
+          name: opened1
+          path: shots
+          retention-days: 7
+
+  open2:
+    needs: open1
+    if: always() && needs.open1.result == 'cancelled'
+    # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
+    # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for the helper that is built already
+        id: kept
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: develop/target/debug/folium-develop
+          key: helper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('develop/**', 'rust-toolchain.toml') }}
+      - name: Fetch Greycard, and again if GitHub cannot be reached for a moment
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          for try in 1 2 3 4 5; do
+            cargo fetch --locked --manifest-path develop/Cargo.toml && exit 0
+            sleep $((try * 10))
+          done
+          exit 1
+      - name: Build the helper
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: cargo build --locked --quiet --manifest-path develop/Cargo.toml
+      - name: Keep the helper
+        if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: develop/target/debug/folium-develop
+          key: ${{ steps.kept.outputs.cache-primary-key }}
+      # A disk of a Mac behaves otherwise than one of Linux, and the other checks of a pull request run there.
+      - name: Read a folder on the disk of a Mac
+        run: cargo test --locked --quiet -p folium-reader
+      - id: built
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            target
+            apps/macos/.build
+          key: diag93-built-1
+      - run: cd tools && python3 -B -c "import app; app.build(True); app.build_window('debug')"
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            target
+            apps/macos/.build
+          key: diag93-built-1
+      - name: Open the app like somebody who double clicks it, with made up photos
+        env:
+          OPTIONS: --kept-helper
+        run: |
+          python3 -B tools/bundle.py --try --keep shots $OPTIONS || { log show --last 5m --style compact --predicate '(process == "Folium" AND subsystem != "com.apple.appintents") OR process CONTAINS "openAndSave" OR process == "FoliumDevelop" OR (process == "kernel" AND eventMessage CONTAINS "olium")' > shots/log.txt; exit 1; }
+      - name: Keep the pictures of the screen, which show made up photos only
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opened2
+          path: shots
+          retention-days: 7
+
+  open3:
+    needs: open2
+    if: always() && needs.open2.result == 'cancelled'
+    # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
+    # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for the helper that is built already
+        id: kept
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: develop/target/debug/folium-develop
+          key: helper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('develop/**', 'rust-toolchain.toml') }}
+      - name: Fetch Greycard, and again if GitHub cannot be reached for a moment
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          for try in 1 2 3 4 5; do
+            cargo fetch --locked --manifest-path develop/Cargo.toml && exit 0
+            sleep $((try * 10))
+          done
+          exit 1
+      - name: Build the helper
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: cargo build --locked --quiet --manifest-path develop/Cargo.toml
+      - name: Keep the helper
+        if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: develop/target/debug/folium-develop
+          key: ${{ steps.kept.outputs.cache-primary-key }}
+      # A disk of a Mac behaves otherwise than one of Linux, and the other checks of a pull request run there.
+      - name: Read a folder on the disk of a Mac
+        run: cargo test --locked --quiet -p folium-reader
+      - id: built
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            target
+            apps/macos/.build
+          key: diag93-built-1
+      - run: cd tools && python3 -B -c "import app; app.build(True); app.build_window('debug')"
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            target
+            apps/macos/.build
+          key: diag93-built-1
+      - name: Open the app like somebody who double clicks it, with made up photos
+        env:
+          OPTIONS: --kept-helper
+        run: |
+          python3 -B tools/bundle.py --try --keep shots $OPTIONS || { log show --last 5m --style compact --predicate '(process == "Folium" AND subsystem != "com.apple.appintents") OR process CONTAINS "openAndSave" OR process == "FoliumDevelop" OR (process == "kernel" AND eventMessage CONTAINS "olium")' > shots/log.txt; exit 1; }
+      - name: Keep the pictures of the screen, which show made up photos only
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opened3
+          path: shots
+          retention-days: 7
+
+  open4:
+    needs: open3
+    if: always() && needs.open3.result == 'cancelled'
+    # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
+    # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for the helper that is built already
+        id: kept
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: develop/target/debug/folium-develop
+          key: helper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('develop/**', 'rust-toolchain.toml') }}
+      - name: Fetch Greycard, and again if GitHub cannot be reached for a moment
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          for try in 1 2 3 4 5; do
+            cargo fetch --locked --manifest-path develop/Cargo.toml && exit 0
+            sleep $((try * 10))
+          done
+          exit 1
+      - name: Build the helper
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: cargo build --locked --quiet --manifest-path develop/Cargo.toml
+      - name: Keep the helper
+        if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: develop/target/debug/folium-develop
+          key: ${{ steps.kept.outputs.cache-primary-key }}
+      # A disk of a Mac behaves otherwise than one of Linux, and the other checks of a pull request run there.
+      - name: Read a folder on the disk of a Mac
+        run: cargo test --locked --quiet -p folium-reader
+      - id: built
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            target
+            apps/macos/.build
+          key: diag93-built-1
+      - run: cd tools && python3 -B -c "import app; app.build(True); app.build_window('debug')"
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            target
+            apps/macos/.build
+          key: diag93-built-1
+      - name: Open the app like somebody who double clicks it, with made up photos
+        env:
+          OPTIONS: --kept-helper
+        run: |
+          python3 -B tools/bundle.py --try --keep shots $OPTIONS || { log show --last 5m --style compact --predicate '(process == "Folium" AND subsystem != "com.apple.appintents") OR process CONTAINS "openAndSave" OR process == "FoliumDevelop" OR (process == "kernel" AND eventMessage CONTAINS "olium")' > shots/log.txt; exit 1; }
+      - name: Keep the pictures of the screen, which show made up photos only
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opened4
+          path: shots
+          retention-days: 7
+
+  open5:
+    needs: open4
+    if: always() && needs.open4.result == 'cancelled'
+    # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
+    # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for the helper that is built already
+        id: kept
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: develop/target/debug/folium-develop
+          key: helper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('develop/**', 'rust-toolchain.toml') }}
+      - name: Fetch Greycard, and again if GitHub cannot be reached for a moment
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          for try in 1 2 3 4 5; do
+            cargo fetch --locked --manifest-path develop/Cargo.toml && exit 0
+            sleep $((try * 10))
+          done
+          exit 1
+      - name: Build the helper
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: cargo build --locked --quiet --manifest-path develop/Cargo.toml
+      - name: Keep the helper
+        if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: develop/target/debug/folium-develop
+          key: ${{ steps.kept.outputs.cache-primary-key }}
+      # A disk of a Mac behaves otherwise than one of Linux, and the other checks of a pull request run there.
+      - name: Read a folder on the disk of a Mac
+        run: cargo test --locked --quiet -p folium-reader
+      - id: built
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            target
+            apps/macos/.build
+          key: diag93-built-1
+      - run: cd tools && python3 -B -c "import app; app.build(True); app.build_window('debug')"
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            target
+            apps/macos/.build
+          key: diag93-built-1
+      - name: Open the app like somebody who double clicks it, with made up photos
+        env:
+          OPTIONS: --kept-helper
+        run: |
+          python3 -B tools/bundle.py --try --keep shots $OPTIONS || { log show --last 5m --style compact --predicate '(process == "Folium" AND subsystem != "com.apple.appintents") OR process CONTAINS "openAndSave" OR process == "FoliumDevelop" OR (process == "kernel" AND eventMessage CONTAINS "olium")' > shots/log.txt; exit 1; }
+      - name: Keep the pictures of the screen, which show made up photos only
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opened5
           path: shots
           retention-days: 7
 
