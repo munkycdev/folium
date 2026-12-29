@@ -1,6 +1,6 @@
-"""Draws every picture that folium.munkyc.dev shows, apart from the windows of Folium itself.
+"""Draws the landscape behind the first words of folium.munkyc.dev. windows.py makes the other pictures.
 
-  python3 -B web/art/landscapes.py [album] [dusk] [dusk-tall]     needs numpy and Pillow
+  python3 -B web/art/landscapes.py [dusk] [dusk-tall]     needs numpy and Pillow
 
 Nobody took these pictures and no place looks like this, so they can be public. The same numbers
 always give the same picture.
@@ -119,17 +119,8 @@ def draw(seed, size, sky, far, close, sun=None, glow="#FFE3B0", glows=1.0, layer
 
 
 WIDE = (2000, 1333)
-# The four of "Shared albums are coming", in their order.
-ALBUM = {
-    "noon": dict(seed=23, size=WIDE, sky=["#5C86B8", "#A9C6DC", "#E5E6DC"], far="#7FA0B8", close="#16302F",
-                  sun=(.25, .2, .03), glow="#FFF6DC", glows=.7, snow=True, reach=.24, firs=(.12, 2), rough=.55),
-    "mist": dict(seed=41, size=WIDE, sky=["#7E9C9E", "#B4C6C0", "#DCE2D6"], far="#8FA9A6", close="#1C302C",
-                  sun=(.55, .26, .03), glow="#F8FAEE", glows=.8, mist=.7, firs=(.17, 3)),
-    "sunset": dict(seed=11, size=WIDE, sky=["#3B4A6B", "#B9727A", "#F2A66B"], far="#A55C5C", close="#1F1A24",
-                  sun=(.68, .36, .042), glow="#FFD9A0", firs=(.10, 2)),
-    "moon": dict(seed=62, size=WIDE, sky=["#070B18", "#16233F", "#34506E"], far="#2B4059", close="#070B10",
-                  sun=(.74, .2, .045), glow="#DCE8F5", glows=.55, stars=420, moon=True, firs=(.13, 2)),
-}
+
+
 OPEN = {
     # The dusk behind the first words of the page, and its shape on a phone.
     "dusk": dict(seed=208, size=(2560, 1440), sky=["#0F1C1C", "#234443", "#7F9A86", "#F0BC86"], far="#5F7C70", close="#141716",
@@ -139,21 +130,9 @@ OPEN = {
 }
 
 
-def side_by_side(pictures, gap=10, width=1200, height=900):
-    """Four pictures as one, each cut to its part from the middle."""
-    whole = Image.new("RGB", (width, height), "#24352D")
-    wide, high = (width - gap) // 2, (height - gap) // 2
-    for n, picture in enumerate(pictures):
-        part = ImageOps.fit(picture, (wide, high), Image.LANCZOS, centering=(.8 if n == 3 else .5, .5)) # with the moon
-        whole.paste(part, (n % 2 * (wide + gap), n // 2 * (high + gap)))
-    return whole
-
-
 def main():
     wanted = set(sys.argv[1:])
     os.makedirs(PUBLIC, exist_ok=True)
-    if not wanted or "album" in wanted:
-        side_by_side([draw(**how) for how in ALBUM.values()]).save(os.path.join(PUBLIC, "album.webp"), quality=84, method=6)
     for name, how in OPEN.items():
         if not wanted or name in wanted:
             draw(**how).save(os.path.join(PUBLIC, name + ".webp"), quality=82, method=6)

@@ -1,7 +1,8 @@
 name: web
-# folium.munkyc.dev. It shares nothing with the app: another language, another host, and no media but made-up pictures.
+# folium.munkyc.dev. It shares nothing with the app: another language, another host. Its pictures are drawn, or in the public domain.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths: ["web/**", ".github/workflows/web.yml"]
   push:
     branches: [main]
@@ -73,6 +74,39 @@ jobs:
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           for tag in "$GITHUB_SHA" main; do docker tag folium-web "$IMAGE:$tag" && docker push --quiet "$IMAGE:$tag"; done
+
+  # Draws the windows of Folium with the photos that web/art/windows.py names, because only a Mac can. Somebody
+  # asks for it: with the label `windows` on a pull request, or by starting this workflow on another branch.
+  windows:
+    if: contains(github.event.pull_request.labels.*.name, 'windows') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main')
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Both are kept by checks.yml.
+      - uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: develop/target/debug/folium-develop
+          key: helper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('develop/**', 'rust-toolchain.toml') }}
+      - uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: target
+          key: libraries-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'Cargo.toml', '.cargo/config.toml') }}
+      - name: Put the photos into the made-up library of this checkout
+        run: |
+          command -v ffmpeg || HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ffmpeg
+          python3 -B web/art/windows.py --swap
+      - name: Let the app draw itself
+        run: python3 -B web/art/windows.py --shoot windows
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: windows
+          path: windows
+          if-no-files-found: ignore
+          retention-days: 7
 
   # A new version goes live only when somebody starts this workflow on main. Dave has not said yet that each
   # merge may do it. web/infra/setup.ps1 makes the place for it and sets these variables.
