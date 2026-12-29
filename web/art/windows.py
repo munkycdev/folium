@@ -5,7 +5,7 @@
   python3 -B web/art/windows.py --keep D     turns them into the pictures of the site, with that of the album (needs Pillow)
 
 The photos are from the National Park Service, which marks each of them as public domain. They are fetched
-when they are needed, and none is kept in this repository. Folium's library is set in the same park, so they
+when they are needed, and only two short films of them are kept in this repository. Folium's library is set in the same park, so they
 are where the map says. The dates and cameras are made up. The job `windows` of web.yml does the first two.
 """
 from __future__ import annotations
@@ -112,10 +112,9 @@ PHOTOS = {
     7001: "4024074c-1dd8-b71b-0b27-926f935d587a",  # Kestner Ranch in the Quinault Historic District
     7002: "4142600b-1dd8-b71b-0b41-93585bb7bb70",  # Hall of Mosses
 }
-VIDEOS = {
-    6058: "3f943883-1dd8-b71b-0bdf-2ce391d790e3",  # Olympic Marmot
-    6071: "8753c0a6-1dd8-b71b-0b43-504ed80d6cc7",  # Snow on Maple in the Hoh
-}
+# Two films of twelve seconds that come slowly nearer to a photo: "Olympic Marmot" and "Snow on Maple in the Hoh".
+# They are small, and making them takes ffmpeg, so they are in the folder `films`.
+FILMS = (6058, 6071)
 
 # The part of its window that shows the archive.
 ARCHIVE = (270, 80, 1130, 780)
@@ -164,15 +163,10 @@ def changed(path, changes):
 def swap():
     folder = os.path.join(os.path.dirname(LIBRARY), "scenes", "site")
     os.makedirs(folder)
-    wanted = {**PHOTOS, **VIDEOS}
     with concurrent.futures.ThreadPoolExecutor(4) as pool:
-        for number, jpeg in zip(wanted, pool.map(fetch, wanted.values())):
+        for number, jpeg in zip(PHOTOS, pool.map(fetch, PHOTOS.values())):
             with open(os.path.join(folder, "%d.jpg" % number), "wb") as f:
                 f.write(plain(jpeg))
-    for number in VIDEOS:
-        # Twelve seconds that come slowly nearer, with the date that the library looks for.
-        subprocess.run(["swift", os.path.join(os.path.dirname(os.path.abspath(__file__)), "film.swift"),
-                        os.path.join(folder, "%d.jpg" % number), os.path.join(folder, "%d.mov" % number)], check=True)
     source = changed(LIBRARY, {
         "let scene = SCENES[number as usize % SCENES.len()];": "let scene = site_photo(number);",
         '/IMG_{number}.MOV"), clip(&time)': '/IMG_{number}.MOV"), site_film(number, &time)',
@@ -182,7 +176,7 @@ def swap():
     })
     line = '        %d => include_bytes!("scenes/site/%d.%s"),\n'
     photos = "".join(line % (n, n, "jpg") for n in PHOTOS)
-    films = "".join(line % (n, n, "mov") for n in VIDEOS)
+    films = "".join('        %d => include_bytes!("../../../web/art/films/%d.mov"),\n' % (n, n) for n in FILMS)
     source += """
 fn site_photo(number: u32) -> &'static [u8] {
     match number {
