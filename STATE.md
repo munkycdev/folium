@@ -287,8 +287,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   the page only for its launch. It is live since 29 December, and all its checks passed at its own address. Dave decided that each merge
   that changes the site goes live by itself. **NOT VERIFIED:** Safari and VoiceOver.
 - **Shared albums** (ADR 030), begun on 29 December at Dave's word. Step 1, the site, is in `web/`: a store that only grows, a journal
-  signed by the Mac, the door for publishing and the door for guests, with taking back and closing. 119 checks of the server, three of
-  them on Azurite, and 777 in a browser at seven sizes, with drawn albums that a pretend Mac publishes. With 25 safeguards taken
+  signed by the Mac, the door for publishing and the door for guests, with taking back and closing. 120 checks of the server, three of
+  them on Azurite, and 777 in a browser at seven sizes, with drawn albums that a pretend Mac publishes. With 26 safeguards taken
   out one at a time, the checks noticed each. Two reviewers found no way in without a code and about 20 faults, which are repaired: the
   worst were a wall of upright photos that shrank to strips, and shutting guests out after a rollout that did not start. **Nothing is published, and the live site has no store yet:** `setup.ps1 -Albums` makes it once Dave has
   agreed to the storage account. **NOT VERIFIED:** the rights on the real storage, the setup in the real Azure (it ran against a pretend one),

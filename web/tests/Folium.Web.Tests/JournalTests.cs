@@ -1,6 +1,9 @@
 using System.Net;
 using System.Text;
 using Folium.Web.Publishing;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Folium.Web.Tests;
 
@@ -226,6 +229,16 @@ public sealed class JournalTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task While_the_store_is_slow_guests_share_one_look()
+    {
+        // Each look takes longer than what is known stays fresh.
+        var slow = new SlowShelf(albums.Shelf, TimeSpan.FromMilliseconds(300));
+        using var journal = new Journal(slow, new([new(albums.Mac.PublicKey)]), new FastClock(), NullLogger<Journal>.Instance);
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => journal.CatchUp()));
+        Assert.InRange(slow.Looks, 1, 2);
+    }
+
+    [Fact]
     public async Task A_new_version_of_the_site_signs_nobody_out_also_after_a_hundred_days_of_keys()
     {
         for (var month = 0; month < 5; month++)
@@ -234,6 +247,9 @@ public sealed class JournalTests : IAsyncLifetime
             using var opened = await guest.Enter(Code);
             var cookie = opened.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
             albums.Clock.Advance(TimeSpan.FromDays(25));
+
+            // What happens every three months by itself. It goes by the clock of the computer, so it is asked for here.
+            albums.Site.Services.GetRequiredService<IKeyManager>().CreateNewKey(DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(90));
             await albums.Restart();
             var back = albums.Site.Visitor();
             back.DefaultRequestHeaders.Add("Cookie", cookie);
@@ -278,5 +294,36 @@ public sealed class JournalTests : IAsyncLifetime
         using var opened = await guest.Enter(Code);
         Assert.Equal(HttpStatusCode.SeeOther, opened.StatusCode);
         return guest;
+    }
+
+    /// <summary>A clock on which 300 ms are more than five seconds.</summary>
+    private sealed class FastClock : TimeProvider
+    {
+        public override long GetTimestamp() => System.GetTimestamp() * 100;
+    }
+
+    private sealed class SlowShelf(RecordingShelf shelf, TimeSpan delay) : IShelf
+    {
+        private int looks;
+
+        public int Looks => looks;
+
+        public async Task<byte[]?> Read(string name)
+        {
+            // The end of the journal is where each look stops.
+            if (!shelf.Files.TryGetValue(name, out var bytes))
+            {
+                Interlocked.Increment(ref looks);
+                await Task.Delay(delay, TestContext.Current.CancellationToken);
+            }
+
+            return bytes;
+        }
+
+        public Task<Stream?> Open(string name) => shelf.Open(name);
+
+        public Task<bool> Add(string name, byte[] content) => shelf.Add(name, content);
+
+        public Task<IReadOnlyList<string>> Names(string prefix) => shelf.Names(prefix);
     }
 }

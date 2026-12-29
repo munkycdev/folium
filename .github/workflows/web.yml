@@ -126,7 +126,7 @@ jobs:
       GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AZURE_CONTAINER_APP != ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20 # enough to wait for a version that does not start, and to go back
     permissions:
       contents: read
       id-token: write # signs in to Azure without a secret

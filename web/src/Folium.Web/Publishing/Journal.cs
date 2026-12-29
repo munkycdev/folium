@@ -44,10 +44,12 @@ public sealed partial class Journal(IShelf shelf, PublisherKeys keys, TimeProvid
     {
         if (now || IsStale())
         {
+            var asked = clock.GetTimestamp();
             await gate.WaitAsync(leaves);
             try
             {
-                if (now || IsStale())
+                // A look that began while this one waited is as good as its own, however long it took.
+                if (!(looked > asked) && (now || IsStale()))
                 {
                     // Everybody who waited for a look that failed shares its result, instead of trying one after the other.
                     if (!now && failed is { } then && clock.GetElapsedTime(then) < Pause)
