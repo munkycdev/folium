@@ -26,7 +26,7 @@
   "exporter": "33dcd7deb0f4f66c0fb3cee1f002b45a8790ef50eabcb8d58758540ee9672c9b",
   "readers": {
     "crates/folium-reader/src/lib.rs": "13ebb15c9147eb8111986ae59a5d61f2d20f004691b220552aa5a7fe7ac70be7",
-    "crates/folium-reader/src/folder.rs": "b36d13e3c3e2630e6661e129ca0acd2e3b7c32a904532d0226a71f77d382973f"
+    "crates/folium-reader/src/folder.rs": "0da45ec3f03df1dbd29f4e74002eea7bc4682cfb65b1a61a00b04470164d9e62"
   },
   "imports": [
     "AppKit", "AVFoundation", "CoreGraphics", "FoliumBindings", "FoliumKit", "FoliumLink", "Foundation", "ImageIO", "Observation", "PackageDescription",

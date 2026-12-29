@@ -276,7 +276,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   with an Intel processor hang when a program asks for the icon of a folder. It has a job of its own now, `open`, on a Mac with Apple's
   processor. There all of it passes: a folder picked in the dialog, a RAW file developed by the service, a second start with
   the stars, the same bytes afterwards, and macOS says of each of the three programs that it can change nothing. GitHub has few such
-  Macs, and sometimes gives none for a quarter of an hour. On Dave's Mac the dialog opens within seconds. **NOT VERIFIED:** an external disk, what macOS asks for Documents and
+  Macs, and sometimes gives none for a quarter of an hour. After the merge the reader's tests failed on a Mac: a picked folder that
+  was removed while Folium was open still counted as there, only empty. Folium asks before it believes that a whole folder is empty, but a folder
+  that went in the middle of a look could have sent some photos to *Deleted at source*. It now counts as away, and pull
+  requests run these tests on a Mac. On Dave's Mac the dialog opens within seconds. **NOT VERIFIED:** an external disk, what macOS asks for Documents and
   Desktop, and the double click in Finder.
 - **The site** (ADR 029). Dave asked on 28 December for a landing page at folium.munkyc.dev that also begins shared albums, and chose
   the page only for its launch. `web/` has it, with 11 checks of the server and 91 in a browser. The door for guests is built and

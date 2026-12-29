@@ -191,6 +191,9 @@ jobs:
         with:
           path: develop/target/debug/folium-develop
           key: ${{ steps.kept.outputs.cache-primary-key }}
+      # A disk of a Mac behaves otherwise than one of Linux, and the other checks of a pull request run there.
+      - name: Read a folder on the disk of a Mac
+        run: cargo test --locked --quiet -p folium-reader
       - name: Open the app like somebody who double clicks it, with made up photos
         env:
           OPTIONS: ${{ inputs.release && '--release' || '--kept-helper' }}
