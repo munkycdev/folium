@@ -70,7 +70,7 @@ public sealed class GuestTests : IDisposable
         var guest = site.Visitor();
         var real = await guest.Read(Page);
         Assert.Contains("invite code", real, StringComparison.Ordinal);
-        Assert.Equal(real, await guest.Read("/a/never"));
+        Assert.Equal(real, (await guest.Read("/a/never")).Replace("/a/never", Page, StringComparison.Ordinal));
         Assert.Equal(await guest.Status(Page), await guest.Status("/a/never"));
     }
 
@@ -193,6 +193,53 @@ public sealed class GuestTests : IDisposable
         Assert.Equal(HttpStatusCode.TooManyRequests, disguised.StatusCode);
         using var other = await site.Visitor("198.51.100.2").Enter("CEDAR-111");
         Assert.Equal(HttpStatusCode.SeeOther, other.StatusCode);
+    }
+
+    [Fact]
+    public async Task Good_codes_do_not_count_as_guesses()
+    {
+        // A family on one connection opens an album together.
+        for (var n = 0; n < 25; n++)
+        {
+            using var opened = await site.Visitor().Enter("CEDAR-111");
+            Assert.Equal(HttpStatusCode.SeeOther, opened.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task All_addresses_of_one_connection_share_its_tries()
+    {
+        for (var n = 0; n < 10; n++)
+        {
+            using var refused = await site.Visitor($"2001:db8:1:2::{n:x}").Enter("CEDAR-90" + n);
+        }
+
+        using var slowed = await site.Visitor("2001:db8:1:2:ffff::1").Enter("CEDAR-111");
+        Assert.Equal(HttpStatusCode.TooManyRequests, slowed.StatusCode);
+        using var other = await site.Visitor("2001:db8:1:3::1").Enter("CEDAR-111");
+        Assert.Equal(HttpStatusCode.SeeOther, other.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_wrong_code_stays_in_the_field()
+    {
+        using var refused = await site.Visitor().Enter("CEDAR-11");
+        Assert.Contains("value=\"CEDAR-11\"", await refused.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(View, View)]
+    [InlineData("/a/garden/ddddd", Page)] // of another album
+    [InlineData("https://example.org/a/coast/", Page)]
+    [InlineData("//example.org/a/coast/", Page)]
+    [InlineData("/a/coast/../../open", Page)]
+    [InlineData("/a/coast/zzzzz", Page)]
+    public async Task A_link_to_a_picture_leads_there_after_the_code_and_nowhere_else(string link, string leads)
+    {
+        var guest = site.Visitor();
+        Assert.Contains($"name=\"to\" value=\"{View}\"", await guest.Read(View), StringComparison.Ordinal);
+        using var opened = await guest.Enter("CEDAR-111", to: link);
+        Assert.Equal(leads, opened.Headers.Location?.ToString());
     }
 
     [Fact]

@@ -97,7 +97,7 @@ Write-Host "  $ResourceGroup"
 Step 'Container app'
 $site = Find containerapp show -n $App -g $ResourceGroup
 if (-not $site) {
-    # CI makes the first image when web/ reaches main. From then on each push to main rolls out its own.
+    # CI makes the first image when web/ reaches main. Later ones go live when the workflow is started by hand.
     $name = $Image -replace '^ghcr\.io/', ''
     try {
         $token = (Invoke-RestMethod "https://ghcr.io/token?scope=repository:${name}:pull").token
@@ -107,7 +107,7 @@ if (-not $site) {
         } | Out-Null
     }
     catch {
-        throw "${Image}:main can't be pulled without signing in. Make the package public at https://github.com/users/munkycdev/packages/container/folium-web/settings (Change visibility), then run this again."
+        throw "${Image}:main can't be pulled without signing in ($($_.Exception.Message)). Either the workflow web has not finished on main yet, or the package is private: make it public at https://github.com/users/munkycdev/packages/container/folium-web/settings (Change visibility). Then run this again."
     }
     # One replica that is always on, so that nobody waits for a start, and never two: the key of the guests'
     # sessions is in its memory (ADR 029).
@@ -172,4 +172,4 @@ $settings = [ordered]@{
     AZURE_RESOURCE_GROUP = $ResourceGroup; AZURE_CONTAINER_APP = $App
 }
 foreach ($setting in $settings.GetEnumerator()) { gh variable set $setting.Key --body $setting.Value -R $GitHubRepository }
-Write-Host "  every push to main that changes web/ now goes live"
+Write-Host "  start the workflow web on main to put a new version live"

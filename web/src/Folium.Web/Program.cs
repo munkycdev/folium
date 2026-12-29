@@ -1,4 +1,3 @@
-using System.Threading.RateLimiting;
 using Folium.Web.Guests;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -16,6 +15,7 @@ services.AddRazorPages();
 services.AddSingleton(TimeProvider.System);
 services.AddSingleton<IPublications, SampleAlbum>();
 services.AddSingleton<GuestSessions>();
+services.AddSingleton<Tries>();
 
 // Sessions end when the site restarts, because their key is kept nowhere. Guests type their code again.
 // Real albums need a key ring in storage first (ADR 029).
@@ -28,16 +28,6 @@ services.Configure<ForwardedHeadersOptions>(options =>
     options.ForwardLimit = 1;
     options.KnownIPNetworks.Clear();
     options.KnownProxies.Clear();
-});
-
-services.AddRateLimiter(limits =>
-{
-    limits.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    limits.AddPolicy(GuestSessions.Tries, visit => RateLimitPartition.GetFixedWindowLimiter(
-        HttpMethods.IsPost(visit.Request.Method) ? visit.Connection.RemoteIpAddress?.ToString() ?? "" : null,
-        address => address is null
-            ? new() { PermitLimit = int.MaxValue, Window = TimeSpan.FromMinutes(1) }
-            : new() { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
 });
 
 var app = builder.Build();
@@ -59,7 +49,6 @@ app.Use((visit, next) =>
 });
 app.UseStatusCodePagesWithReExecute("/status/{0}");
 app.UseRouting();
-app.UseRateLimiter();
 
 app.MapGet("/health", () => "ok");
 app.MapGet("/a/{album}/{picture}/{size}.jpg", (string album, string picture, string size, HttpContext visit, GuestSessions guests, IPublications albums) =>

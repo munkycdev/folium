@@ -2,7 +2,7 @@
 @model PhotoModel
 @{
     var album = "/a/" + Model.Edition!.Album;
-    ViewData["Title"] = Model.Edition.Title + " · Folium";
+    ViewData["Title"] = $"{Model.Place + 1} of {Model.Edition.Pictures.Count} · {Model.Edition.Title} · Folium";
     ViewData["Body"] = "photo";
 }
 @section Head {

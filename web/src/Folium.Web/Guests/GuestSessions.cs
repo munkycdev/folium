@@ -8,7 +8,6 @@ namespace Folium.Web.Guests;
 /// </summary>
 public sealed class GuestSessions(IPublications albums, IDataProtectionProvider protection, TimeProvider clock)
 {
-    public const string Tries = "tries";
     private const string Cookie = "__Host-folium-guest";
     private const int Most = 20;
     private static readonly TimeSpan Lasts = TimeSpan.FromDays(30);

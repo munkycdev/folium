@@ -1,5 +1,17 @@
-// The arrow keys, Escape and a swipe do what the links of a picture do.
+// The arrow keys, Escape and a swipe do what the links of a picture do. All of them take the place of
+// this picture in the history, so that Back leads to the album at once.
 const follow = (id) => document.getElementById(id)?.click();
+for (const id of ["before", "after", "close"]) {
+  document.getElementById(id)?.addEventListener("click", (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    // Somebody who presses Enter on Next can press it again.
+    if (document.activeElement === event.currentTarget && event.detail === 0) sessionStorage.setItem("step", id);
+    location.replace(event.currentTarget.href);
+  });
+}
+document.getElementById(sessionStorage.getItem("step"))?.focus();
+sessionStorage.removeItem("step");
 addEventListener("keydown", (event) => {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   const id = { ArrowLeft: "before", ArrowRight: "after", Escape: "close" }[event.key];

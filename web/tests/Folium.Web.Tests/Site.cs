@@ -83,8 +83,8 @@ public static class Visits
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    public static Task<HttpResponseMessage> Enter(this HttpClient visitor, string code) =>
-        visitor.PostAsync("/open", new FormUrlEncodedContent([new("code", code)]), Token);
+    public static Task<HttpResponseMessage> Enter(this HttpClient visitor, string code, string to = "") =>
+        visitor.PostAsync("/open", new FormUrlEncodedContent([new("code", code), new("to", to)]), Token);
 
     public static Task<HttpResponseMessage> See(this HttpClient visitor, string path) => visitor.GetAsync(path, Token);
 

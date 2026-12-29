@@ -58,7 +58,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Skipped.** Input by a person: clicks, keys, right clicks, scrolling and VoiceOver on a real Mac. The
   checks create their events inside the app, which cannot show that macOS delivers them.
 - **Owner decisions.** Dave adopted the rules for finished work in ADR 011 on 25 December 2026. Dave allowed pushing branches, and
-  on 26 December merging finished pull requests. Deploying is not allowed. Exact RAW and JPEG pairs join without asking. The app must match the
+  on 26 December merging finished pull requests. Deploying is not allowed, except for the site that Dave asked for on 28 December: Dave runs its setup, and later versions wait for a start by hand. Exact RAW and JPEG pairs join without asking. The app must match the
   mockups. `design/` stays out of Git while the repository is public.
 - **Waiting for Dave.** ADR 012 items 1 and 2: where interrupted files live, and
   the folder layout.
@@ -268,8 +268,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   the Live button lay in the wrong place, and one separate review found seven faults, among them a clock that stops after dragging and
   sound without a picture. All are repaired. A made up RAW file of 40 megapixels now develops in about 5 instead of 7 seconds.
 - **The site** (ADR 029), on `claude/project-thread-thamb2`. Dave asked on 28 December for a landing page at folium.munkyc.dev
-  that also begins shared albums. `web/` has the page and a sample album of made-up pictures behind a real invite code. 36 checks of
-  the server and 88 in a browser pass. **NOT VERIFIED:** Safari, VoiceOver, and everything about Azure, because it is not live yet.
+  that also begins shared albums. `web/` has the page and a sample album of made-up pictures behind a real invite code. A separate Claude
+  found ten faults, which are repaired. All checks of the server and in a browser pass. **NOT VERIFIED:** Safari, VoiceOver, and everything about Azure, because it is not live yet.
 - **Next.** Dave chooses: an app to double-click, more export, or shared albums. To do without a question: a large picture of
   their own for RAW files that hold only a small one.
 

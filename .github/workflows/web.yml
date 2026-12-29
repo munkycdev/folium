@@ -74,10 +74,11 @@ jobs:
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           for tag in "$GITHUB_SHA" main; do docker tag folium-web "$IMAGE:$tag" && docker push --quiet "$IMAGE:$tag"; done
 
-  # Nothing goes live until web/infra/setup.ps1 has made the place for it and set these variables.
+  # A new version goes live only when somebody starts this workflow on main. Dave has not said yet that each
+  # merge may do it. web/infra/setup.ps1 makes the place for it and sets these variables.
   live:
     needs: site
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AZURE_CONTAINER_APP != ''
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.AZURE_CONTAINER_APP != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

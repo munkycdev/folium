@@ -13,7 +13,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 **Why it can live in this repository.** It shares no code with the app. Its checks are in a workflow of their own (`web.yml`), a change of `web/` starts no Mac, and nothing in `web/` can reach a catalog, a drive or a source. The guard's rules for the app do not change.
 
-**Where it runs.** One container in the Container Apps environment that Bibliotaph uses, with images in GitHub's registry. `web/infra/setup.ps1` makes the place, and every push to `main` that changes `web/` goes live. GitHub signs in without a secret and may change this one app only.
+**Where it runs.** One container in the Container Apps environment that Bibliotaph uses, with images in GitHub's registry. `web/infra/setup.ps1` makes the place, and a new version goes live when the workflow `web` is started by hand on `main`. Whether each merge may do that is a question for Dave. GitHub signs in without a secret and may change this one app only.
 
 ## How a guest gets in
 
@@ -21,7 +21,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 2. The site keeps only a hash of each code. If the code belongs to an invitation that is good, the browser gets a sealed cookie that names the invitation. It holds up to 20, so a guest can have several albums open.
 3. **Each request, also for a picture, looks the invitation up again.** Is it still there, not taken back, not over, for this album? Is the album live? Is this picture in it? One no is enough. Taking a code back therefore works at the next request, and guests with another code of the same album notice nothing.
 4. A closed album looks the same as one that never existed. A wrong code, one that has ended and one that was taken back get the same answer.
-5. Ten tries a minute for each address. After that the answer is to wait a minute.
+5. Ten wrong codes a minute for each connection. After that the answer is to wait a minute. Good codes do not count, so that a family can open an album together. Of an IPv6 address only the first half counts, because one connection has all of the rest.
 6. Pages and pictures of albums say `no-store` and `noindex`. Pictures lie outside of the public folder, and their ids say nothing about the files they came from.
 
 ## What the first version is
@@ -52,7 +52,9 @@ Each of these is a change of its own. The second one stores data, so it gets a c
 3. There is exactly one instance, always on, because of that key and so that nobody waits for a start.
 4. Codes look like those of the mockup, a word and three digits. **That is too short for real albums**: about a million tries find one. Real codes need more, and Folium will make them.
 5. The page does not count visitors and sets no cookie before a code opens an album.
-6. The page says that there is no download, and lists what works, what is being built and what is planned. It has to be kept true.
+6. A link to a picture asks for the code and then leads to that picture. In the pictures Back leads to the album, not through all that were seen.
+7. Repairs of .NET reach the site only with a new version, because nothing goes live by itself.
+8. The page says that there is no download, and lists what works, what is being built and what is planned. It has to be kept true.
 
 ## Not proven
 

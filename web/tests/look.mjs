@@ -91,6 +91,7 @@ for (const [name, width, height, touch] of [["desktop", 1440, 900, false], ["pan
   await page.getByLabel("Have an invite code?").fill("birch-000");
   await page.getByRole("button", { name: "Open album" }).click();
   check(await page.getByRole("alert").isVisible(), says("a wrong code is not explained"));
+  check(await page.locator("#code:focus").inputValue().catch(() => "") === "birch-000", says("a wrong code cannot be corrected at once"));
   await look("wrong-code");
   await page.goto(address + "/a/evenings-in-the-hills");
   await look("closed");
@@ -128,8 +129,20 @@ for (const [name, width, height, touch] of [["desktop", 1440, 900, false], ["pan
     pictures++;
   }
   check(pictures === 10, says(`${pictures} of 10 pictures can be reached with Next`));
+  await page.goto(first);
+  await page.locator("#after").focus();
+  for (const n of [2, 3]) {
+    await go(() => page.keyboard.press("Enter"));
+    check(await page.locator("#after:focus").count() === 1, says("Next loses the focus of the keyboard"));
+    check((await page.title()).startsWith(`${n} of 10`), says("the title does not say which picture it is"));
+  }
   await go(() => page.keyboard.press("Escape"));
   check(page.url().startsWith(album + "#"), says("Escape does not lead back to the album"));
+  await page.goto(album);
+  await go(() => page.locator(".wall a").first().click());
+  for (let n = 0; n < 3; n++) await go(() => page.locator("#after").click());
+  await go(() => page.goBack());
+  check(page.url() === album, says("Back goes through every picture instead of to the album"));
   await context.close();
 }
 

@@ -13,10 +13,10 @@
     <p class="note">This is a sample. The pictures are made-up: a program drew them.</p>
   }
   <ul class="wall">
-    @foreach (var picture in Model.Edition.Pictures)
+    @foreach (var (place, picture) in Model.Edition.Pictures.Index())
     {
       var path = $"/a/{Model.Edition.Album}/{picture.Id}";
-      <li class="@(picture.Height > picture.Width ? "tall" : null)"><a id="@picture.Id" href="@path"><img src="@path/small.jpg" alt="@picture.Description" width="@picture.Width" height="@picture.Height"></a></li>
+      <li class="@(picture.Height > picture.Width ? "tall" : null)"><a id="@picture.Id" href="@path"><img src="@path/small.jpg" alt="@picture.Description" width="@picture.Width" height="@picture.Height" loading="@(place < 6 ? null : "lazy")"></a></li>
     }
   </ul>
 </main>
