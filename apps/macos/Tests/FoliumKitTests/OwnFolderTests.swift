@@ -26,7 +26,12 @@ struct OwnFolderTests {
         // Somebody closes the dialog.
         mac.pick(nil)
         await own.choose()
-        #expect(own.page == .welcome)
+        #expect(own.page == .welcome && own.remark == nil)
+        // macOS never shows it.
+        mac.change { $0.hasDialog = false }
+        await own.choose()
+        #expect(own.page == .welcome && own.remark == "macOS did not show its window for picking a folder. Try again." && !own.isBusy)
+        mac.change { $0.hasDialog = true }
         mac.pick(PretendFolders.folder("Holidays"))
         await own.choose()
         #expect(own.page == .open && own.seat == .here && own.name == "Holidays")

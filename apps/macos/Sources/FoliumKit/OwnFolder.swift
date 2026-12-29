@@ -67,10 +67,13 @@ public struct KnownFolder: Codable, Equatable, Sendable {
     func was(_ folder: FoundFolder) -> Bool { former?.contains { $0.identity == folder.identity } == true }
 }
 
+/// macOS did not show its dialog, so nobody answered.
+public struct NoDialog: Error { public init() {} }
+
 /// What Folium needs from macOS and from the engine to open such a folder. Checks have their own.
 public struct FolderSystem: Sendable {
-    /// Lets the person pick a folder. Nil if they did not.
-    var pick: @MainActor @Sendable () async -> FoundFolder?
+    /// Lets the person pick a folder. Nil if they did not. It throws if macOS never asked them.
+    var pick: @MainActor @Sendable () async throws -> FoundFolder?
     /// The folder behind a bookmark as it is now, which stays closed. Nil while it is not there.
     var find: @Sendable (Data) -> FoundFolder?
     /// The same, and macOS lets Folium read it until `leave`.
@@ -91,7 +94,7 @@ public struct FolderSystem: Sendable {
         try Folium.ownPhotos(place: $0, name: $1, folder: $2)
     }
 
-    public init(pick: @escaping @MainActor @Sendable () async -> FoundFolder?, find: @escaping @Sendable (Data) -> FoundFolder?,
+    public init(pick: @escaping @MainActor @Sendable () async throws -> FoundFolder?, find: @escaping @Sendable (Data) -> FoundFolder?,
                 enter: @escaping @Sendable (Data) -> FoundFolder?, leave: @escaping @Sendable () -> Void,
                 load: @escaping @MainActor @Sendable () -> [KnownFolder], save: @escaping @MainActor @Sendable ([KnownFolder]) -> Void,
                 place: @escaping @Sendable (String) -> String) {
@@ -197,7 +200,9 @@ public final class OwnFolder {
         guard !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
-        guard let picked = await system.pick() else { return }
+        let answer: FoundFolder?
+        do { answer = try await system.pick() } catch { return remark = "macOS did not show its window for picking a folder. Try again." }
+        guard let picked = answer else { return }
         (remark, asked) = (nil, nil)
         let system = system
         // Before anything is kept about it, and before it takes the place of one that works.

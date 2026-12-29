@@ -13,6 +13,7 @@ public final class PretendFolders: Sendable {
         var restored: [String] = []
         var copies: [String: KeptWork] = [:]
         var isDamaged = false
+        var hasDialog = true
         var refusal: String?
         /// Whether macOS lets Folium read something at the moment.
         var isIn = false
@@ -35,7 +36,10 @@ public final class PretendFolders: Sendable {
 
     public var system: FolderSystem {
         var system = FolderSystem(
-            pick: { self.change { $0.picks.isEmpty ? nil : $0.picks.removeFirst() } },
+            pick: {
+                guard self.change({ $0.hasDialog }) else { throw NoDialog() }
+                return self.change { $0.picks.isEmpty ? nil : $0.picks.removeFirst() }
+            },
             find: { bookmark in self.change { $0.folders[bookmark] } },
             enter: { bookmark in self.change { $0.isIn = $0.folders[bookmark] != nil; return $0.folders[bookmark] } },
             leave: { self.change { $0.isIn = false } },
