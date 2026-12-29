@@ -18,7 +18,7 @@ struct BesideView: View {
                        close: models.navigator.close)
                 .overlay(alignment: .trailing) {
                     HStack(spacing: 10) {
-                        Text("Z actual size   /   ⇧ and arrows move it   /   Esc closes")
+                        Text(zoom.isOn ? "Z whole photo   /   ⇧ and arrows move it   /   Esc closes" : "Z actual size   /   Esc closes")
                             .font(.ui(12)).foregroundStyle(Palette.quiet).lineLimit(1)
                         ZoomButton(zoom: zoom)
                     }
