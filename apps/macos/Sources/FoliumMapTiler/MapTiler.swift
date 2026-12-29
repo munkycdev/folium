@@ -16,9 +16,9 @@ public struct MapTile: Hashable, Sendable {
 }
 
 /// Why MapTiler gave no picture.
-public enum MapTilerProblem: Error, Equatable {
-    /// It does not know the key, or the key is not for this.
-    case refused
+public enum MapTilerProblem: Int, Error {
+    /// It does not know the key, or the key is not for this. The numbers go from the service to Folium.
+    case refused = 1
     /// It was asked too often, or the month is used up.
     case tooMany
     /// It has no picture of this square.
@@ -29,7 +29,8 @@ public enum MapTilerProblem: Error, Equatable {
 
 /// The only part of Folium that goes online, and only to MapTiler (ADR 025). It asks for squares of Dave's
 /// map and sends nothing but their numbers and the key. `guard/boundaries.py` knows this file by its
-/// content, so that every change to it is looked at again.
+/// content, so that every change to it is looked at again. In the installed app only the service for the map can
+/// use it, because macOS keeps everything else offline (ADR 028).
 public final class MapTiler: Sendable {
     private static let host = "api.maptiler.com"
     private static let map = "01a2ab11-449a-746f-833a-e27dcfb4ff0a"
@@ -54,9 +55,12 @@ public final class MapTiler: Sendable {
     private let session: URLSession
     private let isClosed = Mutex(false)
 
+    /// Whether this can be a key. What cannot is never sent.
+    public static func isKey(_ text: String) -> Bool { (8...128).contains(text.utf8.count) && text.utf8.allSatisfy(isInKey) }
+
     /// Nil if this cannot be a key. `answering` stands in for the network in a test.
     public init?(key: String, answering: [AnyClass] = []) {
-        guard (8...128).contains(key.utf8.count), key.utf8.allSatisfy(Self.isInKey) else { return nil }
+        guard Self.isKey(key) else { return nil }
         self.key = key
         let settings = Self.settings()
         if !answering.isEmpty { settings.protocolClasses = answering }
@@ -71,6 +75,8 @@ public final class MapTiler: Sendable {
         settings.httpShouldSetCookies = false
         settings.urlCredentialStorage = nil
         settings.timeoutIntervalForRequest = 15
+        // The other limit begins again with each piece that arrives.
+        settings.timeoutIntervalForResource = 30
         settings.httpAdditionalHeaders = ["User-Agent": "Folium", "Accept-Language": "en"]
         return settings
     }

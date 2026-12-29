@@ -15,6 +15,9 @@ enum InstalledApp {
     /// The same app under another name, which `tools/bundle.py` tries with made up photos.
     static let isRehearsal = identifier.hasPrefix("me.folium.rehearsal.")
 
+    /// The part of it that may ask MapTiler for the map, and nothing else (ADR 028).
+    static let mapService = identifier + ".map"
+
     /// Why this app must not open anything. Nil if macOS holds it to these rights.
     static func refusal() -> String? {
         var code: SecCode?

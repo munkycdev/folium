@@ -56,7 +56,8 @@ AREAS = [
     (r"Explore|Facet", "explore"),
     (r"first_look|FirstLook|folium-reader|/drive\.rs", "first-look"),
     (r"/own\.rs|catalog/src/folder\.rs|[Oo]wnFolder|OwnShowcase|FolderAccess|PretendFolders|folium-reader/src/folder|/Home\.swift|FoliumApp\.swift", "own own-start"),
-    # The service only runs in the installed app, which `tools/bundle.py` tries.
+    # The services only run in the installed app, which `tools/bundle.py` tries.
+    (r"MapSettings|MapLink|FoliumMap", "places own"),
     (r"Worker|FoliumLink|FoliumDevelop", "edit"),
 ]
 # What belongs to no screen more than to another: opening each of them once shows it.

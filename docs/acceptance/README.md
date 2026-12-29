@@ -31,7 +31,7 @@ screen on GitHub's Mac showed that it is.
 | --- | --- |
 | Catalog | `catalog.json`: 65 positions, 18 colours, 126 checks of what clicks and keys do |
 | Explore | `explore.json`: 60 positions, 11 colours, 30 checks of what clicks and keys do |
-| Places | `places.json`: 10 positions, 5 colours, 37 checks of what clicks, keys and drags do. For the map of MapTiler they use painted squares. The land is drawn by Folium, so it has the colours of the mockup and not its lines |
+| Places | `places.json`: 10 positions, 5 colours, 38 checks of what clicks, keys and drags do. For the map of MapTiler they use painted squares. The land is drawn by Folium, so it has the colours of the mockup and not its lines |
 | Import | `import.json`: 5 positions, 2 colours, 13 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 23 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
 | A card without the drive | `trip.json`: 11 checks that its photos can be seen and rated, and that Folium says which card to keep. They use the page Import and the Catalog, so their places are checked there |
 | Choosing items from a card | `choosing.json`: 1 position, 14 checks that its photos stand under their days and what clicks and keys choose. The mockup has no such dialog |
@@ -43,7 +43,7 @@ screen on GitHub's Mac showed that it is.
 | RAW and JPEG side by side | `beside.json`: 3 positions, 3 colours, 9 checks. The mockup does not show it, so it has the frame of its Compare |
 | Edit | `edit.json`: 45 positions, 16 colours, 37 checks of what clicks and keys do, from opening a photo to the version that the Catalog shows |
 | Export | `export.json`: 1 position, 13 checks of the dialog, of the ways to it, and of the names that lie in the folder afterwards. The folder exists only in memory. The mockup has no such dialog. The folder window of macOS itself is NOT VERIFIED |
-| The app to double-click | `own-start.json`: 7 checks of the first page and of what it says when something is wrong. `own.json`: 13 checks with a made up folder that leaves, moves and changes. The mockup has no such pages. `tools/bundle.py --try` starts the real bundle in its sandbox on a made up folder, twice |
+| The app to double-click | `own-start.json`: 7 checks of the first page and of what it says when something is wrong. `own.json`: 14 checks with a made up folder that leaves, moves and changes. The mockup has no such pages. `tools/bundle.py --try` starts the real bundle in its sandbox on a made up folder, twice, and with `--with-map` a third time for the online map with a made up MapTiler |
 | First look | `first-look.json`: 4 positions, 11 checks, all on a real read-only disk image with made up files. No page may say that something is archived. `tools/first_look.py --synthetic` tries 14 ways to change the image and prints the table. The mockup has no such page |
 | Playing | `movies.json`: 17 checks of videos and a Live Photo in Quick Look. The mockup shows only stills. NOT VERIFIED by them: that sound is heard, because they are silent, that the picture moves, because their pictures show only the still below it (a photo of the window on Dave's Mac did, on 28 December), and that a video goes on from the drive when its card is given back |
 | Shared | Not built. The page says so |

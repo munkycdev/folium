@@ -1,3 +1,4 @@
+import FoliumMapTiler
 import Foundation
 import Observation
 
@@ -22,7 +23,7 @@ public enum OnlineMapProblem: Equatable, Sendable {
         case .notAKey: "This cannot be a key of MapTiler. A key has at least 8 letters and digits and no spaces."
         case .notRead: "macOS did not let Folium read the key in the Keychain."
         case .notKept: "macOS did not keep this key in the Keychain, so Folium does not know it after a restart."
-        case .notForgotten: "macOS did not remove the key from the Keychain. It is there as “Folium MapTiler key”."
+        case .notForgotten: "macOS did not remove the key from the Keychain. Search there for “MapTiler”."
         case .service(.refused): "MapTiler did not accept this key. It may be wrong, or limited to other apps and websites."
         case .service(.tooMany): "MapTiler gives no more pictures for this key at the moment. Its free plan has a limit for each month."
         case .service(.nothingThere): "MapTiler did not find your Folium map."

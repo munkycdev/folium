@@ -87,8 +87,9 @@ SWIFT_MAKERS = {"apps/macos/Tests/FoliumKitTests/LibraryModelTests.swift": "crea
 # The two places that may start a program, the one that develops photos, and only in its sandbox (ADR 021 and 028).
 # `guard/helper.py` tries the first. The second is the service in the installed app, which macOS closes off itself.
 STARTERS = ("apps/macos/Sources/FoliumKit/Darkroom.swift", "apps/macos/Sources/FoliumDevelop/main.swift")
-# Only these two talk to another program, which is that service.
-LINKED = ("apps/macos/Sources/FoliumKit/Worker.swift", "apps/macos/Sources/FoliumDevelop/main.swift")
+# Only these talk to another program: Folium to its two services, and each of those to Folium.
+LINKED = ("apps/macos/Sources/FoliumKit/Worker.swift", "apps/macos/Sources/FoliumDevelop/main.swift",
+          "apps/macos/Sources/FoliumKit/MapLink.swift", "apps/macos/Sources/FoliumMap/main.swift")
 LINK = re.compile(r"\b(NSXPC\w+|xpc_\w+|NSMachPort|CFMessagePort\w*|NSAppleEvent\w*|DistributedNotificationCenter)\b")
 # The one place where the installed app gets a folder of somebody's photos: the dialog of macOS, and what macOS remembers of it.
 # These words are allowed there and nowhere else.
@@ -97,13 +98,20 @@ PICKS = ("URL(resolvingBookmarkData:", "NSWorkspace.shared.notificationCenter", 
 # A folder that comes in another way comes with the right to change it.
 HANDED = re.compile(r"\b(bookmarkData|resolvingBookmarkData|startAccessingSecurityScopedResource|onOpenURL|registerForDraggedTypes|NSFilenamesPboardType|"
     r"handlesExternalEvents|fileImporter)\b|\.fileURL\b")
-# What macOS lets the installed app do, and the two programs inside of it. Everything else is refused, also by a fault.
+# What macOS lets the installed app do, and the three programs inside of it. Everything else is refused, also by a fault.
+# Dave said yes to the online map in the installed app on 29 December 2026. The one program that goes online has no file.
 BUNDLE = "apps/macos/Bundle/"
 RIGHTS = {
     "Folium.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.files.user-selected.read-only", "com.apple.security.files.bookmarks.app-scope"},
     "Service.entitlements": {"com.apple.security.app-sandbox"},
     "Helper.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.inherit"},
+    "Map.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.network.client"},
 }
+# Which program is signed with which of them. `tools/bundle.py` takes it from here, and compares what it has signed.
+SIGNED = {"FoliumApp": "Folium", "FoliumDevelop": "Service", "folium-develop": "Helper", "FoliumMap": "Map"}
+# What each program is built from. Neither service may get a part of Folium that knows a photo, so this is kept in
+# boundaries.json like the file that goes online.
+PARTS = "apps/macos/Package.swift"
 # What the app says about itself. It opens no type of document and no address, so that nobody hands it a file.
 SAYS = {"CFBundleDevelopmentRegion", "CFBundleExecutable", "CFBundleIconFile", "CFBundleIdentifier", "CFBundleInfoDictionaryVersion", "CFBundleName",
         "CFBundlePackageType", "CFBundleShortVersionString", "CFBundleVersion", "LSApplicationCategoryType", "LSMinimumSystemVersion",
@@ -114,7 +122,7 @@ STARTS = re.compile(
 # The one file that may go online, and only to MapTiler (Dave, 27 December 2026, ADR 025). Its content is
 # kept in boundaries.json, so nobody changes it without changing the guard. So is that of its test, which stands in
 # for the network.
-ONLINE = "apps/macos/Sources/FoliumKit/MapTiler.swift"
+ONLINE = "apps/macos/Sources/FoliumMapTiler/MapTiler.swift"
 ONLINE_TEST = "apps/macos/Tests/FoliumKitTests/MapTilerTests.swift"
 # Every other file makes no address but that of a file, and reads from no address but in the places of READERS.
 NETWORK = re.compile(
@@ -269,6 +277,8 @@ def check(tree, policy):
             found += ["%s%s: says more than it may: %s" % (BUNDLE, name, key) for key in sorted(set(said) - SAYS)]
         elif said != {right: True for right in RIGHTS.get(name, ())}:
             found.append(BUNDLE + name + ": has not the rights that were agreed on")
+    if os.path.exists(os.path.join(tree, PARTS)) and hashlib.sha256(read(tree, PARTS).encode()).hexdigest() != policy["parts"]:
+        found.append(PARTS + ": says what each program is built from and is not the file that was checked")
     for path in files(os.path.join(tree, "apps"), *OTHER_CODE):
         found.append("apps/%s: only Swift is looked at here" % path)
     lints = read(tree, "clippy.toml")
@@ -437,6 +447,10 @@ MUTATIONS = [
      edit(BUNDLE + "Folium.entitlements", lambda s: s.replace("<dict>", "<dict><key>com.apple.security.network.client</key><true/>"))),
     ("the service may read files", "has not the rights that were agreed on",
      edit(BUNDLE + "Service.entitlements", lambda s: s.replace("<dict>", "<dict><key>com.apple.security.files.user-selected.read-only</key><true/>"))),
+    ("the map may read files", "has not the rights that were agreed on",
+     edit(BUNDLE + "Map.entitlements", lambda s: s.replace("<dict>", "<dict><key>com.apple.security.files.user-selected.read-only</key><true/>"))),
+    ("the map is built with what reads photos", "is not the file that was checked",
+     edit(PARTS, lambda s: s + '\ntargets.last!.dependencies.append("FoliumKit")\n')),
     ("the installed app leaves its sandbox", "has not the rights that were agreed on",
      edit(BUNDLE + "Folium.entitlements", lambda s: s.replace("<true/>", "<false/>", 1))),
     ("the installed app takes documents", "says more than it may: CFBundleDocumentTypes",
