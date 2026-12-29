@@ -20,7 +20,7 @@ A video plays neither in Compare, in the grid, nor in the picker of a card. Trim
 
 ## For Dave
 
-The guard refused every player of macOS, because one can also open web addresses. It now has to know the names of the player in one file, `Playing.swift`, and still refuses to give it an address there. Asked on 28 December 2026. Until Dave says yes this is not merged.
+The guard refused every player of macOS, because one can also open web addresses. It now has to know the names of the player in one file, `Playing.swift`, and still refuses to give it an address there. Dave answered on 28 December 2026, 5:37 PM Pacific: "One try first". Dave plays real videos once in a first look (ADR 024) from this branch, and is asked again before it is merged.
 
 ## How
 
