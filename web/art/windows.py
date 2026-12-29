@@ -20,6 +20,7 @@ import urllib.request
 
 TREE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 LIBRARY = os.path.join(TREE, "crates/folium-testkit/src/library.rs")
+SIDEBAR = os.path.join(TREE, "apps/macos/Sources/FoliumApp/Sidebar.swift")
 PUBLIC = os.path.join(TREE, "web/src/Folium.Web/wwwroot/pictures")
 SOURCE = "https://www.nps.gov/npgallery/GetAsset/%s/proxy/hires"
 
@@ -150,13 +151,14 @@ def plain(jpeg):
     return b"".join(out + [jpeg[at:]])
 
 
-def film(still, path):
-    """Twelve seconds that come slowly nearer, with the date that the library looks for."""
-    subprocess.run(["ffmpeg", "-v", "error", "-loop", "1", "-i", still, "-t", "12", "-r", "15", "-vf",
-                    "scale=960:640:force_original_aspect_ratio=increase,crop=960:640,zoompan=z='1+on/1800':d=1:s=960x640:fps=15",
-                    "-c:v", "libx264", "-crf", "24", "-pix_fmt", "yuv420p", "-movflags", "use_metadata_tags",
-                    "-metadata", "com.apple.quicktime.creationdate=2026-12-20T09:30:00-0800",
-                    "-metadata", "com.apple.quicktime.model=iPhone 17 Pro", path], check=True)
+def changed(path, changes):
+    with open(path) as f:
+        text = f.read()
+    for old, new in changes.items():
+        if text.count(old) != 1:
+            sys.exit("This is not there once any more: " + old)
+        text = text.replace(old, new)
+    return text
 
 
 def swap():
@@ -168,14 +170,16 @@ def swap():
             with open(os.path.join(folder, "%d.jpg" % number), "wb") as f:
                 f.write(plain(jpeg))
     for number in VIDEOS:
-        film(os.path.join(folder, "%d.jpg" % number), os.path.join(folder, "%d.mov" % number))
-    with open(LIBRARY) as f:
-        source = f.read()
-    for old, new in (("let scene = SCENES[number as usize % SCENES.len()];", "let scene = site_photo(number);"),
-                     ('/IMG_{number}.MOV"), clip(&time)', '/IMG_{number}.MOV"), site_film(number, &time)')):
-        if source.count(old) != 1:
-            sys.exit("The library has changed: " + old)
-        source = source.replace(old, new)
+        # Twelve seconds that come slowly nearer, with the date that the library looks for.
+        subprocess.run(["swift", os.path.join(os.path.dirname(os.path.abspath(__file__)), "film.swift"),
+                        os.path.join(folder, "%d.jpg" % number), os.path.join(folder, "%d.mov" % number)], check=True)
+    source = changed(LIBRARY, {
+        "let scene = SCENES[number as usize % SCENES.len()];": "let scene = site_photo(number);",
+        '/IMG_{number}.MOV"), clip(&time)': '/IMG_{number}.MOV"), site_film(number, &time)',
+        # Three files of one photo and places on other continents are there for the tests.
+        "files.extend(export);": "drop(export);",
+        "    let near = |from: f64|": "    if !(6008..=6066).contains(&number) {\n        return None;\n    }\n    let near = |from: f64|",
+    })
     line = '        %d => include_bytes!("scenes/site/%d.%s"),\n'
     photos = "".join(line % (n, n, "jpg") for n in PHOTOS)
     films = "".join(line % (n, n, "mov") for n in VIDEOS)
@@ -197,8 +201,12 @@ fn site_film(number: u32, time: &str) -> Vec<u8> {
     bytes
 }
 """ % (photos, ", ".join(map(str, PHOTOS)), len(PHOTOS), films)
-    with open(LIBRARY, "w") as f:
-        f.write(source)
+    # The menu that stands in for real devices. No build that somebody gets has it.
+    menu = 'SidebarRow(title: "Synthetic Mac", sign: .adjust, isSelected: false, opens: isOpen) { isOpen.toggle() }'
+    sidebar = changed(SIDEBAR, {menu: "EmptyView()"})
+    for path, text in ((LIBRARY, source), (SIDEBAR, sidebar)):
+        with open(path, "w") as f:
+            f.write(text)
 
 
 def shoot(folder):
@@ -212,6 +220,9 @@ def shoot(folder):
     checks = os.path.join(folder, "checks")
     subprocess.run([sys.executable, "-B", os.path.join(TREE, "tools/look.py"), "--only", "timeline-hover", "--keep", checks])
     os.rename(os.path.join(checks, "catalog-timeline-hover.png"), os.path.join(folder, "catalog.png"))
+    for shot in ("catalog", "places", "edit", "sources"):
+        shot = os.path.join(folder, shot)
+        subprocess.run(["sips", "-s", "format", "jpeg", "-s", "formatOptions", "95", shot + ".png", "--out", shot + ".jpg"], check=True)
 
 
 def keep(folder):
@@ -222,7 +233,7 @@ def keep(folder):
         album.paste(ImageOps.fit(photo, (596, 446), Image.LANCZOS), (index % 2 * 604, index // 2 * 454))
     album.save(os.path.join(PUBLIC, "album.webp"), quality=82, method=6)
     for name, shot in (("catalog", "catalog"), ("places", "places"), ("edit", "edit"), ("archive", "sources")):
-        window = Image.open(os.path.join(folder, shot + ".png")).convert("RGB")
+        window = Image.open(os.path.join(folder, shot + ".jpg")).convert("RGB")
         if name == "archive":
             window = window.crop([side * window.width // 1400 for side in ARCHIVE])  # a Retina screen draws two dots for one
         window.save(os.path.join(PUBLIC, "window-%s.webp" % name), quality=80, method=6)

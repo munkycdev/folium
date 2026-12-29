@@ -95,9 +95,7 @@ jobs:
           path: target
           key: libraries-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'Cargo.toml', '.cargo/config.toml') }}
       - name: Put the photos into the made-up library of this checkout
-        run: |
-          command -v ffmpeg || HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet ffmpeg
-          python3 -B web/art/windows.py --swap
+        run: python3 -B web/art/windows.py --swap
       - name: Let the app draw itself
         run: python3 -B web/art/windows.py --shoot windows
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
