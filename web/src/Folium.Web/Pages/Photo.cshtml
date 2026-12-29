@@ -15,6 +15,7 @@
     <span>@place</span>
   </header>
   <main>
+    <img src="@Model.Address/@Model.Picture.Id/small.jpg" alt="" width="@Model.Picture.Width" height="@Model.Picture.Height">
     <img src="@Model.Address/@Model.Picture.Id/large.jpg" alt="Photo @place" width="@Model.Picture.Width" height="@Model.Picture.Height">
     <nav aria-label="Photos">
       @if (Model.Before is { } before)

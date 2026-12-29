@@ -14,12 +14,18 @@ builder.WebHost.ConfigureKestrel(kestrel =>
     kestrel.Limits.MaxRequestBodySize = 16 * 1024; // guests send a code and nothing else. The door for publishing raises it for the Mac
 });
 
+// Azure is given up as quickly here as in the store itself, because guests wait for both.
+var identity = new ManagedIdentityCredentialOptions(ManagedIdentityId.SystemAssigned)
+{
+    Retry = { MaxRetries = 1, Delay = TimeSpan.FromMilliseconds(300), NetworkTimeout = TimeSpan.FromSeconds(5) },
+};
+
 var services = builder.Services;
 services.AddRazorPages();
 services.AddSingleton(TimeProvider.System);
 services.AddSingleton<IShelf>(host => host.GetRequiredService<IConfiguration>() switch
 {
-    var settings when settings["Store:Container"] is { Length: > 0 } container => new BlobShelf(new(new Uri(container), new ManagedIdentityCredential(ManagedIdentityId.SystemAssigned))),
+    var settings when settings["Store:Container"] is { Length: > 0 } container => new BlobShelf(new(new Uri(container), new ManagedIdentityCredential(identity), BlobShelf.Options())),
     var settings when settings["Store:Folder"] is { Length: > 0 } folder => new FolderShelf(folder),
     _ => new NoShelf(),
 });
@@ -64,9 +70,9 @@ app.UseWhen(visit => visit.Request.Path.StartsWithSegments("/a") || visit.Reques
     visit.Response.Headers["X-Robots-Tag"] = "noindex, nofollow, noimageindex";
     try
     {
-        await visit.RequestServices.GetRequiredService<Journal>().CatchUp();
+        await visit.RequestServices.GetRequiredService<Journal>().CatchUp(leaves: visit.RequestAborted);
     }
-    catch (Exception fault) when (fault is not OperationCanceledException)
+    catch (Exception fault) when (!visit.RequestAborted.IsCancellationRequested)
     {
         // Without the journal nobody knows what was taken back, so nothing is shown from memory.
         Log.StoreSilent(app.Logger, fault);
@@ -83,16 +89,17 @@ app.MapGet("/a/{album}/{picture}/{size}.jpg", async (string album, string pictur
 {
     var photo = guests.Visible(visit, album)?.Pictures.FirstOrDefault(p => p.Id == picture);
     var checksum = size switch { "small" => photo?.Small, "large" => photo?.Large, _ => null };
-    return checksum is not null && await journal.Picture(checksum) is { } bytes ? Results.Bytes(bytes, "image/jpeg") : Results.NotFound();
+    return checksum is not null && await journal.Open(checksum) is { } content ? Results.Stream(content, "image/jpeg") : Results.NotFound();
 });
 app.MapDoor();
 app.MapStaticAssets();
 app.MapRazorPages().WithStaticAssets();
 
-// The whole journal is read before the first visitor comes. If the store is silent, the first page works all the same.
+// The whole journal is read before the first visitor comes. If the store is silent, the first page works all the same:
+// a start that waits longer than this would be given up by the host.
 try
 {
-    await app.Services.GetRequiredService<Journal>().CatchUp();
+    await app.Services.GetRequiredService<Journal>().CatchUp().WaitAsync(TimeSpan.FromSeconds(20));
 }
 catch (Exception fault)
 {

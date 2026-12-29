@@ -16,12 +16,12 @@ public sealed record Outcome(int Status, string? Refused, long Next);
 /// </summary>
 public sealed partial class Journal(IShelf shelf, PublisherKeys keys, TimeProvider clock, ILogger<Journal> log) : IDisposable
 {
-    public const int LongestSmall = 640, LongestLarge = 2048;
+    public const int LongestSmall = 1024, LongestLarge = 2048;
 
-    private static readonly TimeSpan Fresh = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan Fresh = TimeSpan.FromSeconds(5), Pause = TimeSpan.FromSeconds(2);
     private readonly SemaphoreSlim gate = new(1, 1);
     private volatile State state = State.Nothing;
-    private long? looked;
+    private long? looked, failed;
 
     public void Dispose() => gate.Dispose();
 
@@ -33,19 +33,38 @@ public sealed partial class Journal(IShelf shelf, PublisherKeys keys, TimeProvid
 
     public Task<byte[]?> Picture(string checksum) => shelf.Read(PictureName(checksum));
 
+    public Task<Stream?> Open(string checksum) => shelf.Open(PictureName(checksum));
+
     public Task<byte[]?> Entry(long number) => shelf.Read(EntryName(number));
 
     /// <summary>Reads what was added since the last look, unless that was a moment ago. It fails if the store doesn't answer.</summary>
-    public async Task<long> CatchUp(bool now = false)
+    /// <param name="now">For the Mac: looks in any case.</param>
+    /// <param name="leaves">A guest who goes away stops waiting.</param>
+    public async Task<long> CatchUp(bool now = false, CancellationToken leaves = default)
     {
         if (now || IsStale())
         {
-            await gate.WaitAsync();
+            await gate.WaitAsync(leaves);
             try
             {
                 if (now || IsStale())
                 {
-                    await ReadOn();
+                    // Everybody who waited for a look that failed shares its result, instead of trying one after the other.
+                    if (!now && failed is { } then && clock.GetElapsedTime(then) < Pause)
+                    {
+                        throw new IOException("The store did not answer a moment ago.");
+                    }
+
+                    try
+                    {
+                        await ReadOn();
+                        failed = null;
+                    }
+                    catch
+                    {
+                        failed = clock.GetTimestamp();
+                        throw;
+                    }
                 }
             }
             finally
@@ -174,6 +193,8 @@ public sealed partial class Journal(IShelf shelf, PublisherKeys keys, TimeProvid
             { Edition: { } edition } => await Fault(edition),
             { Kind: Publishing.Entry.TakenBack, Invitation: { } invitation } =>
                 WithId(invitation.Id)?.Album == entry.Album ? null : "that album has no such invitation",
+            // An album that is shut because of an unknown kind has to stay closed when a newer site knows it.
+            { Kind: Publishing.Entry.Closed } when state.Albums.GetValueOrDefault(entry.Album) is { Shut: true } => null,
             _ when Live(entry.Album) is null => "that album is not live",
             { Invitation: { } invitation } when WithId(invitation.Id) is not null || state.Codes.ContainsKey(invitation.CodeHash!) =>
                 "that invitation or its code was used before",
@@ -196,6 +217,12 @@ public sealed partial class Journal(IShelf shelf, PublisherKeys keys, TimeProvid
                 if (fault is not null || Math.Max(width, height) > longest)
                 {
                     return $"picture {checksum} is not one for guests: {fault ?? "it is too large"}";
+                }
+
+                // One pixel of the shorter side can be lost when the picture is made smaller.
+                if (longest == LongestSmall && Math.Abs(((long)width * photo.Height) - ((long)height * photo.Width)) > Math.Max(photo.Width, photo.Height))
+                {
+                    return $"picture {checksum} has another shape than the photo it stands for";
                 }
 
                 if (longest == LongestLarge && (width, height) != (photo.Width, photo.Height))

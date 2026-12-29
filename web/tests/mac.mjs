@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 
 const curve = { name: "ECDSA", namedCurve: "P-256" };
 const checksum = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const plain = (code) => code.toUpperCase().replace(/[^\p{L}\p{Nd}]/gu, "");
+const plain = (code) => code.toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
 
 export class Mac {
   static async from(file, address) {

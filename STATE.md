@@ -287,11 +287,12 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   the page only for its launch. It is live since 29 December, and all its checks passed at its own address. Dave decided that each merge
   that changes the site goes live by itself. **NOT VERIFIED:** Safari and VoiceOver.
 - **Shared albums** (ADR 030), begun on 29 December at Dave's word. Step 1, the site, is in `web/`: a store that only grows, a journal
-  signed by the Mac, the door for publishing and the door for guests, with taking back and closing. 104 checks of the server, three of
-  them on Azurite, and 483 in a browser at seven sizes, with a drawn album that a pretend Mac publishes. With 21 safeguards taken
-  out one at a time, the checks noticed each. **Nothing is published, and the live site has no store yet:** `setup.ps1 -Albums` makes it once Dave has
+  signed by the Mac, the door for publishing and the door for guests, with taking back and closing. 119 checks of the server, three of
+  them on Azurite, and 777 in a browser at seven sizes, with drawn albums that a pretend Mac publishes. With 25 safeguards taken
+  out one at a time, the checks noticed each. Two reviewers found no way in without a code and about 20 faults, which are repaired: the
+  worst were a wall of upright photos that shrank to strips, and shutting guests out after a rollout that did not start. **Nothing is published, and the live site has no store yet:** `setup.ps1 -Albums` makes it once Dave has
   agreed to the storage account. **NOT VERIFIED:** the rights on the real storage, the setup in the real Azure (it ran against a pretend one),
-  and the way back to the version before after a bad rollout. Open with Dave: how the site knows the Mac. Dave's own photos wait for a
+  and the way back to the version before after a bad rollout. **Known gap:** the questions after a rollout can't notice a version that shows every album, until the live site has an album for that (step 4, before the first real one). Open with Dave: how the site knows the Mac. Dave's own photos wait for a
   new yes before the first one. Next: step 2, the engine.
 - **Next.** Dave installs the app and picks a folder. What Dave finds comes first. To do without a question: a large picture
   of their own for RAW files that hold only a small one.

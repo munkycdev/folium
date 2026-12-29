@@ -23,7 +23,8 @@ public sealed class OpenModel(GuestSessions guests, Tries tries, Journal journal
             return StatusCode(StatusCodes.Status429TooManyRequests);
         }
 
-        if (guests.Enter(HttpContext, code ?? "") is { } id)
+        // Somebody may have pasted the whole link.
+        if (guests.Enter(HttpContext, code?[(code.LastIndexOf('#') + 1)..] ?? "") is { } id)
         {
             tries.GiveBack(address);
             var album = "/a/" + id;

@@ -47,15 +47,17 @@ public static class GuestPicture
             at += length;
             switch (part)
             {
-                case 0xDB or 0xC4 or 0xDD: // tables for decoding
+                case 0xDB when AreColourTables(content):
+                case 0xC4 when AreCodeTables(content):
+                case 0xDD when content.Length == 2: // the distance of restarts
                     break;
                 case 0xE0 when content.Length == 14 && content.StartsWith(PlainHeader) && content[12] == 0 && content[13] == 0:
                     break;
-                case 0xC0 or 0xC1 or 0xC2 when content.Length >= 6 && width == 0:
+                case 0xC0 or 0xC1 or 0xC2 when content.Length >= 6 && content.Length == 6 + (3 * content[5]) && width == 0:
                     height = BinaryPrimitives.ReadUInt16BigEndian(content[1..]);
                     width = BinaryPrimitives.ReadUInt16BigEndian(content[3..]);
                     break;
-                case 0xDA when width > 0:
+                case 0xDA when width > 0 && content.Length > 0 && content.Length == 4 + (2 * content[0]):
                     scans++;
                     at = EndOfScan(file, at);
                     break;
@@ -65,6 +67,50 @@ public static class GuestPicture
         }
 
         return Bad("the file breaks off");
+    }
+
+    /// <summary>Whole tables of 64 numbers, of one byte or two each, and nothing behind them.</summary>
+    private static bool AreColourTables(ReadOnlySpan<byte> content)
+    {
+        while (content.Length > 0)
+        {
+            var length = 1 + (content[0] < 16 ? 64 : 128);
+            if (content.Length < length)
+            {
+                return false;
+            }
+
+            content = content[length..];
+        }
+
+        return true;
+    }
+
+    /// <summary>Whole tables: 16 counts and as many values as they say, and nothing behind them.</summary>
+    private static bool AreCodeTables(ReadOnlySpan<byte> content)
+    {
+        while (content.Length > 0)
+        {
+            if (content.Length < 17)
+            {
+                return false;
+            }
+
+            var length = 17;
+            foreach (var count in content[1..17])
+            {
+                length += count;
+            }
+
+            if (content.Length < length)
+            {
+                return false;
+            }
+
+            content = content[length..];
+        }
+
+        return true;
     }
 
     /// <summary>Picture data ends at the next mark that is neither a stuffed byte nor a restart.</summary>

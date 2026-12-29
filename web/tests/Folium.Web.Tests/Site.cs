@@ -26,6 +26,8 @@ public sealed class RecordingShelf : IShelf
 
     public Task<byte[]?> Read(string name) => Task.FromResult(Answer("read", name) ? Files.GetValueOrDefault(name) : null);
 
+    public async Task<Stream?> Open(string name) => await Read(name) is { } bytes ? new MemoryStream(bytes, writable: false) : null;
+
     public Task<bool> Add(string name, byte[] content)
     {
         BeforeAdding?.Invoke(name);

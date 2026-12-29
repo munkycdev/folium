@@ -131,6 +131,12 @@ public sealed class DoorTests : IAsyncLifetime
             { "one byte behind the end", [.. Jpeg.Of(300, 200), 0] },
             { "no end", Jpeg.Of(300, 200)[..^2] },
             { "no picture", [.. start, .. frame, .. end] },
+            { "words among the tables for colours", [.. start, .. Jpeg.Part(0xDB, [.. "at home"u8]), .. frame, .. Jpeg.Data, .. end] },
+            { "words behind a table for colours", [.. start, .. Jpeg.Part(0xDB, [0, .. new byte[64], .. "at home"u8]), .. frame, .. Jpeg.Data, .. end] },
+            { "words among the tables for codes", [.. start, .. Jpeg.Part(0xC4, [0, 1, .. new byte[15], 7, .. "at home"u8]), .. frame, .. Jpeg.Data, .. end] },
+            { "words in the distance of restarts", [.. start, .. Jpeg.Part(0xDD, [0, 8, .. "at home"u8]), .. frame, .. Jpeg.Data, .. end] },
+            { "words behind the size", [.. start, .. Jpeg.Part(0xC0, [8, 0, 200, 1, 44, 1, 1, 0x11, 0, .. "at home"u8]), .. Jpeg.Data, .. end] },
+            { "words before the picture data", [.. start, .. frame, .. Jpeg.Part(0xDA, [1, 1, 0, 0, 63, 0, .. "at home"u8]), 1, 2, .. end] },
             { "a PNG", [0x89, .. "PNG"u8] },
             { "nothing", [] },
         };
@@ -145,6 +151,20 @@ public sealed class DoorTests : IAsyncLifetime
         Assert.True(status == HttpStatusCode.BadRequest, what);
         Assert.Contains("refused", text, StringComparison.Ordinal);
         Assert.Equal(files, albums.Shelf.Files.Count);
+    }
+
+    [Fact]
+    public void A_picture_with_all_its_tables_is_one_for_guests() => Assert.Equal((300, 200, null), GuestPicture.Look(
+        [0xFF, 0xD8, .. Jpeg.Header, .. Jpeg.Part(0xDB, [0, .. new byte[64], 0x11, .. new byte[128]]), .. Jpeg.Part(0xDD, 0, 8), .. Jpeg.Frame(300, 200),
+            .. Jpeg.Part(0xC4, [0, 1, 2, .. new byte[14], 7, 8, 9, 0x10, 1, .. new byte[15], 7]), .. Jpeg.Data, 0xFF, 0xD9]));
+
+    [Fact]
+    public async Task A_small_picture_of_another_photo_is_refused()
+    {
+        var other = Published.Photos[0] with { Id = "eeeeeeeeeeee", Small = Published.SmallB };
+        var (status, text) = await albums.Mac.Enter(albums.Door, albums.Live(Published.Coast, Published.Edition("Mixed up", other)));
+        Assert.Equal(HttpStatusCode.BadRequest, status);
+        Assert.Contains("another shape", text, StringComparison.Ordinal);
     }
 
     [Fact]

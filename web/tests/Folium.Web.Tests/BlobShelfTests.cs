@@ -22,7 +22,7 @@ public sealed class BlobShelfTests : IAsyncLifetime
 
         // The account that every Azurite has. Its key is in Microsoft's documentation and opens nothing else.
         const string name = "devstoreaccount1", key = "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==";
-        var options = new BlobClientOptions();
+        var options = BlobShelf.Options();
         options.AddPolicy(requests, HttpPipelinePosition.PerRetry);
         var container = new BlobContainerClient(new($"{address}/{name}/t{Guid.NewGuid():N}"), new StorageSharedKeyCredential(name, key), options);
         await container.CreateAsync(cancellationToken: TestContext.Current.CancellationToken);
@@ -50,6 +50,12 @@ public sealed class BlobShelfTests : IAsyncLifetime
         Assert.True(await shelf.Add("pictures/large.jpg", picture));
         Assert.Equal(["PUT * "], requests.Seen);
         Assert.Equal(picture, await shelf.Read("pictures/large.jpg"));
+
+        await using var opened = await shelf.Open("pictures/large.jpg");
+        using var read = new MemoryStream();
+        await opened!.CopyToAsync(read, TestContext.Current.CancellationToken);
+        Assert.Equal(picture, read.ToArray());
+        Assert.Null(await shelf.Open("pictures/none.jpg"));
     }
 
     [Fact]

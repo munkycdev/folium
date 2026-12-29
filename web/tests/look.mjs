@@ -21,12 +21,12 @@ async function contrast(page, selector) {
   const words = await page.locator(selector).evaluateAll((all) => all.map((e) => {
     const box = e.getBoundingClientRect();
     return { says: e.textContent.trim().slice(0, 20), size: parseFloat(getComputedStyle(e).fontSize), colour: getComputedStyle(e).color.match(/\d+/g).slice(0, 3).map(Number),
-      clip: { x: box.x, y: box.y, width: box.width, height: box.height } };
+      clip: { x: box.x, y: box.y + scrollY, width: box.width, height: box.height } };
   }));
   await page.evaluate((s) => document.querySelectorAll(s).forEach((e) => { e.style.opacity = 0; }), selector);
   const weak = [];
   for (const word of words) {
-    const drawn = (await page.screenshot({ clip: word.clip })).toString("base64");
+    const drawn = (await page.screenshot({ clip: word.clip, fullPage: true })).toString("base64");
     const ratio = await reader.evaluate(async ([data, colour]) => {
       const image = await createImageBitmap(await (await fetch("data:image/png;base64," + data)).blob());
       const canvas = new OffscreenCanvas(image.width, image.height).getContext("2d");
@@ -45,6 +45,15 @@ async function contrast(page, selector) {
 }
 const reader = await browser.newPage();
 
+async function shapes(page, says, title) {
+  const odd = await page.locator(".wall li").evaluateAll((all) => all.filter((e) => {
+    const picture = e.querySelector("img").getBoundingClientRect(), place = e.getBoundingClientRect();
+    return (e.className === "tall" ? picture.height < 1.2 * picture.width : picture.width < 1.3 * picture.height)
+      || Math.abs(picture.width - place.width) > 1 || place.right > innerWidth;
+  }).length);
+  check(!odd, says(`${odd} pictures of ${title} have the wrong shape`));
+}
+
 async function visit(name, height, touch, page, says, look, go) {
   // The link of an invitation opens the album, and its code stays in no address.
   await page.goto(`${address}/open#${code}`);
@@ -56,11 +65,7 @@ async function visit(name, height, touch, page, says, look, go) {
   check(!weak.length, says("too little contrast with a white cover: " + weak.join(", ")));
   const title = await page.locator(".cover h1").boundingBox();
   check(title.y >= 0 && title.y + title.height < height, says("the title of the album is not on the first screen"));
-  const odd = await page.locator(".wall li").evaluateAll((all) => all.filter((e) => {
-    const picture = e.querySelector("img").getBoundingClientRect();
-    return e.className === "tall" ? picture.height < 1.2 * picture.width : picture.width < 1.3 * picture.height;
-  }).length);
-  check(!odd, says(`${odd} pictures of the wall have the wrong shape`));
+  await shapes(page, says, "album");
   const widths = await page.locator(".wall li").evaluateAll((all) => new Set(all.map((e) => Math.round(e.offsetWidth))).size);
   check(widths === 1, says("the pictures of the album have different widths"));
 
@@ -97,11 +102,29 @@ async function visit(name, height, touch, page, says, look, go) {
   for (let n = 0; n < 3; n++) await go(() => page.locator("#after").click());
   await go(() => page.goBack());
   check(page.url() === home, says("Back goes through every picture instead of to the album"));
+
+  for (const id of Object.keys(others)) {
+    await page.goto(`${address}/open#${id}`);
+    await page.waitForURL("**/a/" + id);
+    await look(id);
+    await shapes(page, says, id);
+    const weak = await contrast(page, ".cover h1, .cover p");
+    check(!weak.length, says(`too little contrast on ${id}: ` + weak.join(", ")));
+    const [words, line] = await Promise.all([".cover p", ".introduction"].map((s) => page.locator(s).boundingBox()));
+    check(words.y + words.height <= line.y, says("a long title runs into the introduction"));
+    await go(() => page.locator(".wall a").first().click());
+    const [back, heading] = await Promise.all(["#close", ".stage h1"].map((s) => page.locator(s).boundingBox()));
+    check(back.height < 50 && (heading.width < 2 || back.x + back.width <= heading.x), says("a long title leaves no room for the way back"));
+    await look(id + "-photo");
+  }
 }
 
 // Ten drawn photos: lying, upright, square, very wide and very small. The cover is white, the worst case for words on it.
 const sizes = [[2048, 1365], [1365, 2048], [2048, 1365], [2048, 640], [2048, 1365], [1536, 2048], [1500, 1500], [2048, 1365], [500, 333], [2048, 1152]];
 const album = "drawnhills22", code = "CEDAR-7K2M-Q9X4-HT3B", spare = "CEDAR-1111-2222-3333";
+// Albums of other shapes, made of the same photos, with the longest title and an introduction below it.
+const others = { talls2222222: [1, 5, 1, 5, 1], single222222: [1], ending222222: [0, 2, 4, 1, 5] };
+const longest = "Everything that we saw between the first evening in the hills and the last morning by the sea ".repeat(3).slice(0, 199);
 const mac = process.env.KEY ? await Mac.from(process.env.KEY, address) : null;
 if (mac) {
   const draw = (n, width, height) => reader.evaluate(async ([n, width, height]) => {
@@ -131,12 +154,17 @@ if (mac) {
     return Buffer.concat([...parts, file.subarray(at)]);
   });
   const pictures = await Promise.all(sizes.map(async ([width, height], n) => {
-    const scale = Math.min(1, 640 / Math.max(width, height));
+    const scale = Math.min(1, 1024 / Math.max(width, height));
     return { id: `drawnphoto${n}22`, width, height, small: await mac.picture(await draw(n, Math.round(width * scale), Math.round(height * scale))),
       large: await mac.picture(await draw(n, width, height)) };
   }));
   await mac.enter({ album, kind: "live", edition: { title: "Evenings in the hills", introduction: "A week of long walks.\nThe last evening was the best one.", cover: pictures[0].id, pictures } });
   await mac.invite(album, "drawninvite2", code);
+  for (const [id, places] of Object.entries(others)) {
+    const chosen = places.map((n, place) => ({ ...pictures[n], id: `${id}${place}` }));
+    await mac.enter({ album: id, kind: "live", edition: { title: longest, introduction: "One line below the title.", cover: chosen[0].id, pictures: chosen } });
+    await mac.invite(id, "invite" + id, id);
+  }
 }
 
 for (const [name, width, height] of [["large", 2560, 1300], ["desktop", 1440, 900], ["tablet", 1024, 768], ["pane", 720, 900],

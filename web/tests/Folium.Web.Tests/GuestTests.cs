@@ -39,6 +39,8 @@ public sealed class GuestTests : IAsyncLifetime
     [InlineData("cedar-1111-2222-3333")]
     [InlineData("  CEDAR 1111 2222 3333 ")]
     [InlineData("cedar111122223333")]
+    [InlineData("CEDAR-IIlL-2222-3333")]
+    [InlineData("https://folium.munkyc.dev/open#CEDAR-1111-2222-3333")]
     [InlineData("Cedar\u20131111\u20132222\u20133333")]
     public async Task A_code_may_be_typed_carelessly(string code)
     {
@@ -179,7 +181,9 @@ public sealed class GuestTests : IAsyncLifetime
 
         using var slowed = await guesser.Enter(First);
         Assert.Equal(HttpStatusCode.TooManyRequests, slowed.StatusCode);
-        Assert.Contains("Too many tries", await slowed.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        var says = await slowed.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("Too many tries", says, StringComparison.Ordinal);
+        Assert.Contains("href=\"/open\"", says, StringComparison.Ordinal);
 
         // An address that the guesser puts in front of its own does not help.
         using var disguised = await site.Visitor("192.0.2.99, 198.51.100.1").Enter(First);
@@ -274,5 +278,27 @@ public sealed class GuestTests : IAsyncLifetime
 
         Assert.Equal(HttpStatusCode.NotFound, await guest.Status(Small));
         Assert.Equal(HttpStatusCode.NotFound, await guest.Status(Large));
+    }
+
+    /// <summary>Folium on the Mac has to come to the same, so this may never change.</summary>
+    [Theory]
+    [InlineData("MOSS-7K2M-Q9X4-HT3B", "M0SS7K2MQ9X4HT3B")]
+    [InlineData("lily 0000 1111 zzzz", "111Y00001111ZZZZ")]
+    public void What_is_kept_of_a_code(string code, string plain)
+    {
+        Assert.Equal(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(plain))), Guests.InviteCode.Hash(code));
+    }
+
+    [Fact]
+    public async Task A_guest_always_finds_a_way_on()
+    {
+        var guest = site.Visitor();
+        using var opened = await guest.Enter(First);
+        Assert.Equal(HttpStatusCode.NotFound, await guest.Status(Page + "/withdrawn222"));
+        Assert.Contains($"href=\"{Page}\"", await guest.Read(Page + "/withdrawn222"), StringComparison.Ordinal);
+
+        albums.Shelf.Silent = true;
+        albums.Clock.Advance(TimeSpan.FromSeconds(6));
+        Assert.Contains($"href=\"{View}\"", await guest.Read(View), StringComparison.Ordinal);
     }
 }

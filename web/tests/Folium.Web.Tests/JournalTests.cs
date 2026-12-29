@@ -131,6 +131,7 @@ public sealed class JournalTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, await guest.Status("/"));
 
         albums.Shelf.Silent = false;
+        albums.Clock.Advance(TimeSpan.FromSeconds(3));
         Assert.Equal(HttpStatusCode.OK, await guest.Status(Page));
     }
 
@@ -143,6 +144,7 @@ public sealed class JournalTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, await late.Visitor().Status("/"));
         Assert.Equal(HttpStatusCode.ServiceUnavailable, await late.Visitor().Status(Page));
         albums.Shelf.Silent = false;
+        albums.Clock.Advance(TimeSpan.FromSeconds(3));
         Assert.Equal(HttpStatusCode.Forbidden, await late.Visitor().Status(Page));
         Assert.Equal(HttpStatusCode.OK, await guest.Status(Page));
     }
@@ -197,6 +199,33 @@ public sealed class JournalTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_album_that_is_shut_by_an_unknown_kind_can_still_be_closed()
+    {
+        // Otherwise a newer site would open it again, although Dave has closed it.
+        albums.Shelf.Files[$"journal/{albums.Next:D8}"] = albums.Mac.Seal(Encoding.UTF8.GetBytes(
+            $$"""{"form":1,"number":{{albums.Next}},"album":"{{Coast}}","kind":"withdrawn"}"""));
+        var (status, text) = await albums.Mac.Enter(albums.Door, albums.Close(Coast) with { Number = albums.Next + 1 });
+        Assert.True(status == HttpStatusCode.Created, text);
+    }
+
+    [Fact]
+    public async Task While_the_store_is_silent_guests_do_not_wait_for_one_another()
+    {
+        var guest = await Guest();
+        albums.Shelf.Silent = true;
+        albums.Clock.Advance(TimeSpan.FromSeconds(6));
+        albums.Shelf.Requests.Clear();
+        var answers = await Task.WhenAll(Enumerable.Range(0, 12).Select(_ => guest.Status(Page)));
+        Assert.All(answers, a => Assert.Equal(HttpStatusCode.ServiceUnavailable, a));
+        Assert.Single(albums.Shelf.Requests);
+
+        // Two seconds later it is asked again.
+        albums.Shelf.Silent = false;
+        albums.Clock.Advance(TimeSpan.FromSeconds(3));
+        Assert.Equal(HttpStatusCode.OK, await guest.Status(Page));
+    }
+
+    [Fact]
     public async Task A_new_version_of_the_site_signs_nobody_out_also_after_a_hundred_days_of_keys()
     {
         for (var month = 0; month < 5; month++)
@@ -217,9 +246,17 @@ public sealed class JournalTests : IAsyncLifetime
     [Fact]
     public async Task Everybody_can_be_shut_out_without_Folium()
     {
+        using var opened = await albums.Site.Visitor().Enter(Code);
+        var cookie = opened.Headers.GetValues("Set-Cookie").Single().Split(';')[0];
         await albums.Restart(("Guests:Closed", "true"));
         using var refused = await albums.Site.Visitor().Enter(Code);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+
+        // Somebody who is in already is shut out as well.
+        var guest = albums.Site.Visitor();
+        guest.DefaultRequestHeaders.Add("Cookie", cookie);
+        Assert.Equal(HttpStatusCode.Forbidden, await guest.Status(Page));
+        Assert.Equal(HttpStatusCode.NotFound, await guest.Status(Large));
         Assert.Equal(HttpStatusCode.OK, (await albums.Mac.Send(albums.Door, HttpMethod.Get, "/publish/journal")).Status);
     }
 

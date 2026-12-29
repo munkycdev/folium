@@ -5,7 +5,7 @@
 <form class="code" method="post" action="/open">
   <label for="code">Invite code</label>
   <div>
-    <input id="code" name="code" type="text" value="@Model.Typed" required maxlength="60" autocomplete="off" autocapitalize="characters" spellcheck="false"
+    <input id="code" name="code" type="text" value="@Model.Typed" required maxlength="200" autocomplete="off" autocapitalize="characters" spellcheck="false"
            autofocus="@wrong" aria-invalid="@(wrong ? "true" : null)" aria-describedby="@(wrong ? "code-error" : null)">
     <button>Open album</button>
   </div>

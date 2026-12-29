@@ -99,9 +99,13 @@ function Grant([string] $principal, [string] $role, [string] $scope) {
     }
 }
 
-# Changes settings of the site and waits until the version with them is the one that answers. The image stays.
+# Changes settings of the site and waits until the version with them is the one that answers.
 function Set-SiteSetting([string[]] $settings) {
-    az containerapp update -n $App -g $ResourceGroup --set-env-vars @settings -o none
+    # The image of the version that answers now. The one that was asked for last may never have started.
+    $ready = (Find containerapp show -n $App -g $ResourceGroup).properties.latestReadyRevisionName
+    $image = (Find containerapp revision show -n $App -g $ResourceGroup --revision $ready).properties.template.containers[0].image
+    if (-not $image) { throw "Nobody knows which version of $App answers now." }
+    az containerapp update -n $App -g $ResourceGroup --image $image --set-env-vars @settings -o none
     for ($attempt = 1; $attempt -le 36; $attempt++) {
         $state = (Find containerapp show -n $App -g $ResourceGroup).properties
         if ($state.latestRevisionName -eq $state.latestReadyRevisionName) { return }
@@ -144,16 +148,18 @@ if (-not $site) {
     $name = $Image -replace '^ghcr\.io/', ''
     try {
         $token = (Invoke-RestMethod "https://ghcr.io/token?scope=repository:${name}:pull").token
-        Invoke-WebRequest -Method Head "https://ghcr.io/v2/$name/manifests/main" -Headers @{
+        $found = Invoke-WebRequest -Method Head "https://ghcr.io/v2/$name/manifests/main" -Headers @{
             Authorization = "Bearer $token"
             Accept        = 'application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json'
-        } | Out-Null
+        }
+        # By its checksum, because "main" is another image after each merge, and nobody could go back to this one.
+        $first = "$Image@$($found.Headers['Docker-Content-Digest'])"
     }
     catch {
         throw "${Image}:main can't be pulled without signing in ($($_.Exception.Message)). Either the workflow web has not finished on main yet, or the package is private: make it public at https://github.com/users/munkycdev/packages/container/folium-web/settings (Change visibility). Then run this again."
     }
     # One replica that is always on, so that nobody waits for a start.
-    az containerapp create -n $App -g $ResourceGroup --environment $environment.id --image "${Image}:main" `
+    az containerapp create -n $App -g $ResourceGroup --environment $environment.id --image $first `
         --ingress external --target-port 8080 --min-replicas 1 --max-replicas 1 --cpu 0.25 --memory 0.5Gi -o none
     $site = Find containerapp show -n $App -g $ResourceGroup
 }
@@ -205,10 +211,11 @@ if ($Albums) {
 
     $may = @('Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action', 'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read')
     $role = 'Folium albums, read and add'
-    if (-not (Find role definition list --name $role)) {
+    $groupScope = "/subscriptions/$subscription/resourceGroups/$ResourceGroup"
+    if (-not (Find role definition list --name $role --scope $groupScope)) {
         WithJsonFile @{
             Name = $role; Description = 'Read files and add new ones. Not replace, change or remove any.'
-            Actions = @(); DataActions = $may; AssignableScopes = @("/subscriptions/$subscription/resourceGroups/$ResourceGroup")
+            Actions = @(); DataActions = $may; AssignableScopes = @($groupScope)
         } { param($file) az role definition create --role-definition "@$file" -o none }
     }
     $visitor = (Find containerapp identity show -n $App -g $ResourceGroup).principalId
@@ -220,7 +227,7 @@ if ($Albums) {
     $rights = @(Find role assignment list --assignee $visitor --all) + @(Find role assignment list --assignee $visitor --scope $place --include-inherited --include-groups)
     $other = @($rights | Where-Object { $_.roleDefinitionName -ne $role -or $_.scope -ne $place })
     if ($other) { throw "The site has more rights than it needs, so the albums are not connected: $($other.ForEach({ "$($_.roleDefinitionName) on $($_.scope)" }) -join '; ')" }
-    $allowed = @((Find role definition list --name $role).permissions)
+    $allowed = @((Find role definition list --name $role --scope $groupScope).permissions)
     if ($allowed.Count -ne 1 -or $allowed[0].actions -or (Compare-Object @($allowed[0].dataActions) $may)) {
         throw "The role '$role' was changed in Azure and allows something else than reading and adding, so the albums are not connected."
     }

@@ -13,6 +13,9 @@ public interface IShelf
 {
     Task<byte[]?> Read(string name);
 
+    /// <summary>The same for a guest, who may take long to receive it: it comes in small parts and never lies in memory as a whole.</summary>
+    Task<Stream?> Open(string name);
+
     /// <summary>Adds a new file. False if one of that name is there already, which then stays as it is.</summary>
     Task<bool> Add(string name, byte[] content);
 
@@ -24,6 +27,24 @@ public sealed class BlobShelf(BlobContainerClient container) : IShelf
 {
     // A file goes up in one request, because sending it in pieces needs the right to replace files.
     private static readonly StorageTransferOptions Whole = new() { InitialTransferSize = 64 << 20, MaximumTransferSize = 64 << 20 };
+
+    /// <summary>A store that doesn't answer is given up after about ten seconds, because guests wait for it.</summary>
+    public static BlobClientOptions Options() => new()
+    {
+        Retry = { MaxRetries = 1, Delay = TimeSpan.FromMilliseconds(300), NetworkTimeout = TimeSpan.FromSeconds(5) },
+    };
+
+    public async Task<Stream?> Open(string name)
+    {
+        try
+        {
+            return (await container.GetBlobClient(name).DownloadStreamingAsync()).Value.Content;
+        }
+        catch (RequestFailedException fault) when (fault.ErrorCode == BlobErrorCode.BlobNotFound)
+        {
+            return null;
+        }
+    }
 
     public async Task<byte[]?> Read(string name)
     {
@@ -82,6 +103,12 @@ public sealed class FolderShelf(string folder) : IShelf
         return File.Exists(path) ? await File.ReadAllBytesAsync(path) : null;
     }
 
+    public Task<Stream?> Open(string name)
+    {
+        var path = Path.Combine(folder, name);
+        return Task.FromResult<Stream?>(File.Exists(path) ? File.OpenRead(path) : null);
+    }
+
     public async Task<bool> Add(string name, byte[] content)
     {
         var path = Path.Combine(folder, name);
@@ -109,6 +136,8 @@ public sealed class FolderShelf(string folder) : IShelf
 public sealed class NoShelf : IShelf
 {
     public Task<byte[]?> Read(string name) => Task.FromResult<byte[]?>(null);
+
+    public Task<Stream?> Open(string name) => Task.FromResult<Stream?>(null);
 
     public Task<bool> Add(string name, byte[] content) => throw new InvalidOperationException("This site has no store.");
 

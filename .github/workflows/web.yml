@@ -69,6 +69,8 @@ jobs:
           npm install --silent --no-save --prefix "$RUNNER_TEMP/browser" playwright-core@1.63.0
           mkdir shots
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node web/tests/look.mjs http://localhost:5088 shots || { docker logs site; exit 1; }
+          # A real album this time, which the checks above have just published and visited.
+          bash web/infra/probe.sh http://localhost:5088 drawnhills22/drawnphoto122
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -140,29 +142,22 @@ jobs:
       - name: Roll out, and wait until the new version answers
         id: rollout
         run: |
-          echo "before=$(az containerapp show -n "$APP" -g "$GROUP" --query 'properties.template.containers[0].image' -o tsv)" >> "$GITHUB_OUTPUT"
-          az containerapp update -n "$APP" -g "$GROUP" --image "$IMAGE:$GITHUB_SHA" -o none
-          for _ in $(seq 36); do
-            read -r latest ready <<< "$(az containerapp show -n "$APP" -g "$GROUP" \
-              --query '[properties.latestRevisionName, properties.latestReadyRevisionName]' -o tsv | tr '\n' ' ')"
-            # Until the version before is off, it may still be the one that answers the questions of the next step.
-            on=$(az containerapp revision list -n "$APP" -g "$GROUP" --query 'length([?properties.active])' -o tsv)
-            [ "$latest" = "$ready" ] && [ "$on" = 1 ] && exit 0
-            sleep 5
-          done
-          if [ "$latest" = "$ready" ]; then echo "::error::The version before $latest does not stop."; exit 1; fi
-          echo "::error::$latest did not start, so $ready still answers. See: az containerapp logs show -n $APP -g $GROUP --revision $latest"
-          exit 1
+          # What answers now, which is not what was asked for last if that did not start.
+          ready=$(az containerapp show -n "$APP" -g "$GROUP" --query properties.latestReadyRevisionName -o tsv)
+          before=$(az containerapp revision show -n "$APP" -g "$GROUP" --revision "$ready" --query 'properties.template.containers[0].image' -o tsv)
+          [ -n "$before" ] || { echo "::error::Nobody knows what answers now, so there would be no way back."; exit 1; }
+          echo "before=$before" >> "$GITHUB_OUTPUT"
+          bash web/infra/rollout.sh "$IMAGE:$GITHUB_SHA"
       - name: The site answers at its own address, and shows nothing without a code
-        id: probe
         run: |
           curl -fsS --retry 5 --retry-delay 3 --retry-all-errors https://folium.munkyc.dev/health
           bash web/infra/probe.sh https://folium.munkyc.dev
       # The settings stay, so guests who were shut out stay out.
       - name: Go back to the version before
-        if: failure() && steps.probe.outcome == 'failure'
+        if: failure() && steps.rollout.outputs.before != ''
         env:
           BEFORE: ${{ steps.rollout.outputs.before }}
         run: |
-          az containerapp update -n "$APP" -g "$GROUP" --image "$BEFORE" -o none
-          echo "::error::The new version did not keep its doors shut or did not answer. $BEFORE is back."
+          bash web/infra/rollout.sh "$BEFORE"
+          bash web/infra/probe.sh https://folium.munkyc.dev
+          echo "::error::The new version did not start, did not answer or did not keep its doors shut. $BEFORE is back, and was asked the same questions."
