@@ -1,0 +1,98 @@
+# ADR 030 · How an album gets from the Mac to its guests
+
+**29 December 2026** · Under ADR 001, 003, 004, 008, 009, 011, 028 and 029. Steps 2 to 5 of ADR 029
+**Status** · Proposed. Dave asked on 29 December 2026: "okay, let's start working on shared albums". Challenged by a separate Claude and corrected, and the key was tried on Dave's Mac. Two answers of Dave are open, see *What Dave decides*. Step 1 is begun with the recommended ones, and no photo of Dave is touched
+
+The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. It holds for the host as well: taking an album or a code back changes who sees it, never what is stored.
+
+## What it is for
+
+Dave picks photos, sees them exactly as a guest will, and presses *Publish*. From then on everybody with the code can look at them on a phone, also while the Mac is off. Nothing else leaves the Mac, and nothing that is published ever changes by itself.
+
+```
+Folium (no network)            Publisher (network only)        folium.munkyc.dev             Private storage
+picks, shows, asks Dave   -->  signs and sends            -->  checks and adds          -->  only ever grows
+keeps what was approved        sees no folder, no catalog      shows it to good codes
+```
+
+## On the host
+
+1. **The store only grows.** It is one private container in Azure Blob Storage. The site's identity gets a role with two rights: *read* and *add*. Azure's right to add makes a new file, and replacing one needs another right ([Put Blob](https://learn.microsoft.com/en-us/rest/api/storageservices/put-blob?tabs=azure-ad)). So no fault in the site, and nobody who breaks into it, can change or remove a picture. The account has no public access, no shared keys and no rule that expires anything. It keeps older versions and removed files, for the case that somebody with more rights makes a mistake, and a lock keeps the account itself from being removed. `setup.ps1` reads every right that the site's identity has there, inherited ones too, and stops if there are more than these two.
+2. **There are three kinds of files:** `pictures/<checksum>.jpg`, `journal/<number>`, and `keys/<id>` for the cookies of guests, so that a new version of the site signs nobody out. Each key is a file of its own. Microsoft's ready-made package replaces one file again and again, which this store refuses, so it would break after three months. It is not used.
+3. **The journal says what counts.** Each entry has the next number and is one of four: *this edition of this album is live*, *this album is closed*, *this invitation is good* (with the hash of its code), *this invitation is taken back*. An edition is inside its entry as a whole: title, introduction, cover, and the pictures in order. The site reads the journal when it starts, before it takes visitors, and looks for the next number when what it knows is more than five seconds old. If the store does not answer, guests get "try again later".
+4. **Taken back is final.** An invitation that was taken back never becomes good again. Closing an album ends all its invitations. Opening it again needs a new approval and new codes.
+5. **An edition goes live as a whole or not at all.** Its pictures are added first. The entry is accepted only if every picture that it names is there, and its bytes are read again and match. A number can be taken only once, so two entries can never both be the next one.
+6. **Every entry is signed by the Mac**, and the site checks the signature each time it reads. Somebody who can only write to the store can't publish or invite.
+7. **An entry that can't be read never blocks the ones after it**, because it can't be removed either. Each entry has the same outer form from the first day: form, number, album and kind. A bad signature uses up its number and has no effect. A good signature on a kind that this version of the site does not know shuts that album until a version knows it. What an album may contain is checked when an entry comes in, and not again later.
+8. **The door for publishing** has four requests: add a picture, add an entry, read the journal, read a picture. Each is signed. A repeat changes nothing, because a picture is named by its checksum and an entry has its number. Only for reading the signature also has a time. A refusal says why: *unknown key*, *wrong time*, *that number is taken, the next one is 58*.
+9. **The site refuses a picture that says too much**, before it stores it, and the publisher on the Mac makes the same check before it sends. A guest picture is a JPEG of up to 8 MB with its size, one fixed colour profile and the picture itself. Anything else in the file, also behind the end of the picture, is a fault.
+10. **The door for guests** is the one that was built and reviewed (commit `2bce7a4`): each request looks the invitation up again, and the browser is told to keep nothing.
+11. **Guests can be shut out without Folium.** `setup.ps1 -CloseGuests` closes every album at once, for a Mac that is lost or broken. `-OpenGuests` takes it back. It is one setting of the app in Azure, so the Azure page can do it as well.
+
+## Who may publish
+
+A key pair. The private half is made on Dave's Mac inside its security chip (Secure Enclave), and can't leave it. The site knows the public half only, as a setting that `setup.ps1 -Publisher` puts there once. So there is no password on the Mac, on the site or in GitHub that somebody could steal. A new Mac makes a new key, and the setup is run once more. The old key stays good for the entries it has signed up to that number, and for no new ones.
+
+**Tried on Dave's Mac** (macOS 27.4, 29 December 2026): a closed-off service in an app that is signed for this Mac only makes such a key with CryptoKit and keeps its wrapped form in a file of its own. It was still good after a second start and after an update, and macOS asked nothing. **Not tried:** after a restart of the Mac, or while its screen is locked. Another program of the same user that can read that file could probably sign with it as well, on this Mac only.
+
+**What the key does not protect from:** a new version of the site can show albums or change who may publish, and each merge goes live by itself (Dave, 29 December 2026). So a change to these doors or the store always gets two reviewers. After each rollout the job asks the live site for an album page and a picture without a code and with one that was taken back. If either is shown, it goes back to the version before.
+
+## On the Mac
+
+1. **Sharing begins with a selection or an album.** Two steps, as in the mockup: *Share a selection* with the photos and the title, then *Approve guest view* with the pictures as guests will get them, and who can open them. The button is *Publish*. It approves exactly this edition, and only that is sent.
+2. **Guest pictures are made for the purpose.** Two of each photo: 2048 and 640 pixels at the longer side, JPEG, in sRGB, because not every guest has a screen with Apple's colours. They come from the picture that shows the photo now: the chosen version, or the original. Nothing is taken over from the file but the picture itself.
+3. **What was approved is kept on the Mac**, in a folder that is no cache, named by checksum. *Guest preview* shows these files and not another rendering of the photo. On a new Mac they come back from the site.
+4. **Shared albums belong to Folium and not to a catalog.** Each folder that Dave picks has its own catalog (ADR 028), but the site has one journal. So albums, editions, invitations and what waits to be sent are in one file beside the catalogs, and *Shared* shows and takes back every album, whichever folder is open. A catalog is only named as the place where a photo came from. Nothing in this file is changed or removed later, and recovery points contain it. Codes and their hashes are in a third file that they do not contain (ADR 009). If that is lost, the codes still work, but Folium can't show them, and Dave makes new ones.
+5. **Sending survives a restart**, a sleeping Mac and a lost network. It goes on by itself, because the approval stands. *Stop* ends it as long as the edition is not live. A newer approved edition of the same album takes the place of one that is still being sent.
+6. **Taking back goes first, and takes with it what waits** for the same album or invitation, in the same step. Folium says *Guests can still get in* until the site has confirmed it and ten seconds have passed, and also warns before it quits.
+7. **After a restore** Folium reads the journal of the site before anything else, and the site is right. A waiting edition needs a new yes. A waiting *taken back* is sent.
+8. **The app stays without a network.** A service of its own sends. It has the sandbox and the right to the network and no other. It gets the bytes of approved guest pictures and the text of entries, holds the key, knows one address and follows no redirect. It is not the service of the online map, so that the part of Folium that asks somebody else for a map never holds a picture. The guard names both, with their exact rights.
+
+## What a guest gets
+
+An invitation is a link, `folium.munkyc.dev/open#CEDAR-7K2M-Q9X4-HT3B`, or its code typed on the page. What comes after the `#` never reaches a server or a log, and the page takes it out of the address once it has read it. The code is a word and twelve signs without those that look alike. Addresses of albums and pictures are random and say nothing about title or file. The same photo in two albums has two addresses. An album shows its title, its introduction and the photos in Dave's order. For a screen reader a photo is *Photo 3 of 40*.
+
+## Steps
+
+Each is a change of its own and is tried with made-up or public domain pictures.
+
+| Step | Result |
+| --- | --- |
+| 1 | The site has its store, the door for publishing and the door for guests, with taking back and closing. Nothing is published |
+| 2 | The engine keeps shared albums, makes guest pictures, and sends to a pretend site in its tests |
+| 3 | The page *Shared* in the app, after the mockup, with *Revoke code* and *Close album*, and a pretend site |
+| 4 | The service that sends, the key, and a rehearsal on a Mac. Then a first album with public domain photos goes live, sent by the real app |
+| 5 | Changes to a live album: what is new, changed or withdrawn, for review. A photo that is withdrawn goes at once and alone. Several invitations, an end date. Until then an album has one edition |
+| 6 | Story, Timeline, captions and videos. Then favourites, comments and downloads |
+
+## What Dave decides
+
+1. How the site knows that it is Dave's Mac: the key in its security chip, as above, or signing in with a Microsoft account.
+2. Whether Dave's own photos may leave the Mac this way. This also covers what the guard newly allows: one part of Folium that sends pictures to one address.
+
+## Defaults that Dave did not specify
+
+1. A picture that is withdrawn stays in the private store for good, as the rule asks. If somebody in a photo wants it gone from there too, only Dave can do that, by hand in Azure.
+2. Anybody who gets the link or the code can open the album, also when it was forwarded. Folium can't see who did.
+3. An album that Dave approved goes online when the Mac next has a network, maybe days later, without asking again.
+4. Taking back needs Folium to be open and online. It works within seconds. What a guest has seen or saved can't be recalled.
+5. Everybody with a code that is good sees each new edition of the album. Folium says so before Dave approves one.
+6. Guests get no captions, dates or places in the first version, unless Dave writes them into the title or the introduction.
+7. Videos are left out until step 6, and the review says how many.
+8. Guest pictures have 2048 pixels, enough for a phone and most screens and too few for a large print.
+9. An album has at most 1,000 photos.
+10. A guest stays signed in for 30 days. An invitation has no end unless Dave sets one (step 5).
+11. Pictures and titles lie in Dave's Azure account in West US, in one data centre. Microsoft encrypts the disks, but an administrator of the account can read them.
+12. Published pictures are no backup and never count as one.
+13. One Mac publishes. Setting up another ends the first.
+14. Folium can't see that a photo itself shows a house number or a sign with a place. The review says so.
+
+## What is proven first
+
+- The role on the real storage: a new file works, a second one of the same name and a removal are refused. What the refusal of a repeat looks like, so that a lost answer is not taken for a fault. Each file goes up in one request, because sending it in pieces needs the right that the site does not have.
+- An upload that breaks off at every step: guests see the old edition or the new one and never a mixture.
+- A code that is taken back during a visit: the next page and the next picture are refused, also while a new version of the site is starting.
+- Closing while an edition or an invitation waits: neither comes after it.
+- An entry with a wrong signature, a wrong number, an old key, an unknown kind or a missing picture, and a picture with a place in it, in front of the picture data and behind it.
+- Cookies with the clock 100 days on, after a restart.
+- The key after a restart of the Mac, with the real app.
