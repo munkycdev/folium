@@ -19,7 +19,7 @@ jobs:
             apps/macos/.build
           key: diag96-built-1
       - run: mkdir -p develop/target/debug; cp /usr/bin/true develop/target/debug/folium-develop; cd tools && python3 -B -c "import app; app.build(True); app.build_window('debug')"
-      - run: python3 -B tools/look.py --build debug --keep shots --only online-again online-refused online-use
+      - run: python3 -B tools/look.py --build debug --keep shots --only try-a try-b try-c
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
