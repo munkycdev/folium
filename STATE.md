@@ -279,11 +279,13 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   Macs, and sometimes gives none for a quarter of an hour. After the merge the reader's tests failed on a Mac: a picked folder that
   was removed while Folium was open still counted as there, only empty. Folium asks before it believes that a whole folder is empty, but a folder
   that went in the middle of a look could have sent some photos to *Deleted at source*. It now counts as away, and pull
-  requests run these tests on a Mac. On Dave's Mac the dialog opens within seconds. **NOT VERIFIED:** an external disk, what macOS asks for Documents and
+  requests run these tests on a Mac. The full run of `main` at 7b04134 passed all window checks, the helper and, at the second
+  try, the basic checks on a Mac, which had stopped responding once more without a log. GitHub had no Mac for `open` that night. Such a
+  job never begins, and the night no longer counts as failed for that alone. The same try had passed on the same code before the merge. On Dave's Mac the dialog opens within seconds. **NOT VERIFIED:** an external disk, what macOS asks for Documents and
   Desktop, and the double click in Finder.
 - **The site** (ADR 029). Dave asked on 28 December for a landing page at folium.munkyc.dev that also begins shared albums, and chose
   the page only for its launch. `web/` has it, with 11 checks of the server and 91 in a browser. The door for guests is built and
-  reviewed, and waits in the history. **NOT VERIFIED:** Safari, VoiceOver, and everything about Azure, because it is not live yet.
+  reviewed, and waits in the history. The page is live since 29 December, and all 91 checks pass at its own address. Dave decided that each merge that changes the site goes live by itself. **NOT VERIFIED:** Safari and VoiceOver.
 - **Next.** Dave installs the app and picks a folder. What Dave finds comes first. To do without a question: a large picture
   of their own for RAW files that hold only a small one.
 

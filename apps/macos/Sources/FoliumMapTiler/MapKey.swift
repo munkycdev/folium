@@ -17,6 +17,8 @@ public protocol MapKeyPlace: Sendable {
 
         private let service: String
 
+        /// Its name in the Keychain. The installed app has one of its own, so that a key for another Folium never
+        /// puts it online.
         public init(service: String = "Folium MapTiler key") { self.service = service }
 
         private var item: [CFString: Any] {
@@ -33,14 +35,19 @@ public protocol MapKeyPlace: Sendable {
         }
 
         public func keep(_ key: String) throws {
-            let value = [kSecValueData: Data(key.utf8)]
-            var status = SecItemUpdate(item as CFDictionary, value as CFDictionary)
-            if status == errSecItemNotFound { status = SecItemAdd(item.merging(value) { $1 } as CFDictionary, nil) }
+            // Anew and not changed, because macOS lets only the build that stored a key read it without asking.
+            try forget()
+            let status = SecItemAdd(item.merging([kSecValueData: Data(key.utf8)]) { $1 } as CFDictionary, nil)
             guard status == errSecSuccess else { throw Refusal(status: status) }
         }
 
         public func forget() throws {
-            let status = SecItemDelete(item as CFDictionary)
+            var status = SecItemDelete(item as CFDictionary)
+            if status != errSecSuccess, status != errSecItemNotFound {
+                // macOS keeps another build from removing it, and not from emptying it and calling it something else.
+                let empty: [CFString: Any] = [kSecValueData: Data(), kSecAttrService: "\(service), removed \(UUID().uuidString)"]
+                status = SecItemUpdate(item as CFDictionary, empty as CFDictionary)
+            }
             guard status == errSecSuccess || status == errSecItemNotFound else { throw Refusal(status: status) }
         }
     }

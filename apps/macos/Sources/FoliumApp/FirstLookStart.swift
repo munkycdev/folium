@@ -139,9 +139,10 @@ struct FirstLookLine: View {
 
 extension Asking {
     /// What Folium does not have where it only reads.
-    var isNotInFolder: Bool {
+    func isMissing(inFirstLook isFirstLook: Bool) -> Bool {
         switch self {
-        case .sources, .archive, .identical, .undated, .export, .map, .onlyReading: true
+        case .sources, .archive, .identical, .undated, .export, .onlyReading: true
+        case .map: isFirstLook
         default: false
         }
     }
@@ -156,15 +157,14 @@ struct OnlyReadingDialog: View {
     var body: some View {
         DialogHead(eyebrow: isFirstLook ? "First look" : "Your folder", title: "Folium only reads here", close: close)
         if case .map = asking {
-            Words(isFirstLook ? "A first look stays offline, so it takes no MapTiler key. You can enter it in the normal Folium."
-                : "This Folium has no way to the network, so it takes no MapTiler key.").padding(.top, 12)
+            Words("A first look stays offline, so it takes no MapTiler key. You can enter it in the normal Folium.").padding(.top, 12)
         }
         if isFirstLook {
             Words(FirstLookLine.words + " Stars, albums and edits stay in the catalog of this first look.").padding(.top, 12)
             Words("Import, sources, archive, export and the online map are not part of a first look.").padding(.top, 8)
         } else {
             Words("macOS lets this Folium read the folder that you picked, and change nothing in it. Stars, albums and edits stay on this Mac.").padding(.top, 12)
-            Words("Import, sources, archive, export and the online map are not part of it yet.").padding(.top, 8)
+            Words("Import, sources, archive and export are not part of it yet.").padding(.top, 8)
         }
         Finish(title: "Done", sign: .check, action: close).padding(.top, 20)
     }

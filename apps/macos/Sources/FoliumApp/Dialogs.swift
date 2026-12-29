@@ -74,7 +74,7 @@ struct Dialog: View {
         } else if let picker = models.importer.picker {
             box(width: 820) { ItemPicker(model: models.importer, picker: picker, height: $0) }
         } else if let asking {
-            let isNotHere = models.home.isFolder && asking.isNotInFolder
+            let isNotHere = models.home.isFolder && asking.isMissing(inFirstLook: models.isFirstLook)
             box(width: asking == .help ? 820 : asking.isList && !isNotHere ? 640 : 500) { limit in
                 if isNotHere {
                     VStack(alignment: .leading, spacing: 0) { OnlyReadingDialog(asking: asking, isFirstLook: models.isFirstLook, close: close) }.padding(25)

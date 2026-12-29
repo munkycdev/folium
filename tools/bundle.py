@@ -3,11 +3,12 @@
   python3 -B tools/app.py --install      build it and put it into ~/Applications
   python3 -B tools/bundle.py --try       build it under another name and use it with made up photos (macOS)
 
-macOS lets the app read the one folder that somebody picks. It is signed for this Mac only.
+macOS lets the app read the one folder that somebody picks, and only the part for the map go online. It is signed for this Mac only.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import ctypes
 import hashlib
 import json
@@ -15,6 +16,7 @@ import os
 import plistlib
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -23,6 +25,7 @@ import time
 import app as builder
 import first_look
 import hand
+import made_up_map
 
 TREE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PARTS = os.path.join(TREE, "apps", "macos", "Bundle")
@@ -30,6 +33,8 @@ ICON = os.path.join(PARTS, "Folium.png")
 NAME, REHEARSAL = "me.folium.app", "me.folium.rehearsal."
 TARGET = os.path.join(os.path.expanduser("~"), "Applications", "Folium.app")
 MARK = first_look.MARK
+# What macOS lets each program do, by the name of its file in apps/macos/Bundle. `guard/boundaries.py` has the same list.
+RIGHTS = {"FoliumApp": "Folium", "FoliumDevelop": "Service", "folium-develop": "Helper", "FoliumMap": "Map"}
 
 
 def quiet(*command, **options):
@@ -42,31 +47,45 @@ def about(name):
 
 
 def make(folder, kind, identifier=NAME):
-    """The whole app in this folder: Folium, the service that starts the developer, the developer, and the icon."""
+    """The whole app in this folder: Folium, its two services, the program that develops photos in one of them, and the icon."""
     app = os.path.join(folder, "Folium.app")
     contents = os.path.join(app, "Contents")
-    service = os.path.join(contents, "XPCServices", identifier + ".develop.xpc")
-    inside = os.path.join(service, "Contents")
-    for place in ("MacOS", "Resources"):
-        os.makedirs(os.path.join(contents, place))
-    for place in ("MacOS", "Helpers"):
-        os.makedirs(os.path.join(inside, place))
     built = os.path.join(builder.PACKAGE, ".build", kind)
-    helper = os.path.join(inside, "Helpers", "folium-develop")
-    shutil.copy2(os.path.join(built, "FoliumApp"), os.path.join(contents, "MacOS", "Folium"))
-    shutil.copy2(os.path.join(built, "FoliumDevelop"), os.path.join(inside, "MacOS", "FoliumDevelop"))
-    shutil.copy2(builder.HELPER, helper)
-    for name, place, own in (("Info.plist", contents, identifier), ("Service-Info.plist", inside, identifier + ".develop")):
+    # Each program with what is signed for it, from the inside out, because a signature covers what is in it.
+    signed = []
+
+    def put(name, place, kept="MacOS", under=None, source=built):
+        os.makedirs(os.path.join(place, kept), exist_ok=True)
+        shutil.copy2(os.path.join(source, name), os.path.join(place, kept, under or name))
+
+    def tell(place, name, **own):
         with open(os.path.join(place, "Info.plist"), "xb") as f:
-            plistlib.dump(dict(about(name), CFBundleIdentifier=own), f)
+            plistlib.dump(dict(about(name), **own), f)
+
+    for name, last in (("FoliumDevelop", ".develop"), ("FoliumMap", ".map")):
+        service = os.path.join(contents, "XPCServices", identifier + last + ".xpc")
+        inside = os.path.join(service, "Contents")
+        put(name, inside)
+        if name == "FoliumMap":
+            # Without the times at which it was compiled it only changes with its code. macOS asks for the password of
+            # the Mac before a changed program may read the key that the last one stored.
+            quiet("strip", "-S", os.path.join(inside, "MacOS", name))
+        tell(inside, "Service-Info.plist", CFBundleIdentifier=identifier + last, CFBundleExecutable=name, CFBundleName=name)
+        if name == "FoliumDevelop":
+            put("folium-develop", inside, "Helpers", source=os.path.dirname(builder.HELPER))
+            signed.append((os.path.join(inside, "Helpers", "folium-develop"), "folium-develop", identifier + ".develop.helper"))
+        signed.append((service, name, identifier + last))
+    put("FoliumApp", contents, under="Folium")
+    tell(contents, "Info.plist", CFBundleIdentifier=identifier)
+    os.makedirs(os.path.join(contents, "Resources"))
     icon(folder, os.path.join(contents, "Resources", "Folium.icns"))
-    # From the inside out, because each signature covers what is in it.
-    for path, rights, own in ((helper, "Helper", identifier + ".develop.helper"), (service, "Service", identifier + ".develop"), (app, "Folium", identifier)):
-        quiet("codesign", "--force", "--sign", "-", "--identifier", own, "--entitlements", os.path.join(PARTS, rights + ".entitlements"), path)
+    signed.append((app, "FoliumApp", identifier))
+    for path, name, own in signed:
+        quiet("codesign", "--force", "--sign", "-", "--identifier", own, "--entitlements", os.path.join(PARTS, RIGHTS[name] + ".entitlements"), path)
     quiet("codesign", "--verify", "--deep", "--strict", app)
-    for path, rights in ((helper, "Helper"), (service, "Service"), (app, "Folium")):
+    for path, name, _ in signed:
         given = plistlib.loads(subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", path], check=True, capture_output=True).stdout)
-        if given != about(rights + ".entitlements"):
+        if given != about(RIGHTS[name] + ".entitlements"):
             sys.exit("FAILED: %s may do something else than it should: %s" % (os.path.basename(path), given))
     return app
 
@@ -135,10 +154,12 @@ def running(app, program="/Contents/MacOS/Folium"):
 CHANGES = ("file-write-data", "file-write-create", "file-write-unlink", "file-write-mode", "file-write-times", "file-write-xattr", "file-write-flags")
 
 
-def powers(app, folder):
-    """What the three programs can do that they must not, asked while all of them run. If one is not there, its name."""
-    names = {"Folium": "/Contents/MacOS/Folium", "the service": "/MacOS/FoliumDevelop", "the developer": "/Helpers/folium-develop"}
+def powers(app, folder, with_map=False):
+    """What the programs can do that they must not, asked while all of them run. If one is not there, its name."""
+    names = {"Folium": "/Contents/MacOS/Folium", "the service": "/MacOS/FoliumDevelop", "the developer": "/Helpers/folium-develop", "the map": "/MacOS/FoliumMap"}
     numbers = {name: running(app, path) for name, path in names.items()}
+    if not with_map and numbers.pop("the map"):
+        return ["the map runs although nobody has typed a key"]
     missing = [name for name, number in numbers.items() if number is None]
     if missing:
         return "NOT ASKED, because this never ran: " + ", ".join(missing)
@@ -146,17 +167,74 @@ def powers(app, folder):
     for name, number in numbers.items():
         for path in (folder, photo, os.path.join(folder, "Trip"), os.path.join(os.path.expanduser("~"), "Desktop")):
             wrong += ["%s: %s at %s" % (name, what, os.path.basename(path)) for what in CHANGES if may(number, what, path)]
-        if may(number, "network-outbound"):
-            wrong.append(name + ": goes online")
         if may(number, "file-read-data", photo) != (name == "Folium"):
             wrong.append(name + (": cannot read the folder" if name == "Folium" else ": reads the folder"))
-    # The question itself has to work. This program is in no sandbox.
-    if not may(os.getpid(), CHANGES[0], photo):
+    # The question itself has to work: for this program, which is in no sandbox, and for Folium in its own place.
+    own = os.path.join(os.path.expanduser("~"), "Library", "Containers", about_bundle(app)["CFBundleIdentifier"], "Data")
+    if not may(os.getpid(), CHANGES[0], photo) or not may(numbers["Folium"], CHANGES[0], own):
         wrong.append("macOS does not answer what a program may do")
     return wrong
 
 
-def use(app, folder, steps, picks, keep=None):
+def about_bundle(app):
+    with open(os.path.join(app, "Contents", "Info.plist"), "rb") as f:
+        return plistlib.load(f)
+
+
+# Tries to connect to this Mac, and then has another program do the same.
+KNOCK = """
+#include <arpa/inet.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/wait.h>
+extern char **environ;
+int main(int count, char **words) {
+    struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(atoi(words[1])), .sin_addr = {htonl(INADDR_LOOPBACK)}};
+    printf("%d\\n", connect(socket(AF_INET, SOCK_STREAM, 0), (struct sockaddr *)&to, sizeof to) == 0);
+    fflush(stdout);
+    if (count < 3) return 0;
+    char *next[] = {words[2], words[1], NULL};
+    pid_t child;
+    if (posix_spawn(&child, words[2], NULL, NULL, next, environ)) return 1;
+    int end;
+    waitpid(child, &end, 0);
+    return end != 0;
+}
+"""
+
+
+def who_goes_online(work):
+    """Which of the four programs macOS lets connect. `sandbox_check` always says no to that question, so another program
+    with the very same rights tries it. `make` has compared the rights of the real ones."""
+    place = os.path.join(work, "knock")
+    os.mkdir(place)
+    with open(os.path.join(place, "knock.c"), "x") as f:
+        f.write(KNOCK)
+    quiet("cc", "-o", os.path.join(place, "knock"), os.path.join(place, "knock.c"))
+    identifier, found = REHEARSAL + "knock." + secrets.token_hex(4), {}
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        for name in ("FoliumApp", "FoliumDevelop", "FoliumMap"):
+            contents = os.path.join(place, name + ".app", "Contents")
+            os.makedirs(os.path.join(contents, "MacOS"))
+            with open(os.path.join(contents, "Info.plist"), "xb") as f:
+                plistlib.dump({"CFBundleIdentifier": identifier + "." + name, "CFBundleExecutable": "knock", "CFBundlePackageType": "APPL"}, f)
+            command = [os.path.join(contents, "MacOS", "knock"), str(server.getsockname()[1])]
+            shutil.copy2(os.path.join(place, "knock"), command[0])
+            names = [name]
+            if name == "FoliumDevelop":
+                # The program that develops photos has the rights of the one that starts it.
+                names.append("folium-develop")
+                command.append(os.path.join(contents, "MacOS", "child"))
+                shutil.copy2(os.path.join(place, "knock"), command[-1])
+                quiet("codesign", "--force", "--sign", "-", "--entitlements", os.path.join(PARTS, RIGHTS["folium-develop"] + ".entitlements"), command[-1])
+            quiet("codesign", "--force", "--sign", "-", "--entitlements", os.path.join(PARTS, RIGHTS[name] + ".entitlements"), os.path.join(place, name + ".app"))
+            said = subprocess.run(command, stdout=subprocess.PIPE, text=True, timeout=30).stdout.split()
+            found.update(zip(names, said) if len(said) == len(names) else ((each, "no answer") for each in names))
+    return found
+
+
+def use(app, folder, steps, picks, keep=None, with_map=False):
     """Opens the app like somebody who double clicks it, answers its folder dialog, and returns what it said."""
     with tempfile.TemporaryDirectory(prefix="folium-said-") as work:
         unseen = []
@@ -171,7 +249,7 @@ def use(app, folder, steps, picks, keep=None):
                         unseen = ["Folium was not in front, so nobody answered its folder dialog"]
                         break
                 if isinstance(wrong, str):
-                    wrong = powers(app, folder)
+                    wrong = powers(app, folder, with_map)
                 time.sleep(0.1)
         finally:
             number = running(app)
@@ -222,7 +300,23 @@ def checksums(folder):
     return found
 
 
-def rehearse(kind, keep=None):
+def kept(identifier):
+    """Everything that the app and its service for the map have written into their own places, by its path."""
+    def refuse(error):
+        raise error
+
+    found = {}
+    for own in (identifier, identifier + ".map"):
+        place = os.path.join(os.path.expanduser("~"), "Library", "Containers", own)
+        for base, _, names in os.walk(place, onerror=refuse):
+            for path in (os.path.join(base, name) for name in names):
+                if os.path.isfile(path) and not os.path.islink(path):
+                    with open(path, "rb") as f:
+                        found[path] = f.read()
+    return found
+
+
+def rehearse(kind, keep=None, with_map=False):
     """The first start, everything that is promised about it, and the second start. All photos are made here."""
     if not hand.is_allowed():
         sys.exit("NOT VERIFIED: nobody lets this program press keys, so it cannot answer the folder dialog.")
@@ -233,7 +327,12 @@ def rehearse(kind, keep=None):
         if not is_so:
             failed.append(what)
 
-    with tempfile.TemporaryDirectory(prefix="folium-rehearsal-") as work:
+    def ends_well(what, problems):
+        expect(what + "".join("\n            " + problem for problem in problems), not problems)
+
+    identifier = REHEARSAL + secrets.token_hex(4)
+    has_key = lambda: subprocess.run(["security", "find-generic-password", "-s", "MapTiler key for " + identifier + ".map"], capture_output=True).returncode == 0
+    with tempfile.TemporaryDirectory(prefix="folium-rehearsal-") as work, made_up_map.running() if with_map else contextlib.nullcontext() as asked:
         work = os.path.realpath(work)
         folder = os.path.join(work, "Holidays")
         os.mkdir(folder)
@@ -244,25 +343,67 @@ def rehearse(kind, keep=None):
             for name in names:
                 os.utime(os.path.join(base, name), (1_790_000_000, 1_790_000_000))
         before = checksums(folder)
-        app = make(work, kind, REHEARSAL + secrets.token_hex(4))
+        app = make(work, kind, identifier)
         find = [["click", "search"], ["type", "DSCF0004"], ["key", "return"], ["wait"], ["click", "cell-0"], ["wait"]]
-        reports, problems, wrong = use(app, folder, [["wait-for-drive"], ["wait"], ["report"], *find, ["key", "4"], ["wait"],
-                                                     ["click", "rail-edit"], ["wait"], ["report"], ["stay", 6]], picks=True, keep=keep)
-        expect("the first start ends well" + "".join("\n            " + problem for problem in problems), not problems)
-        if len(reports) == 2:
+        places = [["click", "rail-explore"], ["wait"], ["click", "explore-places"], ["wait"]]
+
+        def enter(key):
+            return [["click", "map-settings"], ["wait"], ["type", key], ["key", "return"], ["wait"], ["wait"], ["report"]]
+
+        steps = [["wait-for-drive"], ["wait"], ["report"], *find, ["key", "4"], ["wait"], ["click", "rail-edit"], ["wait"], ["report"]]
+        if with_map:
+            steps += [*places, ["report"], *enter("not-this-key"), ["key", "escape"], ["wait"], *enter(made_up_map.KEY), ["picture"]]
+        reports, problems, wrong = use(app, folder, steps + [["stay", 6]], picks=True, keep=keep, with_map=with_map)
+        ends_well("the first start ends well", problems)
+        if len(reports) == (5 if with_map else 2):
             expect("all 10 photos of the picked folder are there, and the folder has its name", reports[0]["total"] == 10 and "Holidays" in reports[0]["texts"])
             expect("a RAW file is developed by the program behind the service", reports[1].get("edit-state") == "ready")
             expect("no word says that a photo is archived", not any("erified" in text or "Archive" in text for text in reports[0]["texts"]))
-        expect("Folium can only read the folder, and the other two cannot even do that: %s"
-               % ("nothing else was allowed" if wrong == [] else wrong), wrong == [])
+        expect("Folium can only read the folder, and the others cannot even do that: %s" % ("nothing else was allowed" if wrong == [] else wrong), wrong == [])
+        online = who_goes_online(work)
+        expect("macOS lets only the part for the map go online: %s" % online, online == {"FoliumApp": "0", "FoliumDevelop": "0", "folium-develop": "0", "FoliumMap": "1"})
+        if with_map and len(reports) == 5:
+            try_map(expect, reports[2:], asked, identifier)
+            expect("the key is in the Keychain", has_key())
         reports, problems, _ = use(app, folder, [["wait-for-drive"], ["wait"], *find, ["report"]], picks=False, keep=keep)
-        expect("the second start opens the folder by itself" + "".join("\n            " + problem for problem in problems), not problems)
+        ends_well("the second start opens the folder by itself", problems)
         if len(reports) == 1:
             expect("the stars are still there", reports[0].get("lead-rating") == 4)
+        if with_map:
+            count = len(asked())
+            reports, problems, _ = use(app, folder, [["wait-for-drive"], ["wait"], *places, ["wait"], ["report"], ["click", "map-settings"], ["wait"],
+                                                     ["click", "map-forget"], ["wait"], ["report"]], picks=False, keep=keep, with_map=True)
+            ends_well("the third start goes to the map", problems)
+            if len(reports) == 2:
+                expect("the map of MapTiler is back with the kept key", reports[0]["map-online"] and reports[0]["map-missing"] == 0 and len(asked()) > count)
+                expect("without its key the map is offline again", not reports[1]["map-online"] and not reports[1]["map-key"])
+            expect("the key is no longer in the Keychain", not has_key())
+        else:
+            print("  NOT VERIFIED: the online map. That needs a Mac of GitHub and --with-map.")
         expect("the folder is the same, byte for byte, with its dates", checksums(folder) == before)
     if failed:
         sys.exit("FAILED: %d of what the app promises" % len(failed))
     print("The app did what it promises, with made up photos.")
+
+
+def try_map(expect, reports, asked, identifier):
+    """What the made up MapTiler was asked, and what is left of it on this Mac."""
+    offline, refused, online = reports
+    expect("the map is offline before somebody types a key", not offline["map-online"] and "Folium · MapTiler" in offline["texts"])
+    expect("a key that MapTiler refuses is said and not used", not refused["map-online"] and not refused["map-key"] and any("did not accept this key" in text for text in refused["texts"]))
+    expect("with a key the map of MapTiler is there, square by square", online["map-online"] and online["map-missing"] == 0)
+    all_asked = asked()
+    keys = [match.group(4) for match in (made_up_map.TILE.fullmatch(each["path"]) for each in all_asked) if match]
+    expect("MapTiler was asked for squares and for nothing else, %d times" % len(all_asked), len(keys) == len(all_asked) > 4)
+    expect("the refused key was sent once, and nothing before it", keys[:1] == ["not-this-key"] and set(keys[1:]) == {made_up_map.KEY})
+    told = {name.lower(): value for each in all_asked for name, value in each["headers"].items()}
+    expect("nothing about this Mac was told: %s" % told, set(told) <= {"host", "user-agent", "accept", "accept-language", "accept-encoding", "connection", "priority"}
+           and told["user-agent"] == "Folium" and told["accept-language"] == "en")
+    files = kept(identifier)
+    expect("the catalog is in the place of the app, and the service has a place of its own",
+           any("catalog" in path for path in files) and os.path.isdir(os.path.join(os.path.expanduser("~"), "Library", "Containers", identifier + ".map")))
+    secret = (made_up_map.KEY.encode(), b"01a2ab11-449a", b"@2x.png")
+    expect("no file on this Mac has the key or a square that was looked at", not [path for path, data in files.items() if any(word in data for word in secret)])
 
 
 def main():
@@ -271,7 +412,10 @@ def main():
     parser.add_argument("--release", action="store_true", help="as it is built for real photos")
     parser.add_argument("--kept-helper", action="store_true", help="take the helper that is there")
     parser.add_argument("--keep", help="put pictures of the whole screen into this folder. Only where nobody works")
+    parser.add_argument("--with-map", action="store_true", help="also try the online map with a made up MapTiler. Only on a Mac of GitHub")
     args = parser.parse_args()
+    if args.with_map and not made_up_map.is_lent():
+        parser.error("--with-map changes whom a Mac trusts, so it only runs on one of GitHub's")
     if not args.tries:
         parser.error("--try, or python3 -B tools/app.py --install")
     if sys.platform != "darwin":
@@ -281,7 +425,7 @@ def main():
     builder.build_window(kind)
     if args.keep:
         os.makedirs(args.keep, exist_ok=True)
-    rehearse(kind, args.keep)
+    rehearse(kind, args.keep, args.with_map)
 
 
 if __name__ == "__main__":

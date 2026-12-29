@@ -22,4 +22,4 @@ node tests/look.mjs http://localhost:5088 pictures
 
 ## Going live
 
-`infra/setup.ps1` makes everything in Azure once and prints the two DNS records. It also puts the first version live. Later ones go live when the workflow *web* is started on `main`.
+`infra/setup.ps1` makes everything in Azure once and prints the two DNS records. It also puts the first version live. Later ones go live by themselves: each merge into `main` that changes `web/` does it once the checks of the workflow *web* pass there. A version that does not start leaves the one before it online.

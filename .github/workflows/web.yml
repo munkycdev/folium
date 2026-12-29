@@ -106,11 +106,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # A new version goes live only when somebody starts this workflow on main. Dave has not said yet that each
-  # merge may do it. web/infra/setup.ps1 makes the place for it and sets these variables.
+  # Each merge that changes the site goes live once the job above passes (Dave, 29 December 2026). Starting this
+  # workflow on main does the same. web/infra/setup.ps1 makes the place for it and sets these variables.
   live:
     needs: site
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.AZURE_CONTAINER_APP != ''
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AZURE_CONTAINER_APP != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -135,3 +135,5 @@ jobs:
           done
           echo "::error::$latest did not start, so $ready still answers. See: az containerapp logs show -n $APP -g $GROUP --revision $latest"
           exit 1
+      - name: The site answers at its own address
+        run: curl -fsS --retry 5 --retry-delay 3 --retry-all-errors https://folium.munkyc.dev/health
