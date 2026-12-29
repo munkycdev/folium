@@ -182,7 +182,8 @@ def swap():
     source += """
 fn site_photo(number: u32) -> &'static [u8] {
     match number {
-%s        _ => SCENES[number as usize %% SCENES.len()],
+%s        // The cards and sources have numbers of their own.
+        _ => site_photo([%s][number as usize %% %d]),
     }
 }
 
@@ -195,7 +196,7 @@ fn site_film(number: u32, time: &str) -> Vec<u8> {
     bytes[at..at + CLIP_TIME.len()].copy_from_slice(time.as_bytes());
     bytes
 }
-""" % (photos, films)
+""" % (photos, ", ".join(map(str, PHOTOS)), len(PHOTOS), films)
     with open(LIBRARY, "w") as f:
         f.write(source)
 
@@ -215,16 +216,16 @@ def shoot(folder):
 
 def keep(folder):
     from PIL import Image, ImageOps
-    for name, shot in (("catalog", "catalog"), ("places", "places"), ("edit", "edit"), ("archive", "sources")):
-        window = Image.open(os.path.join(folder, shot + ".png")).convert("RGB")
-        if name == "archive":
-            window = window.crop(ARCHIVE)
-        window.save(os.path.join(PUBLIC, "window-%s.webp" % name), quality=84, method=6)
     album = Image.new("RGB", (1200, 900), "#24352D")
     for index, asset in enumerate(ALBUM):
         photo = Image.open(io.BytesIO(fetch(asset))).convert("RGB")
         album.paste(ImageOps.fit(photo, (596, 446), Image.LANCZOS), (index % 2 * 604, index // 2 * 454))
     album.save(os.path.join(PUBLIC, "album.webp"), quality=82, method=6)
+    for name, shot in (("catalog", "catalog"), ("places", "places"), ("edit", "edit"), ("archive", "sources")):
+        window = Image.open(os.path.join(folder, shot + ".png")).convert("RGB")
+        if name == "archive":
+            window = window.crop([side * window.width // 1400 for side in ARCHIVE])  # a Retina screen draws two dots for one
+        window.save(os.path.join(PUBLIC, "window-%s.webp" % name), quality=80, method=6)
 
 
 if __name__ == "__main__":
