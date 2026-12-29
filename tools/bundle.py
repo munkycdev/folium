@@ -256,7 +256,7 @@ def use(app, folder, steps, picks, keep=None, with_map=False):
                     if not answer(folder, running(app), keep):
                         unseen = ["Folium was not in front, so nobody answered its folder dialog"]
                         break
-                if isinstance(wrong, str):
+                if isinstance(wrong, str) and running(app):
                     wrong = powers(app, folder, with_map)
                 time.sleep(0.1)
         finally:
@@ -401,7 +401,7 @@ def try_map(expect, reports, asked, identifier):
     offline, refused, online = reports
     expect("the map is offline before somebody types a key", not offline["map-online"] and "Folium · MapTiler" in offline["texts"])
     expect("a key that MapTiler refuses is said and not used", not refused["map-online"] and not refused["map-key"] and any("did not accept this key" in text for text in refused["texts"]))
-    expect("with a key the map of MapTiler is there, square by square", online["map-online"] and online["map-missing"] == 0)
+    expect("with a key the map of MapTiler is there, square by square: %s" % [text for text in online["texts"] if "MapTiler" in text], online["map-online"] and online["map-missing"] == 0)
     all_asked = asked()
     keys = [match.group(4) for match in (made_up_map.TILE.fullmatch(each["path"]) for each in all_asked) if match]
     expect("MapTiler was asked for squares and for nothing else, %d times" % len(all_asked), len(keys) == len(all_asked) > 4)

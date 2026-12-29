@@ -66,11 +66,13 @@ def serve(folder):
     context.load_cert_chain(os.path.join(folder, "leaf.pem"), os.path.join(folder, "leaf.key"))
     for kind, address in ((http.server.ThreadingHTTPServer, "127.0.0.1"), (Six, "::1")):
         server = kind((address, 443), Answers)
-        server.socket = context.wrap_socket(server.socket, server_side=True)
+        # Each connection says hello in its own thread. Otherwise one that says nothing keeps all others waiting.
+        server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
         threading.Thread(target=server.serve_forever, daemon=True).start()
     print(json.dumps({"ready": True}), flush=True)
-    # It ends with the one that started it.
-    sys.stdin.read()
+    # It ends when the one that started it has cleared up.
+    while os.path.exists(os.path.join(folder, "leaf.key")):
+        time.sleep(0.5)
 
 
 def certificate(folder):
@@ -83,6 +85,11 @@ def certificate(folder):
     openssl("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-days", "2", "-sha256", "-extfile", "more", "-out", "leaf.pem")
 
 
+def as_administrator(*command, **options):
+    """Ends after half a minute, because macOS may be waiting for somebody who is not there."""
+    return subprocess.run(["sudo", "perl", "-e", "alarm 30; exec @ARGV", *command], **options)
+
+
 @contextlib.contextmanager
 def running():
     """MapTiler is this Mac as long as this lasts. Gives a function that returns everything it was asked."""
@@ -93,12 +100,11 @@ def running():
         root, said = os.path.join(folder, "ca.pem"), os.path.join(folder, "said")
         with open(HOSTS) as f:
             before = f.read()
-        server = None
         try:
-            subprocess.run(["sudo", "security", "add-trusted-cert", "-d", "-r", "trustRoot", "-k", "/Library/Keychains/System.keychain", root], check=True, timeout=60)
-            subprocess.run(["sudo", "tee", HOSTS], input=before + "\n127.0.0.1 %s\n::1 %s\n" % (HOST, HOST), text=True, check=True, stdout=subprocess.DEVNULL)
+            as_administrator("security", "add-trusted-cert", "-d", "-r", "trustRoot", "-k", "/Library/Keychains/System.keychain", root, check=True)
+            as_administrator("tee", HOSTS, input=before + "\n127.0.0.1 %s\n::1 %s\n" % (HOST, HOST), text=True, check=True, stdout=subprocess.DEVNULL)
             with open(said, "x") as f:
-                server = subprocess.Popen(["sudo", sys.executable, "-B", os.path.abspath(__file__), folder], stdin=subprocess.PIPE, stdout=f)
+                subprocess.Popen(["sudo", sys.executable, "-B", os.path.abspath(__file__), folder], stdin=subprocess.DEVNULL, stdout=f)
 
             def asked():
                 with open(said) as f:
@@ -112,11 +118,8 @@ def running():
                 sys.exit("FAILED: the made up MapTiler did not start.")
             yield lambda: asked()[1:]
         finally:
-            subprocess.run(["sudo", "tee", HOSTS], input=before, text=True, stdout=subprocess.DEVNULL)
-            subprocess.run(["sudo", "security", "remove-trusted-cert", "-d", root], capture_output=True)
-            if server:
-                server.stdin.close()
-                server.wait(timeout=20)
+            as_administrator("tee", HOSTS, input=before, text=True, stdout=subprocess.DEVNULL)
+            as_administrator("security", "remove-trusted-cert", "-d", root, capture_output=True)
 
 
 if __name__ == "__main__":
