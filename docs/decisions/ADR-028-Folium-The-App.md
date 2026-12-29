@@ -1,7 +1,7 @@
 # ADR 028 · The app that reads Dave's photos
 
 **28 December 2026** · Under ADR 001, 002, 006, 009, 011, 012 and 024
-**Status** · Dave chose on 28 December 2026, 7:54 PM Pacific, that the app to double-click opens "My own photos, read only", over one that shows made up photos first. Corrected after a trial and a challenge, and built on made up files. Dave is asked again before it opens real photos.
+**Status** · Dave chose on 28 December 2026, 7:54 PM Pacific, that the app to double-click opens "My own photos, read only", over one that shows made up photos first. Corrected after a trial and a challenge, and built on made up files. **Dave said yes to real photos** on 28 December, 9:42 PM Pacific: "From now on", for every folder or disk that Dave picks, for reading only. The yes covers what the guard newly allows.
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy.
 
@@ -81,5 +81,5 @@ A separate Claude tried to break the first draft. It found no way to write to a 
 
 ## What Dave decides
 
-- Which folder, and when. That is a separate yes, once all of this has passed on made up files.
+- Which folder. Dave picks it in the dialog of macOS, and no session opens or lists it.
 - Later: whether files with the same content are one photo with one set of stars, as today, or several.

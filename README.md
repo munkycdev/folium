@@ -30,7 +30,7 @@ On a Mac, `python3 -B tools/app.py --run` also tests and opens the app. It uses 
 synthetic card and drive.
 
 `python3 -B tools/app.py --install` makes the app that opens with a double click and puts it into `~/Applications`.
-It reads one folder that you pick, and macOS lets it do nothing else there (ADR 028). It is **not yet approved for real photos**.
+It reads one folder that you pick, and macOS lets it do nothing else there (ADR 028). Dave allowed it to read real photos on 28 December 2026.
 
 This needs Rust through `rustup`, and Python 3.9 or later. See [the guard](guard/README.md).
 

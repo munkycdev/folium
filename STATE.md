@@ -269,10 +269,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   sound without a picture. All are repaired. A made up RAW file of 40 megapixels now develops in about 5 instead of 7 seconds.
 - **An app to double-click** (ADR 028), on `claude/the-app`. Dave chose it on 28 December, and that it opens Dave's own photos, read
   only. Built on made up files: a reader for a folder that keeps changing, a catalog of its own for each folder, the first page, the
-  folder's card and page, and a bundle in Apple's App Sandbox with a service for developing. **It may not open real photos yet.**
-  Dave is asked once more, together with what the guard newly allows.
+  folder's card and page, and a bundle in Apple's App Sandbox with a service for developing. **Dave allowed it to read real
+  photos** on 28 December ("From now on"), for each folder that Dave picks, together with what the guard newly allows.
   Dave decided on 28 December that a photo which another program changes in the folder starts without stars. The old entry keeps them.
-- **Next.** Finish the reviews and the rehearsal of the app on made up files, then ask Dave. To do without a question: a large picture
+- **Next.** Dave installs the app and picks a folder. What Dave finds comes first. To do without a question: a large picture
   of their own for RAW files that hold only a small one.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
