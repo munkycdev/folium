@@ -135,6 +135,9 @@ struct Acceptance {
             // A video has come to its end, or the motion of a Live Photo.
             case "wait-for-still":
                 for _ in 0..<100 where models.player.state != .ready { try? await Task.sleep(for: .milliseconds(100)) }
+            // A slow Mac needs a moment from the start of a video to its second picture.
+            case "wait-for-motion":
+                for _ in 0..<100 where models.player.seconds < 0.2 { try? await Task.sleep(for: .milliseconds(100)) }
             // Nobody types into a menu before it is there. On a slow Mac that takes a moment, and what
             // is typed too early goes to the window.
             case "wait-for-menu":
