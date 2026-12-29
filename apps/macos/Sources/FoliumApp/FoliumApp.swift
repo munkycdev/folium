@@ -6,53 +6,104 @@ import UniformTypeIdentifiers
 @main
 struct FoliumApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-    @State private var models: Models
+    @State private var models: Models?
+    /// The folder of somebody's own, in the installed app and in its checks.
+    @State private var own: OwnFolder?
 
     init() {
         do {
-            // The engine has one other constructor, which reads a disk image and nothing else.
+            if let own = OwnShowcase.own ?? Self.installed() {
+                _own = State(initialValue: own)
+                return
+            }
             let trial = FirstLookStart.folder.map { FirstLookStart.open($0) }
-            let importer = ImportModel(folium: try trial ?? Folium.synthetic(catalogPath: nil), paceMilliseconds: 4,
-                                       shrink: { shrink($0, to: 320) }, poster: poster)
-            if trial == nil { importer.folium.simulateArchive(volume: "field") }
-            if Showcase.requested == .connected { importer.simulateCardInserted() } else { importer.startWork() }
-            let library = LibraryModel(folium: importer.folium, shrink: { shrink($0) }, poster: poster,
-                                       enlarge: { shrink($0, to: 2560) })
-            // What today suggests must not change what a check finds.
-            let albums = AlbumsModel(folium: importer.folium, today: Showcase.requested == nil ? AlbumsModel.thisDay
-                                        : { DayOfYear(month: 7, day: 19) }, changes: library.changes)
-            let edit = EditModel(folium: importer.folium, helper: .ofThisApp, changes: library.changes) { finished($0) }
-            let export = ExportModel(folium: importer.folium, edit: edit)
-            (AppDelegate.edit, AppDelegate.export) = (edit, export)
-            _models = State(initialValue: Models(navigator: Navigator(library: library), importer: importer,
-                                                 sources: SourcesModel(folium: importer.folium), albums: albums,
-                                                 lastChange: LastChange(library: library, albums: albums),
-                                                 moves: MovesModel(importer: importer, changes: library.changes),
-                                                 edit: edit, export: export, places: PlacesModel(folium: importer.folium), map: .forThisStart(isFirstLook: trial != nil), player: MoviePlayer(library: library),
-                                                 isFirstLook: trial != nil))
+            let models = Self.models(try trial ?? Folium.synthetic(catalogPath: nil))
+            if trial == nil { models.library.folium.simulateArchive(volume: "field") }
+            if Showcase.requested == .connected { models.importer.simulateCardInserted() } else { models.importer.startWork() }
+            _models = State(initialValue: models)
         } catch {
             fatalError("The synthetic catalog could not be created: \(error.localizedDescription)")
         }
     }
 
+    /// The one way to photos of somebody's own. Nil if this is no installed app.
+    private static func installed() -> OwnFolder? {
+        guard InstalledApp.isThis else { return nil }
+        if let refusal = InstalledApp.refusal() { return OwnFolder(refusing: refusal) }
+        let own = OwnFolder(system: FolderAccess().system)
+        FolderAccess.watchDisks(for: own)
+        return own
+    }
+
+    static func models(_ folium: Folium, own: OwnFolder? = nil) -> Models {
+        let importer = ImportModel(folium: folium, paceMilliseconds: own == nil ? 4 : 0, shrink: { shrink($0, to: 320) }, poster: poster)
+        let library = LibraryModel(folium: folium, shrink: { shrink($0) }, poster: poster, enlarge: { shrink($0, to: 2560) })
+        // What today suggests must not change what a check finds.
+        let albums = AlbumsModel(folium: folium, today: Showcase.requested == nil ? AlbumsModel.thisDay
+                                    : { DayOfYear(month: 7, day: 19) }, changes: library.changes)
+        let edit = EditModel(folium: folium, helper: .ofThisApp, changes: library.changes) { finished($0) }
+        let export = ExportModel(folium: folium, edit: edit)
+        (AppDelegate.edit, AppDelegate.export) = (edit, export)
+        return Models(navigator: Navigator(library: library), importer: importer, sources: SourcesModel(folium: folium), albums: albums,
+                      lastChange: LastChange(library: library, albums: albums), moves: MovesModel(importer: importer, changes: library.changes),
+                      edit: edit, export: export, places: PlacesModel(folium: folium),
+                      map: .forThisStart(isOffline: Home(folium).isFolder), player: MoviePlayer(library: library), own: own)
+    }
+
     var body: some Scene {
         Window("Folium", id: "main") {
-            MainWindow(models: models)
-                .frame(minWidth: 1080, minHeight: 640)
-                .preferredColorScheme(.dark)
-                .defaultAppStorage(Snapshot.settings)
-                .task {
-                    if Acceptance.requested != nil || Snapshot.isRequested { Snapshot.fix() }
-                    if models.isFirstLook { await FirstLookStart.play(on: models) } else {
-                        await (Showcase.requested ?? .library).play(on: models)
-                    }
-                    if let steps = Acceptance.requested { await Acceptance.play(steps, on: models) }
-                    if Snapshot.isRequested { await Snapshot.printAndQuit() }
-                }
+            Group {
+                if let models { MainWindow(models: models) } else if let own { StartPage(own: own) }
+            }
+            .frame(minWidth: 1080, minHeight: 640)
+            .preferredColorScheme(.dark)
+            .defaultAppStorage(Snapshot.settings)
+            .onChange(of: own?.page) { if own?.page == .open, models == nil { showFolder() } }
+            .task { await start() }
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: Snapshot.size.width, height: Snapshot.size.height)
-        .commands { if !models.isFirstLook { ImportCommands(model: models.importer) } }
+        .commands { if let models, !models.home.isFolder { ImportCommands(model: models.importer) } }
+    }
+
+    private func start() async {
+        if Acceptance.requested != nil || Snapshot.isRequested { Snapshot.fix() }
+        if let own {
+            await own.start()
+            if InstalledApp.isRehearsal, Acceptance.requested != nil, own.page == .welcome {
+                // The hand of the runner answers the dialog.
+                print("FOLIUM-PICKS")
+                fflush(stdout)
+                await own.choose()
+            }
+            // A check of the first page has the photos behind it already.
+            while models == nil, OwnShowcase.own == nil { try? await Task.sleep(for: .milliseconds(200)) }
+        }
+        guard let models = models ?? OwnShowcase.models else { return }
+        if OwnShowcase.own != nil {
+            await OwnShowcase.play(on: models)
+        } else if models.isFirstLook {
+            await FirstLookStart.play(on: models)
+        } else if own == nil {
+            await (Showcase.requested ?? .library).play(on: models)
+        }
+        if let steps = Acceptance.requested { await Acceptance.play(steps, on: models) }
+        if Snapshot.isRequested { await Snapshot.printAndQuit() }
+    }
+
+    /// The folder is open, so the window can show it.
+    private func showFolder() {
+        guard let own, let folium = own.folium else { return }
+        // Checks take pictures of the window and print what is in it.
+        let isWatched = Acceptance.requested != nil || Snapshot.isRequested || CommandLine.arguments.contains("--accept")
+        guard !isWatched || folium.isAllSynthetic() else {
+            print("FOLIUM-PROBLEM A check may not look at real photos.")
+            exit(1)
+        }
+        let models = OwnShowcase.models ?? Self.models(folium, own: own)
+        own.onChange = { models.importer.startWork() }
+        self.models = models
+        models.importer.startWork()
     }
 }
 
@@ -75,8 +126,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        AppIcon.show()
+        if !InstalledApp.isThis { AppIcon.show() }
         NSApp.activate()
+    }
+
+    /// A folder that comes from outside comes with the right to change it (ADR 028). Folium does not look at it, and with
+    /// Folium that right ends.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        if InstalledApp.isThis { application.terminate(nil) }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
@@ -117,6 +174,8 @@ enum Showcase: String {
     case rawPair = "raw-pair"
     /// The library with a Live Photo, on a drive that is here.
     case moving
+    /// The installed app with a folder that exists in memory only, and before one was picked.
+    case own, ownStart = "own-start"
     /// A drive full of photos that Folium has listed and not read.
     case unread
     /// A drive with one file of each type that other programs write, and settings beside a photo.
@@ -464,11 +523,9 @@ extension CGImage {
 @Sendable func finished(_ picture: Developed) -> Data? { picture.image.flatMap { jpeg($0, quality: 0.92) } }
 
 extension Darkroom.Helper {
-    /// The helper in the bundle of the app, or the one that `tools/develop.py` has built. Nil if there is none.
+    /// The one in the bundle of the installed app, or the one that `tools/develop.py` has built. Nil if there is none.
     static var ofThisApp: Self? {
-        let inside = Bundle.main.bundleURL.appending(path: "Contents/Helpers/folium-develop")
-        let rules = Bundle.main.url(forResource: "helper", withExtension: "sb")
-        if let rules, FileManager.default.isExecutableFile(atPath: inside.path) { return Self(program: inside, sandbox: rules) }
+        if InstalledApp.isThis { return .inBundle }
         let develop = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../develop").standardizedFileURL
         let built = develop.appending(path: "target/debug/folium-develop")
         guard FileManager.default.isExecutableFile(atPath: built.path) else { return nil }

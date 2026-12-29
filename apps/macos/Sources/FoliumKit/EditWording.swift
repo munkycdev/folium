@@ -16,11 +16,11 @@ extension EditModel {
         case .closed: return Trouble(title: "No photo selected", text: "Choose one below.")
         case .video: return Trouble(title: "A video cannot be edited", text: "Choose a photo below.")
         case .away:
-            return Trouble(title: "Connect the archive drive", text: "\(name) is on it, and developing needs the whole file. It opens by itself then.")
+            return Home(folium).away(name)
         case .nowhere:
-            return Trouble(title: "\(name) is not on the archive drive", text: "Folium edits files that it has archived. It opens by itself once it is there.")
+            return Home(folium).nowhere(name)
         case .changed:
-            return Trouble(title: "\(name) is not the file that Folium knows", text: "Another program may have changed it since it was archived. Folium has not touched it.")
+            return Home(folium).changed(name)
         case .unreadable:
             return Trouble(title: "\(name) cannot be developed", text: "Its type or its camera is not known yet, or the file is damaged. Nothing was changed.")
         case .failed:

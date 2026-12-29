@@ -12,12 +12,16 @@ var targets: [Target] = [
         swiftSettings: [.swiftLanguageMode(.v5)],  // UniFFI's output, not ours
         linkerSettings: engine
     ),
-    .target(name: "FoliumKit", dependencies: ["FoliumBindings"]),
+    // What the app and its service say to each other.
+    .target(name: "FoliumLink"),
+    .target(name: "FoliumKit", dependencies: ["FoliumBindings", "FoliumLink"]),
     .testTarget(name: "FoliumKitTests", dependencies: ["FoliumKit"]),
 ]
 
 #if os(macOS)
     targets.append(.executableTarget(name: "FoliumApp", dependencies: ["FoliumKit"]))
+    // The service in the bundle, which starts the program that develops photos (ADR 028).
+    targets.append(.executableTarget(name: "FoliumDevelop", dependencies: ["FoliumLink"]))
 #endif
 
 let package = Package(

@@ -1,59 +1,11 @@
 import FoliumBindings
 import Foundation
 @testable import FoliumKit
-import Synchronization
 import Testing
-
-/// A Mac with folders, of which each can move, go away and make room for another.
-private final class FakeMac: Sendable {
-    struct Inside {
-        var folders: [Data: FoundFolder] = [:]
-        var picks: [FoundFolder?] = []
-        var known: [KnownFolder] = []
-        var kept: [String: KeptWork] = [:]
-        var opened: [String] = []
-        var restored: [String] = []
-        var refusal: String?
-        /// Whether macOS lets Folium read something at the moment.
-        var isIn = false
-    }
-
-    let inside = Mutex(Inside())
-
-    static func folder(_ name: String, _ identity: String? = nil, at path: String? = nil) -> FoundFolder {
-        FoundFolder(path: path ?? "/Volumes/\(name)", name: name, identity: identity ?? name.lowercased(), bookmark: Data(name.utf8))
-    }
-
-    func change<T: Sendable>(_ change: @Sendable (inout Inside) -> sending T) -> T { inside.withLock { change(&$0) } }
-    func pick(_ folder: FoundFolder?) {
-        change { $0.picks.append(folder); if let folder { $0.folders[folder.bookmark] = folder } }
-    }
-
-    var system: FolderSystem {
-        var system = FolderSystem(
-            pick: { self.change { $0.picks.isEmpty ? nil : $0.picks.removeFirst() } },
-            find: { bookmark in self.change { $0.folders[bookmark] } },
-            enter: { bookmark in self.change { $0.isIn = $0.folders[bookmark] != nil; return $0.folders[bookmark] } },
-            leave: { self.change { $0.isIn = false } },
-            load: { self.change { $0.known } }, save: { known in self.change { $0.known = known } }, place: { "/own/" + $0 })
-        system.kept = { place in self.change { $0.kept[place] ?? .nothing } }
-        system.restore = { copy, place in self.change { $0.restored.append(copy); $0.kept[place] = .catalog } }
-        system.open = { place, name, path in
-            if let refusal = self.change({ $0.refusal }) { throw FoliumError.Refused(message: refusal) }
-            self.change { $0.opened.append("\(place) \(name) \(path ?? "-")"); $0.kept[place] = .catalog }
-            let folium = try Folium.syntheticOwn()
-            folium.simulateArchive(volume: "field")
-            return folium
-        }
-        return system
-    }
-
-    var opened: [String] { change { $0.opened } }
-}
 
 @MainActor
 struct OwnFolderTests {
-    private let mac = FakeMac()
+    private let mac = PretendFolders { let folium = try Folium.syntheticOwn(); folium.simulateArchive(volume: "field"); return folium }
 
     private func started() async -> OwnFolder {
         let own = OwnFolder(system: mac.system)
@@ -63,7 +15,7 @@ struct OwnFolderTests {
 
     private func opened(_ name: String = "Holidays") async -> OwnFolder {
         let own = await started()
-        mac.pick(FakeMac.folder(name))
+        mac.pick(PretendFolders.folder(name))
         await own.choose()
         return own
     }
@@ -75,7 +27,7 @@ struct OwnFolderTests {
         mac.pick(nil)
         await own.choose()
         #expect(own.page == .welcome)
-        mac.pick(FakeMac.folder("Holidays"))
+        mac.pick(PretendFolders.folder("Holidays"))
         await own.choose()
         #expect(own.page == .open && own.seat == .here && own.name == "Holidays")
         let again = await started()
@@ -93,12 +45,12 @@ struct OwnFolderTests {
         await own.tend(isIdle: false)
         #expect(own.seat == .away && changes == 0)
         // It comes back under another path.
-        let back = FakeMac.folder("Holidays", at: "/Volumes/Holidays 1")
+        let back = PretendFolders.folder("Holidays", at: "/Volumes/Holidays 1")
         mac.change { $0.folders[back.bookmark] = back }
         await own.tend(isIdle: false)
         #expect(own.seat == .here && changes == 1 && mac.change { $0.isIn })
         // Another disk is where it was.
-        mac.change { $0.folders[back.bookmark] = FakeMac.folder("Holidays", "another") }
+        mac.change { $0.folders[back.bookmark] = PretendFolders.folder("Holidays", "another") }
         let other = await started()
         #expect(other.page == .open && other.seat == .other && !mac.change { $0.isIn })
         #expect(mac.opened.last == "/own/holidays Holidays -")
@@ -139,7 +91,7 @@ struct OwnFolderTests {
         _ = await opened()
         mac.change { $0.folders = [:] }
         var own = await started()
-        mac.pick(FakeMac.folder("Travels"))
+        mac.pick(PretendFolders.folder("Travels"))
         await own.choose()
         #expect(own.question == .init(known: "Holidays", picked: "Travels"))
         await own.answer(isSame: true)
@@ -148,7 +100,7 @@ struct OwnFolderTests {
         #expect(mac.opened.last == "/own/holidays Travels /Volumes/Travels")
         // Its former number is another folder now, which must not get the same catalog.
         mac.change { $0.folders = [:] }
-        mac.pick(FakeMac.folder("Holidays"))
+        mac.pick(PretendFolders.folder("Holidays"))
         own = await started()
         await own.choose()
         await own.answer(isSame: false)
@@ -159,7 +111,7 @@ struct OwnFolderTests {
 
     @Test func anotherFolderWaitsForTheNextStart() async {
         let own = await opened()
-        mac.pick(FakeMac.folder("Lakes"))
+        mac.pick(PretendFolders.folder("Lakes"))
         await own.choose()
         #expect(own.question == nil && own.next == "Lakes" && own.name == "Holidays" && mac.opened.count == 1)
         // A bookmark that changed meanwhile does not put the old one first again.
@@ -169,7 +121,7 @@ struct OwnFolderTests {
         let next = await started()
         #expect(next.name == "Lakes" && next.page == .open)
         // And back again, to the catalog it had.
-        mac.pick(FakeMac.folder("Holidays"))
+        mac.pick(PretendFolders.folder("Holidays"))
         await next.choose()
         #expect(next.next == "Holidays")
         _ = await started()
@@ -179,11 +131,11 @@ struct OwnFolderTests {
     @Test func aFolderThatCannotBeOpenedIsForgotten() async {
         let own = await started()
         mac.change { $0.refusal = "This folder is on another computer." }
-        mac.pick(FakeMac.folder("Server"))
+        mac.pick(PretendFolders.folder("Server"))
         await own.choose()
         #expect(own.page == .welcome && own.remark == "This folder is on another computer." && mac.change { $0.known.isEmpty && !$0.isIn })
         mac.change { $0.refusal = nil }
-        mac.pick(FakeMac.folder("Holidays"))
+        mac.pick(PretendFolders.folder("Holidays"))
         await own.choose()
         #expect(own.page == .open && own.remark == nil)
         // One that was open before has work of somebody. Folium does not go back to the beginning.
@@ -221,5 +173,52 @@ struct OwnFolderTests {
         #expect(facts(nil, nil, "") != facts(nil, nil, "", "Other"))
         let odd = facts("../x", nil, "../../y")
         #expect(!odd.contains("/") && !odd.contains(".."))
+    }
+}
+
+@MainActor
+struct OwnFolderWordingTests {
+    private func scan(finished: Int64? = 1, media: UInt64 = 0, unread: UInt64 = 0, other: UInt64 = 0, unreadable: [String] = [],
+                      libraries: [String] = []) -> ScanAccount {
+        ScanAccount(finished: finished, media: media, unread: unread, other: other, unreadable: unreadable, libraries: libraries,
+                    missing: 0, restored: 0, interrupted: false)
+    }
+
+    @Test func whatWasLeftOutHasItsReason() {
+        let left = scan(other: 2, unreadable: ["a/.x (it is hidden, left out)", "b (c).txt (it is hidden, left out)", "d (it cannot be read)"],
+                        libraries: ["Old.photoslibrary"]).leftOut
+        #expect(left.map(\.count) == [2, 2, 1, 1])
+        #expect(left.contains(.init(why: "It is hidden", what: ".x, b (c).txt", count: 2)))
+        #expect(left.contains(.init(why: "It cannot be read", what: "d", count: 1)))
+        let many = scan(unreadable: (1...1200).map { "n\($0) (it cannot be read)" }).leftOut
+        #expect(many.map(\.what) == ["n1, n2, n3, \(1197.formatted()) more"])
+    }
+
+    @Test func theCardSaysHowFarItIs() async throws {
+        let folium = try Folium.syntheticOwn()
+        let mac = PretendFolders { folium }
+        mac.rememberOne()
+        let own = OwnFolder(system: mac.system)
+        await own.start()
+        var report = try folium.archiveReport()
+        func line() -> String { own.summary(report, isListing: false).line }
+        report.scan = nil
+        #expect(line() == "Looking through it")
+        report.scan = scan(media: 10, unread: 4)
+        #expect(line() == "4 files to read" && own.summary(report, isListing: false).share == 0.6)
+        report.scan = scan(media: 10, other: 2)
+        #expect(line() == "10 files read · 2 left out")
+        report.scan = scan(media: 10)
+        #expect(line() == "10 files read" && own.summary(report, isListing: false).state == "Here")
+    }
+
+    @Test func aFolderIsNotCalledAnArchive() throws {
+        let home = Home(try Folium.syntheticOwn())
+        let archive = Home(try Folium.synthetic(catalogPath: nil))
+        #expect(home == .folder("Photos") && archive == .archive)
+        let said = [home.away("a").title, home.away("a").text, home.nowhere("a").title, home.nowhere("a").text, home.changed("a").text,
+                    home.missing("a", isNowhere: true), home.missing("a", isNowhere: false), home.toPlay("this video", drive: "x"),
+                    home.smallPreview, home.positionUnknown, home.departed, home.nothingDeparted, home.empty(nil)]
+        #expect(said.allSatisfy { !$0.localizedCaseInsensitiveContains("archive") && !$0.contains("drive") }, "\(said)")
     }
 }

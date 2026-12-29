@@ -553,6 +553,7 @@ dependencies = [
  "image",
  "lcms2-sys",
  "rayon",
+ "rustix",
  "serde",
  "serde_json",
 ]

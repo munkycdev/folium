@@ -29,7 +29,7 @@
     "crates/folium-reader/src/folder.rs": "b36d13e3c3e2630e6661e129ca0acd2e3b7c32a904532d0226a71f77d382973f"
   },
   "imports": [
-    "AppKit", "AVFoundation", "CoreGraphics", "FoliumBindings", "FoliumKit", "Foundation", "ImageIO", "Observation", "PackageDescription",
+    "AppKit", "AVFoundation", "CoreGraphics", "FoliumBindings", "FoliumKit", "FoliumLink", "Foundation", "ImageIO", "Observation", "PackageDescription",
     "Security", "SwiftUI", "Synchronization", "Testing", "UniformTypeIdentifiers", "folium_ffiFFI"
   ],
   "lint_exceptions": ["crates/folium-control/src/direct.rs"],

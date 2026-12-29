@@ -1,6 +1,6 @@
-"""The hand on the pointer of a test runner. Folium says on its output where it wants the pointer,
-and this moves and presses the real one, so that a drag holds a real button. Only tools/look.py on a
-runner uses it. It never touches the pointer of a Mac that somebody works at."""
+"""The hand on the pointer and the keys of a test runner. Folium says on its output where it wants the pointer,
+and this moves and presses the real one, so that a drag holds a real button. Only tools/look.py and
+tools/bundle.py on a runner use it. It never touches the pointer of a Mac that somebody works at."""
 from __future__ import annotations
 
 import ctypes
@@ -27,6 +27,32 @@ def system():
     graphics.CFRelease.argtypes = [ctypes.c_void_p]
     graphics.CGPreflightPostEventAccess.restype = ctypes.c_bool
     return graphics
+
+
+KEYS = {"g": 5, "return": 36}
+SHIFT, COMMAND = 1 << 17, 1 << 20
+
+
+def press(key, shift=False, command=False, text=None):
+    """Presses a key of the keyboard. macOS gives it to whatever is in front, also to a dialog of its own."""
+    graphics = system()
+    graphics.CGEventCreateKeyboardEvent.restype = ctypes.c_void_p
+    graphics.CGEventCreateKeyboardEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint16, ctypes.c_bool]
+    graphics.CGEventSetFlags.argtypes = [ctypes.c_void_p, ctypes.c_uint64]
+    graphics.CGEventKeyboardSetUnicodeString.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_char_p]
+    for is_down in (True, False):
+        event = graphics.CGEventCreateKeyboardEvent(None, KEYS.get(key, 0), is_down)
+        graphics.CGEventSetFlags(event, (SHIFT if shift else 0) | (COMMAND if command else 0))
+        if text:
+            graphics.CGEventKeyboardSetUnicodeString(event, 1, text.encode("utf-16-le") + b"\0\0")
+        graphics.CGEventPost(0, event)
+        graphics.CFRelease(event)
+        time.sleep(0.02)
+
+
+def type_in(text):
+    for letter in text:
+        press(None, text=letter)
 
 
 def is_allowed():

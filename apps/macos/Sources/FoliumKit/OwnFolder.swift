@@ -139,6 +139,15 @@ public final class OwnFolder {
 
     public init(system: FolderSystem) { self.system = system }
 
+    /// One that opens nothing, and says why.
+    public init(refusing why: String) {
+        system = FolderSystem(pick: { nil }, find: { _ in nil }, enter: { _ in nil }, leave: {}, load: { [] }, save: { _ in }, place: { $0 })
+        (page, isRefused) = (.refused(why), true)
+    }
+
+    /// Whether this copy of Folium must not open any folder.
+    public private(set) var isRefused = false
+
     public var name: String { current?.name ?? "" }
     public var question: Question? { asked.map { Question(known: $0.known.name, picked: $0.picked.name) } }
 
@@ -146,6 +155,7 @@ public final class OwnFolder {
 
     /// Opens the folder that was open last.
     public func start() async {
+        guard !isRefused else { return }
         known = system.load()
         guard let last = known.first else { return page = .welcome }
         await open(last)

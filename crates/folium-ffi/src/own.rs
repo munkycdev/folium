@@ -109,6 +109,10 @@ fn open(folder: &str) -> Result<PickedFolder, FoliumError> {
 }
 
 impl Folium {
+    pub(crate) fn is_only_reading(&self) -> bool {
+        !matches!(self.reads, Reads::Everything)
+    }
+
     pub(crate) fn own(
         place: &Path,
         name: String,
@@ -211,9 +215,10 @@ impl Folium {
         saved.map(|point| point.is_some()).map_err(refused)
     }
 
-    /// Whether Folium only reads what it shows: a folder of somebody's own, or a first look.
-    pub fn is_only_reading(&self) -> bool {
-        !matches!(self.reads, Reads::Everything)
+    /// What the folder is called that Folium only reads: one of somebody's own, or the image of a
+    /// first look. Nothing where Folium has an archive.
+    pub fn folder_name(&self) -> Option<String> {
+        self.is_only_reading().then(|| self.drive_name().to_owned())
     }
 
     /// Synthetic: a drive that plays somebody's own folder.

@@ -214,6 +214,12 @@ struct Acceptance {
             case "export-folder":
                 let fault: SimulatedFault? = switch words[0] { case "gone": .gone; case "full": .full; case "other-disk": .otherDisk; default: nil }
                 models.library.folium.simulateExportFolder(path: ExportFolder.simulated, fault: fault)
+            // What the folder dialog gives back, what Folium finds when it starts, and what happens to the folder.
+            case "pick": OwnShowcase.mac.willPick(words[0])
+            case "start-with":
+                OwnShowcase.mac.willStart(words[0])
+                await OwnShowcase.own?.start()
+            case "folder": await OwnShowcase.change(words[0], models)
             // The archive drive comes or goes while something is on the screen.
             case "drive":
                 models.importer.simulateArchive(words[0] == "in" ? "field" : nil)

@@ -11,6 +11,8 @@ enum Asking: Equatable {
     case editKeywords
     case date
     case sources
+    /// The folder that Folium only reads.
+    case folder
     /// What the archive holds. The coverage of the sources can be folded.
     case archive(coverage: Bool)
     case albumDetails(Int64)
@@ -70,10 +72,12 @@ struct Dialog: View {
         } else if let picker = models.importer.picker {
             box(width: 820) { ItemPicker(model: models.importer, picker: picker, height: $0) }
         } else if let asking {
-            let isNotHere = models.isFirstLook && asking.isNotInFirstLook
+            let isNotHere = models.home.isFolder && asking.isNotInFolder
             box(width: asking == .help ? 820 : asking.isList && !isNotHere ? 640 : 500) { limit in
                 if isNotHere {
-                    VStack(alignment: .leading, spacing: 0) { FirstLookDialog(asking: asking, close: close) }.padding(25)
+                    VStack(alignment: .leading, spacing: 0) { OnlyReadingDialog(asking: asking, isFirstLook: models.isFirstLook, close: close) }.padding(25)
+                } else if asking == .folder, let own = models.own {
+                    FolderDialog(own: own, models: models, limit: limit, close: close)
                 } else if case .archive = asking {
                     ArchiveDialog(asking: $asking, models: models, limit: limit)
                 } else if asking == .identical {
@@ -112,11 +116,11 @@ struct Dialog: View {
         case .editKeywords: EditKeywordsDialog(models: models, close: close)
         case .date: DateDialog(models: models, close: close)
         case .sources: SourcesDialog(close: close) { self.asking = .archive(coverage: true) }
-        case .archive, .identical, .undated: EmptyView()
+        case .archive, .identical, .undated, .folder: EmptyView()
         case .addDate(let photos, let fromList):
             AddDateDialog(models: models, photos: photos) { self.asking = fromList ? .undated : nil }
         case .map: MapSettingsDialog(map: models.map, close: close)
-        case .help: Guide(close: close)
+        case .help: Guide(archive: models.isFirstLook ? Guide.firstLook : models.home.isFolder ? Guide.folder : nil, close: close)
         }
     }
 
@@ -638,11 +642,12 @@ private struct SourcesDialog: View {
 // MARK: Guide
 
 private struct Guide: View {
-    let close: () -> Void
-    @Environment(\.isFirstLook) private var isFirstLook
-
     /// Takes the place of what is said about the archive.
-    private static let firstLook = ("This is a first look", FirstLookLine.words + " What you do here stays in the catalog of this first look.")
+    let archive: (String, String)?
+    let close: () -> Void
+
+    static let folder = ("Your folder stays as it is", "Folium only reads it, and it is no backup. The card below the sidebar says what was read and what was left out, and leads to another folder.")
+    static let firstLook = ("This is a first look", FirstLookLine.words + " What you do here stays in the catalog of this first look.")
     private static let topics = [
         ("Collect in the Lightbox", "Press B to collect the selected photos. Open the Lightbox with ⇧⌘B, and compare them there or save them as an album. Taking a photo out only changes the Lightbox."),
         ("Make it yours", "Pin a view to keep it in the sidebar, and fold the sections you do not need. F, I and T show and hide the filters, the inspector and the timeline."),
@@ -657,7 +662,7 @@ private struct Guide: View {
 
     var body: some View {
         DialogHead(eyebrow: "Folium · Your library", title: "A quick tour", close: close)
-        Words("Photos are found through the catalog, so everything here works while the drive is away.").padding(.top, 11)
+        Words("Photos are found through the catalog, so everything here works while the \(archive == nil ? "drive" : "folder") is away.").padding(.top, 11)
         Grid(alignment: .topLeading, horizontalSpacing: 8, verticalSpacing: 8) {
             ForEach(Array(stride(from: 0, to: Self.topics.count, by: 2)), id: \.self) { row in
                 GridRow {
@@ -672,7 +677,7 @@ private struct Guide: View {
     }
 
     private func topic(_ index: Int) -> some View {
-        let topic: (title: String, text: String) = isFirstLook && index == 6 ? Self.firstLook : Self.topics[index]
+        let topic: (title: String, text: String) = index == 6 ? archive ?? Self.topics[6] : Self.topics[index]
         return VStack(alignment: .leading, spacing: 6) {
             Text(topic.title).font(.ui(15, .medium)).foregroundStyle(Palette.lit).frame(height: 19.5)
                 .accessibilityAddTraits(.isHeader)

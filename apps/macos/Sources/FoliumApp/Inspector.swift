@@ -270,7 +270,7 @@ private struct SeveralTab: View {
                 SectionTitle("Selection").frame(height: 14.7).padding(.bottom, 20)
                 Fact("Photos", (photos - videos).formatted())
                 Fact("Videos", videos.formatted())
-                if !models.isFirstLook {
+                if !models.home.isFolder {
                     Fact("Files verified", sum?.files == 0 ? "No files left" : "\((sum?.verified ?? 0).formatted()) of \((sum?.files ?? 0).formatted())",
                          warns: sum.map { $0.verified < $0.files } ?? false)
                 }
@@ -532,7 +532,7 @@ private struct FilesTab: View {
         }
         if models.library.selected.count == 1 {
             if !details.companions.isEmpty {
-                Text("Beside it\(details.companionsOnArchive ? "" : " at its source"): \(details.companions.formatted(.list(type: .and)))")
+                Text("Beside it\(details.companionsOnArchive || models.home.isFolder ? "" : " at its source"): \(details.companions.formatted(.list(type: .and)))")
                     .font(.ui(12)).foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 14)
@@ -540,7 +540,7 @@ private struct FilesTab: View {
             }
             ForEach(details.pairs, id: \.pairing) { PairChoice(model: models.library, pair: $0).padding(.bottom, 14) }
         }
-        if !models.isFirstLook {
+        if !models.home.isFolder {
             Button { asking = .archive(coverage: false) } label: { Signed("Archive status", .drive) }
                 .buttonStyle(FoliumButtonStyle(isWide: true))
                 .part("files-archive")
@@ -721,7 +721,7 @@ struct FileRow: View {
                 .background(Palette.well, in: .rect(cornerRadius: 7))
                 .padding(.top, 10)
             }
-            if let warning = file.warning {
+            if let warning = home.isFolder ? file.warningInFolder : file.warning {
                 Text(warning).font(.ui(12, .bold)).foregroundStyle(Palette.copper)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)

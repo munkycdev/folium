@@ -14,6 +14,7 @@ import hashlib
 import itertools
 import json
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -82,8 +83,30 @@ SWIFT_NEW = re.compile(
     r"archiveRootObject|savingURL|toFileAtPath)\b|\bCG(DataConsumer|Context)\s*\(\s*url\s*:|\b(FileManager|NSData|NSString)\b[^\n;]*\btoFile\b")
 # A test keeps its catalog in a folder of its own, among the temporary files.
 SWIFT_MAKERS = {"apps/macos/Tests/FoliumKitTests/LibraryModelTests.swift": "createDirectory"}
-# The one place that may start a program, and only in its sandbox (ADR 021). `guard/helper.py` tries it.
-STARTER = "apps/macos/Sources/FoliumKit/Darkroom.swift"
+# The two places that may start a program, the one that develops photos, and only in its sandbox (ADR 021 and 028).
+# `guard/helper.py` tries the first. The second is the service in the installed app, which macOS closes off itself.
+STARTERS = ("apps/macos/Sources/FoliumKit/Darkroom.swift", "apps/macos/Sources/FoliumDevelop/main.swift")
+# Only these two talk to another program, which is that service.
+LINKED = ("apps/macos/Sources/FoliumKit/Worker.swift", "apps/macos/Sources/FoliumDevelop/main.swift")
+LINK = re.compile(r"\b(NSXPC\w+|xpc_\w+|NSMachPort|CFMessagePort\w*|NSAppleEvent\w*|DistributedNotificationCenter)\b")
+# The one place where the installed app gets a folder of somebody's photos: the dialog of macOS, and what macOS remembers of it.
+# These words are allowed there and nowhere else.
+PICKER = "apps/macos/Sources/FoliumApp/FolderAccess.swift"
+PICKS = ("URL(resolvingBookmarkData:", "NSWorkspace.shared.notificationCenter", "NSWorkspace.willUnmountNotification", "NSWorkspace.volumeURLUserInfoKey")
+# A folder that comes in another way comes with the right to change it.
+HANDED = re.compile(r"\b(bookmarkData|resolvingBookmarkData|startAccessingSecurityScopedResource|onOpenURL|registerForDraggedTypes|NSFilenamesPboardType|"
+    r"handlesExternalEvents|fileImporter)\b|\.fileURL\b")
+# What macOS lets the installed app do, and the two programs inside of it. Everything else is refused, also by a fault.
+BUNDLE = "apps/macos/Bundle/"
+RIGHTS = {
+    "Folium.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.files.user-selected.read-only", "com.apple.security.files.bookmarks.app-scope"},
+    "Service.entitlements": {"com.apple.security.app-sandbox"},
+    "Helper.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.inherit"},
+}
+# What the app says about itself. It opens no type of document and no address, so that nobody hands it a file.
+SAYS = {"CFBundleDevelopmentRegion", "CFBundleExecutable", "CFBundleIconFile", "CFBundleIdentifier", "CFBundleInfoDictionaryVersion", "CFBundleName",
+        "CFBundlePackageType", "CFBundleShortVersionString", "CFBundleVersion", "LSApplicationCategoryType", "LSMinimumSystemVersion",
+        "NSHighResolutionCapable", "NSHumanReadableCopyright", "XPCService"}
 STARTS = re.compile(
     r"\b(Process|posix_spawnp?|NSTask|NSUser\w*Task|NSAppleScript|NSWorkspace|NSRunningApplication|exec[lv]\w*|"
     r"fork)\b|((?<![.\w])|(Darwin|Glibc)\.)(system|popen|dlopen)\s*\(")
@@ -211,9 +234,18 @@ def check(tree, policy):
     for path in files(tree, ".swift"):
         if "/Generated/" not in path:
             code = without_comments(read(tree, path))
+            if path == PICKER:
+                for word in PICKS:
+                    code = code.replace(word, "")
+                if re.search(r"bookmarkData\((?!options: \[\.withSecurityScope, \.securityScopeAllowOnlyReadAccess\]\))", code):
+                    found.append(path + ": remembers a folder for more than reading")
+            else:
+                found += scan(path, code, HANDED, "takes a folder from somewhere else")
+            if path not in LINKED:
+                found += scan(path, code, LINK, "talks to another program")
             found += scan(path, code, SWIFT, "forbidden call")
             found += [f for f in scan(path, code, SWIFT_NEW, "makes a file") if not f.endswith(": " + SWIFT_MAKERS.get(path, "-"))]
-            if path != STARTER:
+            if path not in STARTERS:
                 found += scan(path, code, STARTS, "starts a program")
             if path in (ONLINE, ONLINE_TEST):
                 if hashlib.sha256(read(tree, path).encode()).hexdigest() != policy["online"].get(path):
@@ -227,6 +259,15 @@ def check(tree, policy):
                     found.append("%s: import not allowed: %s" % (path, name))
             if os.path.basename(path).startswith("Package"):
                 found += scan(path, code, PACKAGE, "brings in other code")
+    for name in sorted(os.listdir(os.path.join(tree, BUNDLE))) if os.path.isdir(os.path.join(tree, BUNDLE)) else ():
+        if not name.endswith((".entitlements", ".plist")):
+            continue
+        with open(os.path.join(tree, BUNDLE, name), "rb") as f:
+            said = plistlib.load(f)
+        if name.endswith(".plist"):
+            found += ["%s%s: says more than it may: %s" % (BUNDLE, name, key) for key in sorted(set(said) - SAYS)]
+        elif said != {right: True for right in RIGHTS.get(name, ())}:
+            found.append(BUNDLE + name + ": has not the rights that were agreed on")
     for path in files(os.path.join(tree, "apps"), *OTHER_CODE):
         found.append("apps/%s: only Swift is looked at here" % path)
     lints = read(tree, "clippy.toml")
@@ -385,6 +426,24 @@ MUTATIONS = [
      edit("apps/macos/X.swift", lambda _: "let d = CGImageDestinationCreateWithURL(u as CFTypeRef as! CFURL, t, 1, nil)\n")),
     ("the app has SwiftUI write", "makes a file: fileExporter",
      edit("apps/macos/X.swift", lambda _: "view.fileExporter(isPresented: $a, item: i) { _ in }\n")),
+    ("the installed app may write in the picked folder", "has not the rights that were agreed on",
+     edit(BUNDLE + "Folium.entitlements", lambda s: s.replace("selected.read-only", "selected.read-write"))),
+    ("the installed app goes online", "has not the rights that were agreed on",
+     edit(BUNDLE + "Folium.entitlements", lambda s: s.replace("<dict>", "<dict><key>com.apple.security.network.client</key><true/>"))),
+    ("the service may read files", "has not the rights that were agreed on",
+     edit(BUNDLE + "Service.entitlements", lambda s: s.replace("<dict>", "<dict><key>com.apple.security.files.user-selected.read-only</key><true/>"))),
+    ("the installed app leaves its sandbox", "has not the rights that were agreed on",
+     edit(BUNDLE + "Folium.entitlements", lambda s: s.replace("<true/>", "<false/>", 1))),
+    ("the installed app takes documents", "says more than it may: CFBundleDocumentTypes",
+     edit(BUNDLE + "Info.plist", lambda s: s.replace("<dict>", "<dict><key>CFBundleDocumentTypes</key><array/>", 1))),
+    ("a folder is remembered for writing", "remembers a folder for more than reading",
+     edit(PICKER, lambda s: s.replace(", .securityScopeAllowOnlyReadAccess", ""))),
+    ("the folder dialog's file starts a program", "starts a program: NSWorkspace",
+     edit(PICKER, lambda s: s + "\nfunc go(_ u: URL) { NSWorkspace.shared.open(u) }\n")),
+    ("another file opens a remembered folder", "takes a folder from somewhere else",
+     edit("apps/macos/X.swift", lambda _: "let is = url.startAccessingSecurityScopedResource()\n")),
+    ("another file talks to a service", "talks to another program: NSXPCConnection",
+     edit("apps/macos/X.swift", lambda _: "let c = NSXPCConnection(machServiceName: n)\n")),
     ("clippy stops banning rename", "no longer disallows std::fs::rename",
      edit("clippy.toml", lambda s: s.replace("fs::rename", "fs::exists"))),
 ]

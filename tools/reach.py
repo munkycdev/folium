@@ -37,6 +37,7 @@ TABLE = {
     APP + "Playing.swift": ("movies", "FoliumApp MainWindow Overlays", "moving"),
     APP + "MonthPicker.swift": ("catalog", "Dialogs", ""),
     APP + "BesideView.swift": ("beside", "Inspector Overlays", "raw-pair beside"),
+    APP + "FolderPages.swift": ("own own-start", "Dialogs FoliumApp Sidebar", "own own-start folder-card"),
 }
 # What a part of the engine or a model is about, and the screens that show it. A path can be in several.
 AREAS = [
@@ -54,6 +55,9 @@ AREAS = [
     (r"Poster|Overlays|previews|card_pictures|ffi/src/library\.rs", "movies"),
     (r"Explore|Facet", "explore"),
     (r"first_look|FirstLook|folium-reader|/drive\.rs", "first-look"),
+    (r"/own\.rs|catalog/src/folder\.rs|[Oo]wnFolder|OwnShowcase|FolderAccess|PretendFolders|folium-reader/src/folder|/Home\.swift|FoliumApp\.swift", "own own-start"),
+    # The service only runs in the installed app, which `tools/bundle.py` tries.
+    (r"Worker|FoliumLink|FoliumDevelop", "edit"),
 ]
 # What belongs to no screen more than to another: opening each of them once shows it.
 EVERYWHERE = """Acceptance.swift FoliumApp.swift Icons.swift Look.swift PanelEdge.swift SharedScreen.swift Glyph.swift

@@ -14,7 +14,10 @@ struct Models {
     let places: PlacesModel
     let map: MapTilerMap
     let player: MoviePlayer
-    let isFirstLook: Bool
+    /// The folder of somebody's own that Folium shows, in the installed app.
+    var own: OwnFolder?
+    @MainActor var home: Home { Home(library.folium) }
+    @MainActor var isFirstLook: Bool { home.isFolder && own == nil }
     @MainActor var library: LibraryModel { navigator.library }
 
     /// What the header calls the present place.
@@ -146,7 +149,7 @@ struct MainWindow: View {
             .font(.ui(13))
             .tint(Palette.sage)
             .environment(edit)
-            .environment(\.isFirstLook, models.isFirstLook)
+            .environment(\.home, models.home)
             .ignoresSafeArea()
             .background { WindowSetup(isFocused: navigator.isFocused || navigator.isDark || edit.isDark, isAsking: hasDialog) }
             .modifier(Keys(models: models, asking: $asking, searching: $searching))
@@ -255,6 +258,15 @@ private struct Upkeep: ViewModifier {
                     try? await Task.sleep(for: .seconds(1))
                 }
             }
+            .task {
+                // A check moves the folder itself.
+                guard let own = models.own, Acceptance.requested == nil else { return }
+                while !Task.isCancelled {
+                    await own.tend(isIdle: !models.importer.isWorking && !models.importer.isReadingDrive)
+                    try? await Task.sleep(for: .seconds(5))
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in models.own?.cameToFront() }
             .task(id: models.importer.isWorking) {
                 // Progress is read from the engine, not pushed, so it cannot run ahead.
                 while models.importer.isWorking && !Task.isCancelled {

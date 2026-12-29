@@ -29,7 +29,11 @@ struct Sidebar: View {
                 .padding(.top, 13)
                 .padding(.bottom, 16)
             }
-            if navigator.module == .catalog && models.isFirstLook { EmptyView() } else if navigator.module == .catalog { DrivePanel(models: models, asking: $asking) } else { lightbox }
+            if navigator.module != .catalog { lightbox } else if let own = models.own {
+                FolderCard(own: own, models: models, asking: $asking)
+            } else if !models.home.isFolder {
+                DrivePanel(models: models, asking: $asking)
+            }
         }
         .frame(width: Navigator.width(width, in: Navigator.sidebarWidths, window: window) - 1)
         .frame(maxHeight: .infinity)
@@ -181,7 +185,7 @@ struct Sidebar: View {
             }
             folders
         } accessory: {
-            if !models.isFirstLook { addButton("Add read-only source", "add-source") { asking = .sources } }
+            if !models.home.isFolder { addButton("Add read-only source", "add-source") { asking = .sources } }
         }
         section("Albums") {
             ForEach(albums.albums.filter { fits($0.name) }, id: \.id) { album in
@@ -202,7 +206,7 @@ struct Sidebar: View {
             .accessibilityLabel("Create album")
             .part("add-album")
         }
-        if !models.isFirstLook { archive }
+        if !models.home.isFolder { archive }
     }
 
     @ViewBuilder private var archive: some View {

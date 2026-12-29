@@ -63,8 +63,19 @@ public actor Darkroom {
     public struct Helper: Sendable {
         let program: URL
         let sandbox: URL
+        /// In the app that somebody installs, this service starts the program inside its bundle.
+        let service: String?
 
-        public init(program: URL, sandbox: URL) { (self.program, self.sandbox) = (program, sandbox) }
+        public init(program: URL, sandbox: URL) { (self.program, self.sandbox, service) = (program, sandbox, nil) }
+
+        #if canImport(ObjectiveC)
+            /// The one of the installed app.
+            public static let inBundle = Self(service: (Bundle.main.bundleIdentifier ?? "") + ".develop")
+
+            private init(service: String) {
+                (program, sandbox, self.service) = (URL(filePath: "/"), URL(filePath: "/"), service)
+            }
+        #endif
 
         /// The path as the sandbox sees it. `resolvingSymlinksInPath` leaves out `/private`.
         static func real(_ url: URL) -> String {
@@ -87,6 +98,25 @@ public actor Darkroom {
             process.environment = [:]
             process.currentDirectoryURL = URL(filePath: "/")
             return process
+        }
+
+        func start() throws -> Worker {
+            #if canImport(ObjectiveC)
+                if let service {
+                    guard let worker = Worker(service: service) else { throw DarkroomError.stopped }
+                    return worker
+                }
+            #endif
+            let process = process()
+            let (asks, answers) = (Pipe(), Pipe())
+            (process.standardInput, process.standardOutput) = (asks, answers)
+            try process.run()
+            // Only the helper holds these now, so that each side notices when the other one ends.
+            try? asks.fileHandleForReading.close()
+            try? answers.fileHandleForWriting.close()
+            return Worker(asks: asks.fileHandleForWriting, answers: answers.fileHandleForReading, stop: {
+                if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            }, process: process)
         }
     }
 
@@ -169,8 +199,10 @@ public actor Darkroom {
     /// For tests: whether it has something to do, and what happens if it stops by itself.
     var isAsked: Bool { !waiting.isEmpty }
     private(set) var starts = 0
-    func stopHelper(_ signal: Int32 = SIGKILL) { if let line { kill(line.process.processIdentifier, signal) } }
-    var process: Process? { line?.process }
+    func stopHelper(_ signal: Int32 = SIGKILL) {
+        if let process { kill(process.processIdentifier, signal) } else { line?.worker.stop() }
+    }
+    var process: Process? { line?.worker.process }
 
     // MARK: The conversation
 
@@ -201,7 +233,7 @@ public actor Darkroom {
     /// Starts a helper that has the photo open, unless one of those who wait brings it along.
     private func start() -> Bool {
         starts += 1
-        line = try? Line(helper.process()) { [weak self] line, message in
+        line = try? Line(helper.start()) { [weak self] line, message in
             Task { await self?.heard(line, message) }
         }
         if let open, !waiting.values.contains(where: { $0.photo != nil }) {
@@ -232,6 +264,16 @@ public actor Darkroom {
         defer { waiting = [:] }
         return Array(waiting.values)
     }
+}
+
+/// The program that develops photos while it runs: its two pipes, and the way to end it.
+struct Worker: Sendable {
+    let asks: FileHandle
+    let answers: FileHandle
+    /// Ends it at once if it still runs.
+    let stop: @Sendable () -> Void
+    /// It, where Folium has started it itself.
+    let process: Process?
 }
 
 // MARK: - What goes over the line
@@ -333,24 +375,18 @@ private enum Got: Decodable {
 private final class Line: Sendable {
     typealias Heard = @Sendable (Line, (Answer, Data)?) -> Void
 
-    let process: Process
-    private let requests = Pipe()
-    private let answers = Pipe()
+    let worker: Worker
     private let sending = DispatchQueue(label: "folium.darkroom.sending")
 
-    init(_ process: Process, heard: @escaping Heard) throws {
+    init(_ worker: Worker, heard: @escaping Heard) {
         // Without this a helper that has stopped would end Folium at the next word to it.
         signal(SIGPIPE, SIG_IGN)
-        self.process = process
-        (process.standardInput, process.standardOutput) = (requests, answers)
-        try process.run()
-        // Only the helper holds these now, so that each side notices when the other one ends.
-        try? requests.fileHandleForReading.close()
-        try? answers.fileHandleForWriting.close()
-        let from = answers.fileHandleForReading
+        self.worker = worker
         Thread.detachNewThread { [self] in
-            while let message = Self.receive(from) { heard(self, message) }
+            while let message = Self.receive(worker.answers) { heard(self, message) }
             heard(self, nil)
+            // It says nothing any more, so nobody waits for it.
+            worker.stop()
         }
     }
 
@@ -359,7 +395,7 @@ private final class Line: Sendable {
         var start = Data()
         withUnsafeBytes(of: UInt32(head.count).littleEndian) { start.append(contentsOf: $0) }
         withUnsafeBytes(of: UInt64(photo.count).littleEndian) { start.append(contentsOf: $0) }
-        let to = requests.fileHandleForWriting
+        let to = worker.asks
         sending.async { [start] in
             // If it has stopped, the end of its answers says so.
             for part in [start + head, photo] where !part.isEmpty { try? to.write(contentsOf: part) }
@@ -369,11 +405,9 @@ private final class Line: Sendable {
     /// The helper ends as soon as nobody asks any more. One that hangs is stopped. It has nothing
     /// that could be lost.
     func end() {
-        let (to, process) = (requests.fileHandleForWriting, process)
-        sending.async { try? to.close() }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-        }
+        let worker = worker
+        sending.async { try? worker.asks.close() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1) { worker.stop() }
     }
 
     private static func receive(_ from: FileHandle) -> (Answer, Data)? {
