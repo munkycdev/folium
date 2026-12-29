@@ -1,7 +1,7 @@
 # ADR 028 · The app that reads Dave's photos
 
 **28 December 2026** · Under ADR 001, 002, 006, 009, 011, 012 and 024
-**Status** · Dave chose on 28 December 2026, 7:54 PM Pacific, that the app to double-click opens "My own photos, read only", over one that shows made up photos first. Draft, not built. Dave is asked again before it opens real photos.
+**Status** · Dave chose on 28 December 2026, 7:54 PM Pacific, that the app to double-click opens "My own photos, read only", over one that shows made up photos first. Corrected after a trial and a challenge, not built. Dave is asked again before it opens real photos.
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy.
 
@@ -11,32 +11,56 @@ Folium has a window, an engine and Edit, but started normally it shows a made up
 
 ## Defaults
 
-1. **macOS lets the app read and nothing else.** It runs in Apple's App Sandbox. Its rights are: files that the person picked, *read-only*; to remember that pick; and the network for the map (ADR 025). No fault in Folium can then change, move or remove a photo, also not through a library that it uses. The guard compares the list of rights with the one that is written down here.
-2. **Folium asks macOS whether it could write before it opens a folder**, and each time the folder comes back. If macOS would allow it, Folium does not open the folder, and says so. So a build without its sandbox opens no real photo.
-3. **One folder.** It can be a folder on this Mac or a whole drive. It is picked once in macOS' own dialog and found again at each start. It is known by the identity of its volume and its own, and not by its path. If the drive is away, the photos stay in view as they do today. Something else in its place is not opened.
-4. **It plays the archive drive with its lock on**, as the image of a first look does, so that the code that lists, reads and shows is the code that ran on real files already. The reader gets a second way in beside the image. It lists folder by folder, in order and without holding everything in memory, because a drive can hold hundreds of thousands of files. The limit of 500 files stays for the image only.
-5. **What is left out, and counted where the person can see it:** hidden files, links, other volumes inside the folder, packages such as a Photos library, and files whose content is only in a cloud, because reading one would download it.
-6. **The catalog lives in the app's own place** (`~/Library/Containers/…/Application Support/Folium`), with the finished edits beside it. An update takes over the catalog that is there. Before it changes its form, it makes a recovery point.
-7. **No word says that a photo is safe.** Nothing is archived here. The words of the first look stay, without *copies* and *trial*: a line says *Folium only reads this folder. It is no backup.*
-8. **Not in this version:** import, cards, sources, the archive with its moves, and export. Export needs a right to write to a folder that is picked, and macOS gives that right for every folder that is picked, also for that of the photos.
-9. **Each file is read in full once**, because Folium knows a file by its content. The smallest come first, and pictures appear as they are read. It goes on after a restart. A drive with 1 TB takes about two hours on a fast disk and up to a day on a slow one.
-10. **Folium looks again** when it starts, when the drive comes back, and when somebody asks for it. A file that is gone stays in the catalog with its stars and is shown as not available. A file that was moved is found by its content.
-11. **A file with other content under the same path** is a new version of the same photo, and takes over the stars, flag, keywords and albums. Other programs write into a JPEG or DNG whenever somebody rates it there.
-12. **One command makes the app and puts it into `~/Applications`:** `python3 -B tools/app.py --install`. It is signed for this Mac only (*ad hoc*), and is given to nobody. An app of another maker with that name is not replaced.
+**Reading only**
 
-## Open, and being tried on a Mac
+1. **macOS lets the app read and nothing else.** It runs in Apple's App Sandbox with three rights: the sandbox itself, files that the person picked *read-only*, and to remember that pick. No fault in Folium can then change, move or remove a photo, also not through a library that it uses. It has no right to the network, so nothing leaves the Mac. The guard compares the rights with these three.
+2. **A folder comes in through macOS' own dialog only.** A folder that is handed to the app from outside (`open -a`, a drop on the icon) would come with the right to write, as a trial showed. So the app declares no type of document and takes no drops. If macOS hands it something all the same, it quits without looking at it. The pick is remembered with `securityScopeAllowOnlyReadAccess`.
+3. **Folium asks before it reads.** It checks its own signature for the sandbox and for these rights and no others, and asks macOS whether the folder could be written to. If one answer is wrong, it opens nothing and says so. A build without its sandbox therefore opens no real photo.
+4. **Developing runs in a service of its own** (XPC) that has the sandbox and no other right. It starts `folium-develop` and hands its two pipes to the app, so the protocol stays. Neither can see the folder, the catalog or the network. The helper also gives up starting programs and writing files (`RLIMIT_NPROC` and `RLIMIT_FSIZE` at zero).
+5. **Nothing is downloaded.** The process turns off the fetching of files whose content is only in a cloud (`setiopolicy_np`). Such a file is listed as *only in the cloud* and never counts as gone. Network volumes are refused.
 
-- Whether the program that develops photos works from inside the App Sandbox. Its own sandbox (`sandbox-exec`) probably cannot start there. The choices are a service of its own with no rights at all (XPC), or a child that inherits the app's rights, which could then read the folder and go online.
-- Whether macOS finds the picked folder again after the app was built and signed anew.
-- Whether asking (`faccessat` with `W_OK`) gives the sandbox's answer.
+**The folder**
+
+6. **One folder**, on this Mac or on a drive. Each pick gets an identity of its own in the catalog. It is found again by the bookmark, the volume and its file number. If these do not agree, Folium asks and does not guess. Another folder has another catalog. So nothing is ever called gone because somebody picked its parent.
+7. **It plays the archive drive with its lock on**, as the image of a first look does. The reader gets a second way in beside the image, which lists folder by folder in the order of the bytes of the whole path, and never holds all of it in memory. The limit of 500 files stays for the image.
+8. **Left out, and counted where the person can see it:** hidden files, by name and by flag, links, other volumes inside, packages such as a Photos library, and Folium's own folders. A file that changed within the last two minutes waits, because somebody may still be writing it.
+9. **A folder that cannot be opened says nothing about its photos.** That is true for the top as well. Only a complete look concludes that something is gone.
+10. **Each file is read in full once**, the smallest first, and it goes on after a restart. 1 TB takes about two hours on a fast disk and up to a day on a slow one. Pictures are compared with size and date before and after they are read. If these differ, nothing is kept and Folium looks again.
+
+**What was done in Folium**
+
+11. **Deleted in the folder is deleted at its source.** Dave decided on 26 December that such a photo leaves the view and stays in the catalog. Its stars stay with it, and it comes back with the file. No number of such photos stops the reading. The question about many lost files (ADR 018) guards an archive that Folium writes to, and this folder is none.
+12. **A file with other content under the same name** is a new version, if its capture time is the same. Whether it takes over stars, flag, keywords and albums is a question to Dave. The old entry keeps its own. A pair of RAW and JPEG stays a pair.
+13. **An edit goes along if only the words in the file have changed** and its picture has not, which another program does when somebody rates a photo there. If the picture has changed, the edit stays with the old version and its finished picture, and *Versions* names it.
+14. **The catalog lives in the app's own place** (`~/Library/Containers/…/Application Support/Folium`), with the finished edits beside it. Folium makes a recovery point each day on which something changed, and before an update changes the form of the catalog. It never removes one. If the catalog is missing and there are recovery points, it says so and does not start with an empty one. A catalog of a newer Folium, and a second Folium that is running, are said in words.
+
+**The rest**
+
+15. **No word says that a photo is safe.** The words of the first look stay, without *copies* and *trial*. A line says *Folium only reads this folder. It is no backup.*
+16. **Not in this version:** import, cards, sources, the archive with its moves, export and the online map. Export needs the right to write to a folder that is picked, and macOS gives that for every folder that is picked, also for that of the photos. It will need a service of its own.
+17. **One command makes the app and puts it into `~/Applications`:** `python3 -B tools/app.py --install`. It is signed for this Mac only (*ad hoc*), and is given to nobody. An app of another maker with that name is not replaced. If macOS no longer accepts the remembered folder after an update, the app asks for it again and finds its catalog.
+
+## Tried on a Mac before it was built
+
+On Dave's Mac with made up files, macOS 27.4, ad hoc signed, 28 December 2026. With reading only, all 32 ways to change a folder were refused (`errno 1`), and all worked outside the sandbox. Bytes, dates and attributes were the same afterwards. `sandbox-exec` cannot start inside the App Sandbox. A helper that is a child of the app could read the folder, so it was dropped. The service of default 4 developed a picture of 40 megapixels in 4.1 seconds, as fast as today. A bookmark opened after the app had been built anew with other content.
+
+**Not tried yet:** the dialog itself, a folder on an external drive, in *Documents* or on the *Desktop*, where macOS may ask, and SQLite in the container.
+
+## Challenged before it was built
+
+A separate Claude tried to break the first draft. It found no way to write to a photo. It found fifteen weak points, among them that 21 files changed by another program would have stopped the reading for good, that a top folder without permission would have made every photo *missing*, that a file could be downloaded by its preview, that a reused file name would have handed stars to another picture, and that the catalog had no regular copy. They are repaired above.
 
 ## What is proven first
 
-- A made up folder on a Mac: 14 ways to change it are tried from inside the app's own sandbox and fail, and work outside of it. Bytes, dates and attributes are the same afterwards.
-- The reader with 200,000 made up files: time and memory of a look, and that it ends in order.
-- The drive leaves in the middle, comes back under another path, or another drive comes in its place.
-- Stars, an album and an edit are still there after quitting, after an update, and after the folder was away.
+- The built app on a Mac with a made up folder: the 32 ways fail from inside, and `codesign` gives back the rights that are written here.
+- The reader with 200,000 made up files: time and memory of a look, the order at names such as `2024` and `2024-01`, and a look that is taken up again.
+- The folder leaves in the middle, comes back under another path, another drive comes in its place, or its permission is withdrawn.
+- 30 files are rewritten, and 30 are deleted: reading goes on, and nothing is lost but the view.
+- Stars, an album and an edit are still there after quitting, after an update, after the folder was away, and after another program has rated the photo.
+- Only on made up files. A check never opens a real folder.
 
 ## What Dave decides
 
-- Which folder, and when. That is a separate yes, once it has passed on made up files.
+- Whether stars go along with a file that another program has changed (default 12).
+- Which folder, and when. That is a separate yes, once all of this has passed on made up files.
+- Later: whether files with the same content are one photo with one set of stars, as today, or several.
