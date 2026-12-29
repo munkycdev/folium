@@ -1,8 +1,8 @@
 """A made up MapTiler on a Mac that GitHub lends for one run, so that the installed app can be tried with its real
 service, a real connection and no real key (ADR 028).
 
-It sends the name of MapTiler to this Mac and has macOS trust a certificate that was made a moment ago. Nobody wants
-that on a Mac of their own, so it only works on one of GitHub's.
+It sends the name of MapTiler to this Mac, closes the way to the real one, and has macOS trust a certificate that was
+made a moment ago. Nobody wants that on a Mac of their own, so it only works on one of GitHub's.
 """
 from __future__ import annotations
 
@@ -24,6 +24,8 @@ import zlib
 HOST, KEY = "api.maptiler.com", "made-up-key_1"
 TILE = re.compile(r"/maps/01a2ab11-449a-746f-833a-e27dcfb4ff0a/256/(\d+)/(\d+)/(\d+)@2x\.png\?key=([\w-]+)")
 HOSTS = "/etc/hosts"
+# macOS reads the rules of every anchor below this name, so its own rules stay as they are.
+ANCHOR = "com.apple/folium-made-up-map"
 
 
 def is_lent():
@@ -90,6 +92,19 @@ def as_administrator(*command, **options):
     return subprocess.run(["sudo", "perl", "-e", "alarm 30; exec @ARGV", *command], **options)
 
 
+def addresses():
+    """Those of the real MapTiler. Asked before its name leads to this Mac."""
+    return sorted({found[4][0] for found in socket.getaddrinfo(HOST, 443, proto=socket.IPPROTO_TCP)})
+
+
+def closed_way(real):
+    """Rules for the firewall of macOS. The name alone is not enough: MapTiler also tells its addresses and that it
+    speaks HTTP/3 in another record, and macOS goes there although HOSTS says otherwise. HTTP/3 is all that uses UDP here.
+    """
+    return ("block return out quick proto udp from any to any port 443\n"
+            "block return out quick proto tcp from any to { %s } port 443\n" % ", ".join(real))
+
+
 @contextlib.contextmanager
 def running():
     """MapTiler is this Mac as long as this lasts. Gives a function that returns everything it was asked."""
@@ -100,7 +115,10 @@ def running():
         root, said = os.path.join(folder, "ca.pem"), os.path.join(folder, "said")
         with open(HOSTS) as f:
             before = f.read()
+        rules = closed_way(addresses())
         try:
+            as_administrator("pfctl", "-a", ANCHOR, "-f", "-", input=rules, text=True, check=True, capture_output=True)
+            as_administrator("pfctl", "-E", check=True, capture_output=True)
             as_administrator("security", "add-trusted-cert", "-d", "-r", "trustRoot", "-k", "/Library/Keychains/System.keychain", root, check=True)
             as_administrator("tee", HOSTS, input=before + "\n127.0.0.1 %s\n::1 %s\n" % (HOST, HOST), text=True, check=True, stdout=subprocess.DEVNULL)
             with open(said, "x") as f:
@@ -120,6 +138,7 @@ def running():
         finally:
             as_administrator("tee", HOSTS, input=before, text=True, stdout=subprocess.DEVNULL)
             as_administrator("security", "remove-trusted-cert", "-d", root, capture_output=True)
+            as_administrator("pfctl", "-a", ANCHOR, "-F", "rules", capture_output=True)
 
 
 if __name__ == "__main__":
