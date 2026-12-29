@@ -260,19 +260,20 @@ def rehearse(kind, keep=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--try", action="store_true", dest="tries")
-    parser.add_argument("--build", choices=("debug", "release"), help="take what was built already")
+    parser.add_argument("--release", action="store_true", help="as it is built for real photos")
+    parser.add_argument("--kept-helper", action="store_true", help="take the helper that is there")
     parser.add_argument("--keep", help="put pictures of the whole screen into this folder. Only where nobody works")
     args = parser.parse_args()
     if not args.tries:
         parser.error("--try, or python3 -B tools/app.py --install")
     if sys.platform != "darwin":
         sys.exit("NOT VERIFIED: this needs a Mac.")
-    if not args.build:
-        builder.build()
-        builder.build_window("debug")
+    kind = "release" if args.release else "debug"
+    builder.build(args.kept_helper, args.release)
+    builder.build_window(kind)
     if args.keep:
         os.makedirs(args.keep, exist_ok=True)
-    rehearse(args.build or "debug", args.keep)
+    rehearse(kind, args.keep)
 
 
 if __name__ == "__main__":

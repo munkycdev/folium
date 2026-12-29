@@ -147,11 +147,6 @@ jobs:
         env:
           KIND: ${{ inputs.release && 'release' || 'debug' }}
         run: python3 -B tools/first_look.py --synthetic --kept-helper --build "$KIND"
-      - name: Open the app like somebody who double clicks it, with made up photos
-        if: github.event_name != 'push' && strategy.job-index == 0
-        env:
-          KIND: ${{ inputs.release && 'release' || 'debug' }}
-        run: python3 -B tools/bundle.py --try --build "$KIND" --keep shots/try
       - name: Keep what macOS wrote about an app that stopped
         if: ${{ failure() }}
         run: sleep 5; mkdir -p shots/stopped && cp ~/Library/Logs/DiagnosticReports/FoliumApp* shots/stopped/ || true
@@ -160,6 +155,51 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screens-${{ strategy.job-index }}
+          path: shots
+          retention-days: 7
+
+  open:
+    # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
+    # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
+    if: github.event_name != 'push'
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for the helper that is built already
+        id: kept
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: develop/target/debug/folium-develop
+          key: helper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('develop/**', 'rust-toolchain.toml') }}
+      - name: Fetch Greycard, and again if GitHub cannot be reached for a moment
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          for try in 1 2 3 4 5; do
+            cargo fetch --locked --manifest-path develop/Cargo.toml && exit 0
+            sleep $((try * 10))
+          done
+          exit 1
+      - name: Build the helper
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: cargo build --locked --quiet --manifest-path develop/Cargo.toml
+      - name: Keep the helper
+        if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: develop/target/debug/folium-develop
+          key: ${{ steps.kept.outputs.cache-primary-key }}
+      - name: Open the app like somebody who double clicks it, with made up photos
+        env:
+          OPTIONS: ${{ inputs.release && '--release' || '--kept-helper' }}
+        run: python3 -B tools/bundle.py --try --keep shots $OPTIONS
+      - name: Keep the pictures of the screen, which show made up photos only
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opened
           path: shots
           retention-days: 7
 

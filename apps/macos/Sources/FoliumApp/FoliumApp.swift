@@ -72,9 +72,12 @@ struct FoliumApp: App {
         if let own {
             await own.start()
             if InstalledApp.isRehearsal, Acceptance.requested != nil, own.page == .welcome {
-                // The hand of the runner answers the dialog.
-                print("FOLIUM-PICKS")
-                fflush(stdout)
+                // The hand of the runner answers the dialog, and types nothing before it is there.
+                Task {
+                    while NSApp.mainWindow?.attachedSheet == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                    print("FOLIUM-PICKS")
+                    fflush(stdout)
+                }
                 await own.choose()
             }
             // A check of the first page has the photos behind it already.
