@@ -5,8 +5,8 @@
   python3 -B web/art/windows.py --keep D     turns them into the pictures of the site, with that of the album (needs Pillow)
 
 The photos are from the National Park Service, which marks each of them as public domain. They are fetched
-when they are needed, and only two short films of them are kept in this repository. Folium's library is set in the same park, so they
-are where the map says. The dates and cameras are made up. The job `windows` of web.yml does the first two.
+when they are needed, and only two short films of them are kept in this repository. Folium's library is set in the same
+park. The dates, the cameras and which photo lies where are made up. The job `windows` of web.yml does the first two.
 """
 from __future__ import annotations
 

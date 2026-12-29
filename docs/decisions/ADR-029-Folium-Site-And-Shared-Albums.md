@@ -9,7 +9,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 `web/` holds an ASP.NET Core app with one page. It has no form, no script, no cookie and no way to an album. It shows an evening that `web/art/landscapes.py` draws, and windows of the app.
 
-**Whose photos the windows show.** Dave asked for believable photos instead of the drawn hills of the tests. They are from the National Park Service, which marks each of them as public domain, and the page names it. Folium's made-up library is set in the same park, so a photo of Rialto Beach is at Rialto Beach. `web/art/windows.py` puts them into that library in a checkout that is thrown away, and the real app draws itself: nothing is painted into a picture. What only the tests need is left out: a photo in three files, places on other continents, and the menu that stands in for real devices, which no build for people has. The dates, the camera and the RAW files are made up, and the page says so. The tests of the app keep their drawn hills. Neither Dave's photos nor those of `design/` are used. Nobody whose face can be seen is in them.
+**Whose photos the windows show.** Dave asked for believable photos instead of the drawn hills of the tests. They are from the National Park Service, which marks each of them as public domain, and the page names it. Folium's made-up library is set in the same park. `web/art/windows.py` puts them into that library in a checkout that is thrown away, and the real app draws itself: nothing is painted into a picture. What only the tests need is left out: a photo in three files, places on other continents, and the menu that stands in for real devices, which no build for people will have. The dates, the camera, the RAW files and which photo lies at which place are made up, and the page says so. The tests of the app keep their drawn hills. Neither Dave's photos nor those of `design/` are used. Nobody whose face can be seen is in them.
 
 **Why not a static page**, as munkyc.dev is. ADR 008 asks for a check of the invitation on every request of a guest, thumbnails included. A static host cannot do that, so the page would have to move as soon as the first album exists. ADR 001 had chosen ASP.NET Core on Azure for sharing.
 
@@ -53,4 +53,4 @@ Each of these is a change of its own. The store keeps data, so it gets a challen
 
 ## Not proven
 
-Safari, a real iPhone, VoiceOver and the real Azure are **NOT VERIFIED**. The browser checks use Chromium at seven sizes. The setup script ran against a pretend Azure only.
+Safari, a real iPhone, VoiceOver and the real Azure are **NOT VERIFIED**. The browser checks use Chromium at seven sizes. The setup script ran against a pretend Azure only. The windows were drawn on Dave's Mac; the job for GitHub's Mac has not run to its end yet.
