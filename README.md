@@ -33,6 +33,7 @@ This needs Rust through `rustup`, and Python 3.9 or later. See [the guard](guard
 
 ## Navigate
 
+- [The site](web), folium.munkyc.dev, is separate from the app.
 - [Milestone reviews](docs/reviews) summarise what was built and what is unproven.
 
 - [Product and UX](docs/PRODUCT.md) covers the four modules, custom map and capture timeline.
@@ -68,6 +69,7 @@ This needs Rust through `rustup`, and Python 3.9 or later. See [the guard](guard
 - [ADR 022 · Photos that were deleted at their source](docs/decisions/ADR-022-Folium-Deleted-At-Their-Source.md)
 - [ADR 023 · The first edit](docs/decisions/ADR-023-Folium-First-Edit.md)
 - [ADR 025 · Places and the map](docs/decisions/ADR-025-Folium-Places-And-The-Map.md)
+- [ADR 029 · The site, and the way to shared albums](docs/decisions/ADR-029-Folium-Site-And-Shared-Albums.md)
 
 ## Data inside the app
 

@@ -1,0 +1,82 @@
+@page
+@{
+    ViewData["Title"] = "Folium · A Mac photo catalog and editor";
+    ViewData["Body"] = "first";
+    const string About = "Folium is a Mac photo catalog and editor for collections bigger than your Mac. It is being built in the open.";
+}
+@section Head {
+  <meta name="description" content="@About">
+  <link rel="canonical" href="https://folium.munkyc.dev/">
+  <meta property="og:title" content="Folium">
+  <meta property="og:description" content="@About">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://folium.munkyc.dev/">
+  <meta property="og:image" content="https://folium.munkyc.dev/pictures/card.jpg">
+}
+<div class="dusk">
+  <picture>
+    <source media="(max-width: 700px)" srcset="~/pictures/dusk-tall.webp">
+    <img src="~/pictures/dusk.webp" alt="" width="2560" height="1440" fetchpriority="high">
+  </picture>
+  <header>
+    <partial name="_Mark" />
+    <a href="#shared">Shared albums</a>
+  </header>
+  <div class="intro">
+    <h1>For photo collections bigger than your Mac</h1>
+    <p>Folium is a photo catalog and editor for people whose pictures live on a big drive and in several clouds. It’s still being built, so there’s no download yet.</p>
+    <a class="button" href="https://github.com/munkycdev/folium">Follow the work on GitHub</a>
+  </div>
+</div>
+<main>
+  <figure class="window">
+    <img src="~/pictures/window-catalog.webp" alt="Folium’s catalog: a grid of mountains, wildflowers and animals with a timeline beside it, and the details of the selected photo" width="1400" height="860">
+    <figcaption>The catalog with the archive drive unplugged. The photos are from the National Park Service, and their details are made up.</figcaption>
+  </figure>
+
+  <section class="uses" aria-label="What Folium does">
+    <article>
+      <div>
+        <h2>Find a photo by what you remember</h2>
+        <p>Search by place, date, camera or keyword, or drag along the timeline to the busy days. The catalog stays on your Mac, so all of this works while the drive is in a drawer.</p>
+      </div>
+      <img src="~/pictures/window-places.webp" alt="Folium’s map with five places, a bar for each day, and all photos below" width="1400" height="860" loading="lazy">
+    </article>
+    <article>
+      <div>
+        <h2>Know where every copy is</h2>
+        <p>Folium is made to copy new photos to your archive drive, read each copy back to check it, and show which photos have only one. It isn’t allowed to delete a photo, on the drive or anywhere else.</p>
+      </div>
+      <img src="~/pictures/window-archive.webp" alt="Folium’s archive status: 13 files verified, 8 waiting, 2 that need attention" width="860" height="700" loading="lazy">
+    </article>
+    <article>
+      <div>
+        <h2>Edit without touching the original</h2>
+        <p>Develop RAW files, keep several versions of a photo, and export the one you meant. RAW development comes from <a href="https://github.com/jessolmstead/greycard">Greycard</a>, an open source editor.</p>
+      </div>
+      <img src="~/pictures/window-edit.webp" alt="Folium’s editor: snowy mountains with its histogram, light and colour sliders, and presets" width="1400" height="860" loading="lazy">
+    </article>
+  </section>
+
+  <section class="share" id="shared">
+    <div>
+      <h2>Shared albums are coming</h2>
+      <p>Share an album, not your library. Your guests will get an invite code and open the album here, in their browser, without an account or an app.</p>
+      <p>They’ll see the pictures you chose for it and nothing else, and you’ll be able to take a code back at any time.</p>
+    </div>
+    <img src="~/pictures/album.webp" alt="Four photos of Olympic National Park: a canoe on Lake Crescent, sea stacks at the coast, an elk in the rain forest and a tent beside a river" width="1200" height="900" loading="lazy">
+  </section>
+
+  <section class="state">
+    <h2>What works today</h2>
+    <dl>
+      <div><dt>Works with test photos</dt><dd>Catalog, search, timeline and map. RAW development and export. Copies to an archive drive, which is still a simulated one.</dd></div>
+      <div><dt>Being built</dt><dd>An app that opens your own photos, read only.</dd></div>
+      <div><dt>Planned</dt><dd>Shared albums. Apple Photos, Google Photos and OneDrive. Finding people and pets.</dd></div>
+    </dl>
+  </section>
+</main>
+<footer>
+  <p>Folium is free software under the <a href="https://github.com/munkycdev/folium/blob/main/LICENSE">GPL</a>.</p>
+  <p>Photos by the <a href="https://www.nps.gov/olym/learn/photosmultimedia/photogallery.htm">National Park Service</a>, in the public domain. Place names in the pictures come from <a href="https://www.geonames.org">GeoNames</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), coasts from <a href="https://www.naturalearthdata.com">Natural Earth</a>.</p>
+</footer>

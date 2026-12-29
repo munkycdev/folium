@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#141716">
+  <title>@ViewData["Title"]</title>
+  <link rel="icon" type="image/png" href="~/pictures/icon.png">
+  <link rel="apple-touch-icon" href="~/pictures/icon.png">
+  <link rel="preload" href="~/fonts/newsreader-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="~/site.css">
+  @await RenderSectionAsync("Head", required: false)
+</head>
+<body class="@ViewData["Body"]">
+@RenderBody()
+<a class="munkyc-bar" href="https://munkyc.dev" target="_blank" rel="noopener"><img src="~/munkyc/munkyc-mark.png" alt=""><b>MUNKYC</b> <span>this app has siblings</span></a>
+</body>
+</html>

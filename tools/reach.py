@@ -64,7 +64,7 @@ MOST, EACH = 3, 60
 
 def reached(paths, found):
     """The names of the checks a change reaches, besides opening each screen once. False if no app has to run."""
-    paths = [path for path in paths if not is_text(path)]
+    paths = [path for path in paths if not is_apart(path)]
     if not paths:
         return False
     names = set()
@@ -115,11 +115,12 @@ def reaches_helper(paths):
     """Whether the program that develops photos, or its checks, can be another. It is built from its own
     folder alone, and the engine's code is not part of it."""
     return any(path.startswith("develop/") or path in
-               ("rust-toolchain.toml", "tools/develop.py", "guard/helper.py") for path in paths if not is_text(path))
+               ("rust-toolchain.toml", "tools/develop.py", "guard/helper.py") for path in paths if not is_apart(path))
 
 
-def is_text(path):
-    return path.endswith(".md") and (path.startswith("docs/") or "/" not in path)
+def is_apart(path):
+    """What cannot change the app: words, and the site, which web.yml checks."""
+    return path.startswith("web/") or path == ".github/workflows/web.yml" or path.endswith(".md") and (path.startswith("docs/") or "/" not in path)
 
 
 def specs():
@@ -210,6 +211,7 @@ def self_test():
     explore, rules = APP + "ExploreScreen.swift", {id_of(unit) for unit in units(found) if unit[0] == "rules"}
     expect("text only", reached(["STATE.md", "docs/decisions/ADR-001.md"], found), False)
     expect("nothing", reached([], found), False)
+    expect("the site", reached(["web/src/Folium.Web/Program.cs", ".github/workflows/web.yml"], found), False)
     expect("a test", reached(["apps/macos/Tests/FoliumKitTests/EditModelTests.swift"], found), set())
     expect("a screen's checks", reached([SPECS + "/rules.json"], found), rules - {"rules/"})
     few = reached([explore, "STATE.md"], found)
