@@ -178,8 +178,15 @@ impl Folium {
 
     /// The disk with the folder came back, or the folder was found at another path.
     pub fn folder_is_at(&self, path: String) -> Result<(), FoliumError> {
-        self.sit(Some(Box::new(open(&path)?)));
+        if self.drive.is_image() {
+            self.sit(Some(Box::new(open(&path)?)));
+        }
         Ok(())
+    }
+
+    /// Lets go of the folder, so that macOS can eject its disk. What is being read stops.
+    pub fn let_go_of_folder(&self) {
+        self.sit(None);
     }
 
     /// Whether the folder can be read now.
