@@ -34,7 +34,7 @@ extension View {
     }
 }
 
-/// The large views over the window: Quick Look, only its picture, and Compare.
+/// The large views over the window: Quick Look, only its picture, Compare, and two files of one photo.
 struct Viewer: View {
     let models: Models
 
@@ -52,6 +52,14 @@ struct Viewer: View {
                 if let pair = navigator.comparison {
                     Layer(beside: navigator.close) {
                         CompareView(models: models, pair: pair, height: space.size.height * 0.51).frame(width: width)
+                    }
+                }
+            case .files:
+                if let beside = navigator.beside {
+                    Layer(beside: navigator.close) {
+                        BesideView(models: models, beside: beside, height: space.size.height * 0.51).frame(width: width)
+                            // Another one is another view, and develops its own.
+                            .id(ObjectIdentifier(beside))
                     }
                 }
             case nil: EmptyView()
@@ -279,7 +287,7 @@ struct CompareView: View {
 }
 
 /// Shows the actual size, or the whole photo again.
-private struct ZoomButton: View {
+struct ZoomButton: View {
     let zoom: Zoom
 
     var body: some View {

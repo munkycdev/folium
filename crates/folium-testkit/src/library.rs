@@ -227,6 +227,37 @@ fn length(bytes: usize) -> [u8; 2] {
     u16::try_from(bytes).expect("a short segment").to_be_bytes()
 }
 
+/// A RAW file that can be developed, and a JPEG of the same photo that looks different.
+#[must_use]
+pub fn raw_pair() -> [DriveFile; 2] {
+    const TIME: &str = "2026-12-21T12:00:00";
+    // The ramp says neither when it was taken nor by the camera of the others.
+    let mut raw = RAMP.to_vec();
+    for (old, new) in [(&b"Synthetic\0"[..], &b"FUJIFILM\0\0"[..]), (b"Ramp\0", b"X-T5\0")] {
+        let at = raw.windows(old.len()).position(|w| w == old).expect("the camera of the ramp");
+        raw[at..at + old.len()].copy_from_slice(new);
+    }
+    let word = |bytes: &[u8], at: usize| {
+        u32::from_le_bytes(bytes[at..at + 4].try_into().expect("four bytes"))
+    };
+    let pointer = raw.windows(4).position(|w| w == [0x69, 0x87, 4, 0]).expect("its details") + 8;
+    let old = word(&raw, pointer) as usize;
+    let count = u16::from_le_bytes([raw[old], raw[old + 1]]);
+    let entries = raw[old + 2..old + 2 + 12 * usize::from(count)].to_vec();
+    let at = u32::try_from(raw.len()).expect("a small file");
+    raw[pointer..pointer + 4].copy_from_slice(&at.to_le_bytes());
+    // The tags of a directory go up, and all that the ramp has are smaller.
+    raw.extend((count + 1).to_le_bytes());
+    raw.extend(&entries);
+    raw.extend([0x03, 0x90, 2, 0, 20, 0, 0, 0]);
+    raw.extend((at + 2 + 12 * u32::from(count + 1) + 4).to_le_bytes());
+    raw.extend([0; 4]);
+    raw.extend(TIME.replace('-', ":").replace('T', " ").bytes());
+    raw.push(0);
+    let folder = "2026/2026-12-21/DSCF6080";
+    [(format!("{folder}.DNG"), raw), (format!("{folder}.JPG"), photo(6081, Some(TIME)))]
+}
+
 /// A header like a RAF file's, around the JPEG that such a file carries.
 fn raf(jpeg: &[u8]) -> Vec<u8> {
     let mut out = b"FUJIFILMCCD-RAW synthetic, no sensor data".to_vec();

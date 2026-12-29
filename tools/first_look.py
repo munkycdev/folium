@@ -401,7 +401,9 @@ if the files say so. Folium does not encrypt it. Backups of this Mac include all
 """
 EYES = """
 The table is complete. It does not see what only you can see. Please look in the window at:
-  - a RAW file beside its JPEG: colours and brightness
+  - a RAW file beside its JPEG: select the photo and press Shift-C. An edited JPEG may look different
+  - a RAW file without a JPEG: Space shows the picture that the camera has put into it, and E what Folium develops. Folium
+    starts neutral, so they differ a little. Grey and skin have no cast
   - pictures that you took upright: none stands on its side or on its head
   - a video: select it, press Space and then Return. It plays, with its sound, and the line can be dragged
   - a Live Photo, if there is one: the same keys play it once

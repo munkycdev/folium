@@ -46,6 +46,8 @@ public enum Desk: String, Sendable {
 /// What is shown large over the grid.
 public enum Overlay: Equatable, Sendable {
     case quickLook, compare
+    /// The RAW file of a photo and its other picture.
+    case files
 }
 
 /// Where the photographer is, what the window shows around the photos, and the
@@ -108,6 +110,8 @@ public final class Navigator {
     public let zoom = Zoom()
     /// What Compare shows.
     public private(set) var comparison: Comparison?
+    /// Two files of the selected photo.
+    public private(set) var beside: FilesBeside?
     public var compared: [Int64] { comparison.map { [$0.kept, $0.challenger] } ?? [] }
     /// How many photos the grid shows side by side, for the arrow keys.
     public var columns = 1
@@ -321,7 +325,7 @@ public final class Navigator {
     public func close() {
         // Whoever has picked a winner goes on with that photo alone, and not with those that lost.
         if let comparison, comparison.hasWinner { library.show(winner: comparison.kept) }
-        (overlay, isDark, comparison) = (nil, false, nil)
+        (overlay, isDark, comparison, beside) = (nil, false, nil, nil)
         zoom.end()
     }
 
@@ -331,6 +335,12 @@ public final class Navigator {
         guard overlay != .quickLook, let photo = library.selection else { return close() }
         if library.selected.count > 1 { library.select(capture: photo) }
         overlay = .quickLook
+    }
+
+    /// Shows two files of the selected photo beside each other.
+    public func show(_ files: FilesBeside) {
+        close()
+        (overlay, beside) = (.files, files)
     }
 
     /// Leaves only the picture, or puts it back.

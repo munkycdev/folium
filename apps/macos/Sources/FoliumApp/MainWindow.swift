@@ -48,6 +48,22 @@ struct Models {
         }
     }
 
+    /// Shows the RAW file of the selected photo beside its other picture, or closes that.
+    @MainActor func toggleBeside() {
+        guard navigator.overlay != .files else { return navigator.close() }
+        guard library.selected.count == 1, let photo = library.selection else {
+            return library.say("Select one photo to see its RAW file and its JPEG side by side.")
+        }
+        let overlay = navigator.overlay
+        Task {
+            guard let files = await edit.filesBeside(of: photo) else {
+                return library.say("This photo has no RAW file with a JPEG beside it.")
+            }
+            // Something else may have been opened while the catalog was asked.
+            if library.selection == photo, navigator.showsPhotos, navigator.overlay == overlay { navigator.show(files) }
+        }
+    }
+
     /// Shows the selected video large and plays it.
     @MainActor func play() async {
         guard let photo = library.selection else { return }
@@ -787,6 +803,10 @@ private struct Keys: ViewModifier {
             return true
         }
         if navigator.overlay != nil {
+            if flags == .shift, key == "c", navigator.overlay != .compare {
+                models.toggleBeside()
+                return true
+            }
             if flags == .shift, navigator.zoom.isOn { return moveZoom(key) }
             return flags.isEmpty && handleLarge(key)
         }
@@ -798,6 +818,7 @@ private struct Keys: ViewModifier {
         switch flags {
         case .command where key == "a": Task { await library.selectAll() }
         case [.command, .shift] where key == "e": models.export { asking = .export($0) }
+        case .shift where key == "c": models.toggleBeside()
         case .shift where key == "f": navigator.toggleFocus()
         case .shift where key == "t": Task { await navigator.steer() }
         case []: return handlePlain(key, in: event.window)
@@ -854,6 +875,11 @@ private struct Keys: ViewModifier {
     /// The keys of Quick Look and Compare. The photos behind them stay as they are.
     private func handleLarge(_ key: String) -> Bool {
         let isAlone = navigator.overlay == .quickLook
+        if navigator.overlay == .files {
+            // Both files are one photo, so there is nothing to mark or to go to.
+            if key == "z" { navigator.zoom.toggle() } else if key == " " { navigator.close() }
+            return true
+        }
         switch key {
         case _ where !isAlone: return handleCompare(key)
         case "\r" where !navigator.zoom.isOn: Task { await Parts.whileUnderway { await models.player.toggle() } }
