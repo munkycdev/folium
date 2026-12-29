@@ -35,13 +35,21 @@ jobs:
       - name: The last full run of main has passed
         env:
           GH_TOKEN: ${{ github.token }}
-          RUNS: repos/${{ github.repository }}/actions/workflows/checks.yml/runs
+          ACTIONS: repos/${{ github.repository }}/actions
         run: |
-          last=$(gh api "$RUNS?branch=main&status=completed&per_page=100" --jq '[.workflow_runs[]
+          last=$(gh api "$ACTIONS/workflows/checks.yml/runs?branch=main&status=completed&per_page=100" --jq '[.workflow_runs[]
             | select(.event == "schedule" or .event == "workflow_dispatch")]
-            | first | if . == null then "none" else .conclusion + " " + .html_url end')
+            | first | if . == null then "none" else "\(.conclusion) \(.id) \(.html_url)" end')
           echo "$last"
-          case "$last" in none|success*) ;; *) echo "Repair main first."; exit 1 ;; esac
+          case "$last" in none|success*) exit 0 ;; esac
+          read -r _ number _ <<< "$last"
+          # GitHub has few Macs with Apple's processor. If it had none for `open`, that job never began and says nothing.
+          red=$(gh api "$ACTIONS/runs/$number/jobs?per_page=100" --jq '[.jobs[]
+            | select(.conclusion != "success" and .conclusion != "skipped")
+            | select((.name == "open" and (.steps | length) == 0) | not) | .name] | join(", ")')
+          if [ -z "$red" ]; then echo "NOT VERIFIED that night: the installed app, because GitHub had no Mac for it."; exit 0; fi
+          echo "Repair main first: $red"
+          exit 1
 
   plan:
     # Which window checks this change needs (ADR 011). The base revision decides, so that no change
