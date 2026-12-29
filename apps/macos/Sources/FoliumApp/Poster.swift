@@ -41,7 +41,8 @@ final class MovieSource: NSObject, AVAssetResourceLoaderDelegate, Sendable {
         let ending = (movie.path as NSString).pathExtension
         guard let type = movieType(ending), let place = URL(string: "folium-archive:///movie.\(ending)") else { return nil }
         let source = MovieSource(type: type, size: movie.size, content: content)
-        let asset = AVURLAsset(url: place)
+        // A video can name other files and web addresses to take its pictures from. None of them is asked.
+        let asset = AVURLAsset(url: place, options: [AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue])
         asset.resourceLoader.setDelegate(source, queue: DispatchQueue(label: "folium.movie"))
         return (asset, source)
     }

@@ -36,6 +36,8 @@ final class MoviePlayer {
     init(library: LibraryModel) {
         self.library = library
         player.actionAtItemEnd = .pause
+        // It stays on this Mac, and goes to no television.
+        player.allowsExternalPlayback = false
         // Nobody wants to hear the checks.
         player.isMuted = Parts.areWatched
     }

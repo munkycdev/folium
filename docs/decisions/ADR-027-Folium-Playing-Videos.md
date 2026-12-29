@@ -18,6 +18,12 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 A video plays neither in Compare, in the grid, nor in the picker of a card. Trimming, speed and full screen are not built.
 
+## For Dave
+
+The guard refused every player of macOS, because one can also open web addresses. It now has to know the names of the player in one file, `Playing.swift`, and still refuses to give it an address there. Asked on 28 December 2026. Until Dave says yes this is not merged.
+
 ## How
 
-`AVPlayer` gets the content in parts through the engine, as the still of a video already does. So the one place that reads the drive stays the only one, Folium gives AVFoundation no address of a file, and a card is read only with its permission (ADR 006). Each request is read on a thread of its own, because whoever drags the line asks for another place before the last one has come.
+`AVPlayer` gets the content in parts through the engine, as the still of a video already does. So the one place that reads the drive stays the only one. A video that names other files or web addresses to take its pictures from gets none of them, and AirPlay is off. Folium gives AVFoundation no address of a file, and a card is read only with its permission (ADR 006). Each request is read on a thread of its own, because whoever drags the line asks for another place before the last one has come.
+
+On Dave's Mac a made up video of 1.7 GB took about 110 MB of memory while it played, and no more for being long. AVFoundation asks for about three times as much as it plays and drops the rest. A slow disk could stutter for that. If one does, the parts have to be handed over more slowly.
