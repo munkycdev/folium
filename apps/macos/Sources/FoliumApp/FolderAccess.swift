@@ -44,6 +44,21 @@ enum InstalledApp {
     }
 }
 
+/// What somebody answered. If macOS drops its dialog without a word, that is a no, and Folium does not wait for ever.
+@MainActor
+private final class Answer {
+    private var asked: CheckedContinuation<NSApplication.ModalResponse, Never>?
+
+    init(_ asked: CheckedContinuation<NSApplication.ModalResponse, Never>) { self.asked = asked }
+
+    func give(_ answer: NSApplication.ModalResponse) {
+        asked?.resume(returning: answer)
+        asked = nil
+    }
+
+    deinit { asked?.resume(returning: .abort) }
+}
+
 /// The dialog of macOS for picking a folder, and what macOS remembers about one. Nothing else gives Folium a folder.
 final class FolderAccess: Sendable {
     private static let list = "folders"
@@ -66,7 +81,16 @@ final class FolderAccess: Sendable {
         (panel.canChooseDirectories, panel.canChooseFiles, panel.allowsMultipleSelection, panel.canCreateDirectories) = (true, false, false, false)
         panel.message = "Pick the folder or disk with your photos. Folium reads what is in it and below, and changes nothing."
         panel.prompt = "Show these photos"
-        let answer = await withCheckedContinuation { answered in panel.begin { answered.resume(returning: $0) } }
+        // A dialog belongs to a window that is on the screen.
+        for _ in 0..<50 where NSApp.mainWindow?.isVisible != true { try? await Task.sleep(for: .milliseconds(100)) }
+        let answer = await withCheckedContinuation { asked in
+            let answer = Answer(asked)
+            if let window = NSApp.mainWindow, window.isVisible {
+                panel.beginSheetModal(for: window) { answer.give($0) }
+            } else {
+                panel.begin { answer.give($0) }
+            }
+        }
         guard answer == .OK, let url = panel.url else { return nil }
         return about(url)
     }

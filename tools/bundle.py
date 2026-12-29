@@ -148,7 +148,7 @@ def powers(app, folder):
     return wrong
 
 
-def use(app, folder, steps, picks):
+def use(app, folder, steps, picks, keep=None):
     """Opens the app like somebody who double clicks it, answers its folder dialog, and returns what it said."""
     with tempfile.TemporaryDirectory(prefix="folium-said-") as work:
         unseen = []
@@ -159,7 +159,7 @@ def use(app, folder, steps, picks):
                 text = open(said, errors="replace").read() if os.path.exists(said) else ""
                 if picks and not asked and "FOLIUM-PICKS" in text:
                     asked = True
-                    if not answer(folder, running(app + "/Contents/MacOS/Folium")):
+                    if not answer(folder, running(app + "/Contents/MacOS/Folium"), keep):
                         unseen = ["Folium was not in front, so nobody answered its folder dialog"]
                         break
                 if wrong is None:
@@ -168,6 +168,7 @@ def use(app, folder, steps, picks):
         finally:
             number = running(app + "/Contents/MacOS/Folium")
             if number:
+                look_at_it(keep, "stuck")
                 os.kill(number, 9)
             opened.wait(timeout=20)
         text = open(said, errors="replace").read() if os.path.exists(said) else ""
@@ -181,15 +182,24 @@ def use(app, folder, steps, picks):
     return reports, problems, wrong
 
 
-def answer(folder, process):
+def look_at_it(keep, name):
+    """A picture of the whole screen. Only where nobody works, because it shows everything."""
+    if keep:
+        subprocess.run(["screencapture", "-x", os.path.join(keep, "%s-%s.png" % (time.strftime("%H%M%S"), name))])
+
+
+def answer(folder, process, keep):
     """Types the path into the dialog of macOS. Go to Folder opens with Shift-Command-G. Returns whether it could.
     A key goes to whatever is in front, and that could be a message that somebody is writing."""
-    for pause, act in ((2, lambda: hand.press("g", shift=True, command=True)), (1.5, lambda: hand.type_in(folder)),
-                       (1.5, lambda: hand.press("return")), (1.5, lambda: hand.press("return"))):
+    for number, (pause, act) in enumerate(((2, lambda: hand.press("g", shift=True, command=True)), (1.5, lambda: hand.type_in(folder)),
+                       (1.5, lambda: hand.press("return")), (1.5, lambda: hand.press("return")))):
         time.sleep(pause)
+        look_at_it(keep, "key-%d" % number)
         if process is None or hand.in_front() != process:
             return False
         act()
+    time.sleep(2 if keep else 0)
+    look_at_it(keep, "answered")
     return True
 
 
@@ -229,7 +239,7 @@ def rehearse(kind, keep=None):
         app = make(work, kind, REHEARSAL + secrets.token_hex(4))
         find = [["click", "search"], ["type", "DSCF0004"], ["key", "return"], ["wait"], ["click", "cell-0"], ["wait"]]
         reports, problems, wrong = use(app, folder, [["wait-for-drive"], ["wait"], ["report"], *find, ["key", "4"], ["wait"],
-                                                     ["click", "rail-edit"], ["wait"], ["report"], ["wait"], ["picture"]], picks=True)
+                                                     ["click", "rail-edit"], ["wait"], ["report"], ["wait"], ["picture"]], picks=True, keep=keep)
         expect("the first start ends well" + "".join("\n            " + problem for problem in problems), not problems)
         if len(reports) == 2:
             expect("all 10 photos of the picked folder are there, and the folder has its name", reports[0]["total"] == 10 and "Holidays" in reports[0]["texts"])
@@ -237,7 +247,7 @@ def rehearse(kind, keep=None):
             expect("no word says that a photo is archived", not any("erified" in text or "Archive" in text for text in reports[0]["texts"]))
         expect("Folium can only read the folder, and the other two cannot even do that: %s"
                % ("nothing else was allowed" if wrong == [] else wrong or "NOT ASKED, they never ran together"), wrong == [])
-        reports, problems, _ = use(app, folder, [["wait-for-drive"], ["wait"], *find, ["report"]], picks=False)
+        reports, problems, _ = use(app, folder, [["wait-for-drive"], ["wait"], *find, ["report"]], picks=False, keep=keep)
         expect("the second start opens the folder by itself" + "".join("\n            " + problem for problem in problems), not problems)
         if len(reports) == 1:
             expect("the stars are still there", reports[0].get("lead-rating") == 4)
@@ -251,6 +261,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--try", action="store_true", dest="tries")
     parser.add_argument("--build", choices=("debug", "release"), help="take what was built already")
+    parser.add_argument("--keep", help="put pictures of the whole screen into this folder. Only where nobody works")
     args = parser.parse_args()
     if not args.tries:
         parser.error("--try, or python3 -B tools/app.py --install")
@@ -259,7 +270,9 @@ def main():
     if not args.build:
         builder.build()
         builder.build_window("debug")
-    rehearse(args.build or "debug")
+    if args.keep:
+        os.makedirs(args.keep, exist_ok=True)
+    rehearse(args.build or "debug", args.keep)
 
 
 if __name__ == "__main__":
