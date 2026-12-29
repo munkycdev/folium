@@ -8,5 +8,9 @@
   <partial name="_Mark" />
   <h1>@Model.Title</h1>
   <p>@Model.Text</p>
+  @if (Model.Way is { } way)
+  {
+    <p><a href="@way.Address">@way.Says</a></p>
+  }
   <p><a href="/">Go to the first page</a></p>
 </main>
