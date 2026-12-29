@@ -34,7 +34,7 @@ TABLE = {
     KIT + "Anniversary.swift": ("explore", "ExploreScreen", ""),
     APP + "Albums.swift": ("albums", "Inspector", "smart-album"),
     APP + "RuleEditor.swift": ("rules", "Dialogs", "rule-editor edit-rule"),
-    APP + "Playing.swift": ("movies", "Acceptance FoliumApp MainWindow Overlays", "moving"),
+    APP + "Playing.swift": ("movies", "FoliumApp MainWindow Overlays", "moving"),
     APP + "MonthPicker.swift": ("catalog", "Dialogs", ""),
 }
 # What a part of the engine or a model is about, and the screens that show it. A path can be in several.

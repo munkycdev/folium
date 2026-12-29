@@ -1,0 +1,23 @@
+# ADR 027 · Playing videos and Live Photos
+
+**28 December 2026** · Under ADR 001, 006, 007 and 017
+**Status** · Dave found in the first look that videos do not play, and was told that this comes next. Everything below is a default.
+
+The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. A video is only read.
+
+## What it does
+
+1. **A video plays in Quick Look**, also with the lights out. The still comes first, with a button in its middle. The button, a click on the picture and Return play it, and the same pauses it. *Play video* in the inspector opens Quick Look and plays at once.
+2. **Nothing plays by itself.** Whoever goes through photos with the arrows would otherwise start sound with each video. Finder does it the other way.
+3. **Space still closes Quick Look**, as it does for a photo, and does not pause. The arrows still go to the next photo.
+4. **The bar** has the time, a line to drag, the length and a button for the sound. The sound stays off until it is turned on again or Folium is quit. At its end a video goes back to its still.
+5. **A Live Photo keeps its picture.** *Live* on the picture, or Return, plays the motion once with its sound, and then the picture is back. It has no bar.
+6. **A mark does not stop a video**, so it can be rated while it plays. Another photo, the actual size and closing do.
+7. **It is read from the archive drive, or from the card during its import.** Without them Folium says what to connect. Nothing of a video is kept on the Mac but its still.
+8. **What macOS cannot play, Folium cannot play.** That is WebM, and some AVI and older types. The window says so.
+
+A video plays neither in Compare, in the grid, nor in the picker of a card. Trimming, speed and full screen are not built.
+
+## How
+
+`AVPlayer` gets the content in parts through the engine, as the still of a video already does. So the one place that reads the drive stays the only one, Folium gives AVFoundation no address of a file, and a card is read only with its permission (ADR 006). Each request is read on a thread of its own, because whoever drags the line asks for another place before the last one has come.

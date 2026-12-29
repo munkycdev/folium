@@ -43,6 +43,7 @@ screen on GitHub's Mac showed that it is.
 | Edit | `edit.json`: 45 positions, 16 colours, 37 checks of what clicks and keys do, from opening a photo to the version that the Catalog shows |
 | Export | `export.json`: 1 position, 13 checks of the dialog, of the ways to it, and of the names that lie in the folder afterwards. The folder exists only in memory. The mockup has no such dialog. The folder window of macOS itself is NOT VERIFIED |
 | First look | `first-look.json`: 4 positions, 9 checks, all on a real read-only disk image with made up files. No page may say that something is archived. `tools/first_look.py --synthetic` tries 14 ways to change the image and prints the table. The mockup has no such page |
+| Playing | `movies.json`: 16 checks of videos and a Live Photo in Quick Look. The mockup shows only stills. That sound is heard is NOT VERIFIED, because the checks are silent |
 | Shared | Not built. The page says so |
 
 ## PRODUCT.md, line by line
