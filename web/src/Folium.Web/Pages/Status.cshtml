@@ -1,0 +1,12 @@
+@page "/status/{code:int}"
+@model StatusModel
+@{
+    ViewData["Title"] = Model.Title + " · Folium";
+    ViewData["Body"] = "gate";
+}
+<main>
+  <partial name="_Mark" />
+  <h1>@Model.Title</h1>
+  <p>@Model.Text</p>
+  <p><a href="/">Go to the first page</a></p>
+</main>

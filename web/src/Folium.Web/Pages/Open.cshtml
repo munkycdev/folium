@@ -1,0 +1,12 @@
+@page
+@model OpenModel
+@{
+    ViewData["Title"] = "Open an album · Folium";
+    ViewData["Body"] = "gate";
+}
+<main>
+  <partial name="_Mark" />
+  <h1>Open a shared album</h1>
+  <p>Albums on Folium open with an invite code. You don’t need an account or an app.</p>
+  <partial name="_CodeForm" model="Model.Wrong" />
+</main>

@@ -1,0 +1,16 @@
+@model string?
+<form class="code" method="post" action="/open">
+  <label for="code">Have an invite code?</label>
+  <div>
+    <input id="code" name="code" type="text" required maxlength="60" autocomplete="off" autocapitalize="characters" spellcheck="false"
+           aria-invalid="@(Model is null ? null : "true")" aria-describedby="@(Model is null ? null : "code-error")">
+    <button>Open album</button>
+  </div>
+  @if (Model is not null)
+  {
+    <p id="code-error" class="wrong" role="alert">@Model</p>
+  }
+</form>
+<form class="sample" method="post" action="/open">
+  No code? Try the sample: <button name="code" value="@SampleAlbum.Code">@SampleAlbum.Code</button>
+</form>

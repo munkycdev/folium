@@ -1,0 +1,23 @@
+@page "/a/{album}"
+@model AlbumModel
+@{
+    ViewData["Title"] = Model.Edition!.Title + " · Folium";
+    ViewData["Body"] = "album";
+}
+<header><partial name="_Mark" /></header>
+<main>
+  <h1>@Model.Edition.Title</h1>
+  <p>@Model.Edition.Introduction</p>
+  @if (Model.Edition.Album == SampleAlbum.Album)
+  {
+    <p class="note">This is a sample. The pictures are made-up: a program drew them.</p>
+  }
+  <ul class="wall">
+    @foreach (var picture in Model.Edition.Pictures)
+    {
+      var path = $"/a/{Model.Edition.Album}/{picture.Id}";
+      <li class="@(picture.Height > picture.Width ? "tall" : null)"><a id="@picture.Id" href="@path"><img src="@path/small.jpg" alt="@picture.Description" width="@picture.Width" height="@picture.Height"></a></li>
+    }
+  </ul>
+</main>
+<footer><p>Shared with <a href="/">Folium</a>. You see only the pictures that were chosen for this album.</p></footer>

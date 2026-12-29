@@ -267,6 +267,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Videos and Live Photos play** in Quick Look (ADR 027), in `main` since Dave tried them on real files. A Mac found that the clock stood still and
   the Live button lay in the wrong place, and one separate review found seven faults, among them a clock that stops after dragging and
   sound without a picture. All are repaired. A made up RAW file of 40 megapixels now develops in about 5 instead of 7 seconds.
+- **The site** (ADR 029), on `claude/project-thread-thamb2`. Dave asked on 28 December for a landing page at folium.munkyc.dev
+  that also begins shared albums. `web/` has the page and a sample album of made-up pictures behind a real invite code. 36 checks of
+  the server and 88 in a browser pass. **NOT VERIFIED:** Safari, VoiceOver, and everything about Azure, because it is not live yet.
 - **Next.** Dave chooses: an app to double-click, more export, or shared albums. To do without a question: a large picture of
   their own for RAW files that hold only a small one.
 
