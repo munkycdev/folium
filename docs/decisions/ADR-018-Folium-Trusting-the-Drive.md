@@ -71,7 +71,7 @@ Dave chose "Yes, read the card right away" on 26 December 2026: approve the impo
 Dave's list of 25 December: card items as pictures by day instead of file names. It is built after reading ahead, as its own change.
 
 - *Choose items…* shows one picture for each photo, under its day, the latest day first. RAW and JPEG or HEIF with the same name in one folder are one picture that names both, and are chosen together. The button says how many photos and files that makes. Everything else on the card stays below as a list with names, because choosing it there is the only way to import a file of an unknown type.
-- **It reads the beginning of every photo and video for its date**, where the list has none, and says how far it is. It reads the picture inside a file only for the rows on the screen. ADR 006 allows a picker to read what the selection needs. The permission ends when it closes. Nothing goes into the catalog or into the file of the pictures.
+- **It reads the beginning of every photo and video for its date**, where the list has none, and says how far it is. It reads the picture inside a file only for the rows on the screen. Of a RAW file it reads only where that picture is, and then the picture. ADR 006 allows a picker to read what the selection needs. The permission ends when it closes. Nothing goes into the catalog or into the file of the pictures.
 - A file without a known date stands under *No date*. The date of the file on the card is not taken for a capture date.
 - What the picker listed belongs to its card. Another card that comes or goes does not touch it.
 - The guard knows no reading for a picker and refuses it. It gets that permission first, by itself, and it ends when the picker closes.

@@ -125,6 +125,7 @@ struct Stars: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .pointerStyle(.link)
                 .part(part.map { "\($0)-\(star)" })
                 .accessibilityLabel(counted(star, "star"))
             }

@@ -427,15 +427,30 @@ enum Snapshot {
 
 /// Makes a small JPEG with the system's decoders. Runs away from the main thread.
 @Sendable func shrink(_ image: Data, to pixels: Int = 480) -> Data? {
+    let own = drawn(image, to: pixels)
+    if let own, own.longest >= pixels { return jpeg(own) }
+    // Of some RAW files macOS shows only the stamp at their beginning, and of others nothing.
+    guard let inside = drawnInside(image, to: pixels), inside.longest > own?.longest ?? 0 else { return own.flatMap { jpeg($0) } }
+    return jpeg(inside)
+}
+
+/// An image the right way up, and no longer than so many pixels.
+private func drawn(_ image: Data, to pixels: Int) -> CGImage? {
     let options: [CFString: Any] = [
         kCGImageSourceCreateThumbnailFromImageAlways: true,
         kCGImageSourceCreateThumbnailWithTransform: true,
         kCGImageSourceThumbnailMaxPixelSize: pixels,
     ]
-    guard let source = CGImageSourceCreateWithData(image as CFData, nil),
-          let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-    else { return nil }
-    return jpeg(small)
+    return CGImageSourceCreateWithData(image as CFData, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options as CFDictionary) }
+}
+
+/// The same of the picture that the camera has put inside a RAW file. In its own size it is at most 65535 pixels long.
+func drawnInside(_ raw: Data, to pixels: Int = 65535) -> CGImage? {
+    pictureInside(content: raw).flatMap { drawn($0, to: pixels) }
+}
+
+extension CGImage {
+    var longest: Int { max(width, height) }
 }
 
 /// The picture of a version as it is kept for good.
@@ -454,10 +469,11 @@ extension Darkroom.Helper {
     }
 }
 
-func jpeg(_ small: CGImage, quality: Double = 0.75) -> Data? {
+func jpeg(_ small: CGImage, quality: Double = 0.75, orientation: UInt8 = 1) -> Data? {
     let data = NSMutableData()
     let type = UTType.jpeg.identifier as CFString
     guard let output = CGImageDestinationCreateWithData(data, type, 1, nil) else { return nil }
-    CGImageDestinationAddImage(output, small, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+    let properties: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: quality, kCGImagePropertyOrientation: orientation]
+    CGImageDestinationAddImage(output, small, properties as CFDictionary)
     return CGImageDestinationFinalize(output) ? data as Data : nil
 }

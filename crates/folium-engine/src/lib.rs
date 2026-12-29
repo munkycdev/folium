@@ -19,8 +19,8 @@ use alloc::{borrow::ToOwned, string::String, vec::Vec};
 use core::fmt;
 use feeds::{FeedError, FeedSource, FeedState, FeedStore, NoFeeds};
 use folium_domain::{
-    CardDesk, CardId, Denied, ItemId, MediaFacts, MediaKind, MountId, ShootCount, Standing,
-    VolumeId, count_shoot, read_facts,
+    CardDesk, CardId, Denied, ItemId, MediaFacts, MediaKind, MountId, Rendering, ShootCount,
+    Standing, VolumeId, count_shoot, read_facts, rendering_inside,
 };
 use inventory::{DriveReader, DriveStore, FileRead, Finding, MANY, PAGE, Question, Wanted};
 use moves::{DriveMover, MoveStore, Moves};
@@ -559,10 +559,24 @@ where
         mount: &MountId,
         item: &ItemId,
     ) -> Result<MediaFacts, SourceError> {
+        let size = self.picked_size(mount, item)?;
+        read_facts(size, |offset, buffer| self.look_into(mount, item, offset, buffer))
+    }
+
+    /// Where the picture inside a RAW file in the open picker is. Only what says so is read.
+    pub fn rendering_for_picker(
+        &mut self,
+        mount: &MountId,
+        item: &ItemId,
+    ) -> Result<Option<Rendering>, SourceError> {
+        let size = self.picked_size(mount, item)?;
+        rendering_inside(size, |offset, buffer| self.look_into(mount, item, offset, buffer))
+    }
+
+    fn picked_size(&self, mount: &MountId, item: &ItemId) -> Result<u64, SourceError> {
         let picked = self.picked.as_ref().filter(|p| p.mount == *mount).ok_or(SourceError::Gone)?;
         let listed = picked.listed.iter().find(|e| e.item == *item);
-        let size = listed.ok_or(SourceError::NotFound)?.revision.size;
-        read_facts(size, |offset, buffer| self.look_into(mount, item, offset, buffer))
+        Ok(listed.ok_or(SourceError::NotFound)?.revision.size)
     }
 
     /// Applies the photographer's answer. Repeating an answer changes nothing.

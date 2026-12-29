@@ -43,6 +43,9 @@ enum FirstLookStart {
     /// Reads the image, makes all pictures, and prints what was read rightly.
     static func play(on models: Models) async {
         let library = models.library
+        // A Mac that nobody touches for some minutes would go to sleep in the middle.
+        let awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "A first look at photos")
+        defer { ProcessInfo.processInfo.endActivity(awake) }
         models.importer.startWork()
         await models.importer.settleDrive()
         await library.reload()
@@ -57,18 +60,25 @@ enum FirstLookStart {
         // Without the pools, 50 large pictures could stay in memory together.
         let look = FirstLook(folium: library.folium, helper: .ofThisApp, examine: { data in autoreleasepool { facts(data) } },
                              enlarge: { data in autoreleasepool { shrink(data, to: 2560) } })
-        let lines = await Task.detached {
-            try? await look.report(picturesAfter: pictures) { done, all in
-                print("FOLIUM-FIRST-LOOK-AT \(done) \(all)")
-                fflush(stdout)
+        let isComplete = await Task.detached {
+            do {
+                try await look.report(picturesAfter: pictures) { done, all in
+                    print("FOLIUM-FIRST-LOOK-AT \(done) \(all)")
+                    fflush(stdout)
+                } say: { lines in
+                    for line in lines { print("FOLIUM-FIRST-LOOK " + line) }
+                    fflush(stdout)
+                }
+                return true
+            } catch {
+                return false
             }
         }.value
-        guard let lines else {
-            print("FOLIUM-FIRST-LOOK The table could not be made. Quit Folium with Command-Q, and the copies are compared once more.")
+        guard isComplete else {
+            print("FOLIUM-FIRST-LOOK The table could not be finished. Quit Folium with Command-Q, and the copies are compared once more.")
             fflush(stdout)
             return
         }
-        for line in lines { print("FOLIUM-FIRST-LOOK " + line) }
         print("FOLIUM-FIRST-LOOK-DONE")
         fflush(stdout)
         library.say("The first look is complete. Its table is in the window where you started it.")
@@ -98,7 +108,7 @@ enum FirstLookStart {
         let isTurned = (all[kCGImagePropertyOrientation] as? Int ?? 1) >= 5
         return SystemFacts(captured: captured, camera: text(tiff[kCGImagePropertyTIFFModel]),
                            lens: text(exif[kCGImagePropertyExifLensModel]), place: place,
-                           shape: .init(width: isTurned ? height : width, height: isTurned ? width : height))
+                           shape: .init(width: isTurned ? height : width, height: isTurned ? width : height), longest: max(width, height))
     }
 }
 
@@ -139,10 +149,14 @@ extension Asking {
 
 /// Opens in place of everything that a first look does not have.
 struct FirstLookDialog: View {
+    let asking: Asking
     let close: () -> Void
 
     var body: some View {
         DialogHead(eyebrow: "First look", title: "Folium only reads here", close: close)
+        if case .map = asking {
+            Words("A first look stays offline, so it takes no MapTiler key. You can enter it in the normal Folium.").padding(.top, 12)
+        }
         Words(FirstLookLine.words + " Stars, albums and edits stay in the catalog of this first look.").padding(.top, 12)
         Words("Import, sources, archive, export and the online map are not part of a first look.").padding(.top, 8)
         Finish(title: "Done", sign: .check, action: close).padding(.top, 20)

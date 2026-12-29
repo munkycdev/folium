@@ -250,12 +250,18 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   any code and found six faults, and two more read the result and found about a dozen, which are repaired but for two that ADR 024 names. On a Mac 14 ways to change
   such an image were tried and none worked. Dave said yes to what the guard newly allows, for reading only and for this trial,
   and he filled the folder himself, both on 28 December. A rehearsal on his Mac with made up files passed. He starts the look himself.
+- **The first look has run** on 28 December, by Dave's own hand. Every photo was read and developed, every date, camera, lens and
+  place that macOS reads too was the same, and the copies and the image were unchanged at the end. It found that the RAW files of one
+  camera had no picture, because macOS cannot open them. Folium now takes the picture that the camera has put inside, also
+  where macOS shows only the small stamp at the beginning of a RAW file, and in the picker of a card. On `claude/first-look-repairs`,
+  with a pointing hand over the stars, a table that comes before the developing, and at most 12 files of each kind to develop. **NOT
+  VERIFIED:** Live Photos, and whether colours are right.
 - **Shorter checks** (Dave, 28 December, ADR 011). Before a merge only targeted window checks run. The engine's checks took
   more than six minutes and take about 80 seconds, because they go side by side and keep the catalogs of tests in memory.
   Each night they use the ordinary disk.
-- **Not proven:** RAW files of a real camera, a real source, a real drive, VoiceOver and real scrolling.
-- **Next.** What the first look says about real photos, and the faults it finds. After that Dave chooses: an app to double-click, more
-  export, or shared albums.
+- **Not proven:** a real source, a real drive, VoiceOver and real scrolling.
+- **Next.** Playing videos and Live Photos, which the first look showed to be missing. After that Dave chooses: an app to double-click,
+  more export, or shared albums.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

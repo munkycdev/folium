@@ -28,7 +28,10 @@ mod sources;
 
 use drive::Drive;
 use folium_catalog::{KnownCopy, SqliteCatalog};
-use folium_domain::{ArchivePath, CardId, ContentDigest, ItemId, MediaKind, MountId, VolumeId};
+use folium_domain::{
+    ArchivePath, CardId, ContentDigest, ItemId, MediaKind, MountId, Rendering, VolumeId,
+    say_orientation,
+};
 use folium_engine::inventory::Question;
 use folium_engine::ports::{Attention, SourceError};
 use folium_engine::{Decision, Engine, Step};
@@ -493,13 +496,9 @@ impl Folium {
     ) -> Result<PickerImage, FoliumError> {
         let _busy = self.busy();
         let (mount_id, name) = (MountId::new(&*mount), ItemId::new(&*item.name));
-        let whole = 0..item.size;
         let found = match item.kind {
-            FileKind::Image => Ok(Some(whole)),
-            FileKind::Raw => {
-                let facts = self.engine().facts_for_picker(&mount_id, &name);
-                facts.map(|facts| facts.embedded_image)
-            }
+            FileKind::Image => Ok(Some(Rendering { at: 0..item.size, orientation: 1 })),
+            FileKind::Raw => self.engine().rendering_for_picker(&mount_id, &name),
             FileKind::Video => {
                 let card = Some(MovieCard::Picker { mount });
                 let movie = Movie { path: item.name, size: item.size, card };
@@ -508,10 +507,18 @@ impl Folium {
             _ => Ok(None),
         };
         let read = match found {
-            Ok(Some(part)) => read_whole(&part, |at, buffer| {
-                let end = buffer.len().min(CARD_PART);
-                self.engine().look_into(&mount_id, &name, at, &mut buffer[..end])
-            }),
+            Ok(Some(part)) => {
+                let image = read_whole(&part.at, |at, buffer| {
+                    let end = buffer.len().min(CARD_PART);
+                    self.engine().look_into(&mount_id, &name, at, &mut buffer[..end])
+                });
+                image.map(|image| {
+                    image.map(|mut image| {
+                        say_orientation(&mut image, part.orientation);
+                        image
+                    })
+                })
+            }
             Ok(None) => return Ok(PickerImage::Nothing),
             Err(error) => Err(error),
         };

@@ -457,22 +457,31 @@ struct ActualPicture: View {
     static func read(_ capture: Int64, _ library: LibraryModel) async -> Answer {
         switch await library.actualSize(capture) {
         case .preview(let reason): Answer(remark: reason)
-        case .picture(let data, let name): await draw(data) { name.words(shown: $0, whole: $1) }
-        case .version(let data, let name): await draw(data, isVersion: true) { _, _ in "Actual size · \(name)" }
+        case .picture(let data, let name): await draw(data) { name.words(shown: $0, whole: $1, isInside: $2) }
+        case .version(let data, let name): await draw(data, isVersion: true) { _, _, _ in "Actual size · \(name)" }
         }
     }
 
     @concurrent
     private nonisolated static func draw(_ data: Data, isVersion: Bool = false,
-                                         _ words: @Sendable (_ shown: (width: Int, height: Int), _ whole: (width: Int, height: Int)) -> String) async -> Answer {
-        guard !Task.isCancelled, let (picture, whole) = decoded(data) else {
+                                         _ words: @Sendable (_ shown: (width: Int, height: Int), _ whole: (width: Int, height: Int), _ isInside: Bool) -> String) async -> Answer {
+        guard !Task.isCancelled, let (picture, whole, isInside) = decoded(data) else {
             return Answer(remark: "This is a preview. macOS cannot show the original.")
         }
-        return Answer(picture: picture, isVersion: isVersion, remark: words((picture.width, picture.height), whole))
+        return Answer(picture: picture, isVersion: isVersion, remark: words((picture.width, picture.height), whole, isInside))
     }
 
-    /// All pixels of an image, turned the right way up, and how many it says it has.
-    private nonisolated static func decoded(_ data: Data) -> (CGImage, (width: Int, height: Int))? {
+    /// All pixels of an image, turned the right way up, how many it says it has, and whether it is the picture that lies
+    /// inside a RAW file. macOS cannot open every RAW file, and of some it shows only the stamp at their beginning.
+    private nonisolated static func decoded(_ data: Data) -> (CGImage, (width: Int, height: Int), Bool)? {
+        let own = ownPixels(data)
+        // A picture of this size is no stamp, and to look for another in it takes time.
+        if let own, own.0.longest >= 4000 { return (own.0, own.1, false) }
+        if let inside = drawnInside(data), inside.longest > own?.0.longest ?? 0 { return (inside, (inside.width, inside.height), true) }
+        return own.map { ($0.0, $0.1, false) }
+    }
+
+    private nonisolated static func ownPixels(_ data: Data) -> (CGImage, (width: Int, height: Int))? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = facts[kCGImagePropertyPixelWidth] as? Int,

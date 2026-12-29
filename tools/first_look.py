@@ -1,4 +1,4 @@
-"""Lets Folium read about 50 copies of photos, and makes sure that nothing can change them (ADR 024).
+"""Lets Folium read up to 500 copies of photos, and makes sure that nothing can change them (ADR 024).
 
   python3 -B tools/first_look.py FOLDER        a first look at the copies in this folder
   python3 -B tools/first_look.py --synthetic   the same with files that are made here, and every way to change one is tried
@@ -256,6 +256,31 @@ def make_up(folder):
                          ("types/webp.webp", "Saved.webp")):
         with open(os.path.join(KIT, source), "rb") as f:
             put(name, f.read())
+    # A RAW file of a camera that nobody knows, held on its side. Only the picture that lies inside it can be shown.
+    with open(os.path.join(KIT, "scenes", "04.jpg"), "rb") as f:
+        inside = f.read()
+    block = exif("2024:05:01 12:00:00", True, (48.057, -123.81))[10:]
+    after = 10 + 12 * int.from_bytes(block[8:10], "big")
+    more = struct.pack(">HHHIIHHIII", 2, 0x0201, 4, 1, len(block) + 30, 0x0202, 4, 1, len(inside), 0)
+    put("DSC00007.ARW", block[:after] + struct.pack(">I", len(block)) + block[after + 4:] + more + inside)
+    # One that begins with a stamp of 16 by 12 pixels without a lens, as Nikon's do. The photo lies behind it.
+    with open(os.path.join(KIT, "scenes", "05.jpg"), "rb") as f:
+        inside = f.read()
+    stamp = bytes(range(192)) * 3
+    second = 10 + 12 * 14 + 4 + 6
+    entries = [(0x00FE, 4, 1), (0x0100, 4, 16), (0x0101, 4, 12), (0x0102, 3, 0), (0x0103, 3, 1), (0x0106, 3, 2), (0x010F, 2, 0), (0x0111, 4, second + 30),
+               (0x0112, 3, 1), (0x0115, 3, 3), (0x0116, 4, 12), (0x0117, 4, len(stamp)), (0x011C, 3, 1), (0x014A, 4, second)]
+    head = b"MM\0*\0\0\0\x08" + struct.pack(">H", len(entries))
+    for tag, kind, number in entries:
+        if tag == 0x0102:
+            head += struct.pack(">HHII", tag, kind, 3, second - 6)
+        elif tag == 0x010F:
+            head += struct.pack(">HHI", tag, kind, 4) + b"NIK\0"
+        else:
+            head += struct.pack(">HHI", tag, kind, 1) + (struct.pack(">HH", number, 0) if kind == 3 else struct.pack(">I", number))
+    head += b"\0" * 4 + struct.pack(">HHH", 8, 8, 8)
+    head += struct.pack(">HHHIIHHIII", 2, 0x0201, 4, 1, second + 30 + len(stamp), 0x0202, 4, 1, len(inside), 0)
+    put("DSC_0008.NEF", head + stamp + inside)
     put("notes.txt", b"Made up.")
     if sys.platform == "darwin":
         subprocess.run(["sips", "-s", "format", "heic", os.path.join(folder, "DSCF0002.JPG"), "--out", os.path.join(folder, "IMG_0006.HEIC")],
@@ -378,8 +403,7 @@ EYES = """
 The table is complete. It does not see what only you can see. Please look in the window at:
   - a RAW file beside its JPEG: colours and brightness
   - pictures that you took upright: none stands on its side or on its head
-  - the Live Photo: it moves
-  - the video: it plays
+Videos and Live Photos stand still, because Folium has no player yet.
 
 When you have seen enough, quit Folium with Command-Q. Then the copies are compared once more.
 """
@@ -415,8 +439,8 @@ def first_look(folder, is_synthetic=False, kept_helper=False, kind="release"):
                 print("%d ways to change it were tried, and %d worked. %s" % (count, len(done), ", ".join(done)), flush=True)
                 if done:
                     raise Refused("The image can be changed.")
-            print("Folium opens now and reads every file, which takes some seconds for each RAW file. Leave it open until the table is here.\n",
-                  flush=True)
+            print("Folium opens now and reads every file. After that it develops up to 12 of each kind, which takes some minutes.\n"
+                  "Leave it open until the table is complete.\n", flush=True)
             is_complete = start(trial, program, wait=not is_synthetic)
             is_same = trial.is_unchanged(folder, before)
         finally:
