@@ -17,7 +17,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 **How it ends.** With the bar that every app of munkyc.dev has, below the page's own footer: a link to munkyc.dev that says "this app has siblings". It is copied from Bibliotaph, and looks the same in light and dark. Its two fonts hold only the letters of these words, so a check pins the words.
 
-**Where it runs.** One container in the Container Apps environment that Bibliotaph uses, with images in GitHub's registry. `web/infra/setup.ps1` makes the place, and a new version goes live when the workflow `web` is started by hand on `main`. Whether each merge may do that is a question for Dave. GitHub signs in without a secret and may change this one app only.
+**Where it runs.** One container in the Container Apps environment that Bibliotaph uses, with images in GitHub's registry. `web/infra/setup.ps1` makes the place, and each merge that changes `web/` goes live by itself once its checks pass on `main`. Dave decided that on 29 December 2026 (card, 1:19 PM Pacific, "From now on, after every merge"). GitHub signs in without a secret and may change this one app only.
 
 ## What comes next
 
@@ -48,9 +48,9 @@ Each of these is a change of its own. The store keeps data, so it gets a challen
 
 1. There is exactly one instance, always on, so that nobody waits for a start. That costs about $6 a month at list price.
 2. The page does not count visitors.
-3. Repairs of .NET reach the site only with a new version, because nothing goes live by itself.
+3. Repairs of .NET reach the site only with the next change of `web/`, because nothing rebuilds the site in between.
 4. The page says that there is no download, and lists what works, what is being built and what is planned. It has to be kept true: a change that finishes one of these also changes the page.
 
 ## Not proven
 
-Safari, a real iPhone, VoiceOver and the real Azure are **NOT VERIFIED**. The browser checks use Chromium at seven sizes. The setup script ran against a pretend Azure only. The windows were drawn on Dave's Mac; the job for GitHub's Mac has not run to its end yet.
+The page is live at https://folium.munkyc.dev since 29 December 2026: the setup script ran on Dave's Mac without errors, and the 91 browser checks pass at that address. Safari, a real iPhone and VoiceOver are **NOT VERIFIED**. The browser checks use Chromium at seven sizes. The windows were drawn on Dave's Mac; the job for GitHub's Mac has not run to its end yet.

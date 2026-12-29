@@ -97,7 +97,7 @@ Write-Host "  $ResourceGroup"
 Step 'Container app'
 $site = Find containerapp show -n $App -g $ResourceGroup
 if (-not $site) {
-    # CI makes the first image when web/ reaches main. Later ones go live when the workflow is started by hand.
+    # CI makes the first image when web/ reaches main. Later ones go live with each merge that changes web/.
     $name = $Image -replace '^ghcr\.io/', ''
     try {
         $token = (Invoke-RestMethod "https://ghcr.io/token?scope=repository:${name}:pull").token
@@ -171,4 +171,4 @@ $settings = [ordered]@{
     AZURE_RESOURCE_GROUP = $ResourceGroup; AZURE_CONTAINER_APP = $App
 }
 foreach ($setting in $settings.GetEnumerator()) { gh variable set $setting.Key --body $setting.Value -R $GitHubRepository }
-Write-Host "  start the workflow web on main to put a new version live"
+Write-Host "  each merge into main that changes web/ goes live by itself once its checks pass"
