@@ -132,6 +132,9 @@ struct Acceptance {
             // What comes by itself can take longer than anything that somebody clicks for.
             case "wait-for":
                 for _ in 0..<200 where Parts.frames[words[0]] == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            // A video has come to its end, or the motion of a Live Photo.
+            case "wait-for-still":
+                for _ in 0..<100 where models.player.state != .ready { try? await Task.sleep(for: .milliseconds(100)) }
             // Nobody types into a menu before it is there. On a slow Mac that takes a moment, and what
             // is typed too early goes to the window.
             case "wait-for-menu":
@@ -556,6 +559,9 @@ struct Acceptance {
         state["lead-flagged"] = library.details?.flagged
         state["lead-rejected"] = library.details?.rejected
         state["zoomed"] = navigator.zoom.isOn
+        state["movie-state"] = navigator.overlay == .quickLook ? models.player.state.rawValue : "closed"
+        state["movie-seconds"] = (models.player.seconds * 10).rounded() / 10
+        state["movie-silent"] = models.player.isSilent
         state["zoom-middle"] = [navigator.zoom.middle.x, navigator.zoom.middle.y].map { ($0 * 100).rounded() / 100 }
         // The sample photos fit on a screen with fine pixels, and then there is nothing to move.
         let fits = (Parts.frames["actual"]?.height ?? 0) <= (Parts.frames["quick-look-picture"]?.height ?? 0)

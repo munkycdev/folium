@@ -168,9 +168,15 @@ private struct InspectorHead: View {
             .frame(height: 33)
             .padding(.top, 7)
             Button {
-                if isSeveral { asking = .keywords } else { models.startEdit() }
+                if isSeveral {
+                    asking = .keywords
+                } else if details.isVideo {
+                    Task { await Parts.whileUnderway { await models.play() } }
+                } else {
+                    models.startEdit()
+                }
             } label: {
-                Signed(isSeveral ? "Tag selection" : details.isVideo ? "View video still" : "Edit photo",
+                Signed(isSeveral ? "Tag selection" : details.isVideo ? "Play video" : "Edit photo",
                        isSeveral ? .tag : details.isVideo ? .video : .adjust)
                     .font(.ui(13, .semibold))
                     .foregroundStyle(Color(0xD0E6D6))
@@ -181,7 +187,7 @@ private struct InspectorHead: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .part(isSeveral ? "tag-selection" : details.isVideo ? "video-still" : "edit")
+            .part(isSeveral ? "tag-selection" : details.isVideo ? "play-video" : "edit")
             .padding(.top, 13)
         }
     }

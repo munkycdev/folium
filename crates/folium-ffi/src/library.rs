@@ -5,8 +5,8 @@ use crate::collections::SmartRule;
 use crate::first_look::NAME;
 use crate::{ARCHIVE, ARCHIVE_NAME, Folium, FoliumError, count, refused};
 use folium_catalog::{
-    Bucket, FileEvidence, GridEntry, Left, Loss, NextPreview, Order, Pairing, Set, SqliteCatalog,
-    ThumbnailJob, Unit, Unsaved, Within,
+    Bucket, FileEvidence, GridEntry, Left, Loss, NextPreview, OnCard, Order, Pairing, Set,
+    SqliteCatalog, ThumbnailJob, Unit, Unsaved, Within,
 };
 use folium_domain::{ItemId, Located, MediaKind, MountId, Rendering, VolumeId, say_orientation};
 use folium_engine::inventory::{
@@ -239,6 +239,28 @@ pub enum Original {
     NotArchived,
     /// The file is too large to be shown, or could not be read just now.
     Unreadable,
+}
+
+/// A video in the catalog, or the motion of a Live Photo.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Playable {
+    /// Its file.
+    pub name: String,
+    /// Whether it belongs to a Live Photo, which has a picture of its own.
+    pub is_live: bool,
+    /// Where it can be read now.
+    pub place: PlayablePlace,
+}
+
+/// Where a video can be read, or why it cannot be read now.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum PlayablePlace {
+    /// Here. `read_movie` reads it.
+    Here { movie: Movie },
+    /// The archive drive is away.
+    NoDrive,
+    /// The archive has no verified copy of it.
+    NotArchived,
 }
 
 /// Where a photo is in the grid.
@@ -1022,15 +1044,10 @@ impl Folium {
         loop {
             let Some(job) = self.thumbnail_job(&visible)? else { return Ok(None) };
             if job.is_video {
-                let card = job.card.map(|card| MovieCard::Import {
-                    batch: card.batch,
-                    modified: card.revision.modified,
-                });
-                let movie = Movie { path: job.path, size: job.part.end, card };
                 return Ok(Some(ThumbnailRequest {
                     asset: job.asset,
                     image: vec![],
-                    movie: Some(movie),
+                    movie: Some(movie(job)),
                 }));
             }
             match self.read_image(&job) {
@@ -1094,6 +1111,25 @@ impl Folium {
             Image::Away => Original::NoDrive,
             Image::TooLarge | Image::Unreadable => Original::Unreadable,
         })
+    }
+
+    /// The video that a photo is or has, from the copy on the archive, or from the card during its
+    /// import. `None` for a photo without one.
+    pub fn playable(&self, capture: i64) -> Result<Option<Playable>, FoliumError> {
+        let engine = self.engine();
+        let catalog = engine.catalog();
+        let Some((name, is_live)) = catalog.video_of(capture).map_err(refused)? else {
+            return Ok(None);
+        };
+        let archived = catalog.video_job(&VolumeId::new(ARCHIVE), capture).map_err(refused)?;
+        let on_card = catalog.card_video(&engine.approved(), capture).map_err(refused)?;
+        let is_known = archived.is_some();
+        let place = match archived.filter(|_| self.drive.is_here()).or(on_card) {
+            Some(job) => PlayablePlace::Here { movie: movie(job) },
+            None if is_known => PlayablePlace::NoDrive,
+            None => PlayablePlace::NotArchived,
+        };
+        Ok(Some(Playable { name: file_name(&name), is_live, place }))
     }
 
     /// The next image to make a preview from while nobody waits for one. `None` once every photo
@@ -1261,6 +1297,13 @@ pub fn picture_inside(content: Vec<u8>) -> Option<Vec<u8>> {
     let mut jpeg = content.get(range)?.to_vec();
     say_orientation(&mut jpeg, orientation);
     Some(jpeg)
+}
+
+/// How a video is read in parts.
+fn movie(job: ThumbnailJob) -> Movie {
+    let import =
+        |card: OnCard| MovieCard::Import { batch: card.batch, modified: card.revision.modified };
+    Movie { path: job.path, size: job.part.end, card: job.card.map(import) }
 }
 
 /// Larger images are left without a thumbnail for now.

@@ -107,6 +107,36 @@ impl SqliteCatalog {
             .map_err(failed)
     }
 
+    /// The name of the video that a photo is or has, and whether it is only the motion of a
+    /// Live Photo.
+    pub fn video_of(&self, capture: i64) -> Result<Option<(String, bool)>> {
+        self.db
+            .prepare_cached(
+                "SELECT a.name, EXISTS (SELECT 1 FROM assets o
+                                        WHERE o.photo_id = a.photo_id AND o.kind IN (1, 2))
+                 FROM assets a WHERE a.photo_id = ?1 AND a.kind = 4 ORDER BY a.id LIMIT 1",
+            )
+            .and_then(|mut s| {
+                let name = |r: &Row<'_>| r.get::<_, Option<_>>(0).map(Option::unwrap_or_default);
+                s.query_row([capture], |r| Ok((name(r)?, r.get(1)?))).optional()
+            })
+            .map_err(failed)
+    }
+
+    /// Where the volume has a verified copy of that video.
+    pub fn video_job(&self, volume: &VolumeId, capture: i64) -> Result<Option<ThumbnailJob>> {
+        self.db
+            .prepare_cached(
+                "SELECT a.id, k.path, 0, a.size, a.photo_id
+                 FROM assets a CROSS JOIN archive_copies k ON k.asset_id = a.id AND k.volume = ?1
+                      AND k.state IN ('verified', 'found-identical', 'aside')
+                 WHERE a.photo_id = ?2 AND a.kind = 4 ORDER BY a.id LIMIT 1",
+            )
+            .and_then(|mut s| s.query_row(params![volume.as_str(), capture], job).optional())
+            .map(|found| found.map(|(job, _)| ThumbnailJob { is_video: true, ..job }))
+            .map_err(failed)
+    }
+
     /// The next preview to make while nothing else is wanted, with the photos that
     /// came last first. `free` is what the disk has left.
     pub fn next_preview(&mut self, volume: &VolumeId, free: u64) -> Result<NextPreview> {
