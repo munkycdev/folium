@@ -84,10 +84,12 @@ public struct FirstLook: Sendable {
     let examine: @Sendable (Data) -> SystemFacts?
     /// Makes the picture that fills a screen.
     let enlarge: @Sendable (Data) -> Data?
+    /// One file must not hold up all others.
+    let patience: Duration
 
     public init(folium: Folium, helper: Darkroom.Helper?, examine: @escaping @Sendable (Data) -> SystemFacts?,
-                enlarge: @escaping @Sendable (Data) -> Data?) {
-        (self.folium, self.helper, self.examine, self.enlarge) = (folium, helper, examine, enlarge)
+                enlarge: @escaping @Sendable (Data) -> Data?, patience: Duration = .seconds(120)) {
+        (self.folium, self.helper, self.examine, self.enlarge, self.patience) = (folium, helper, examine, enlarge, patience)
     }
 
     /// Endings that say what a file is. Any other could be part of a name.
@@ -203,8 +205,19 @@ public struct FirstLook: Sendable {
                 return
             }
             let start = ContinuousClock.now
-            try await darkroom.open(photo, isRaw: file.isRaw)
-            let picture = try await darkroom.finish(Adjustments())
+            let end = Task { [patience] in
+                try await Task.sleep(for: patience)
+                await darkroom.close()
+            }
+            defer { end.cancel() }
+            let picture: Developed
+            do {
+                try await darkroom.open(photo, isRaw: file.isRaw)
+                picture = try await darkroom.finish(Adjustments())
+            } catch where ContinuousClock.now - start >= patience {
+                row.failures["NOT DONE after \(patience.components.seconds) seconds", default: 0] += 1
+                return
+            }
             row.developing.append(ContinuousClock.now - start)
             row.developed += 1
             if let shape, shape != .init(width: picture.width, height: picture.height) { row.turned += 1 }

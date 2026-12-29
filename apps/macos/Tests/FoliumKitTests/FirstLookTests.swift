@@ -99,6 +99,15 @@ struct FirstLookTests {
         #expect(try tried("DNG", in: closed).contains("1 developed"))
     }
 
+    @Test(.enabled(if: helper != nil, "NOT VERIFIED: the helper was not built"))
+    func oneFileDoesNotHoldUpTheOthers() async throws {
+        let folium = try await library().folium
+        let look = FirstLook(folium: folium, helper: helper, examine: { _ in nil }, enlarge: { $0 }, patience: .milliseconds(1))
+        let said = Mutex([String]())
+        try await Task.detached { try await look.report(picturesAfter: .zero) { lines in said.withLock { $0 += lines } } }.value
+        #expect(said.withLock { $0.contains { $0.hasPrefix("  DNG, 1 of 1: 0 developed, 1 NOT DONE after") } })
+    }
+
     @Test func itDevelopsSomeFromTheFirstToTheLast() {
         #expect(FirstLook.spread(3, most: 12) == [0, 1, 2])
         let some = FirstLook.spread(127, most: 12)

@@ -43,6 +43,9 @@ enum FirstLookStart {
     /// Reads the image, makes all pictures, and prints what was read rightly.
     static func play(on models: Models) async {
         let library = models.library
+        // A Mac that nobody touches for some minutes would go to sleep in the middle.
+        let awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "A first look at photos")
+        defer { ProcessInfo.processInfo.endActivity(awake) }
         models.importer.startWork()
         await models.importer.settleDrive()
         await library.reload()
