@@ -7,7 +7,9 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 ## What there is now
 
-`web/` holds an ASP.NET Core app with one page. It has no form, no script, no cookie and no way to an album. It shows made-up landscapes that `web/art/landscapes.py` draws, and windows of the app from its nightly checks, with made-up photos. No photograph by anybody is on it, neither Dave's nor those of `design/`.
+`web/` holds an ASP.NET Core app with one page. It has no form, no script, no cookie and no way to an album. It shows an evening that `web/art/landscapes.py` draws, and windows of the app.
+
+**Whose photos the windows show.** Dave asked for believable photos instead of the drawn hills of the tests. They are from the National Park Service, which marks each of them as public domain, and the page names it. Folium's made-up library is set in the same park, so a photo of Rialto Beach is at Rialto Beach. `web/art/windows.py` puts them into that library in a checkout that is thrown away, and the real app draws itself: nothing is painted into a picture. The dates, the camera and the RAW files are made up, and the page says so. The tests of the app keep their drawn hills. Neither Dave's photos nor those of `design/` are used. Nobody whose face can be seen is in them.
 
 **Why not a static page**, as munkyc.dev is. ADR 008 asks for a check of the invitation on every request of a guest, thumbnails included. A static host cannot do that, so the page would have to move as soon as the first album exists. ADR 001 had chosen ASP.NET Core on Azure for sharing.
 
@@ -44,11 +46,11 @@ Each of these is a change of its own. The store keeps data, so it gets a challen
 
 ## Defaults that Dave did not specify
 
-1. There is exactly one instance, always on, so that nobody waits for a start.
+1. There is exactly one instance, always on, so that nobody waits for a start. That costs about $6 a month at list price.
 2. The page does not count visitors.
 3. Repairs of .NET reach the site only with a new version, because nothing goes live by itself.
-4. The page says that there is no download, and lists what works, what is being built and what is planned. It has to be kept true.
+4. The page says that there is no download, and lists what works, what is being built and what is planned. It has to be kept true: a change that finishes one of these also changes the page.
 
 ## Not proven
 
-Safari, a real iPhone, VoiceOver and the real Azure are **NOT VERIFIED**. The browser checks use Chromium at three sizes. The setup script ran against a pretend Azure only.
+Safari, a real iPhone, VoiceOver and the real Azure are **NOT VERIFIED**. The browser checks use Chromium at seven sizes. The setup script ran against a pretend Azure only.

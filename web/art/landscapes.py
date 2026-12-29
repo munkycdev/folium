@@ -11,7 +11,7 @@ import os
 import sys
 
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image
 
 WEB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PUBLIC = os.path.join(WEB, "src/Folium.Web/wwwroot/pictures")
@@ -116,9 +116,6 @@ def draw(seed, size, sky, far, close, sun=None, glow="#FFE3B0", glows=1.0, layer
             image[shore:shore + max(2, height // 500)] += .06
     image += rng.normal(0, .0085, (height, width, 1))
     return Image.fromarray((np.clip(image, 0, 1) * 255).astype(np.uint8))
-
-
-WIDE = (2000, 1333)
 
 
 OPEN = {

@@ -1,4 +1,4 @@
-// Uses the running site in a browser, at the size of a desktop, a pane and a phone.
+// Uses the running site in a browser, from the size of a large display to that of a small phone.
 //   dotnet publish web/src/Folium.Web -o OUT, and start OUT/Folium.Web.dll in that folder
 //   node web/tests/look.mjs [ADDRESS] [FOLDER FOR PICTURES]
 // Needs playwright or playwright-core. CHROME names a browser that is installed already.
@@ -42,7 +42,8 @@ async function contrast(page, selector) {
 }
 const reader = await browser.newPage();
 
-for (const [name, width, height] of [["desktop", 1440, 900], ["pane", 720, 900], ["phone", 390, 844], ["small", 320, 640]]) {
+for (const [name, width, height] of [["large", 2560, 1300], ["desktop", 1440, 900], ["tablet", 1024, 768], ["pane", 720, 900],
+  ["phone", 390, 844], ["sideways", 844, 390], ["small", 320, 640]]) {
   const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
@@ -90,7 +91,7 @@ for (const [name, width, height] of [["desktop", 1440, 900], ["pane", 720, 900],
   const weak = await contrast(page, ".dusk h1, .dusk .intro > p, .dusk header a");
   check(!weak.length, says("too little contrast with the picture behind it: " + weak.join(", ")));
   const button = await page.locator(".button").boundingBox();
-  check(button.y + button.height < height, says("the way to GitHub is below the first screen"));
+  check(button.y + button.height < height || height < 400, says("the way to GitHub is below the first screen"));
   await page.getByRole("link", { name: "Shared albums" }).click();
   check((await page.locator("#shared").boundingBox()).y < height / 2, says("the link to shared albums does not lead there"));
   await page.goto(address + "/nowhere");

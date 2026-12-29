@@ -268,7 +268,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   the Live button lay in the wrong place, and one separate review found seven faults, among them a clock that stops after dragging and
   sound without a picture. All are repaired. A made up RAW file of 40 megapixels now develops in about 5 instead of 7 seconds.
 - **The site** (ADR 029). Dave asked on 28 December for a landing page at folium.munkyc.dev that also begins shared albums, and chose
-  the page only for its launch. `web/` has it, with 11 checks of the server and 52 in a browser. The door for guests is built and
+  the page only for its launch. `web/` has it, with 11 checks of the server and 91 in a browser. The door for guests is built and
   reviewed, and waits in the history. **NOT VERIFIED:** Safari, VoiceOver, and everything about Azure, because it is not live yet.
 - **Next.** Dave chooses: an app to double-click, more export, or shared albums. To do without a question: a large picture of
   their own for RAW files that hold only a small one.

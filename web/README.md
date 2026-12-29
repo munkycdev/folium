@@ -18,7 +18,7 @@ cd out; dotnet Folium.Web.dll --urls http://localhost:5088   # in a second windo
 node tests/look.mjs http://localhost:5088 pictures
 ```
 
-`python art/landscapes.py` draws the pictures again. It needs numpy and Pillow.
+`python art/landscapes.py` draws the evening behind the first words again. It needs numpy and Pillow. `art/windows.py` makes the windows of Folium and the album, with photos of the National Park Service. The label `windows` on a pull request lets a Mac draw them.
 
 ## Going live
 

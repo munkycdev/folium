@@ -24,7 +24,7 @@ public sealed partial class PageTests : IDisposable
         Assert.Contains("For photo collections bigger than your Mac", page, StringComparison.Ordinal);
         Assert.Contains("no download yet", page, StringComparison.Ordinal);
         Assert.Contains("https://github.com/munkycdev/folium", page, StringComparison.Ordinal);
-        Assert.Contains("made-up", page, StringComparison.Ordinal);
+        Assert.Contains("National Park Service", page, StringComparison.Ordinal);
     }
 
     [Fact]
