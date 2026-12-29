@@ -13,7 +13,7 @@ Folium has a window, an engine and Edit, but started normally it shows a made up
 
 **Reading only**
 
-1. **macOS lets the app read and nothing else.** It runs in Apple's App Sandbox with three rights: the sandbox itself, files that the person picked *read-only*, and to remember that pick. No fault in Folium can then change, move or remove a photo, also not through a library that it uses. It has no right to the network, so nothing leaves the Mac. The guard compares the rights with these three.
+1. **macOS lets the app read and nothing else.** It runs in Apple's App Sandbox with three rights: the sandbox itself, files that the person picked *read-only*, and to remember that pick. No fault in Folium can then change, move or remove a photo, also not through a library that it uses. It has no right to the network. Only the service for the map has one, and that one cannot see a file (*The online map*, below). The guard compares the rights with these three.
 2. **A folder comes in through macOS' own dialog only.** A folder that is handed to the app from outside (`open -a`, a drop on the icon) would come with the right to write, as a trial showed. So the app declares no type of document and takes no drops. If macOS hands it something all the same, it quits without looking at it. The pick is remembered with `securityScopeAllowOnlyReadAccess`.
 3. **Folium asks before it reads.** It checks its own signature for the sandbox and for these rights and no others, and asks macOS whether the folder could be written to. If one answer is wrong, it opens nothing and says so. A build without its sandbox therefore opens no real photo.
 4. **Developing runs in a service of its own** (XPC) that has the sandbox and no other right. It starts `folium-develop` and hands its two pipes to the app, so the protocol stays. Neither can see the folder, the catalog or the network. The helper also gives up starting programs and writing files (`RLIMIT_NPROC` and `RLIMIT_FSIZE` at zero).
@@ -37,7 +37,7 @@ Folium has a window, an engine and Edit, but started normally it shows a made up
 **The rest**
 
 15. **No word says that a photo is safe.** The words of the first look stay, without *copies* and *trial*. A line says *Folium only reads this folder. It is no backup.*
-16. **Not in this version:** import, cards, sources, the archive with its moves, export and the online map. Export needs the right to write to a folder that is picked, and macOS gives that for every folder that is picked, also for that of the photos. It will need a service of its own.
+16. **Not in this version:** import, cards, sources, the archive with its moves, and export. Export needs the right to write to a folder that is picked, and macOS gives that for every folder that is picked, also for that of the photos. It will need a service of its own.
 17. **One command makes the app and puts it into `~/Applications`:** `python3 -B tools/app.py --install`. It is signed for this Mac only (*ad hoc*), and is given to nobody. An app of another maker with that name is not replaced. If macOS no longer accepts the remembered folder after an update, the app asks for it again and finds its catalog.
 
 ## Chosen while it was built
@@ -61,6 +61,18 @@ Each of these is a default of Claude's, in the terms of somebody who uses Folium
 - **A rehearsal** (`tools/bundle.py --try`) runs the same app under another identifier, with its own container, so that it never meets the catalog of the real one. It runs on a Mac of GitHub with Apple's processor. Their Macs with an Intel processor hang for minutes when a program of any kind asks for the icon of a folder, and macOS then drops its folder dialog after 60 seconds.
 - **If macOS never shows its folder dialog**, Folium says so instead of waiting for ever.
 
+## The online map
+
+Dave said *yes* on 29 December 2026, 1:27 PM Pacific, to the question whether the installed app gets the online map: "It would then be allowed to contact MapTiler, which would see your key and the area you're viewing, but not your photos." What ADR 025 says of the map holds here too. This is added:
+
+- **The app that reads the photos stays offline.** It keeps its three rights. A second service, `FoliumMap`, has the sandbox and the right to go online, and nothing else. It is built from the one file that asks MapTiler, the one that keeps the key, and what it and Folium say to each other. It has no part of Folium that knows a photo.
+- **What Folium can say to it** is a square of the map by its three numbers, and the key. There is no way to say an address. The service makes the address and Folium checks the key before it hands it over. Each connection stays with its first key, and what is under way ends with it. If macOS has stopped the service, Folium asks once more. After 40 seconds without a picture it gives up. What concerns the key is asked once and without a limit, because macOS may be waiting for somebody's password.
+- **What comes back is not trusted.** Folium takes only a PNG of 512 by 512 and at most 2 MB, and looks at that before anything draws it.
+- **The service keeps the key** in the Keychain, as *Folium app MapTiler key*, because its program hardly ever changes. macOS asks for the password of the Mac each time a changed program wants to read what an older one stored, and Folium itself changes with every update. That question names *FoliumMap*. With *Always Allow* it comes once for each change of the service. A key that was typed in a Folium started from its source is not used, so the app never goes online without a key that was typed in it.
+- **What holds this.** macOS decides that only the service goes online, and that it can read neither the photos nor the catalog. That the service asks nobody but MapTiler is held by its code alone, because the App Sandbox cannot name a host. The same is true of what Folium hands it. The guard says which program has which rights, and keeps the checksum of the file that goes online and of the list of what each program is built from. It reads the source and is a tripwire. The build compares the signed programs with the guard's list.
+- **The rehearsal tries it** on a Mac of GitHub with a made up MapTiler: that Mac takes the name for itself and trusts a certificate made for the run, so the app is the real one, with a real connection. It checks what was asked and in what order, that no file in the places of the app and its service has the key or a square, that the map comes back after a restart, and that *Remove key* removes it. Without such a Mac it says that the map is not verified. A copy with the same rights as each program tries to connect, because the question to macOS that the rehearsal asked before (`sandbox_check`) always says no, also for a program that may.
+- **Not in it:** the inspector still shows the offline map, and a first look stays offline.
+
 ## Tried on a Mac before it was built
 
 On Dave's Mac with made up files, macOS 27.4, ad hoc signed, 28 December 2026. With reading only, all 32 ways to change a folder were refused (`errno 1`), and all worked outside the sandbox. Bytes, dates and attributes were the same afterwards. `sandbox-exec` cannot start inside the App Sandbox. A helper that is a child of the app could read the folder, so it was dropped. The service of default 4 developed a picture of 40 megapixels in 4.1 seconds, as fast as today. A bookmark opened after the app had been built anew with other content.
@@ -70,6 +82,8 @@ On Dave's Mac with made up files, macOS 27.4, ad hoc signed, 28 December 2026. W
 ## Challenged before it was built
 
 A separate Claude tried to break the first draft. It found no way to write to a photo. It found fifteen weak points, among them that 21 files changed by another program would have stopped the reading for good, that a top folder without permission would have made every photo *missing*, that a file could be downloaded by its preview, that a reused file name would have handed stars to another picture, and that the catalog had no regular copy. They are repaired above.
+
+The online map was challenged in the same way before its code. No way was found for a photo to leave the Mac. Of twelve weak points the largest: a new key and the old one would have ended each other's questions, the rehearsal would have tried painted squares and not the real way, and the app would have gone online by itself with a key that was typed elsewhere.
 
 ## What is proven first
 

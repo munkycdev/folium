@@ -43,7 +43,7 @@ struct MapSettingsDialog: View {
         Words("Use your custom Folium map with your pins, or keep browsing the offline map.").padding(.top, 11)
         Words("The live map sends your key and the area you look at to MapTiler. Your photos, filenames and tags stay here. The key is kept in the Keychain of this Mac.")
             .padding(.top, 15)
-        Words("The map opens where most of your photos were taken.").padding(.top, 8)
+        Words("The map opens where most of your photos were taken, so MapTiler learns roughly where that is.").padding(.top, 8)
         HStack(spacing: 10) {
             link("Map in MapTiler Cloud", .map, "map-link-map")
             Text("·").foregroundStyle(Palette.quiet)

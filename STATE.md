@@ -283,10 +283,15 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   try, the basic checks on a Mac, which had stopped responding once more without a log. GitHub had no Mac for `open` that night. Such a
   job never begins, and the night no longer counts as failed for that alone. The same try had passed on the same code before the merge. On Dave's Mac the dialog opens within seconds. **NOT VERIFIED:** an external disk, what macOS asks for Documents and
   Desktop, and the double click in Finder.
+- **The online map in the installed app**, on `claude/map-in-the-app` (ADR 028, *The online map*). Dave said yes on 29 December. The app
+  that reads the photos stays offline. A second service in the bundle goes online, only to MapTiler, sees no file and keeps the key. A challenge
+  before the code found 12 weak points and a review after it 9, all repaired. The rehearsal now tries the real
+  bundle with a made up MapTiler, and no longer trusts `sandbox_check` about the network, which always says no. **NOT VERIFIED:** the map
+  with a real key, and what macOS asks when the service has changed.
 - **The site** (ADR 029). Dave asked on 28 December for a landing page at folium.munkyc.dev that also begins shared albums, and chose
   the page only for its launch. `web/` has it, with 11 checks of the server and 91 in a browser. The door for guests is built and
   reviewed, and waits in the history. The page is live since 29 December, and all 91 checks pass at its own address. Dave decided that each merge that changes the site goes live by itself. **NOT VERIFIED:** Safari and VoiceOver.
-- **Next.** Dave installs the app and picks a folder. What Dave finds comes first. To do without a question: a large picture
+- **Next.** Dave updates the app and types the key for MapTiler. What Dave finds comes first. To do without a question: a large picture
   of their own for RAW files that hold only a small one.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source

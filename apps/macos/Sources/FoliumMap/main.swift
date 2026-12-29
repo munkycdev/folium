@@ -8,7 +8,7 @@ let keychain = MapKeychain(service: Bundle.main.bundleIdentifier == "me.folium.a
                            : "MapTiler key for \(Bundle.main.bundleIdentifier ?? "nobody")")
 
 /// Asks MapTiler for one connection, and ends what is under way when Folium lets go of it.
-final class Map: NSObject, MapService {
+final class Map: NSObject, MapService, Sendable {
     private enum State { case new, asking(MapTiler, key: String), over }
     private let state = Mutex(State.new)
 
