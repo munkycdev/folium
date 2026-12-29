@@ -285,7 +285,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   Desktop, and the double click in Finder.
 - **The site** (ADR 029). Dave asked on 28 December for a landing page at folium.munkyc.dev that also begins shared albums, and chose
   the page only for its launch. `web/` has it, with 11 checks of the server and 91 in a browser. The door for guests is built and
-  reviewed, and waits in the history. **NOT VERIFIED:** Safari, VoiceOver, and everything about Azure, because it is not live yet.
+  reviewed, and waits in the history. The page is live since 29 December, and all 91 checks pass at its own address. Dave decided that each merge that changes the site goes live by itself. **NOT VERIFIED:** Safari and VoiceOver.
 - **Next.** Dave installs the app and picks a folder. What Dave finds comes first. To do without a question: a large picture
   of their own for RAW files that hold only a small one.
 
