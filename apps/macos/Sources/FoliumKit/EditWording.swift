@@ -22,7 +22,7 @@ extension EditModel {
         case .changed:
             return Home(folium).changed(name)
         case .unreadable:
-            return Trouble(title: "\(name) cannot be developed", text: "Its type or its camera is not known yet, or the file is damaged. Nothing was changed.")
+            return Trouble(title: "\(name) cannot be developed", text: "Its type or its camera is not known yet, or the file is damaged\(Home(folium).isFolder ? " or only in a cloud" : ""). Nothing was changed.")
         case .failed:
             return Trouble(title: "This photo could not be opened", text: "The catalog has not answered. Nothing was changed.", canTryAgain: true)
         case .newer:

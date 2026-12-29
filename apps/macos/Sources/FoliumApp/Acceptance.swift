@@ -215,7 +215,7 @@ struct Acceptance {
                 let fault: SimulatedFault? = switch words[0] { case "gone": .gone; case "full": .full; case "other-disk": .otherDisk; default: nil }
                 models.library.folium.simulateExportFolder(path: ExportFolder.simulated, fault: fault)
             // What the folder dialog gives back, what Folium finds when it starts, and what happens to the folder.
-            case "pick": OwnShowcase.mac.willPick(words[0])
+            case "will-pick": OwnShowcase.mac.willPick(words[0])
             case "start-with":
                 OwnShowcase.mac.willStart(words[0])
                 await OwnShowcase.own?.start()

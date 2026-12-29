@@ -99,7 +99,12 @@ def install(kind):
         new = make(work, kind)
         if os.path.lexists(TARGET):
             os.rename(TARGET, os.path.join(work, "before.app"))
-        os.rename(new, TARGET)
+        try:
+            os.rename(new, TARGET)
+        except OSError:
+            if os.path.lexists(os.path.join(work, "before.app")):
+                os.rename(os.path.join(work, "before.app"), TARGET)
+            raise
     print("Folium is in %s. Open it with a double click." % TARGET)
 
 

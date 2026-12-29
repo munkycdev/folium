@@ -12,15 +12,17 @@ extension OwnFolder {
         public let share: Double
     }
 
-    public func summary(_ report: ArchiveReport?, isListing: Bool) -> Summary {
+    public func summary(_ report: ArchiveReport?, isListing: Bool, waiting: Waiting = .nothing) -> Summary {
         let scan = report?.scan
         let media = Double(scan?.media ?? 0)
         let share = media == 0 ? 0 : (media - Double(scan?.unread ?? 0)) / media
         switch seat {
-        case .away: return Summary(state: "Not here", line: "Connect its disk to see originals", isCalm: false, share: share)
+        case .away: return Summary(state: "Not here", line: remark == nil ? "Is its disk connected?" : "Folium cannot open it", isCalm: false, share: share)
         case .other: return Summary(state: "Not here", line: "Another folder is in its place", isCalm: false, share: share)
         case .here: break
         }
+        if !isListing, waiting == .looksEmpty { return Summary(state: "Here", line: "It looks empty now", isCalm: false, share: share) }
+        if !isListing, waiting == .cannotList { return Summary(state: "Here", line: "macOS does not open it", isCalm: false, share: share) }
         guard let scan, scan.finished != nil || scan.unread > 0 else {
             return Summary(state: "Reading", line: "Looking through it", isCalm: true, share: 0)
         }
@@ -32,7 +34,20 @@ extension OwnFolder {
 
     /// Why a folder that was picked is the known one or not.
     public var questionTitle: String? { question.map { "Is “\($0.picked)” the folder “\($0.known)” at a new place?" } }
-    public static let questionText = "If it is, your stars, albums and edits go with it. If you are not sure, choose another folder: what you did stays where it is."
+    public static let questionText = "If it is, your stars, albums and edits go with it. If it is not, it begins with none. If you are not sure, say no. Choose it here once more to be asked again."
+
+    /// What the page of the folder says about a look that found nothing.
+    public static func trouble(_ waiting: Waiting) -> String? {
+        switch waiting {
+        case .looksEmpty: "The folder held photos before and shows none now. Folium keeps everything it knows about them and looks again by itself."
+        case .cannotList: "macOS does not let Folium see what is in the folder. Choose it again to allow it."
+        default: nil
+        }
+    }
+
+    /// What somebody has to know who used another program before, or uses one beside Folium.
+    public static let others = "Stars and keywords that another program gave your photos are not taken over. A photo that another program changes counts as a new one without stars, and the old one stays under Deleted at source."
+    public static let reads = "Folium reads while its window is open, and goes on where it stopped when you start it again."
     public var nextText: String? { next.map { "“\($0)” opens when you start Folium again." } }
 }
 
@@ -56,7 +71,7 @@ extension ScanAccount {
         }
         var all = names.map { why, files in LeftOut(why: Self.sentence(why), what: Self.some(files), count: files.count) }
         if !libraries.isEmpty { all.append(LeftOut(why: "They are libraries of other programs", what: Self.some(libraries), count: libraries.count)) }
-        if other > 0 { all.append(LeftOut(why: "Folium does not know their type", what: "Documents, settings of other programs and the like", count: Int(other))) }
+        if other > 0 { all.append(LeftOut(why: "They are hidden, or no photos or videos", what: "Documents, settings of other programs and the like", count: Int(other))) }
         return all.sorted { ($1.count, $0.why) < ($0.count, $1.why) }
     }
 

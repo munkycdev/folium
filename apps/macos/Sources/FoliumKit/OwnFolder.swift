@@ -53,6 +53,10 @@ public struct KnownFolder: Codable, Equatable, Sendable {
     var bookmark: Data
     /// Whether it was open once, so that its catalog has to be there.
     var hasCatalog: Bool
+    /// What it was before somebody said that it is at a new place. That can have been a mistake.
+    var former: [String]?
+    /// The place of the folder that this one is not, as somebody said.
+    var isNot: String?
 }
 
 /// What Folium needs from macOS and from the engine to open such a folder. Checks have their own.
@@ -69,6 +73,11 @@ public struct FolderSystem: Sendable {
     /// Folium's own place for this name.
     var place: @Sendable (String) -> String
     var kept: @Sendable (String) -> KeptWork = { keptWork(place: $0) }
+    /// What is left if the catalog there cannot be used.
+    var copy: @Sendable (String) -> KeptWork = { keptCopy(place: $0) }
+    var renew: @Sendable (String) throws -> Void = { try beginAnew(place: $0) }
+    /// Why Folium does not read the folder at this path, if so.
+    var refusal: @Sendable (String) -> String? = { folderRefusal(path: $0) }
     var restore: @Sendable (_ copy: String, _ place: String) throws -> Void = { try restoreWork(copy: $0, place: $1) }
     var open: @Sendable (_ place: String, _ name: String, _ path: String?) throws -> Folium = {
         try Folium.ownPhotos(place: $0, name: $1, folder: $2)
@@ -107,6 +116,9 @@ public final class OwnFolder {
         case other
     }
 
+    /// What Folium does with the folder at the moment.
+    public enum Work: Sendable { case nothing, reading, listing }
+
     /// A picked folder that could be a known one at a new place.
     public struct Question: Equatable, Sendable {
         public let known: String
@@ -130,6 +142,7 @@ public final class OwnFolder {
     private var copy: String?
     private var looked = ContinuousClock.now
     private var saved: ContinuousClock.Instant?
+    private var opened = ContinuousClock.now
     /// Not before this. macOS is ejecting the disk.
     private var rests = ContinuousClock.now
     private let system: FolderSystem
@@ -155,7 +168,9 @@ public final class OwnFolder {
 
     /// Opens the folder that was open last.
     public func start() async {
-        guard !isRefused else { return }
+        guard !isRefused, folium == nil, !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
         known = system.load()
         guard let last = known.first else { return page = .welcome }
         await open(last)
@@ -168,10 +183,16 @@ public final class OwnFolder {
         defer { isBusy = false }
         guard let picked = await system.pick() else { return }
         (remark, asked) = (nil, nil)
+        let system = system
+        // Before anything is kept about it, and before it takes the place of one that works.
+        if let why = await Task.detached(operation: { system.refusal(picked.path) }).value { return remark = why }
         if var same = known.first(where: { $0.identity == picked.identity }) {
+            // Whoever picks it once more after a no may have found out that it was a mistake.
+            if let other = known.first(where: { $0.place == same.isNot }), await !isThere(other) { return asked = (other, picked) }
             (same.bookmark, same.name) = (picked.bookmark, picked.name)
             return await take(same)
         }
+        if let folder = known.first(where: { $0.former?.contains(picked.identity) == true }) { return asked = (folder, picked) }
         for folder in known where await !isThere(folder) { return asked = (folder, picked) }
         await take(new(picked))
     }
@@ -182,8 +203,16 @@ public final class OwnFolder {
         isBusy = true
         defer { isBusy = false }
         asked = nil
-        guard isSame else { return await take(new(picked)) }
+        let taken = known.firstIndex { $0.identity == picked.identity }
+        guard isSame else {
+            var other = taken.map { known[$0] } ?? new(picked)
+            (other.bookmark, other.name, other.isNot) = (picked.bookmark, picked.name, folder.place)
+            return await take(other)
+        }
+        // What was begun for it by mistake stays, and is no folder any more.
+        if let taken, known[taken].place != folder.place { known[taken].identity = "" }
         var same = folder
+        same.former = (folder.former ?? []).filter { $0 != picked.identity } + [folder.identity]
         (same.identity, same.bookmark, same.name) = (picked.identity, picked.bookmark, picked.name)
         await take(same)
     }
@@ -207,8 +236,14 @@ public final class OwnFolder {
         guard page == .lost, var current, !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
-        current.hasCatalog = false
-        await open(current, isAnew: true)
+        let (system, place) = (system, system.place(current.place))
+        do {
+            try await Task.detached { try system.renew(place) }.value
+            current.hasCatalog = true
+            await open(current)
+        } catch {
+            page = .refused(error.sentence)
+        }
     }
 
     private func new(_ picked: FoundFolder) -> KnownFolder {
@@ -243,7 +278,7 @@ public final class OwnFolder {
         system.save(known)
     }
 
-    private func open(_ folder: KnownFolder, isAnew: Bool = false) async {
+    private func open(_ folder: KnownFolder) async {
         let (system, place) = (system, system.place(folder.place))
         let (kept, found) = await Task.detached { (system.kept(place), system.enter(folder.bookmark)) }.value
         var folder = folder
@@ -252,41 +287,53 @@ public final class OwnFolder {
         if let found, path != nil { (folder.bookmark, folder.name) = (found.bookmark, found.name) }
         let isFirst = !folder.hasCatalog
         current = folder
-        switch kept {
-        case .onlyCopy(let path, let taken) where !isAnew:
-            copy = path
-            return page = .restore(taken: Date(timeIntervalSince1970: TimeInterval(taken)))
-        case .damaged where !isAnew: return page = .lost
-        case .nothing where !isFirst: return page = .lost
-        default: break
-        }
+        if kept == .nothing, !isFirst { return page = .lost }
+        if isLost(kept) { return }
         do {
             let name = folder.name
             folium = try await Task.detached { try system.open(place, name, path) }.value
             folder.hasCatalog = true
             remember(folder)
             seat = path != nil ? .here : found == nil ? .away : .other
-            (looked, page, self.path) = (.now, .open, path)
+            (looked, opened, page, self.path) = (.now, .now, .open, path)
         } catch {
             system.leave()
-            // A folder that was never open leaves nothing to come back to.
-            if isFirst && !isAnew { (remark, page) = (error.sentence, .welcome) } else { page = .refused(error.sentence) }
+            if case .Damaged? = error as? FoliumError, isLost(await Task.detached { system.copy(place) }.value) { return }
+            guard isFirst else { return page = .refused(error.sentence) }
+            // A folder that was never open leaves nothing to come back to. The one before it does.
+            known.removeAll { $0.place == folder.place }
+            system.save(known)
+            page = .welcome
+            if let other = known.first { await open(other) }
+            remark = error.sentence
         }
+    }
+
+    /// Shows what is left of a catalog that cannot be used.
+    private func isLost(_ kept: KeptWork) -> Bool {
+        switch kept {
+        case .nothing, .catalog: return false
+        case .onlyCopy(let path, let taken): (copy, page) = (path, .restore(taken: Date(timeIntervalSince1970: TimeInterval(taken))))
+        case .damaged: page = .lost
+        }
+        return true
     }
 
     // MARK: While it is open
 
     /// Sees whether the folder is there, and looks through it now and then. Call it every few seconds.
-    public func tend(isIdle: Bool, now: ContinuousClock.Instant = .now) async {
+    public func tend(_ work: Work, now: ContinuousClock.Instant = .now) async {
         guard page == .open, let folium, !isBusy else { return }
         if seat != .here {
             if now >= rests { await sit() }
         } else if await !Task.detached(operation: { folium.isFolderHere() }).value {
             leave()
-        } else if now - looked >= Self.seldom {
+        } else if work == .nothing, now - looked >= Self.seldom {
+            // A look ends what is being listed or read, and a long video would begin again and again.
             look(now)
         }
-        if isIdle, let current, saved.map({ now - $0 >= Self.betweenCopies }) ?? true {
+        // The first copy waits until there is something in the catalog. Reading can take a day, and stars are given meanwhile.
+        if work != .listing, let current, saved.map({ now - $0 >= Self.betweenCopies }) ?? (work == .nothing || now - opened >= Self.betweenCopies) {
             saved = now
             let place = system.place(current.place)
             // If there is no room for a copy, the catalog itself is still there.
@@ -295,8 +342,8 @@ public final class OwnFolder {
     }
 
     /// Somebody comes back to Folium, maybe from another program that changed something.
-    public func cameToFront(now: ContinuousClock.Instant = .now) {
-        if page == .open, seat == .here, now - looked >= Self.often { look(now) }
+    public func cameToFront(_ work: Work, now: ContinuousClock.Instant = .now) {
+        if page == .open, seat == .here, work == .nothing, now - looked >= Self.often { look(now) }
     }
 
     /// Looks through the folder because the person wants it.

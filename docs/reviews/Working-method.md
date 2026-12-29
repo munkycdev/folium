@@ -122,6 +122,8 @@ next three features.
 | Repairs after the first look | One review of the result | 2 in use: the picker read whole RAW files from a card only for their picture, and the table said nothing of files that macOS cannot open | not counted | not recorded |
 | Playing videos | One review of the result | 7, among them sound that went on without a picture, a clock that stopped after a drag, and a card video that broke off when its import ended. All window checks had passed | not counted | not recorded |
 | The app to double-click | Challenge to the design, before code | 15, among them a reading that would have stopped for good after 21 changed files, a top folder without permission that made every photo *missing*, and a reused file name that handed stars to another picture | not counted | 12 minutes, 237,000 tokens |
+| The app to double-click | Review of the code | 7, among them a window that would have started twice and lost its folder, videos that begin again for ever, and a damaged catalog without a way to its copies. No way to change a photo | 6, two repaired | 7 minutes, 266,000 tokens |
+| The app to double-click | Search for unlogged decisions | 6 in use, among them a wrong answer that nobody could take back, about 15 sentences that were not true, and 6 states without a word | not counted | 4 minutes, 277,000 tokens |
 | RAW and JPEG side by side | One review of the result | 6, among them a RAW file that was developed unseen after the view was closed, and a dragged JPEG that moved the RAW beside it to its middle. All 8 window checks had passed | 4 | 5 minutes, 152,000 tokens |
 
 The first full run of the export had one failed check, and it was no weak check: a click in an empty library was lost while

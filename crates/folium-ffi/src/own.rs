@@ -2,7 +2,7 @@
 
 use crate::drive::{Drive, Image, locked};
 use crate::{ARCHIVE, Folium, FoliumError, Reads, refused};
-use folium_catalog::SqliteCatalog;
+use folium_catalog::{Condition, SqliteCatalog, is_damage};
 use folium_domain::VolumeId;
 use folium_engine::inventory::{DriveEntry, DriveReader};
 use folium_engine::ports::{ArchiveError, CatalogError, Revision};
@@ -12,8 +12,6 @@ use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-const CATALOG: &str = "catalog.sqlite";
-
 /// What Folium has kept about a folder, in the place that belongs to this folder alone.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum KeptWork {
@@ -21,14 +19,14 @@ pub enum KeptWork {
     Nothing,
     /// Its catalog.
     Catalog,
-    /// The catalog is gone, and this is the newest whole copy of it.
+    /// The catalog is gone or damaged, and this is the newest whole copy of it.
     OnlyCopy {
         /// The file.
         path: String,
         /// Seconds since 1970.
         taken: i64,
     },
-    /// The catalog is gone, and so is every copy that could be read.
+    /// The catalog is gone or damaged, and so is every copy that could be read.
     Damaged,
 }
 
@@ -83,6 +81,9 @@ impl Image for PickedFolder {
 
 /// In words for whoever starts Folium. What the system says could hold a name.
 fn unopened(error: &CatalogError) -> FoliumError {
+    if is_damage(error) {
+        return FoliumError::Damaged("Your catalog is damaged. Nothing was changed.".into());
+    }
     refused(if error.0.contains("is newer than") {
         "A newer Folium has changed your catalog, and this one cannot read it. Nothing was changed."
     } else if error.0.contains("locked") {
@@ -93,6 +94,10 @@ fn unopened(error: &CatalogError) -> FoliumError {
 }
 
 fn open(folder: &str) -> Result<PickedFolder, FoliumError> {
+    if folder == "/" {
+        // What people put on their Mac is on a second volume that only looks like a part of this one.
+        return Err(refused("This disk holds macOS. Pick a folder on it, such as Pictures."));
+    }
     PickedFolder::open(Path::new(folder), VolumeId::new(ARCHIVE)).map_err(|refusal| {
         refused(match refusal {
             Refusal::NotThere | Refusal::NotAVolume | Refusal::TooMany => {
@@ -120,7 +125,9 @@ impl Folium {
     ) -> Result<Arc<Self>, FoliumError> {
         let unusable = |_| refused("Folium cannot use the folder for its own files.");
         fs::create_dir_all(place).map_err(unusable)?;
-        let mut catalog = SqliteCatalog::open(&place.join(CATALOG)).map_err(|e| unopened(&e))?;
+        let (current, first) = SqliteCatalog::catalog_in(place);
+        let path = current.unwrap_or(first);
+        let mut catalog = SqliteCatalog::open(&path).map_err(|e| unopened(&e))?;
         catalog.follow_folder(&VolumeId::new(ARCHIVE)).map_err(|e| unopened(&e))?;
         let seat = Arc::new(Mutex::new(Seat(folder)));
         let drive = Drive::Image(seat.clone());
@@ -141,26 +148,48 @@ impl Folium {
 /// What Folium has kept in the place for one folder.
 #[uniffi::export]
 pub fn kept_work(place: String) -> KeptWork {
-    let place = Path::new(&place);
-    if place.join(CATALOG).exists() {
-        return KeptWork::Catalog;
-    }
-    let points = SqliteCatalog::recovery_points(place).unwrap_or_default();
-    let is_new = points.is_empty();
-    let whole = points.into_iter().find_map(|p| SqliteCatalog::check_recovery_point(&p.path).ok());
-    match whole {
-        Some(point) => {
-            KeptWork::OnlyCopy { path: point.path.display().to_string(), taken: point.taken }
+    let here = Path::new(&place);
+    let is_new = match SqliteCatalog::catalog_in(here).0.map(|path| SqliteCatalog::condition(&path))
+    {
+        Some(Condition::Usable) => return KeptWork::Catalog,
+        Some(Condition::Damaged) => false,
+        Some(Condition::Blank) | None => {
+            SqliteCatalog::recovery_points(here).unwrap_or_default().is_empty()
         }
-        None if is_new => KeptWork::Nothing,
-        None => KeptWork::Damaged,
-    }
+    };
+    if is_new { KeptWork::Nothing } else { kept_copy(place) }
+}
+
+/// What is left if the catalog of this place cannot be used.
+#[uniffi::export]
+pub fn kept_copy(place: String) -> KeptWork {
+    let points = SqliteCatalog::recovery_points(Path::new(&place)).unwrap_or_default();
+    let whole = points.into_iter().find_map(|p| SqliteCatalog::check_recovery_point(&p.path).ok());
+    whole.map_or(KeptWork::Damaged, |point| KeptWork::OnlyCopy {
+        path: point.path.display().to_string(),
+        taken: point.taken,
+    })
+}
+
+/// Begins an empty catalog where one was lost. What is left of that stays.
+#[uniffi::export]
+pub fn begin_anew(place: String) -> Result<(), FoliumError> {
+    let place = Path::new(&place);
+    fs::create_dir_all(place)
+        .map_err(|_| refused("Folium cannot use the folder for its own files."))?;
+    SqliteCatalog::open(&SqliteCatalog::catalog_in(place).1).map(drop).map_err(|e| unopened(&e))
+}
+
+/// Why Folium does not read the folder at this path, or nothing if it does. Nothing is kept about it.
+#[uniffi::export]
+pub fn folder_refusal(path: String) -> Option<String> {
+    open(&path).err().map(|error| error.to_string())
 }
 
 /// Makes a catalog again from such a copy, which stays as it is.
 #[uniffi::export]
 pub fn restore_work(copy: String, place: String) -> Result<(), FoliumError> {
-    SqliteCatalog::restore(Path::new(&copy), &Path::new(&place).join(CATALOG))
+    SqliteCatalog::restore(Path::new(&copy), &SqliteCatalog::catalog_in(Path::new(&place)).1)
         .map(drop)
         .map_err(|_| refused("The copy of your catalog could not be restored. It is still there."))
 }

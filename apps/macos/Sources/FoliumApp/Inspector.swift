@@ -280,7 +280,7 @@ private struct SeveralTab: View {
                 let dates = await models.moves.dates(of: library.selected.sorted())
                 (undated, isGiven) = dates.missing.isEmpty ? (dates.given, true) : (dates.missing, false)
             }
-            if !undated.isEmpty {
+            if !undated.isEmpty, !models.home.isFolder {
                 HStack {
                     Text("\(counted(undated.count, "photo")) \(isGiven ? "with a date that you gave" : "without a date")")
                         .font(.ui(12)).foregroundStyle(isGiven ? Palette.quiet : Palette.copper)
@@ -369,7 +369,7 @@ private struct DetailsTab: View {
                 } else {
                     Fact("Captured", "No date in the file", warns: true)
                 }
-                if let photo = datable, photo == library.selection {
+                if let photo = datable, photo == library.selection, !models.home.isFolder {
                     AddDate(models: models, asking: $asking, photos: [photo], isGiven: details.captured != nil)
                 }
                 if let sized = files.first(where: { $0.width != nil }), let width = sized.width,

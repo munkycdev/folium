@@ -153,7 +153,7 @@ struct ConditionEditor: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Choice(title: "Condition", selection: kind, values: CriterionKind.allCases.filter { !home.isFolder || $0 != .archived }.map { ($0, $0.title) })
+            Choice(title: "Condition", selection: kind, values: CriterionKind.allCases.filter { !home.isFolder || $0 != .archived && $0 != .source }.map { ($0, $0.title) })
                 .frame(width: 150)
                 .part(part + "-kind")
             value

@@ -284,10 +284,14 @@ fn how_long_looking_again_at_a_large_folder_takes() {
     catalog.follow_folder(&volume()).unwrap();
     let path = |n: u64| format!("20{:02}/{:03}/DSCF{n:06}.JPG", n / 10_000, n / 500);
     let entry = |n| DriveEntry { path: path(n), found: Ok(Revision { size: n + 9, modified: 7 }) };
-    let look = |catalog: &mut SqliteCatalog, gone: u64| {
+    let look = |catalog: &mut SqliteCatalog, gone: u64, closed: u64| {
         let begun = Instant::now();
         let look = catalog.open_look(&volume()).unwrap();
-        for page in (gone..FILES).step_by(1000) {
+        // As when macOS has moved the contents of many photos to iCloud.
+        let elsewhere =
+            |n| DriveEntry { path: path(n), found: Err("it is only in the cloud".into()) };
+        catalog.record_listing(look, &(0..closed).map(elsewhere).collect::<Vec<_>>()).unwrap();
+        for page in (gone.max(closed)..FILES).step_by(1000) {
             let page: Vec<_> = (page..FILES.min(page + 1000)).map(entry).collect();
             catalog.record_listing(look, &page).unwrap();
         }
@@ -298,10 +302,13 @@ fn how_long_looking_again_at_a_large_folder_takes() {
         catalog.record_listing(look, &links.collect::<Vec<_>>()).unwrap();
         let listed = begun.elapsed();
         assert!(catalog.complete_look(look).unwrap());
-        println!("a look with {gone} gone: {listed:?} to list, {:?} in all", begun.elapsed());
+        println!(
+            "a look with {gone} gone and {closed} in the cloud: {listed:?} to list, {:?} in all",
+            begun.elapsed()
+        );
         look
     };
-    let first = look(&mut catalog, 0);
+    let first = look(&mut catalog, 0, 0);
     for part in 0..4 {
         let begun = Instant::now();
         for n in part * 1000..part * 1000 + 1000 {
@@ -312,7 +319,8 @@ fn how_long_looking_again_at_a_large_folder_takes() {
         }
         println!("1000 more files read: {:?}", begun.elapsed());
     }
-    look(&mut catalog, 0);
-    look(&mut catalog, 5000);
-    look(&mut catalog, 0);
+    look(&mut catalog, 0, 0);
+    look(&mut catalog, 5000, 0);
+    look(&mut catalog, 0, 4000);
+    look(&mut catalog, 0, 0);
 }

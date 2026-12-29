@@ -197,9 +197,11 @@ const LEFT_OUT: &str = "a library of another program, left out";
 /// The problem `p` of a look kept it from seeing what is at this path. A library that was left out
 /// was open. Nothing at all is known if the top could not be opened.
 pub(crate) fn closed(path: &str) -> String {
+    // By the places above it and not by comparing it with every problem, because a folder can hold
+    // many thousands of each.
     format!(
-        "p.reason <> '{LEFT_OUT}'
-         AND (p.path = '' OR {path} = p.path OR substr({path}, 1, length(p.path) + 1) = p.path || '/')"
+        "p.reason <> '{LEFT_OUT}' AND p.path IN (WITH RECURSIVE up (place) AS (SELECT {path}
+             UNION ALL SELECT folium_above(place) FROM up WHERE place <> '') SELECT place FROM up)"
     )
 }
 /// Such a file is never read. In the folder for duplicates it is named, because that folder is

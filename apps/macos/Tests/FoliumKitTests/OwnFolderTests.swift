@@ -42,12 +42,12 @@ struct OwnFolderTests {
         #expect(own.page == .open && own.seat == .away && mac.opened.last == "/own/holidays Holidays -")
         var changes = 0
         own.onChange = { changes += 1 }
-        await own.tend(isIdle: false)
+        await own.tend(.nothing)
         #expect(own.seat == .away && changes == 0)
         // It comes back under another path.
         let back = PretendFolders.folder("Holidays", at: "/Volumes/Holidays 1")
         mac.change { $0.folders[back.bookmark] = back }
-        await own.tend(isIdle: false)
+        await own.tend(.nothing)
         #expect(own.seat == .here && changes == 1 && mac.change { $0.isIn })
         // Another disk is where it was.
         mac.change { $0.folders[back.bookmark] = PretendFolders.folder("Holidays", "another") }
@@ -62,13 +62,13 @@ struct OwnFolderTests {
         #expect(own.seat == .here)
         own.willUnmount("/Volumes/Holidays")
         #expect(own.seat == .away && !mac.change { $0.isIn })
-        await own.tend(isIdle: false)
+        await own.tend(.nothing)
         #expect(own.seat == .away, "it does not hold the disk while macOS ejects it")
-        await own.tend(isIdle: false, now: .now + .seconds(11))
+        await own.tend(.nothing, now: .now + .seconds(11))
         #expect(own.seat == .here)
         // A disk that is pulled out is noticed.
         try #require(own.folium).simulateArchive(volume: nil)
-        await own.tend(isIdle: false)
+        await own.tend(.nothing)
         #expect(own.seat == .away)
     }
 
@@ -76,14 +76,20 @@ struct OwnFolderTests {
         let own = await opened()
         var changes = 0
         own.onChange = { changes += 1 }
-        own.cameToFront()
-        await own.tend(isIdle: false)
+        own.cameToFront(.nothing)
+        await own.tend(.nothing)
         #expect(changes == 0)
-        own.cameToFront(now: .now + .seconds(61))
+        own.cameToFront(.nothing, now: .now + .seconds(61))
         #expect(changes == 1)
-        await own.tend(isIdle: false, now: .now + .seconds(601))
+        await own.tend(.nothing, now: .now + .seconds(601))
         #expect(changes == 1, "it has just looked")
-        await own.tend(isIdle: false, now: .now + .seconds(700))
+        // A look would end what is being read, and a long video would begin again each time.
+        for work in [OwnFolder.Work.reading, .listing] {
+            own.cameToFront(work, now: .now + .seconds(700))
+            await own.tend(work, now: .now + .seconds(700))
+        }
+        #expect(changes == 1)
+        await own.tend(.nothing, now: .now + .seconds(700))
         #expect(changes == 2)
     }
 
@@ -109,6 +115,64 @@ struct OwnFolderTests {
         #expect(mac.opened.last == "/own/holidays-2 Holidays /Volumes/Holidays")
     }
 
+    @Test func aWrongAnswerCanBeTakenBack() async {
+        // The other folder was taken for the known one.
+        _ = await opened()
+        let holidays = mac.change { $0.folders.removeValue(forKey: Data("Holidays".utf8)) }
+        var own = await started()
+        mac.pick(PretendFolders.folder("Lakes"))
+        await own.choose()
+        await own.answer(isSame: true)
+        mac.pick(holidays)
+        await own.choose()
+        #expect(own.question == .init(known: "Lakes", picked: "Holidays"))
+        await own.answer(isSame: true)
+        #expect(own.name == "Holidays" && own.seat == .here && mac.change { $0.known.count } == 1)
+        // The known one was taken for another.
+        mac.change { $0.folders = [:] }
+        own = await started()
+        mac.pick(PretendFolders.folder("Travels"))
+        await own.choose()
+        await own.answer(isSame: false)
+        own = await started()
+        #expect(mac.opened.last == "/own/travels Travels /Volumes/Travels")
+        mac.pick(PretendFolders.folder("Travels"))
+        await own.choose()
+        #expect(own.question == .init(known: "Holidays", picked: "Travels"))
+        await own.answer(isSame: true)
+        _ = await started()
+        #expect(mac.opened.last == "/own/holidays Travels /Volumes/Travels")
+        #expect(mac.change { $0.known.map(\.identity) } == ["travels", ""], "nothing is forgotten")
+    }
+
+    @Test func aSecondStartOpensNothingTwice() async {
+        let own = await opened()
+        await own.start()
+        #expect(own.page == .open && mac.opened.count == 1)
+    }
+
+    @Test func aDamagedCatalogLeadsToItsCopy() async {
+        _ = await opened()
+        mac.change { $0.isDamaged = true }
+        #expect(await started().page == .lost)
+        mac.change { $0.copies["/own/holidays"] = .onlyCopy(path: "/copy", taken: 1_700_000_000) }
+        let own = await started()
+        #expect(own.page == .restore(taken: Date(timeIntervalSince1970: 1_700_000_000)))
+        mac.change { $0.isDamaged = false }
+        await own.restore()
+        #expect(own.page == .open && mac.change { $0.restored } == ["/copy"])
+    }
+
+    @Test func aFolderThatCannotBeReadDoesNotTakeThePlaceOfOneThatCan() async {
+        let own = await opened()
+        mac.change { $0.refusal = "This folder is on another computer." }
+        mac.pick(PretendFolders.folder("Server"))
+        await own.choose()
+        #expect(own.next == nil && own.remark == "This folder is on another computer." && own.page == .open)
+        mac.change { $0.refusal = nil }
+        #expect(await started().name == "Holidays")
+    }
+
     @Test func anotherFolderWaitsForTheNextStart() async {
         let own = await opened()
         mac.pick(PretendFolders.folder("Lakes"))
@@ -116,7 +180,7 @@ struct OwnFolderTests {
         #expect(own.question == nil && own.next == "Lakes" && own.name == "Holidays" && mac.opened.count == 1)
         // A bookmark that changed meanwhile does not put the old one first again.
         own.willUnmount("/Volumes/Holidays")
-        await own.tend(isIdle: false, now: .now + .seconds(11))
+        await own.tend(.nothing, now: .now + .seconds(11))
         #expect(mac.change { $0.known.map(\.name) } == ["Lakes", "Holidays"])
         let next = await started()
         #expect(next.name == "Lakes" && next.page == .open)
@@ -209,6 +273,7 @@ struct OwnFolderWordingTests {
         report.scan = scan(media: 10, other: 2)
         #expect(line() == "10 files read · 2 left out")
         report.scan = scan(media: 10)
+        #expect(own.summary(report, isListing: false, waiting: .looksEmpty).line == "It looks empty now")
         #expect(line() == "10 files read" && own.summary(report, isListing: false).state == "Here")
     }
 
@@ -218,6 +283,7 @@ struct OwnFolderWordingTests {
         #expect(home == .folder("Photos") && archive == .archive)
         let said = [home.away("a").title, home.away("a").text, home.nowhere("a").title, home.nowhere("a").text, home.changed("a").text,
                     home.missing("a", isNowhere: true), home.missing("a", isNowhere: false), home.toPlay("this video", drive: "x"),
+                    home.noOriginal(isAway: true, drive: "x"), home.noOriginal(isAway: false, drive: nil),
                     home.smallPreview, home.positionUnknown, home.departed, home.nothingDeparted, home.empty(nil)]
         #expect(said.allSatisfy { !$0.localizedCaseInsensitiveContains("archive") && !$0.contains("drive") }, "\(said)")
     }

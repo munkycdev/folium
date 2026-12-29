@@ -37,15 +37,15 @@ struct StartPage: View {
         .font(.ui(13))
         .tint(Palette.sage)
         .opacity(own.page == .starting ? 0 : 1)
-        .ignoresSafeArea()
         .part("start")
+        .ignoresSafeArea()
     }
 
     private var title: String {
         switch own.page {
         case .starting, .open: ""
         case .welcome: "Show your photos"
-        case .restore, .lost: "Your catalog is missing"
+        case .restore, .lost: "Your catalog cannot be used"
         case .refused: "Folium cannot open your photos"
         }
     }
@@ -53,12 +53,12 @@ struct StartPage: View {
     private var text: [String] {
         switch own.page {
         case .starting, .open: []
-        case .welcome: ["Pick the folder or disk that holds them. Everything below it is shown, by the day it was taken.",
+        case .welcome: ["Pick the folder or disk that holds them. Folium shows the photos and videos in it and in the folders below, by the day they were taken.",
                         "Folium only reads the folder that you pick. It is no backup, so keep your other copies.",
                         "Your stars, albums and edits are kept on this Mac. Nothing goes online."]
-        case .restore(let taken): ["Folium keeps your stars, albums and edits in it. The newest copy is from \(taken.formatted(date: .long, time: .shortened)).",
+        case .restore(let taken): ["It is missing or damaged. Folium keeps your stars, albums and edits in it, and made copies. The newest is from \(taken.formatted(date: .long, time: .shortened)).",
                                    "Your photos are not affected."]
-        case .lost: ["Folium kept your stars, albums and edits for “\(own.name)” in it, and found no copy that can be used. If you have a backup of this Mac, restore the folder with Folium’s files first.",
+        case .lost: ["It is missing or damaged. Folium kept your stars, albums and edits for “\(own.name)” in it, and found no copy that can be used. If you have a backup of this Mac, quit and restore the folder “\(InstalledApp.container)” from it first. A new catalog begins with nothing, and what is left of the old one stays.",
                      "Your photos are not affected."]
         case .refused(let why): [why]
         }
@@ -71,9 +71,11 @@ struct StartPage: View {
             case .welcome: choose("Choose folder…", isMain: true)
             case .restore:
                 quit
+                choose("Choose another folder…", isMain: false)
                 Button("Restore the copy") { Task { await own.restore() } }.buttonStyle(.foliumPrimary).part("start-restore")
             case .lost:
                 quit
+                choose("Choose another folder…", isMain: false)
                 Button("Begin a new catalog") { Task { await own.startAnew() } }.buttonStyle(.folium).part("start-anew")
             case .refused:
                 quit
@@ -118,7 +120,7 @@ struct FolderCard: View {
     @Binding var asking: Asking?
 
     var body: some View {
-        let summary = own.summary(models.library.archive, isListing: models.importer.inspection == .listing)
+        let summary = own.summary(models.library.archive, isListing: models.importer.inspection == .listing, waiting: models.importer.waiting)
         Button { asking = .folder } label: {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
@@ -167,15 +169,16 @@ struct FolderDialog: View {
     @State private var height: CGFloat?
 
     private var report: ArchiveReport? { models.library.archive }
-    private var summary: OwnFolder.Summary { own.summary(report, isListing: models.importer.inspection == .listing) }
+    private var summary: OwnFolder.Summary { own.summary(report, isListing: models.importer.inspection == .listing, waiting: models.importer.waiting) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 DialogHead(eyebrow: "Your folder · \(summary.state)", title: own.name, close: close)
-                Words("Folium only reads this folder. It is no backup, so keep your other copies. Your stars, albums and edits are kept on this Mac, apart from the photos.")
+                Words("Folium only reads this folder. It is no backup, so keep your other copies. Your stars, albums and edits are kept on this Mac, apart from the photos, with previews that take up to 20 GB.")
                     .padding(.top, 11)
                 well.padding(.top, 15)
+                Words(OwnFolder.others, size: 12).padding(.top, 11)
                 if own.question != nil { MovedQuestion(own: own).disabled(own.isBusy).padding(.top, 11) }
                 if let next = own.nextText {
                     HStack {
@@ -204,7 +207,7 @@ struct FolderDialog: View {
                 Text("Last look · \(Date(timeIntervalSince1970: TimeInterval(finished)).formatted(date: .abbreviated, time: .shortened))")
                     .font(.ui(12)).foregroundStyle(Palette.quiet).frame(minHeight: 16.8)
             }
-            ForEach([own.remark, models.importer.message, models.library.message].compactMap { $0 }, id: \.self) { trouble in
+            ForEach([own.remark, OwnFolder.trouble(models.importer.waiting), summary.state == "Reading" ? OwnFolder.reads : nil, models.importer.message, models.library.message].compactMap { $0 }, id: \.self) { trouble in
                 Text(trouble).font(.ui(12)).foregroundStyle(Palette.copper).fixedSize(horizontal: false, vertical: true)
             }
         }

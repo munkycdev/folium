@@ -2,11 +2,12 @@ use super::*;
 use crate::drive::Image;
 use crate::edits::{EditableContent, NewPhotoEdit};
 use crate::library::{GridPhoto, LibraryFilter, LibraryOrder, Original, PhotoLoss, PlaceState};
-use crate::own::{KeptWork, kept_work, restore_work};
+use crate::own::{KeptWork, begin_anew, kept_copy, kept_work, restore_work};
 use folium_engine::inventory::{DriveEntry, DriveReader};
 use folium_engine::ports::{ArchiveError, Revision};
 use folium_testkit::library::sample_library;
 use std::collections::BTreeMap;
+use std::io::Write;
 
 /// A folder in which somebody goes on working. The real one is tried in the app itself.
 #[derive(Clone, Default)]
@@ -234,6 +235,79 @@ fn a_catalog_that_is_gone_is_not_begun_anew() {
     let folium = start(other.path(), None);
     let again = photos(&folium).into_iter().find(|p| p.capture == photo).unwrap();
     assert_eq!(again.rating, 3);
+}
+
+/// A file that Folium did not finish, or that is not what it was.
+fn broken(home: &Path, name: &str, content: &[u8]) {
+    std::fs::File::create_new(home.join(name)).unwrap().write_all(content).unwrap();
+}
+
+/// A catalog with three stars on a photo and a recovery point of it. Returns the photo.
+fn with_a_copy(home: &Path) -> i64 {
+    let folium = start(home, Some(&Files::samples()));
+    let photo = photos(&folium)[0].capture;
+    folium.mark_photos(vec![photo], crate::marks::PhotoMark::Rating { stars: 3 }).unwrap();
+    assert!(folium.save_work(home.display().to_string()).unwrap());
+    photo
+}
+
+#[test]
+fn a_damaged_catalog_and_a_restore_that_broke_off_leave_the_copy_in_reach() {
+    let home = tempfile::tempdir().unwrap();
+    let place = home.path().display().to_string();
+    let photo = with_a_copy(home.path());
+    let whole = std::fs::read(home.path().join("catalog.sqlite")).unwrap();
+    for (name, content) in [
+        ("catalog-2.sqlite", &[b'x'; 5000][..]),
+        ("catalog-3.sqlite", &whole[..whole.len() / 2]),
+        // The disk was full, before the first byte and in the middle.
+        ("catalog-4.sqlite", b""),
+        ("catalog-5.sqlite", &[0; 9000][..]),
+    ] {
+        broken(home.path(), name, content);
+        let found = kept_work(place.clone());
+        let left = match Folium::own(home.path(), "x".into(), None) {
+            Err(FoliumError::Damaged(_)) => kept_copy(place.clone()),
+            _ => found,
+        };
+        assert!(
+            matches!(left, KeptWork::OnlyCopy { .. }),
+            "{name}, {} bytes: {left:?}",
+            content.len()
+        );
+    }
+    let KeptWork::OnlyCopy { path, .. } = kept_work(place.clone()) else { panic!("no copy") };
+    restore_work(path, place.clone()).unwrap();
+    assert!(home.path().join("catalog-6.sqlite").exists());
+    assert_eq!(kept_work(place), KeptWork::Catalog);
+    let folium = start(home.path(), None);
+    assert_eq!(photos(&folium).into_iter().find(|p| p.capture == photo).unwrap().rating, 3);
+    assert_eq!(
+        std::fs::read(home.path().join("catalog-3.sqlite")).unwrap(),
+        whole[..whole.len() / 2]
+    );
+}
+
+#[test]
+fn a_new_catalog_begins_beside_a_damaged_one() {
+    let home = tempfile::tempdir().unwrap();
+    let place = home.path().display().to_string();
+    broken(home.path(), "catalog.sqlite", &[b'x'; 5000]);
+    assert_eq!(kept_work(place.clone()), KeptWork::Damaged);
+    begin_anew(place.clone()).unwrap();
+    assert_eq!(kept_work(place), KeptWork::Catalog);
+    assert!(photos(&start(home.path(), None)).is_empty());
+    assert_eq!(std::fs::read(home.path().join("catalog.sqlite")).unwrap(), [b'x'; 5000]);
+}
+
+#[test]
+fn a_copy_that_was_cut_off_does_not_count_as_the_last_one() {
+    let home = tempfile::tempdir().unwrap();
+    let place = home.path().display().to_string();
+    let folium = start(home.path(), Some(&Files::samples()));
+    broken(home.path(), "Folium catalog 2026.foliumcatalog", &[b'x'; 5000]);
+    assert!(folium.save_work(place.clone()).unwrap());
+    assert!(!folium.save_work(place).unwrap());
 }
 
 #[test]

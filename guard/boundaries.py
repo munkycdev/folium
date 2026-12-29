@@ -30,7 +30,7 @@ RUST = re.compile(
     r"\.truncate\(true\)|\bunsafe\b(?!_code)")
 SWIFT = re.compile(
     r"\b(removeItem|trashItem|moveItem|replaceItem\w*|copyItem|unlink(at)?|rmdir|rename(at)?|renamex_np|renameatx_np|setResourceValues?|truncate\w*|recycle|"
-    r"createFile|forWritingTo|forUpdating|PHPhotoLibrary|deleteAssets)\b|"
+    r"createFile|forWriting(To|AtPath)|forUpdating(AtPath)?|setAttributes|f?l?chmod(at)?|f?l?chown(at)?|l?f?utimes|utimensat|futimens|f?setxattr|f?removexattr|l?chflags|PHPhotoLibrary|deleteAssets)\b|"
     r"\.write\(to")
 # What makes a new file. In Rust that is a power of the files below and of no other. The first of them keeps
 # finished edits beside the catalog. The second makes exports in a folder that Dave picked (ADR 026), and
@@ -66,6 +66,7 @@ MAKERS = {
     "crates/folium-catalog/src/recovery.rs": {"VACUUMINTO"},
     EXPORTER: {"File::create_new"},
     "crates/folium-ffi/src/first_look_tests.rs": {"create_dir"},
+    "crates/folium-ffi/src/own_tests.rs": {"File::create_new"},
     # The place where Folium keeps its catalog, never the folder that it reads.
     "crates/folium-ffi/src/own.rs": {"create_dir_all"},
     "crates/folium-reader/src/folder_tests.rs": {"File::create_new", "create_dir", "create_dir_all"},
@@ -312,6 +313,10 @@ MUTATIONS = [
      edit("crates/folium-testkit/src/m.sql", lambda _: "DELETE FROM copies;\n")),
     ("the app deletes a file", "forbidden call: removeItem",
      edit("apps/macos/X.swift", lambda _: "try FileManager.default.removeItem(at: u)\n")),
+    ("the app changes a file by its path", "forbidden call: forUpdatingAtPath",
+     edit("apps/macos/X.swift", lambda _: "let h = FileHandle(forUpdatingAtPath: path)\n")),
+    ("the app changes who may read a file", "forbidden call: setAttributes",
+     edit("apps/macos/X.swift", lambda _: "try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)\n")),
     ("the app renames in the system's way", "forbidden call: renamex_np",
      edit("apps/macos/X.swift", lambda _: "renamex_np(a, b, 4)\n")),
     ("the app starts a program", "starts a program: Process",

@@ -12,6 +12,14 @@ public enum Home: Equatable, Sendable {
 
     public var isFolder: Bool { self != .archive }
 
+    /// Why a photo is only there as a preview.
+    func noOriginal(isAway: Bool, drive: String?) -> String {
+        switch self {
+        case .archive: isAway ? "Connect \(drive ?? "the archive") to see the actual size." : "The archive has no copy to show in its actual size."
+        case .folder(let name): isAway ? "“\(name)” is not here to show the actual size." : "The file cannot be read now to show its actual size."
+        }
+    }
+
     var notHere: String {
         switch self {
         case .archive: "Connect the archive drive"
@@ -28,7 +36,7 @@ public enum Home: Equatable, Sendable {
     func nowhere(_ file: String) -> EditModel.Trouble {
         switch self {
         case .archive: .init(title: "\(file) is not on the archive drive", text: "Folium edits files that it has archived. It opens by itself once it is there.")
-        case .folder(let name): .init(title: "\(file) is not in “\(name)” any more", text: "It opens by itself once it is there again.")
+        case .folder(let name): .init(title: "\(file) cannot be read now", text: "Folium did not find it in “\(name)” when it looked, or it is only in a cloud, or it has just been changed. It opens by itself once it can be read.")
         }
     }
 
@@ -41,7 +49,7 @@ public enum Home: Equatable, Sendable {
     func missing(_ file: String, isNowhere: Bool) -> String {
         switch self {
         case .archive: isNowhere ? "\(file) is not on the archive drive yet." : "Connect the archive drive to see \(file)."
-        case .folder(let name): isNowhere ? "\(file) is not in “\(name)” any more." : "“\(name)” is not here. \(file) appears when it is back."
+        case .folder(let name): isNowhere ? "\(file) cannot be read in “\(name)” now." : "“\(name)” is not here. \(file) appears when it is back."
         }
     }
 
@@ -65,7 +73,7 @@ public enum Home: Equatable, Sendable {
 
     /// Above the photos that lost a file.
     public var departed: String {
-        isFolder ? "Deleted or replaced in the folder. Folium has no whole copy of what is gone, and at most a small picture. Your stars and albums stay with the photo, and it comes back when its file does."
+        isFolder ? "Deleted or replaced in the folder. Folium has no whole copy of what is gone, and at most a preview. Your stars and albums stay with the photo, and it comes back when its file does."
             : "Deleted or replaced at their source before the archive had them. Folium has no whole copy of what is gone, and at most a small picture. A photo comes back when Folium reads the file again: at a source, on the drive, or from a card that you import."
     }
 
@@ -78,6 +86,7 @@ public enum Home: Equatable, Sendable {
         guard case .folder(let name) = self else { return "Import a card, or scan an archive drive that already holds photos." }
         guard report?.connected == true else { return "“\(name)” is not here. Folium reads it by itself when it is back." }
         guard let scan = report?.scan, scan.finished != nil, scan.unread == 0 else { return "Folium is reading “\(name)”. The first photos appear in a moment." }
-        return "“\(name)” holds no photo or video that Folium can read."
+        let left = scan.leftOut.reduce(0) { $0 + $1.count }
+        return "“\(name)” holds no photo or video that Folium can read." + (left == 0 ? "" : " It left out \(counted(left, "item")). Click the folder at the bottom left to see why.")
     }
 }

@@ -645,7 +645,7 @@ private struct EditSettings: View {
                     Button { edit.save() } label: { Signed("Save version", .files) }
                         .buttonStyle(FoliumButtonStyle(isWide: true))
                         .part("save-version-below")
-                    Button { models.export { asking = .export($0) } } label: { Signed("Export…", .share) }
+                    Button { models.export { asking = $0 } } label: { Signed("Export…", .share) }
                         .buttonStyle(FoliumButtonStyle(isWide: true))
                         .disabled(edit.values.isPlain)
                         .help("Makes a new file of this version. What is not saved yet is saved as a version first. ⇧⌘E")

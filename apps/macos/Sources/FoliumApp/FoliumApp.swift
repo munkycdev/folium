@@ -52,7 +52,8 @@ struct FoliumApp: App {
 
     var body: some Scene {
         Window("Folium", id: "main") {
-            Group {
+            // A group would give what follows to each of the two, and Folium would start again with the second.
+            ZStack {
                 if let models { MainWindow(models: models) } else if let own { StartPage(own: own) }
             }
             .frame(minWidth: 1080, minHeight: 640)

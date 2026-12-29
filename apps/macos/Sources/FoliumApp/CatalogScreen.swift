@@ -593,7 +593,7 @@ struct PhotoGrid<Head: View>: View {
     }
 
     private var explanation: String {
-        if isNarrowed { return "Try removing a filter or search across all sources." }
+        if isNarrowed { return Home(library.folium).isFolder ? "Try removing a filter or what you typed." : "Try removing a filter or search across all sources." }
         return switch library.scope {
         case .section(.all): Home(library.folium).empty(library.archive)
         case .section(.notArchived): library.archive?.nothingListed.detail ?? ""

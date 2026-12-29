@@ -35,6 +35,9 @@ enum InstalledApp {
         return nil
     }
 
+    /// Everything that Folium keeps, for somebody who looks for it in a backup.
+    static let container = "~/Library/Containers/\(identifier)"
+
     /// Folium's own place, which macOS keeps apart from everything else.
     nonisolated static func place(_ name: String) -> String {
         URL.applicationSupportDirectory.appending(path: "Folium").appending(path: name).path(percentEncoded: false)

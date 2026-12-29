@@ -141,7 +141,7 @@ extension Asking {
     /// What Folium does not have where it only reads.
     var isNotInFolder: Bool {
         switch self {
-        case .sources, .archive, .identical, .undated, .export, .map: true
+        case .sources, .archive, .identical, .undated, .export, .map, .onlyReading: true
         default: false
         }
     }

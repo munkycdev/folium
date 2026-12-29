@@ -66,9 +66,11 @@ impl SqliteCatalog {
         Ok(found)
     }
 
-    /// Saves one if the last is a day old, or a week if it is large.
+    /// Saves one if the last whole one is a day old, or a week if it is large.
     pub fn save_recovery_point_if_due(&self, folder: &Path) -> Result<Option<RecoveryPoint>> {
-        let is_due = Self::recovery_points(folder)?.first().is_none_or(|last| {
+        // One that was cut off has no seal and is none.
+        let last = Self::recovery_points(folder)?.into_iter().find(|point| is_sealed(&point.path));
+        let is_due = last.is_none_or(|last| {
             // A clock that was set back makes none.
             let age = last.written.elapsed().unwrap_or_default();
             age >= if last.size > LARGE { 7 * DAY } else { DAY }
@@ -100,10 +102,76 @@ impl SqliteCatalog {
         check(&open_read_only(to)?, to)?;
         // The recovery point already holds what a schema change would start from.
         let mut new = Self::prepare(Connection::open(to).map_err(failed)?, None)?;
+        // `VACUUM INTO` leaves it to the system when the copy reaches the disk. Moving a change into
+        // the file waits for all of it.
+        new.db
+            .execute_batch(&format!(
+                "PRAGMA user_version = {}; PRAGMA wal_checkpoint(FULL);",
+                MIGRATIONS.len()
+            ))
+            .map_err(failed)?;
         new.renditions = Store::beside(Some(to));
         crate::thumbnails::attach(&new.db, Some(to))?;
         Ok(new)
     }
+}
+
+/// What is in a file that should be a catalog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Condition {
+    /// A catalog, or something that only opening it can tell.
+    Usable,
+    /// Nothing yet. Whoever began it did not get far.
+    Blank,
+    /// No catalog can be read from it.
+    Damaged,
+}
+
+impl SqliteCatalog {
+    /// The catalog in use in a folder that holds nothing else of its kind, and the name for a new
+    /// one. Nothing here is replaced or removed, so one that is restored or begun anew takes the
+    /// next number, as in `catalog-2.sqlite`. The highest is in use.
+    pub fn catalog_in(folder: &Path) -> (Option<PathBuf>, PathBuf) {
+        let named = |number: usize| match number {
+            1 => folder.join("catalog.sqlite"),
+            _ => folder.join(format!("catalog-{number}.sqlite")),
+        };
+        let taken = fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let number = name.strip_prefix("catalog")?.strip_suffix(".sqlite")?;
+            if number.is_empty() { Some(1) } else { number.strip_prefix('-')?.parse().ok() }
+        });
+        let last: usize = taken.max().unwrap_or(0);
+        ((last > 0).then(|| named(last)), named(last + 1))
+    }
+
+    /// Looks into a file without changing it and without reading all of it.
+    pub fn condition(path: &Path) -> Condition {
+        let read = || -> Result<i64> {
+            let db = open_read_only(path)?;
+            db.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get::<_, i64>(0))
+                .map_err(failed)?;
+            db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(failed)
+        };
+        match read() {
+            Ok(0) => Condition::Blank,
+            Err(error) if is_damage(&error) => Condition::Damaged,
+            _ => Condition::Usable,
+        }
+    }
+}
+
+/// Whether SQLite says that the contents of a file are not what they were.
+pub fn is_damage(error: &CatalogError) -> bool {
+    error.0.contains("malformed") || error.0.contains("not a database")
+}
+
+fn is_sealed(point: &Path) -> bool {
+    let read = |db: Connection| {
+        db.query_row("SELECT EXISTS (SELECT 1 FROM recovery_seal)", [], |r| r.get(0))
+            .map_err(failed)
+    };
+    open_read_only(point).and_then(read).unwrap_or(false)
 }
 
 pub(crate) fn save(db: &Connection, folder: &Path) -> Result<RecoveryPoint> {

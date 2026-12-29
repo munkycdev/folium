@@ -11,6 +11,8 @@ public final class PretendFolders: Sendable {
         var kept: [String: KeptWork] = [:]
         var opened: [String] = []
         var restored: [String] = []
+        var copies: [String: KeptWork] = [:]
+        var isDamaged = false
         var refusal: String?
         /// Whether macOS lets Folium read something at the moment.
         var isIn = false
@@ -39,9 +41,13 @@ public final class PretendFolders: Sendable {
             leave: { self.change { $0.isIn = false } },
             load: { self.change { $0.known } }, save: { known in self.change { $0.known = known } }, place: { "/own/" + $0 })
         system.kept = { place in self.change { $0.kept[place] ?? .nothing } }
+        system.copy = { place in self.change { $0.copies[place] ?? .damaged } }
+        system.renew = { place in self.change { $0.kept[place] = .catalog } }
+        system.refusal = { _ in self.change { $0.refusal } }
         system.restore = { copy, place in self.change { $0.restored.append(copy); $0.kept[place] = .catalog } }
         system.open = { place, name, path in
             if let refusal = self.change({ $0.refusal }) { throw FoliumError.Refused(message: refusal) }
+            if self.change({ $0.isDamaged }) { throw FoliumError.Damaged(message: "Your catalog is damaged. Nothing was changed.") }
             self.change { $0.opened.append("\(place) \(name) \(path ?? "-")"); $0.kept[place] = .catalog }
             return try self.make()
         }

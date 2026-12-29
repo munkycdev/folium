@@ -18,6 +18,8 @@ enum Asking: Equatable {
     case albumDetails(Int64)
     case versionName(PhotoEdit)
     case export(PhotoEdit)
+    /// Something that Folium does not have where it only reads.
+    case onlyReading
     case help
     /// Files on the archive drive that can move.
     case identical, undated
@@ -116,7 +118,7 @@ struct Dialog: View {
         case .editKeywords: EditKeywordsDialog(models: models, close: close)
         case .date: DateDialog(models: models, close: close)
         case .sources: SourcesDialog(close: close) { self.asking = .archive(coverage: true) }
-        case .archive, .identical, .undated, .folder: EmptyView()
+        case .archive, .identical, .undated, .folder, .onlyReading: EmptyView()
         case .addDate(let photos, let fromList):
             AddDateDialog(models: models, photos: photos) { self.asking = fromList ? .undated : nil }
         case .map: MapSettingsDialog(map: models.map, close: close)
@@ -662,7 +664,7 @@ private struct Guide: View {
 
     var body: some View {
         DialogHead(eyebrow: "Folium · Your library", title: "A quick tour", close: close)
-        Words("Photos are found through the catalog, so everything here works while the \(archive == nil ? "drive" : "folder") is away.").padding(.top, 11)
+        Words("Photos are found through the catalog, so you can search, sort and rate while the \(archive == nil ? "drive" : "folder") is away.").padding(.top, 11)
         Grid(alignment: .topLeading, horizontalSpacing: 8, verticalSpacing: 8) {
             ForEach(Array(stride(from: 0, to: Self.topics.count, by: 2)), id: \.self) { row in
                 GridRow {
