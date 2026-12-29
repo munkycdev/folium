@@ -100,18 +100,18 @@ extension LibraryModel {
     /// Reads the version that is shown, or else the original from the archive, away from the main
     /// thread. Nothing of the original is kept.
     public func actualSize(_ capture: Int64) async -> ActualSize {
-        await Self.read(capture, folium, drive: archive?.name ?? "the archive")
+        await Self.read(capture, folium, drive: archive?.name)
     }
 
     @concurrent
-    private nonisolated static func read(_ capture: Int64, _ folium: Folium, drive: String) async -> ActualSize {
+    private nonisolated static func read(_ capture: Int64, _ folium: Folium, drive: String?) async -> ActualSize {
         if let shown = (try? folium.shownEdit(capture: capture)).flatMap({ $0 }) {
             return .version(shown.jpeg, shown.edit.name ?? "The version that you chose")
         }
         return switch try? folium.readOriginal(capture: capture) {
         case .read(let name, let isInside, let image): .picture(image, ActualName(file: name, isInside: isInside))
-        case .noDrive: .preview("This is a preview. Connect \(drive) to see the actual size.")
-        case .notArchived: .preview("This is a preview. The archive has no copy to show in its actual size.")
+        case .noDrive: .preview("This is a preview. " + Home(folium).noOriginal(isAway: true, drive: drive))
+        case .notArchived: .preview("This is a preview. " + Home(folium).noOriginal(isAway: false, drive: drive))
         case .unreadable, nil: .preview("This is a preview. The original cannot be shown.")
         }
     }

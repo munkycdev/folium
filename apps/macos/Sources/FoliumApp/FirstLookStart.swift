@@ -3,8 +3,8 @@ import ImageIO
 import SwiftUI
 
 extension EnvironmentValues {
-    /// Whether the photos are the copies of a first look, which nobody may take for archived ones.
-    @Entry var isFirstLook = false
+    /// Where the originals are. Nobody may take a photo in a folder that Folium only reads for an archived one.
+    @Entry var home = Home.archive
 }
 
 /// Starts Folium on a disk image that `tools/first_look.py` has mounted, for reading only (ADR 024).
@@ -138,27 +138,34 @@ struct FirstLookLine: View {
 }
 
 extension Asking {
-    /// What a first look does not have, because it only reads its image.
-    var isNotInFirstLook: Bool {
+    /// What Folium does not have where it only reads.
+    var isNotInFolder: Bool {
         switch self {
-        case .sources, .archive, .identical, .undated, .export, .map: true
+        case .sources, .archive, .identical, .undated, .export, .map, .onlyReading: true
         default: false
         }
     }
 }
 
-/// Opens in place of everything that a first look does not have.
-struct FirstLookDialog: View {
+/// Opens in place of everything that Folium does not have where it only reads.
+struct OnlyReadingDialog: View {
     let asking: Asking
+    let isFirstLook: Bool
     let close: () -> Void
 
     var body: some View {
-        DialogHead(eyebrow: "First look", title: "Folium only reads here", close: close)
+        DialogHead(eyebrow: isFirstLook ? "First look" : "Your folder", title: "Folium only reads here", close: close)
         if case .map = asking {
-            Words("A first look stays offline, so it takes no MapTiler key. You can enter it in the normal Folium.").padding(.top, 12)
+            Words(isFirstLook ? "A first look stays offline, so it takes no MapTiler key. You can enter it in the normal Folium."
+                : "This Folium has no way to the network, so it takes no MapTiler key.").padding(.top, 12)
         }
-        Words(FirstLookLine.words + " Stars, albums and edits stay in the catalog of this first look.").padding(.top, 12)
-        Words("Import, sources, archive, export and the online map are not part of a first look.").padding(.top, 8)
+        if isFirstLook {
+            Words(FirstLookLine.words + " Stars, albums and edits stay in the catalog of this first look.").padding(.top, 12)
+            Words("Import, sources, archive, export and the online map are not part of a first look.").padding(.top, 8)
+        } else {
+            Words("macOS lets this Folium read the folder that you picked, and change nothing in it. Stars, albums and edits stay on this Mac.").padding(.top, 12)
+            Words("Import, sources, archive, export and the online map are not part of it yet.").padding(.top, 8)
+        }
         Finish(title: "Done", sign: .check, action: close).padding(.top, 20)
     }
 }

@@ -258,7 +258,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **The second look**, the same evening: all 269 photos have a picture, RAW files take 4 to 5 seconds to develop, and the copies
   were unchanged. Some RAW files hold only a picture of 1616 pixels, which looks soft in Quick Look. The JPEGs beside Dave's RAW
   files were edited by hand, so they say nothing about Folium's colours.
-- **RAW and JPEG side by side** (ADR 023), on `claude/raw-beside-jpeg`, because Dave looked for it. ⇧C shows both files of a
+- **RAW and JPEG side by side** (ADR 023), in `main`, because Dave looked for it. ⇧C shows both files of a
   photo in the frame of Compare, developed and without changes. Checks in `docs/acceptance/beside.json`.
 - **Shorter checks** (Dave, 28 December, ADR 011). Before a merge only targeted window checks run. The engine's checks took
   more than six minutes and take about 80 seconds, because they go side by side and keep the catalogs of tests in memory.
@@ -267,11 +267,22 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Videos and Live Photos play** in Quick Look (ADR 027), in `main` since Dave tried them on real files. A Mac found that the clock stood still and
   the Live button lay in the wrong place, and one separate review found seven faults, among them a clock that stops after dragging and
   sound without a picture. All are repaired. A made up RAW file of 40 megapixels now develops in about 5 instead of 7 seconds.
+- **An app to double-click** (ADR 028), in `main`. Dave chose it on 28 December, and that it opens Dave's own photos, read
+  only. Built on made up files: a reader for a folder that keeps changing, a catalog of its own for each folder, the first page, the
+  folder's card and page, and a bundle in Apple's App Sandbox with a service for developing. **Dave allowed it to read real
+  photos** on 28 December ("From now on"), for each folder that Dave picks, together with what the guard newly allows.
+  Dave decided on 28 December that a photo which another program changes in the folder starts without stars. The old entry keeps them.
+  All window checks passed in a full run at 3a6c45a. The rehearsal of the real bundle never got a folder dialog there: GitHub's Macs
+  with an Intel processor hang when a program asks for the icon of a folder. It has a job of its own now, `open`, on a Mac with Apple's
+  processor. There all of it passes: a folder picked in the dialog, a RAW file developed by the service, a second start with
+  the stars, the same bytes afterwards, and macOS says of each of the three programs that it can change nothing. GitHub has few such
+  Macs, and sometimes gives none for a quarter of an hour. On Dave's Mac the dialog opens within seconds. **NOT VERIFIED:** an external disk, what macOS asks for Documents and
+  Desktop, and the double click in Finder.
 - **The site** (ADR 029). Dave asked on 28 December for a landing page at folium.munkyc.dev that also begins shared albums, and chose
   the page only for its launch. `web/` has it, with 11 checks of the server and 91 in a browser. The door for guests is built and
   reviewed, and waits in the history. **NOT VERIFIED:** Safari, VoiceOver, and everything about Azure, because it is not live yet.
-- **Next.** Dave chooses: an app to double-click, more export, or shared albums. To do without a question: a large picture of
-  their own for RAW files that hold only a small one.
+- **Next.** Dave installs the app and picks a folder. What Dave finds comes first. To do without a question: a large picture
+  of their own for RAW files that hold only a small one.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

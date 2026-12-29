@@ -10,7 +10,11 @@ use folium_domain::{ContentDigest, ContentHasher};
 use folium_engine::ports::CatalogError;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, params};
+use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+const ENDING: &str = "foliumcatalog";
 
 /// A recovery point whose contents were read back and matched its seal.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,7 +34,67 @@ pub struct RecoveryPoint {
     pub pictures_missing: u64,
 }
 
+/// A file that says that it is a recovery point. Nobody has read it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PossiblePoint {
+    /// The file.
+    pub path: PathBuf,
+    /// When it was written.
+    pub written: SystemTime,
+    /// Its length in bytes.
+    pub size: u64,
+}
+
+const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+/// Nothing here is ever removed. One of a large library each day would fill the disk in a year.
+const LARGE: u64 = 20 << 20;
+
 impl SqliteCatalog {
+    /// The recovery points in a folder, the newest first.
+    pub fn recovery_points(folder: &Path) -> Result<Vec<PossiblePoint>> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(folder).map_err(failed)? {
+            let entry = entry.map_err(failed)?;
+            let path = entry.path();
+            if path.extension().is_some_and(|ending| ending == ENDING) {
+                let about = entry.metadata().map_err(failed)?;
+                let written = about.modified().map_err(failed)?;
+                found.push(PossiblePoint { path, written, size: about.len() });
+            }
+        }
+        found.sort_by(|a, b| (b.written, &b.path).cmp(&(a.written, &a.path)));
+        Ok(found)
+    }
+
+    /// Saves one if the last whole one is a day old, or a week if it is large. `free` is the space
+    /// on the disk, if that is known.
+    pub fn save_recovery_point_if_due(
+        &self,
+        folder: &Path,
+        free: Option<u64>,
+    ) -> Result<Option<RecoveryPoint>> {
+        let size: u64 = self
+            .db
+            .query_row(
+                "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(failed)?;
+        // What is written until the disk is full would stay, and the stars need room, too.
+        if free.is_some_and(|free| free < 2 * size + (500 << 20)) {
+            return Ok(None);
+        }
+        // One that was cut off has no seal and is none.
+        let last = Self::recovery_points(folder)?.into_iter().find(|point| is_sealed(&point.path));
+        let is_due = last.is_none_or(|last| {
+            // A clock that was set back makes none.
+            let age = last.written.elapsed().unwrap_or_default();
+            age >= if last.size > LARGE { 7 * DAY } else { DAY }
+        });
+        if is_due { save(&self.db, folder).map(Some) } else { Ok(None) }
+    }
+
     /// Saves a new recovery point in `folder` and reads it back.
     pub fn save_recovery_point(&self, folder: &Path) -> Result<RecoveryPoint> {
         save(&self.db, folder)
@@ -55,21 +119,87 @@ impl SqliteCatalog {
         check(&open_read_only(to)?, to)?;
         // The recovery point already holds what a schema change would start from.
         let mut new = Self::prepare(Connection::open(to).map_err(failed)?, None)?;
+        // `VACUUM INTO` leaves it to the system when the copy reaches the disk. Moving a change into
+        // the file waits for all of it.
+        new.db
+            .execute_batch(&format!(
+                "PRAGMA user_version = {}; PRAGMA wal_checkpoint(FULL);",
+                MIGRATIONS.len()
+            ))
+            .map_err(failed)?;
         new.renditions = Store::beside(Some(to));
         crate::thumbnails::attach(&new.db, Some(to))?;
         Ok(new)
     }
 }
 
+/// What is in a file that should be a catalog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Condition {
+    /// A catalog, or something that only opening it can tell.
+    Usable,
+    /// Nothing yet. Whoever began it did not get far.
+    Blank,
+    /// No catalog can be read from it.
+    Damaged,
+}
+
+impl SqliteCatalog {
+    /// The catalog in use in a folder that holds nothing else of its kind, and the name for a new
+    /// one. Nothing here is replaced or removed, so one that is restored or begun anew takes the
+    /// next number, as in `catalog-2.sqlite`. The highest is in use.
+    pub fn catalog_in(folder: &Path) -> (Option<PathBuf>, PathBuf) {
+        let named = |number: usize| match number {
+            1 => folder.join("catalog.sqlite"),
+            _ => folder.join(format!("catalog-{number}.sqlite")),
+        };
+        let taken = fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let number = name.strip_prefix("catalog")?.strip_suffix(".sqlite")?;
+            if number.is_empty() { Some(1) } else { number.strip_prefix('-')?.parse().ok() }
+        });
+        let last: usize = taken.max().unwrap_or(0);
+        ((last > 0).then(|| named(last)), named(last + 1))
+    }
+
+    /// Looks into a file without changing it and without reading all of it.
+    pub fn condition(path: &Path) -> Condition {
+        let read = || -> Result<i64> {
+            let db = open_read_only(path)?;
+            db.query_row("SELECT count(*) FROM sqlite_schema", [], |r| r.get::<_, i64>(0))
+                .map_err(failed)?;
+            db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(failed)
+        };
+        match read() {
+            Ok(0) => Condition::Blank,
+            Err(error) if is_damage(&error) => Condition::Damaged,
+            _ => Condition::Usable,
+        }
+    }
+}
+
+/// Whether SQLite says that the contents of a file are not what they were.
+pub fn is_damage(error: &CatalogError) -> bool {
+    error.0.contains("malformed") || error.0.contains("not a database")
+}
+
+fn is_sealed(point: &Path) -> bool {
+    let read = |db: Connection| {
+        db.query_row("SELECT EXISTS (SELECT 1 FROM recovery_seal)", [], |r| r.get(0))
+            .map_err(failed)
+    };
+    open_read_only(point).and_then(read).unwrap_or(false)
+}
+
 pub(crate) fn save(db: &Connection, folder: &Path) -> Result<RecoveryPoint> {
     let name: String = db
         .query_row("SELECT strftime('Folium catalog %Y-%m-%d %H%M%S', 'now')", [], |r| r.get(0))
         .map_err(failed)?;
-    let mut path = folder.join(format!("{name}.foliumcatalog"));
+    let mut path = folder.join(format!("{name}.{ENDING}"));
     let mut attempt = 1;
     while path.try_exists().map_err(failed)? {
         attempt += 1;
-        path = folder.join(format!("{name} {attempt}.foliumcatalog"));
+        path = folder.join(format!("{name} {attempt}.{ENDING}"));
     }
     copy(db, &path)?;
     seal(&path, fingerprint(db)?)?;

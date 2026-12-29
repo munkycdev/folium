@@ -87,7 +87,7 @@ struct PlacesPage: View {
             if places.unknown > 0 {
                 Text("· Not known for \(counted(places.unknown, "photo"))")
                     .font(.ui(12)).foregroundStyle(Palette.copper)
-                    .help(PlacesModel.whyUnknown)
+                    .help(models.home.positionUnknown)
                     .part("map-unread")
             }
             Spacer(minLength: 10)
@@ -574,7 +574,7 @@ struct PhotoLocation: View {
             case .here(let latitude, let longitude, let place): map(Spot(latitude, longitude), place)
             case .nowhere: words("No recorded coordinates")
             case .unknown:
-                words("Not known").help(PlacesModel.whyUnknown)
+                words("Not known").help(models.home.positionUnknown)
             case nil: Color.clear.frame(height: 80)
             }
         }

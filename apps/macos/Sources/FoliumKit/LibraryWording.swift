@@ -96,6 +96,15 @@ extension LibraryFile {
 }
 
 extension LibraryFile {
+    /// The same in a folder that Folium only reads, where a card or an archive has no part.
+    public var warningInFolder: String? {
+        guard let departed else { return nil }
+        let day = Date(timeIntervalSince1970: TimeInterval(departed)).formatted(date: .abbreviated, time: .omitted)
+        return places.contains { $0.state == .replaced }
+            ? "Another program has changed the file since. Folium noticed on \(day), and has no whole copy of how it was."
+            : "It was deleted in the folder. Folium noticed on \(day), and has no whole copy of this file."
+    }
+
     /// Which card has to be kept for it, or that it is too late.
     public var warning: String? {
         if !archived && places.contains(where: { $0.state == .aside }) {

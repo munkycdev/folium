@@ -121,6 +121,10 @@ next three features.
 | A first look at real photos | One look at the repairs | 4, among them a table that said *neither says one* where only Folium had read something, which came from a repair, and names that an error of macOS would have printed | 6, five repaired | 2 minutes, 151,000 tokens |
 | Repairs after the first look | One review of the result | 2 in use: the picker read whole RAW files from a card only for their picture, and the table said nothing of files that macOS cannot open | not counted | not recorded |
 | Playing videos | One review of the result | 7, among them sound that went on without a picture, a clock that stopped after a drag, and a card video that broke off when its import ended. All window checks had passed | not counted | not recorded |
+| The app to double-click | Challenge to the design, before code | 15, among them a reading that would have stopped for good after 21 changed files, a top folder without permission that made every photo *missing*, and a reused file name that handed stars to another picture | not counted | 12 minutes, 237,000 tokens |
+| The app to double-click | Review of the code | 7, among them a window that would have started twice and lost its folder, videos that begin again for ever, and a damaged catalog without a way to its copies. No way to change a photo | 6, two repaired | 7 minutes, 266,000 tokens |
+| The app to double-click | Search for unlogged decisions | 6 in use, among them a wrong answer that nobody could take back, about 15 sentences that were not true, and 6 states without a word | not counted | 4 minutes, 277,000 tokens |
+| The app to double-click | One look at the repairs | 6, five of them from the repairs: a line that did not compile, a damaged file of thumbnails that passed for a damaged catalog, a wrong *yes* that hid the catalog of another folder, and a full disk that was filled again each hour | 4, one repaired | 3 minutes, 160,000 tokens |
 | RAW and JPEG side by side | One review of the result | 6, among them a RAW file that was developed unseen after the view was closed, and a dragged JPEG that moved the RAW beside it to its middle. All 8 window checks had passed | 4 | 5 minutes, 152,000 tokens |
 
 The first full run of the export had one failed check, and it was no weak check: a click in an empty library was lost while
@@ -129,6 +133,10 @@ once more showed how often: 18 times. A check that fails once is repeated until 
 
 The first run that was shared by three Macs found a check that depended on the one before it. It had passed
 in every run, because the pointer still lay where the other had left it.
+
+Several runs went into a folder dialog that never came on GitHub's Mac, each with the whole app. Then a program of ten lines
+asked for the icon of a folder on two kinds of their Macs, and in two minutes it was clear that the machine was at fault
+and which one works. When something of macOS fails on a runner, try the smallest program first.
 
 Both found four of the same: what happens at the end of Compare, twice, a camera's JPEG that passed for
 the actual size, and a step back that did not return each file's own mark. All 18 window checks had

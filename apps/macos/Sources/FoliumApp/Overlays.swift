@@ -415,7 +415,7 @@ struct LargePicture: View {
         }
         if let remark = version?.remark { return (remark, "version-unfinished") }
         guard let large, large.capture == capture, large.picture.isSmall, !isVideo else { return nil }
-        return ("Small preview. A sharp one is made when the archive is connected.", "small-preview")
+        return (Home(library.folium).smallPreview, "small-preview")
     }
 }
 

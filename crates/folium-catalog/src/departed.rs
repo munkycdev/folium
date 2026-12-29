@@ -18,22 +18,26 @@ fn may_be_there(size: &str, more: &str) -> String {
              AND NOT d.incomplete {on_the_drive}
              AND NOT EXISTS (SELECT 1 FROM scans z WHERE z.id = (SELECT max(id) FROM scans
                      WHERE volume = d.volume AND ended IS NOT NULL)
-                 AND z.id > d.look AND NOT EXISTS (SELECT 1 FROM scan_problems p
+                 AND z.id > d.look AND NOT EXISTS (SELECT 1 FROM problems p
                      WHERE p.scan_id = z.id AND {}))))",
         scans::closed("d.path")
     )
 }
 
 /// The file `a` is gone: the archive never had it, no card and no source has it, and a source
-/// that once had it said so. Whatever is not certain counts as there. An export only speaks for
-/// what it brings, so what one has brought is never gone (ADR 014).
+/// that once had it said so, or a look at a folder that Folium follows (ADR 028). Whatever is not
+/// certain counts as there. An export only speaks for what it brings, so what one has brought is
+/// never gone (ADR 014).
 const GONE: &str =
-    "(EXISTS (SELECT 1 FROM source_copies s JOIN feeds f ON f.source_id = s.source_id
-         WHERE s.asset_id = a.id)
+    "((EXISTS (SELECT 1 FROM source_copies s JOIN feeds f ON f.source_id = s.source_id
+             WHERE s.asset_id = a.id)
+         OR EXISTS (SELECT 1 FROM archive_copies v JOIN folders f ON f.volume = v.volume
+             WHERE v.asset_id = a.id AND v.state IN ('missing', 'replaced')))
      AND NOT EXISTS (SELECT 1 FROM source_copies s JOIN feeds f ON f.source_id = s.source_id
          WHERE s.asset_id = a.id AND f.scope <> 'whole')
      AND NOT EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = a.id
-         AND v.state NOT IN ('never-created', 'name-taken', 'interrupted'))
+         AND v.state NOT IN ('never-created', 'name-taken', 'interrupted')
+         AND NOT (v.state IN ('missing', 'replaced') AND v.volume IN (SELECT volume FROM folders)))
      AND NOT EXISTS (SELECT 1 FROM source_copies s WHERE s.asset_id = a.id AND s.available
          AND s.source_id NOT IN (SELECT source_id FROM feeds))
      AND NOT EXISTS (SELECT 1 FROM feed_files x WHERE x.asset_id = a.id AND x.available)
@@ -140,6 +144,16 @@ pub(crate) fn after_look(db: &Connection) -> Result<()> {
     judge(db, "SELECT id FROM assets WHERE archived_on IS NULL", [])
 }
 
+/// Another file is at this place in a folder that Folium follows.
+pub(crate) fn after_change(db: &Connection, volume: &str, path: &str) -> Result<()> {
+    judge(
+        db,
+        "SELECT asset_id FROM archive_copies WHERE volume = ?1 AND path = ?2
+             AND state = 'replaced'",
+        [volume, path],
+    )
+}
+
 /// The content of an item is known now. Others may have waited for that.
 pub(crate) fn after_reading(db: &Connection, item: i64, asset: i64) -> Result<()> {
     judge(
@@ -198,9 +212,14 @@ const NOT_MOVED: &str = "(NOT EXISTS (SELECT 1 FROM assets g WHERE g.size = i.si
      AND NOT EXISTS (SELECT 1 FROM feed_files y WHERE y.size = i.size AND y.asset_id IS NULL
          AND y.available AND folium_base(y.path) = folium_base(i.path)))";
 
-/// The source has a newer version of each file of the photo `c` that is gone.
+/// The source has a newer version of each file of the photo `c` that is gone. In a folder that is
+/// another file under the same name.
 pub(crate) const ONLY_REPLACED: &str = "NOT EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id
-     AND a.departed IS NOT NULL AND NOT EXISTS (SELECT 1 FROM batch_items i
+     AND a.departed IS NOT NULL
+     AND NOT EXISTS (SELECT 1 FROM archive_copies v JOIN folders f ON f.volume = v.volume
+         JOIN drive_files d ON d.volume = v.volume AND d.path = v.path
+         WHERE v.asset_id = a.id AND v.state = 'replaced' AND d.asset_id IS NOT NULL)
+     AND NOT EXISTS (SELECT 1 FROM batch_items i
          JOIN batches b ON b.id = i.batch_id
          JOIN feed_files x ON x.source_id = b.source_id AND x.remote = i.remote
          WHERE i.asset_id = a.id AND x.available))";
@@ -208,10 +227,15 @@ pub(crate) const ONLY_REPLACED: &str = "NOT EXISTS (SELECT 1 FROM assets a WHERE
 /// Whether this file is gone because its source has a newer version of it.
 pub(crate) fn older(asset: &str) -> String {
     format!(
-        "EXISTS (SELECT 1 FROM assets g JOIN batch_items gi ON gi.asset_id = g.id
+        "(EXISTS (SELECT 1 FROM assets g JOIN batch_items gi ON gi.asset_id = g.id
              JOIN batches gb ON gb.id = gi.batch_id
              JOIN feed_files gx ON gx.source_id = gb.source_id AND gx.remote = gi.remote
-             WHERE g.id = {asset} AND g.departed IS NOT NULL AND gx.available)"
+             WHERE g.id = {asset} AND g.departed IS NOT NULL AND gx.available)
+         OR EXISTS (SELECT 1 FROM assets g JOIN archive_copies gv ON gv.asset_id = g.id
+             JOIN folders gf ON gf.volume = gv.volume
+             JOIN drive_files gd ON gd.volume = gv.volume AND gd.path = gv.path
+             WHERE g.id = {asset} AND g.departed IS NOT NULL AND gv.state = 'replaced'
+             AND gd.asset_id IS NOT NULL))"
     )
 }
 

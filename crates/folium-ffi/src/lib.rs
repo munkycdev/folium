@@ -1,8 +1,9 @@
 //! The typed interface between the Mac app and the engine.
 //!
 //! The app sends commands and reads state. It never sees the catalog, a file
-//! handle or a pass. One constructor builds a synthetic Mac. The other opens the
-//! disk image of a first look, for reading only (ADR 024).
+//! handle or a pass. One constructor builds a synthetic Mac. The others open the
+//! disk image of a first look (ADR 024) and a folder that somebody picked
+//! (ADR 028), both for reading only.
 
 mod atlas;
 #[cfg(test)]
@@ -21,6 +22,9 @@ mod first_look_tests;
 mod library;
 mod marks;
 mod moves;
+mod own;
+#[cfg(test)]
+mod own_tests;
 mod places;
 #[cfg(test)]
 mod places_tests;
@@ -62,11 +66,13 @@ const NO_CARD: &str = "That card is no longer there.";
 pub enum FoliumError {
     /// See the message.
     Refused(String),
+    /// The catalog is damaged. An older copy may be whole.
+    Damaged(String),
 }
 
 impl std::fmt::Display for FoliumError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self::Refused(why) = self;
+        let (Self::Refused(why) | Self::Damaged(why)) = self;
         f.write_str(why)
     }
 }
@@ -268,6 +274,16 @@ pub enum PickerImage {
     Nothing,
 }
 
+/// Which photos these are.
+pub(crate) enum Reads {
+    /// Those of a synthetic Mac, with all that Folium can do.
+    Everything,
+    /// The copies of a first look.
+    TestImage,
+    /// Somebody's own. A folder that is made up for a check has no seat.
+    Folder { name: String, seat: Option<Arc<Mutex<own::Seat>>> },
+}
+
 type SyntheticEngine = Engine<SyntheticMac, Drive, SqliteCatalog, SyntheticServices>;
 
 /// One engine and the synthetic Mac around it.
@@ -277,6 +293,7 @@ pub struct Folium {
     mac: SyntheticMac,
     /// What plays the archive. Everything that reads it asks here.
     drive: Drive,
+    reads: Reads,
     services: SyntheticServices,
     /// Commands waiting for the engine. The worker steps aside for them, so that
     /// Stop takes effect between two chunks.
@@ -368,6 +385,7 @@ impl Folium {
             engine: Mutex::new(engine),
             mac,
             drive,
+            reads: Reads::Everything,
             services,
             callers: AtomicU32::new(0),
             mounts: AtomicU32::new(0),

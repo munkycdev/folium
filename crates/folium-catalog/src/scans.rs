@@ -1,10 +1,11 @@
 //! What each look at a drive covered, and what it learned (ADR 018).
 
+use crate::folder::{self, is_folder};
 use crate::{Result, SqliteCatalog, departed, describe, failed, pairing, upsert_asset};
 use folium_domain::{MediaKind, VolumeId, is_aside};
 use folium_engine::inventory::{DriveEntry, DriveFile, DriveStore, Finding, Wanted};
 use folium_engine::ports::{Asset, CatalogError, Revision};
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{OptionalExtension, Params, Transaction, params};
 
 /// Where Windows keeps its own files, at the top of a drive. `lost+found` is not among
 /// them, because a repair of the drive puts photos there.
@@ -119,7 +120,7 @@ impl SqliteCatalog {
             .pop();
         let Some((id, mut report)) = found else { return Ok(None) };
         for (path, why) in self.all(
-            "SELECT path, reason FROM scan_problems WHERE scan_id = ?1 ORDER BY id",
+            "SELECT path, reason FROM problems WHERE scan_id = ?1 ORDER BY path",
             [id],
             |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
         )? {
@@ -171,6 +172,9 @@ fn problem(tx: &Transaction<'_>, look: i64, path: &str, why: &str, listed: bool)
 }
 
 fn note(tx: &Transaction<'_>, look: i64, path: &str, why: &str, listed: bool) -> Result<()> {
+    if folder::noted(tx, look, path, why)? {
+        return Ok(());
+    }
     tx.prepare_cached(
         "INSERT INTO scan_problems (scan_id, path, reason, listed) VALUES (?1, ?2, ?3, ?4)",
     )
@@ -182,7 +186,7 @@ fn note(tx: &Transaction<'_>, look: i64, path: &str, why: &str, listed: bool) ->
 /// Says once that a library of another program was left out.
 fn left_out(tx: &Transaction<'_>, look: i64, library: &str) -> Result<()> {
     let said = tx
-        .prepare_cached("SELECT 1 FROM scan_problems WHERE scan_id = ?1 AND path = ?2")
+        .prepare_cached("SELECT 1 FROM problems WHERE scan_id = ?1 AND path = ?2")
         .and_then(|mut s| s.exists(params![look, library]))
         .map_err(failed)?;
     if said { Ok(()) } else { problem(tx, look, library, LEFT_OUT, false) }
@@ -191,11 +195,13 @@ fn left_out(tx: &Transaction<'_>, look: i64, library: &str) -> Result<()> {
 const LEFT_OUT: &str = "a library of another program, left out";
 
 /// The problem `p` of a look kept it from seeing what is at this path. A library that was left out
-/// was open.
+/// was open. Nothing at all is known if the top could not be opened.
 pub(crate) fn closed(path: &str) -> String {
+    // By the places above it and not by comparing it with every problem, because a folder can hold
+    // many thousands of each.
     format!(
-        "p.reason <> '{LEFT_OUT}'
-         AND ({path} = p.path OR substr({path}, 1, length(p.path) + 1) = p.path || '/')"
+        "p.reason <> '{LEFT_OUT}' AND p.path IN (WITH RECURSIVE up (place) AS (SELECT {path}
+             UNION ALL SELECT folium_above(place) FROM up WHERE place <> '') SELECT place FROM up)"
     )
 }
 /// Such a file is never read. In the folder for duplicates it is named, because that folder is
@@ -203,7 +209,13 @@ pub(crate) fn closed(path: &str) -> String {
 const NOT_KNOWN: &str = "Folium does not know this type of file";
 
 fn volume_of(tx: &Transaction<'_>, look: i64) -> Result<String> {
-    tx.query_row("SELECT volume FROM scans WHERE id = ?1", [look], |r| r.get(0)).map_err(failed)
+    tx.prepare_cached("SELECT volume FROM scans WHERE id = ?1")
+        .and_then(|mut s| s.query_row([look], |r| r.get(0)))
+        .map_err(failed)
+}
+
+fn run(tx: &Transaction<'_>, sql: &str, values: impl Params) -> Result<usize> {
+    tx.prepare_cached(sql).and_then(|mut s| s.execute(values)).map_err(failed)
 }
 
 /// Whether a known copy was missing at this place, and may be back.
@@ -312,7 +324,7 @@ impl DriveStore for SqliteCatalog {
         const LOST: &str = "loss = coalesce(loss, 'open'), lost_in = coalesce(lost_in, ?1)";
         // A copy inside a folder that could not be opened is neither lost nor confirmed.
         let closed = format!(
-            "EXISTS (SELECT 1 FROM scan_problems p WHERE p.scan_id = ?1 AND {})",
+            "EXISTS (SELECT 1 FROM problems p WHERE p.scan_id = ?1 AND {})",
             closed("archive_copies.path")
         );
         for (set, when) in [
@@ -390,6 +402,7 @@ impl DriveStore for SqliteCatalog {
             "SELECT coalesce(max(n), 0) FROM (SELECT count(*) - s.let_go AS n
              FROM archive_copies c JOIN scans s ON s.id = c.lost_in
              WHERE c.volume = (SELECT volume FROM scans WHERE id = ?1)
+             AND c.volume NOT IN (SELECT volume FROM folders)
              AND c.loss IN ('open', 'copied') GROUP BY s.id)",
             look,
         )
@@ -527,11 +540,21 @@ impl DriveStore for SqliteCatalog {
                 }
                 describe(&tx, asset, facts)?;
                 note("asset_id = ?5", &asset)?;
+                let is_folder = is_folder(&tx, &volume)?;
+                if is_folder {
+                    // Its neighbours are to know that it takes the place of an older version.
+                    replaced(&tx, &volume, path, asset, look)?;
+                    departed::after_change(&tx, &volume, path)?;
+                }
                 if proves {
                     note("proven = ?5", &look)?;
                 }
                 pairing::relate_on_volume(&tx, &volume, path, asset, self.join_exact_pairs)?;
-                has_copy(&tx, &volume, path, asset, now, look)?;
+                if is_aside(path) && !is_folder {
+                    is_put_aside(&tx, &volume, path, asset, now, look)?;
+                } else {
+                    has_copy(&tx, &volume, path, asset, now, look)?;
+                }
                 departed::after_size(&tx, now.size)?;
             }
         }
@@ -592,20 +615,20 @@ pub(crate) fn doubt(
     path: &str,
     lost: Option<i64>,
 ) -> Result<()> {
-    tx.execute(
+    run(
+        tx,
         "UPDATE archive_copies SET state = 'changed',
              loss = CASE WHEN ?3 IS NULL THEN loss ELSE coalesce(loss, 'open') END,
              lost_in = coalesce(lost_in, ?3)
          WHERE volume = ?1 AND path = ?2 AND state IN ('verified', 'found-identical', 'changed')",
         params![volume, path, lost],
-    )
-    .map_err(failed)?;
-    tx.execute(
+    )?;
+    run(
+        tx,
         "UPDATE archive_copies SET state = 'gone'
          WHERE volume = ?1 AND path = ?2 AND state = 'aside'",
         [volume, path],
-    )
-    .map_err(failed)?;
+    )?;
     settle_losses(tx, "volume = ?1 AND path = ?2", params![volume, path])
 }
 
@@ -656,6 +679,55 @@ fn moved_back(tx: &Transaction<'_>, look: i64, volume: &str) -> Result<()> {
     .map_err(failed)
 }
 
+/// Records that a file in the folder for duplicates holds this content. It is known, and never
+/// counts as a copy.
+fn is_put_aside(
+    tx: &Transaction<'_>,
+    volume: &str,
+    path: &str,
+    asset: i64,
+    now: Revision,
+    look: i64,
+) -> Result<()> {
+    run(
+        tx,
+        "UPDATE archive_copies SET state = 'gone' WHERE volume = ?1 AND path = ?2
+         AND asset_id <> ?3 AND state = 'aside'",
+        params![volume, path, asset],
+    )?;
+    let known = run(
+        tx,
+        "UPDATE archive_copies SET state = 'aside', verified_at = unixepoch(),
+                 modified = ?4, last_scan = ?5 WHERE id = (SELECT max(id) FROM archive_copies
+                 WHERE volume = ?1 AND path = ?2 AND asset_id = ?3
+                 AND state IN ('aside', 'gone'))",
+        params![volume, path, asset, now.modified, look],
+    )?;
+    if known == 0 {
+        run(
+            tx,
+            "INSERT INTO archive_copies
+                 (volume, path, asset_id, state, verified_at, modified, last_scan)
+             VALUES (?1, ?2, ?3, 'aside', unixepoch(), ?4, ?5)",
+            params![volume, path, asset, now.modified, look],
+        )?;
+    }
+    Ok(())
+}
+
+/// Other content was here before. That row remains as history.
+fn replaced(tx: &Transaction<'_>, volume: &str, path: &str, asset: i64, look: i64) -> Result<()> {
+    run(
+        tx,
+        "UPDATE archive_copies SET state = 'replaced', loss = coalesce(loss, 'open'),
+             lost_in = coalesce(lost_in, ?4)
+         WHERE volume = ?1 AND path = ?2 AND asset_id <> ?3
+         AND state IN ('verified', 'found-identical', 'missing', 'changed')",
+        params![volume, path, asset, look],
+    )
+    .map(drop)
+}
+
 /// Records that a file on the drive holds this content.
 fn has_copy(
     tx: &Transaction<'_>,
@@ -665,62 +737,25 @@ fn has_copy(
     now: Revision,
     look: i64,
 ) -> Result<()> {
-    if is_aside(path) {
-        // It is known, and never counts as a copy.
-        tx.execute(
-            "UPDATE archive_copies SET state = 'gone' WHERE volume = ?1 AND path = ?2
-             AND asset_id <> ?3 AND state = 'aside'",
-            params![volume, path, asset],
-        )
-        .map_err(failed)?;
-        let known = tx
-            .execute(
-                "UPDATE archive_copies SET state = 'aside', verified_at = unixepoch(),
-                     modified = ?4, last_scan = ?5 WHERE id = (SELECT max(id) FROM archive_copies
-                     WHERE volume = ?1 AND path = ?2 AND asset_id = ?3
-                     AND state IN ('aside', 'gone'))",
-                params![volume, path, asset, now.modified, look],
-            )
-            .map_err(failed)?;
-        if known == 0 {
-            tx.execute(
-                "INSERT INTO archive_copies
-                     (volume, path, asset_id, state, verified_at, modified, last_scan)
-                 VALUES (?1, ?2, ?3, 'aside', unixepoch(), ?4, ?5)",
-                params![volume, path, asset, now.modified, look],
-            )
-            .map_err(failed)?;
-        }
-        return Ok(());
-    }
-    // Other content was here before. That row remains as history.
-    tx.execute(
-        "UPDATE archive_copies SET state = 'replaced', loss = coalesce(loss, 'open'),
-             lost_in = coalesce(lost_in, ?4)
-         WHERE volume = ?1 AND path = ?2 AND asset_id <> ?3
-         AND state IN ('verified', 'found-identical', 'missing', 'changed')",
-        params![volume, path, asset, look],
-    )
-    .map_err(failed)?;
-    let known = tx
-        .execute(
-            "UPDATE archive_copies SET state = 'verified', verified_at = unixepoch(),
+    replaced(tx, volume, path, asset, look)?;
+    let known = run(
+        tx,
+        "UPDATE archive_copies SET state = 'verified', verified_at = unixepoch(),
                  modified = ?4, last_scan = ?5, loss = NULL, lost_in = NULL
              WHERE id = (SELECT id FROM archive_copies
                  WHERE volume = ?1 AND path = ?2 AND asset_id = ?3
                  AND state IN ('verified', 'found-identical', 'missing', 'changed', 'replaced')
                  ORDER BY id DESC LIMIT 1)",
-            params![volume, path, asset, now.modified, look],
-        )
-        .map_err(failed)?;
+        params![volume, path, asset, now.modified, look],
+    )?;
     if known == 0 {
-        tx.execute(
+        run(
+            tx,
             "INSERT INTO archive_copies
                  (volume, path, asset_id, state, verified_at, modified, last_scan)
              VALUES (?1, ?2, ?3, 'verified', unixepoch(), ?4, ?5)",
             params![volume, path, asset, now.modified, look],
-        )
-        .map_err(failed)?;
+        )?;
     }
     settle_losses(tx, "volume = ?1 AND (asset_id = ?2 OR path = ?3)", params![volume, asset, path])
 }

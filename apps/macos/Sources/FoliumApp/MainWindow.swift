@@ -14,7 +14,12 @@ struct Models {
     let places: PlacesModel
     let map: MapTilerMap
     let player: MoviePlayer
-    let isFirstLook: Bool
+    /// The folder of somebody's own that Folium shows, in the installed app.
+    var own: OwnFolder?
+    @MainActor var home: Home { Home(library.folium) }
+    @MainActor var isFirstLook: Bool { home.isFolder && own == nil }
+    /// What Folium does with the folder now.
+    @MainActor var work: OwnFolder.Work { importer.isWorking ? .listing : importer.isReadingDrive ? .reading : .nothing }
     @MainActor var library: LibraryModel { navigator.library }
 
     /// What the header calls the present place.
@@ -73,15 +78,17 @@ struct Models {
     }
 
     /// Finds the version to export: the one on the page in Edit, and otherwise the one that the Catalog shows.
-    @MainActor func export(_ ask: @escaping @MainActor (PhotoEdit) -> Void) {
+    @MainActor func export(_ ask: @escaping @MainActor (Asking) -> Void) {
+        // Before anybody edits a photo only to export it.
+        if home.isFolder { return ask(.onlyReading) }
         Task {
             if navigator.module == .edit {
-                if let version = await edit.versionToExport() { ask(version) }
+                if let version = await edit.versionToExport() { ask(.export(version)) }
             } else if library.selected.count > 1 {
                 library.say("Select one photo. Folium exports one version at a time.")
             } else if let photo = library.selection {
                 let listed = await edit.list(photo)
-                if let version = listed.versions.first(where: { $0.id == listed.chosen }) { return ask(version) }
+                if let version = listed.versions.first(where: { $0.id == listed.chosen }) { return ask(.export(version)) }
                 library.say(listed.versions.isEmpty ? "This photo has no version yet. Edit it first."
                     : "The Catalog shows the original. Choose a version under Versions first.")
             }
@@ -146,7 +153,7 @@ struct MainWindow: View {
             .font(.ui(13))
             .tint(Palette.sage)
             .environment(edit)
-            .environment(\.isFirstLook, models.isFirstLook)
+            .environment(\.home, models.home)
             .ignoresSafeArea()
             .background { WindowSetup(isFocused: navigator.isFocused || navigator.isDark || edit.isDark, isAsking: hasDialog) }
             .modifier(Keys(models: models, asking: $asking, searching: $searching))
@@ -255,6 +262,15 @@ private struct Upkeep: ViewModifier {
                     try? await Task.sleep(for: .seconds(1))
                 }
             }
+            .task {
+                // A check moves the folder itself.
+                guard let own = models.own, Acceptance.requested == nil else { return }
+                while !Task.isCancelled {
+                    await own.tend(models.work)
+                    try? await Task.sleep(for: .seconds(5))
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in models.own?.cameToFront(models.work) }
             .task(id: models.importer.isWorking) {
                 // Progress is read from the engine, not pushed, so it cannot run ahead.
                 while models.importer.isWorking && !Task.isCancelled {
@@ -799,7 +815,7 @@ private struct Keys: ViewModifier {
             return true
         }
         if navigator.overlay == .quickLook, flags == [.command, .shift], key == "e" {
-            models.export { asking = .export($0) }
+            models.export { asking = $0 }
             return true
         }
         if navigator.overlay != nil {
@@ -817,7 +833,7 @@ private struct Keys: ViewModifier {
         guard navigator.showsPhotos else { return false }
         switch flags {
         case .command where key == "a": Task { await library.selectAll() }
-        case [.command, .shift] where key == "e": models.export { asking = .export($0) }
+        case [.command, .shift] where key == "e": models.export { asking = $0 }
         case .shift where key == "c": models.toggleBeside()
         case .shift where key == "f": navigator.toggleFocus()
         case .shift where key == "t": Task { await navigator.steer() }
@@ -834,7 +850,7 @@ private struct Keys: ViewModifier {
         case ([], "\u{1B}"): if edit.isDark { edit.isDark = false } else { models.leaveEdit() }
         case (.command, "z"): edit.undo()
         case ([.command, .shift], "z"): edit.redo()
-        case ([.command, .shift], "e"): models.export { asking = .export($0) }
+        case ([.command, .shift], "e"): models.export { asking = $0 }
         case ([], "l"): if edit.isDark || edit.after != nil { edit.isDark.toggle() }
         case ([], "\u{F702}"): models.stepInEdit(-1)
         case ([], "\u{F703}"): models.stepInEdit(1)

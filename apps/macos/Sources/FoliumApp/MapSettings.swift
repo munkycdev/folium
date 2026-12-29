@@ -8,9 +8,9 @@ typealias MapTilerMap = OnlineMap<CGImage>
 extension OnlineMap where Picture == CGImage {
     /// The map of MapTiler for this start of the app. While somebody checks the app, its pictures are painted here,
     /// and neither the network nor the Keychain is used.
-    static func forThisStart(isFirstLook: Bool) -> MapTilerMap {
-        // A first look stays offline, and does not even ask whether there is a key.
-        if isFirstLook { return MapTilerMap(place: PaintedMap.Pocket(), settings: Snapshot.settings, connect: { _ in nil }) { _ in nil } }
+    static func forThisStart(isOffline: Bool) -> MapTilerMap {
+        // Folium stays offline where it only reads, and does not even ask whether there is a key.
+        if isOffline { return MapTilerMap(place: PaintedMap.Pocket(), settings: Snapshot.settings, connect: { _ in nil }) { _ in nil } }
         let isChecked = Acceptance.requested != nil || Showcase.requested != nil || Snapshot.isRequested
         let place: any MapKeyPlace = isChecked ? PaintedMap.Pocket() : MapKeychain()
         let connect: @Sendable (String) -> (any MapPictures)? = { key in

@@ -14,6 +14,7 @@ mod edits;
 mod edits_tests;
 mod exports;
 mod feeds;
+mod folder;
 mod located;
 #[cfg(test)]
 mod located_tests;
@@ -52,7 +53,7 @@ pub use moves::{
 };
 pub use pairing::{Pairing, Suggestion};
 pub use previews::NextPreview;
-pub use recovery::RecoveryPoint;
+pub use recovery::{Condition, PossiblePoint, RecoveryPoint, is_damage};
 pub use renditions::{Finished, Kept, Store};
 pub use scans::ScanReport;
 pub use thumbnails::ThumbnailJob;
@@ -87,6 +88,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/015_words.sql"),
     include_str!("../migrations/016_edits.sql"),
     include_str!("../migrations/017_places.sql"),
+    include_str!("../migrations/018_folder.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.
@@ -104,6 +106,16 @@ fn add_functions(db: &Connection) -> rusqlite::Result<()> {
         |call| {
             let path = call.get::<String>(0)?;
             Ok(folium_domain::stem(&path).to_owned())
+        },
+    )?;
+    // The folder that something is in. Everything is in the top, which has no name.
+    db.create_scalar_function(
+        "folium_above",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |call| {
+            let path = call.get::<String>(0)?;
+            Ok(path.rsplit_once('/').map_or(String::new(), |(above, _)| above.to_owned()))
         },
     )?;
     db.create_scalar_function(
@@ -189,6 +201,9 @@ impl SqliteCatalog {
              PRAGMA temp_store = MEMORY;",
         )
         .map_err(failed)?;
+        // Reading one photo takes more statements than the 16 that are kept otherwise, and making
+        // them again took ten times as long as running them.
+        db.set_prepared_statement_cache_capacity(256);
         add_functions(&db).map_err(failed)?;
         let version: usize =
             db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(failed)?;

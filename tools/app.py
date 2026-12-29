@@ -2,6 +2,7 @@
 
   python3 -B tools/app.py            build, test, check the contract through Swift
   python3 -B tools/app.py --run      then open the app (macOS)
+  python3 -B tools/app.py --install  build the app for your own photos and put it into ~/Applications (macOS, ADR 028)
   python3 -B tools/app.py --shots D  then draw each screen into the new folder D (macOS)
   python3 -B tools/app.py --look     then use the app and compare it with docs/acceptance (macOS)
   --release does all of that with the app built for speed, as somebody uses it. The tests stay as they are
@@ -28,7 +29,7 @@ CONTRACT = [sys.executable, "-B", os.path.join(TREE, "checks", "import_contract.
 
 SHOTS = ("library files list adaptive quick-look paired search gap empty sources sources-filled "
          "explore gear places edit edit-raw raw-pair shared smart-album rule-editor asking importing picker wrong-drive "
-         "needs-card resume problem finished").split()
+         "needs-card resume problem finished own own-start").split()
 
 
 def shoot(folder, build):
@@ -98,6 +99,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--run", action="store_true")
+    parser.add_argument("--install", action="store_true")
     parser.add_argument("--shots", metavar="FOLDER")
     parser.add_argument("--look", action="store_true")
     parser.add_argument("--part", metavar="I/N", default="1/1")
@@ -106,6 +108,13 @@ def main():
     parser.add_argument("--kept-helper", action="store_true",
                         help="take the helper that is there, which somebody has built from the same source")
     args = parser.parse_args()
+    if args.install:
+        if sys.platform != "darwin":
+            sys.exit("FAILED: the app needs a Mac.")
+        import bundle
+        build(args.kept_helper, release=True)
+        build_window("release")
+        return bundle.install("release")
     is_first = args.part.startswith("1/")
     kind = "release" if args.release else "debug"
     build(args.kept_helper, args.release)

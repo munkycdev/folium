@@ -108,9 +108,8 @@ final class MoviePlayer {
             stop()
             remark = reason
         }
-        let drive = library.archive?.name ?? "the archive"
         guard let found, case .here(let movie) = found.place else {
-            return fail(found?.place == .noDrive ? "Connect \(drive) to play \(what)." : "Folium can reach no copy of \(what) now.")
+            return fail(found?.place == .noDrive ? Home(library.folium).toPlay(what, drive: library.archive?.name) : "Folium can reach no copy of \(what) now.")
         }
         guard movie != before else { return fail("The video could not be read to its end.") }
         let content = MovieContent(folium: library.folium, movie: movie)

@@ -115,8 +115,7 @@ public final class FilesBeside {
         case .read(let bytes): return bytes
         case .away:
             sides[index].isAway = true
-            sides[index].trouble = file.at == .nowhere ? "\(file.name) is not on the archive drive yet."
-                : "Connect the archive drive to see \(file.name)."
+            sides[index].trouble = Home(folium).missing(file.name, isNowhere: file.at == .nowhere)
         case .changed:
             sides[index].trouble = "\(file.name) is not the file that Folium knows. Another program may have changed it. Folium has not touched it."
         case .unreadable, nil:

@@ -102,7 +102,7 @@ struct FilterBar: View {
                     Task { await library.narrow { $0.filters.leavesRejectedOut = isOn } }
                 })
             }
-            if !models.isFirstLook {
+            if !models.home.isFolder {
                 pill("Archive", filters.archive?.rawValue, "filter-archive", "All states", ArchiveFilter.allCases.map { ($0.rawValue, $0) }) {
                     $0.archive = $1
                 }
@@ -335,11 +335,11 @@ struct SortRow: View {
 /// The order of the photos.
 struct OrderMenu: View {
     let library: LibraryModel
-    @Environment(\.isFirstLook) private var isFirstLook
+    @Environment(\.home) private var home
 
     var body: some View {
         Menu {
-            ForEach(LibraryOrder.all.filter { !isFirstLook || $0 != .safety }, id: \.self) { order in
+            ForEach(LibraryOrder.all.filter { !home.isFolder || $0 != .safety }, id: \.self) { order in
                 Button(order.title) { Task { await library.sort(order) } }
             }
         } label: {
@@ -477,7 +477,7 @@ struct PhotoGrid<Head: View>: View {
         } else {
             if library.scope == .section(.lightbox) { LightboxBar(models: models, asking: $asking).padding(.bottom, 2.4) }
             if library.scope == .section(.departed), library.total > 0 {
-                Text("Deleted or replaced at their source before the archive had them. Folium has no whole copy of what is gone, and at most a small picture. A photo comes back when Folium reads the file again: at a source, on the drive, or from a card that you import.")
+                Text(models.home.departed)
                     .font(.ui(12)).foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 620, alignment: .leading)
@@ -552,7 +552,7 @@ struct PhotoGrid<Head: View>: View {
                     }
                     if library.scope != .section(.all) || isNarrowed {
                         Button("All photos") { Task { await navigator.show(LibraryView()) } }.part("empty-all")
-                    } else if !isFirstLook {
+                    } else if !home.isFolder {
                         Button("Import") { navigator.open(.importing) }
                         Button("Archive status") { asking = .archive(coverage: false) }.part("empty-archive")
                     }
@@ -577,7 +577,7 @@ struct PhotoGrid<Head: View>: View {
         }
     }
 
-    @Environment(\.isFirstLook) private var isFirstLook
+    @Environment(\.home) private var home
     private var isNarrowed: Bool { library.view.isNarrowed }
 
     private var title: String {
@@ -593,12 +593,11 @@ struct PhotoGrid<Head: View>: View {
     }
 
     private var explanation: String {
-        if isNarrowed { return "Try removing a filter or search across all sources." }
+        if isNarrowed { return Home(library.folium).isFolder ? "Try removing a filter or what you typed." : "Try removing a filter or search across all sources." }
         return switch library.scope {
-        case .section(.all) where isFirstLook: "Folium is reading the test image."
-        case .section(.all): "Import a card, or scan an archive drive that already holds photos."
+        case .section(.all): Home(library.folium).empty(library.archive)
         case .section(.notArchived): library.archive?.nothingListed.detail ?? ""
-        case .section(.departed): "A photo that is deleted at its source before the archive has it appears here."
+        case .section(.departed): Home(library.folium).nothingDeparted
         case .section(.lightbox): "Press B on a photo or video to collect it here."
         case .section(.flagged): "Press P to flag the selected photos."
         case .section(.rejected): "Press X to reject the selected photos. They stay in every view, and nothing happens to their files."
@@ -880,13 +879,13 @@ private let listColumns: [(title: String, width: CGFloat)] =
 /// The headings of the list. The catalog can sort by some of them, and only those are buttons.
 struct ListHeader: View {
     let library: LibraryModel
-    @Environment(\.isFirstLook) private var isFirstLook
+    @Environment(\.home) private var home
 
     var body: some View {
         HStack(spacing: 0) {
             heading("Name").frame(maxWidth: .infinity, alignment: .leading)
             ForEach(listColumns, id: \.title) {
-                heading(isFirstLook && $0.title == "Archive" ? "" : $0.title).padding(.leading, 8).frame(width: $0.width, alignment: .leading)
+                heading(home.isFolder && $0.title == "Archive" ? "" : $0.title).padding(.leading, 8).frame(width: $0.width, alignment: .leading)
             }
         }
         .font(.ui(11, .semibold))
@@ -936,7 +935,7 @@ struct ListRow: View {
         let isSelected = item.map { library.selected.contains($0.capture) } ?? false
         Button { models.click(index) } label: { columns(item) }
             .buttonStyle(.plain)
-            .accessibilityLabel(item.map { "\($0.name), \($0.isVideo ? "Video" : $0.badge)\(models.isFirstLook ? "" : ", " + copies($0))\($0.rejected ? ", rejected" : "")" } ?? "Loading")
+            .accessibilityLabel(item.map { "\($0.name), \($0.isVideo ? "Video" : $0.badge)\(models.home.isFolder ? "" : ", " + copies($0))\($0.rejected ? ", rejected" : "")" } ?? "Loading")
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             // The stars can be clicked by themselves.
             .overlay(alignment: .trailing) {
@@ -961,7 +960,7 @@ struct ListRow: View {
     private var asksWhy: Bool { models.library.scope == .section(.departed) }
 
     /// Says nothing in a first look, which has no archive.
-    private func copies(_ item: GridPhoto) -> String { models.isFirstLook ? "" : asksWhy ? item.fate : item.copies }
+    private func copies(_ item: GridPhoto) -> String { asksWhy ? item.fate : models.home.isFolder ? "" : item.copies }
 
     private func columns(_ item: GridPhoto?) -> some View {
         HStack(spacing: 0) {

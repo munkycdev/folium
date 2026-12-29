@@ -28,12 +28,12 @@ pub(crate) enum Drive {
     Image(Arc<Mutex<dyn Image>>),
 }
 
-fn locked(image: &Mutex<dyn Image>) -> MutexGuard<'_, dyn Image + 'static> {
+pub(crate) fn locked(image: &Mutex<dyn Image>) -> MutexGuard<'_, dyn Image + 'static> {
     image.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn read_only<T>() -> Result<T, ArchiveError> {
-    Err(ArchiveError::Failed("the test image is only read".into()))
+    Err(ArchiveError::Failed("it is only read".into()))
 }
 
 impl Drive {

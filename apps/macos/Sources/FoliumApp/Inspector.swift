@@ -270,7 +270,7 @@ private struct SeveralTab: View {
                 SectionTitle("Selection").frame(height: 14.7).padding(.bottom, 20)
                 Fact("Photos", (photos - videos).formatted())
                 Fact("Videos", videos.formatted())
-                if !models.isFirstLook {
+                if !models.home.isFolder {
                     Fact("Files verified", sum?.files == 0 ? "No files left" : "\((sum?.verified ?? 0).formatted()) of \((sum?.files ?? 0).formatted())",
                          warns: sum.map { $0.verified < $0.files } ?? false)
                 }
@@ -280,7 +280,7 @@ private struct SeveralTab: View {
                 let dates = await models.moves.dates(of: library.selected.sorted())
                 (undated, isGiven) = dates.missing.isEmpty ? (dates.given, true) : (dates.missing, false)
             }
-            if !undated.isEmpty {
+            if !undated.isEmpty, !models.home.isFolder {
                 HStack {
                     Text("\(counted(undated.count, "photo")) \(isGiven ? "with a date that you gave" : "without a date")")
                         .font(.ui(12)).foregroundStyle(isGiven ? Palette.quiet : Palette.copper)
@@ -369,7 +369,7 @@ private struct DetailsTab: View {
                 } else {
                     Fact("Captured", "No date in the file", warns: true)
                 }
-                if let photo = datable, photo == library.selection {
+                if let photo = datable, photo == library.selection, !models.home.isFolder {
                     AddDate(models: models, asking: $asking, photos: [photo], isGiven: details.captured != nil)
                 }
                 if let sized = files.first(where: { $0.width != nil }), let width = sized.width,
@@ -532,7 +532,7 @@ private struct FilesTab: View {
         }
         if models.library.selected.count == 1 {
             if !details.companions.isEmpty {
-                Text("Beside it\(details.companionsOnArchive ? "" : " at its source"): \(details.companions.formatted(.list(type: .and)))")
+                Text("Beside it\(details.companionsOnArchive || models.home.isFolder ? "" : " at its source"): \(details.companions.formatted(.list(type: .and)))")
                     .font(.ui(12)).foregroundStyle(Palette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 14)
@@ -540,7 +540,7 @@ private struct FilesTab: View {
             }
             ForEach(details.pairs, id: \.pairing) { PairChoice(model: models.library, pair: $0).padding(.bottom, 14) }
         }
-        if !models.isFirstLook {
+        if !models.home.isFolder {
             Button { asking = .archive(coverage: false) } label: { Signed("Archive status", .drive) }
                 .buttonStyle(FoliumButtonStyle(isWide: true))
                 .part("files-archive")
@@ -695,6 +695,7 @@ private struct PlaceLine: View {
 struct FileRow: View {
     let file: LibraryFile
     let part: String
+    @Environment(\.home) private var home
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -721,7 +722,7 @@ struct FileRow: View {
                 .background(Palette.well, in: .rect(cornerRadius: 7))
                 .padding(.top, 10)
             }
-            if let warning = file.warning {
+            if let warning = home.isFolder ? file.warningInFolder : file.warning {
                 Text(warning).font(.ui(12, .bold)).foregroundStyle(Palette.copper)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
