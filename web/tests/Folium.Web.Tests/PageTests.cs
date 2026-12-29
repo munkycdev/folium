@@ -38,6 +38,18 @@ public sealed partial class PageTests : IDisposable
         }
     }
 
+    /// <summary>The bar's two fonts hold only the letters of these words, so other words need other fonts.</summary>
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/nowhere")]
+    public async Task Every_page_ends_with_the_bar_that_all_apps_of_munkyc_dev_share(string path)
+    {
+        var bar = Bar().Match(await Read(path));
+        Assert.True(bar.Success);
+        Assert.Contains("href=\"https://munkyc.dev\"", bar.Value, StringComparison.Ordinal);
+        Assert.Equal("MUNKYC this app has siblings", string.Join(' ', Tag().Replace(bar.Value, " ").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)));
+    }
+
     [Fact]
     public async Task Everything_the_page_shows_comes_from_this_site_and_is_there()
     {
@@ -91,6 +103,12 @@ public sealed partial class PageTests : IDisposable
         using var answer = await visitor.GetAsync(path, Token);
         return WebUtility.HtmlDecode(await answer.Content.ReadAsStringAsync(Token));
     }
+
+    [GeneratedRegex("<a class=\"munkyc-bar\".*?</a>(?=\\s*</body>)", RegexOptions.Singleline)]
+    private static partial Regex Bar();
+
+    [GeneratedRegex("<[^>]+>")]
+    private static partial Regex Tag();
 
     [GeneratedRegex("(?:src|srcset|href)=\"(/[^\"]*)\"")]
     private static partial Regex Own();

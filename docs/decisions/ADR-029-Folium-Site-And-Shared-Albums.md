@@ -13,6 +13,8 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 **Why it can live in this repository.** It shares no code with the app. Its checks are in a workflow of their own (`web.yml`), a change of `web/` starts no Mac, and nothing in `web/` can reach a catalog, a drive or a source. The guard's rules for the app do not change.
 
+**How it ends.** With the bar that every app of munkyc.dev has, below the page's own footer: a link to munkyc.dev that says "this app has siblings". It is copied from Bibliotaph, and looks the same in light and dark. Its two fonts hold only the letters of these words, so a check pins the words.
+
 **Where it runs.** One container in the Container Apps environment that Bibliotaph uses, with images in GitHub's registry. `web/infra/setup.ps1` makes the place, and a new version goes live when the workflow `web` is started by hand on `main`. Whether each merge may do that is a question for Dave. GitHub signs in without a secret and may change this one app only.
 
 ## What comes next

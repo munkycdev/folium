@@ -42,7 +42,7 @@ async function contrast(page, selector) {
 }
 const reader = await browser.newPage();
 
-for (const [name, width, height] of [["desktop", 1440, 900], ["pane", 720, 900], ["phone", 390, 844]]) {
+for (const [name, width, height] of [["desktop", 1440, 900], ["pane", 720, 900], ["phone", 390, 844], ["small", 320, 640]]) {
   const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce" });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
@@ -70,6 +70,18 @@ for (const [name, width, height] of [["desktop", 1440, 900], ["pane", 720, 900],
     check(!seen.missing.length, says(`${title} misses ${seen.missing}`));
     check(!seen.small.length, says(`${title} has targets that are too small: ${seen.small}`));
     check(seen.font, says(`${title} lacks its typeface`));
+    // The bar of munkyc.dev, as Nornis, Bibliotaph and Miseva have it: dark, from edge to edge, the last thing on the page.
+    const bar = await page.evaluate(() => {
+      const e = document.querySelector(".munkyc-bar");
+      if (!e) return "is missing";
+      const b = e.getBoundingClientRect(), style = getComputedStyle(e), words = [...e.querySelectorAll("b, span")].map((w) => w.getBoundingClientRect());
+      const fonts = [...document.fonts].filter((f) => f.family.includes("Munkyc") && f.status === "loaded").length;
+      return [Math.abs(b.bottom + scrollY - document.documentElement.scrollHeight) > 1 && "is not at the end",
+        (b.left !== 0 || Math.abs(b.width - innerWidth) > 1) && "does not reach the edges", Math.abs(b.height - 64) > 1 && `is ${b.height} px high`,
+        style.backgroundColor !== "rgb(21, 23, 22)" && "has another colour", !style.backgroundImage.includes("contours") && "lacks its lines",
+        fonts !== 2 && `has ${fonts} of its 2 fonts`, (words[0].right > words[1].left || words[1].right > b.right - 12) && "is too narrow for its words"].filter(Boolean).join(", ");
+    });
+    check(!bar, says(`the bar of munkyc.dev on ${title} ${bar}`));
     if (folder) await page.screenshot({ path: `${folder}/${name}-${title}.png`, fullPage: title === "first" });
   };
 
