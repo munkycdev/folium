@@ -70,7 +70,7 @@ fn it_lists_by_the_whole_path_in_pages_of_any_length() {
         "20240.jpg",
         "Z.jpg",
         "a.jpg",
-        // Spelled as an older Mac disk spells everything, so that no disk changes it.
+        // In two parts each, as a Mac may spell them, so that no disk changes them.
         "A\u{308}/u\u{308}.jpg",
         "2024/01-x/y.jpg",
     ];
