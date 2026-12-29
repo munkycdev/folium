@@ -354,11 +354,13 @@ struct LargePicture: View {
             }
         }
         .overlay { if let player, !isZoomed, player.capture == capture { MovieStage(player: player) } }
-        .onChange(of: capture, initial: true) { if let capture { player?.show(capture) } }
+        // The motion of a Live Photo can become known after its picture.
+        .task(id: "\(capture ?? 0) \(library.revision ?? 0)") { await Parts.whileUnderway { await player?.show(capture) } }
         // The actual size is that of the still.
         .onChange(of: isZoomed) { if isZoomed { player?.stop() } }
         .overlay(alignment: .bottom) {
-            if let remark {
+            // What the player says stands in the same place.
+            if let remark, player?.remark == nil {
                 Text(remark.text)
                     .font(.ui(12)).foregroundStyle(.white)
                     .padding(.horizontal, 10)

@@ -52,7 +52,7 @@ struct Models {
     @MainActor func play() async {
         guard let photo = library.selection else { return }
         if navigator.overlay == nil { navigator.toggleQuickLook() }
-        player.show(photo)
+        await player.show(photo)
         if player.state == .ready { await player.toggle() }
     }
 

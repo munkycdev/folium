@@ -43,12 +43,22 @@ final class MoviePlayer {
     /// Whether there is a line to drag. A Live Photo plays once and has none.
     var hasBar: Bool { !isLive && (state == .playing || state == .paused) }
 
-    /// Another photo is shown, or the same one is read again after a mark.
-    func show(_ capture: Int64) {
-        guard capture != self.capture else { return }
-        stop()
-        let found = (try? library.folium.playable(capture: capture)) ?? nil
-        (self.capture, isLive, state) = (capture, found?.isLive == true, found == nil ? .nothing : .ready)
+    /// Another photo is shown, or none, or something about this one has changed.
+    func show(_ capture: Int64?) async {
+        if capture != self.capture {
+            stop()
+            (self.capture, state) = (capture, .nothing)
+        }
+        // What plays goes on. A mark changes nothing about it.
+        guard let capture, state == .nothing || state == .ready else { return }
+        let found = await Self.ask(library.folium, capture)
+        guard capture == self.capture, state == .nothing || state == .ready else { return }
+        (isLive, state) = (found?.isLive == true, found == nil ? .nothing : .ready)
+    }
+
+    /// Away from the main thread, because something else can hold the catalog.
+    @concurrent private nonisolated static func ask(_ folium: Folium, _ capture: Int64) async -> Playable? {
+        (try? folium.playable(capture: capture)) ?? nil
     }
 
     /// Plays or pauses. A Live Photo goes back to its picture instead.
@@ -75,46 +85,66 @@ final class MoviePlayer {
         guard hasBar else { return }
         seconds = min(max(share, 0), 1) * length
         seeks += 1
+        let source = source
         let near = CMTime(value: 1, timescale: 20)
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: near, toleranceAfter: near) { [weak self] _ in
-            Task { @MainActor in self?.seeks -= 1 }
+            Task { @MainActor in
+                // It can answer when another video is there already.
+                if let self, self.source === source { self.seeks -= 1 }
+            }
         }
     }
 
-    private func open() async {
-        guard let capture, let found = (try? library.folium.playable(capture: capture)) ?? nil else { return }
+    /// From the beginning, or from where another copy of it broke off.
+    private func open(at start: Double = 0, unlike before: Movie? = nil) async {
+        guard let capture else { return }
+        (state, remark) = (.opening, nil)
+        let found = await Self.ask(library.folium, capture)
+        guard capture == self.capture, state == .opening else { return }
         let what = isLive ? "the motion of this Live Photo" : "this video"
-        let drive = library.archive?.name ?? "the archive"
-        guard case .here(let movie) = found.place else {
-            return remark = found.place == .noDrive ? "Connect \(drive) to play \(what)." : "The archive has no copy of \(what) to play."
+        func fail(_ reason: String) {
+            stop()
+            remark = reason
         }
+        let drive = library.archive?.name ?? "the archive"
+        guard let found, case .here(let movie) = found.place else {
+            return fail(found?.place == .noDrive ? "Connect \(drive) to play \(what)." : "Folium can reach no copy of \(what) now.")
+        }
+        guard movie != before else { return fail("The video could not be read to its end.") }
         let content = MovieContent(folium: library.folium, movie: movie)
-        guard let (asset, source) = MovieSource.asset(movie, content) else { return remark = "macOS cannot play this type of video." }
-        (self.source, state, remark) = (source, .opening, nil)
+        guard let (asset, source) = MovieSource.asset(movie, content) else { return fail("macOS cannot play this type of video.") }
+        self.source = source
         let known = try? await asset.load(.isPlayable, .duration)
         // Meanwhile another photo can have come, or this one again.
         guard self.source === source else { return }
         guard let (isPlayable, duration) = known, isPlayable else {
-            stop()
-            return remark = content.hasFailed ? "The video could not be read. Is \(drive) still connected?" : "macOS cannot play this type of video."
+            return fail(content.hasFailed ? "The video could not be read." : "macOS cannot play this type of video.")
         }
         let item = AVPlayerItem(asset: asset)
         // The drive is near, so little has to be held.
         item.preferredForwardBufferDuration = 5
         player.replaceCurrentItem(with: item)
+        length = duration.seconds.isFinite ? duration.seconds : 0
+        if start > 0 { await player.seek(to: CMTime(seconds: start, preferredTimescale: 600)) }
+        guard self.source === source else { return }
         player.play()
-        (state, length) = (.playing, duration.seconds.isFinite ? duration.seconds : 0)
+        state = .playing
         watch = Task { [weak self] in
-            while !Task.isCancelled, self?.follow(item, content, drive) == true { try? await Task.sleep(for: .milliseconds(100)) }
+            while !Task.isCancelled, self?.follow(item, content, movie) == true { try? await Task.sleep(for: .milliseconds(100)) }
         }
     }
 
     /// Takes over how far it is. False once it is over.
-    private func follow(_ item: AVPlayerItem, _ content: MovieContent, _ drive: String) -> Bool {
+    private func follow(_ item: AVPlayerItem, _ content: MovieContent, _ movie: Movie) -> Bool {
         if item.status == .failed || content.hasFailed && player.timeControlStatus != .playing {
-            let reason = content.hasFailed ? "The video could not be read to its end. Is \(drive) still connected?" : "macOS cannot play this type of video."
+            let place = seconds
             stop()
-            remark = reason
+            if content.hasFailed {
+                // An import that ends gives its card back, and then the drive has the video.
+                Task { await Parts.whileUnderway { await open(at: place, unlike: movie) } }
+            } else {
+                remark = "macOS cannot play this type of video."
+            }
             return false
         }
         guard seeks == 0 else { return true }
@@ -131,14 +161,14 @@ struct MovieStage: View {
 
     var body: some View {
         ZStack {
-            if player.state != .nothing, player.state != .ready {
+            if player.state == .playing || player.state == .paused {
                 MovieLayer(player: player.player).accessibilityHidden(true).part("movie")
             }
             if !player.isLive, player.state != .nothing {
                 // A click on the picture does the same as the button.
                 Color.clear.contentShape(.rect).onTapGesture { toggle() }.accessibilityHidden(true)
             }
-            if !player.isLive, player.state == .ready { playButton }
+            if !player.isLive, player.state == .ready || player.state == .opening { playButton }
         }
         // Without a moving picture a Live Photo has nothing here that would fill the place.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -165,17 +195,19 @@ struct MovieStage: View {
 
     private var playButton: some View {
         Button(action: toggle) {
-            Icon(.play, 26, isFilled: true)
-                .foregroundStyle(.white)
-                .offset(x: 1)
-                .frame(width: 64, height: 64)
-                .background(Color(0x111111).opacity(0.6), in: .circle)
-                .contentShape(.circle)
+            // A drive that slept takes some seconds.
+            Group {
+                if player.state == .opening { ProgressView().controlSize(.small) } else { Icon(.play, 26, isFilled: true).offset(x: 1) }
+            }
+            .foregroundStyle(.white)
+            .frame(width: 64, height: 64)
+            .background(Color(0x111111).opacity(0.6), in: .circle)
+            .contentShape(.circle)
         }
         .buttonStyle(.plain)
         .pointerStyle(.link)
         .help("Play · Return")
-        .accessibilityLabel("Play")
+        .accessibilityLabel(player.state == .opening ? "Opening" : "Play")
         .part("play")
     }
 
