@@ -36,7 +36,9 @@ use folium_engine::inventory::Question;
 use folium_engine::ports::{Attention, SourceError};
 use folium_engine::{Decision, Engine, Step};
 use folium_testkit::export::SyntheticFolder;
-use folium_testkit::library::{RAMP, mixed_card, photo_after_the_trip, raw_pair, trip_card};
+use folium_testkit::library::{
+    RAMP, live_photo, mixed_card, photo_after_the_trip, raw_pair, trip_card,
+};
 use folium_testkit::providers::SyntheticServices;
 use folium_testkit::synthetic::{SyntheticFile, SyntheticMac, contract_shoot};
 use library::{CARD_PART, FileKind, Movie, MovieCard, read_whole};
@@ -704,6 +706,13 @@ impl Folium {
     pub fn simulate_raw_pair(&self) {
         for (path, bytes) in raw_pair() {
             self.mac.place_on_archive(ARCHIVE, &path, bytes);
+        }
+    }
+
+    /// Synthetic: puts a Live Photo on the archive, a picture and two seconds with sound.
+    pub fn simulate_live_photo(&self) {
+        for (name, bytes) in live_photo() {
+            self.mac.place_on_archive(ARCHIVE, &name, bytes);
         }
     }
 

@@ -17,7 +17,12 @@ struct BesideView: View {
             DialogHead(eyebrow: zoom.isOn ? "One photo, two files · Actual size" : "One photo, two files", title: "RAW and \(Self.kind(beside.sides[1].file.name))",
                        close: models.navigator.close)
                 .overlay(alignment: .trailing) {
-                    ZoomButton(zoom: zoom).padding(.trailing, 42)
+                    HStack(spacing: 10) {
+                        Text("Z actual size   /   ⇧ and arrows move it   /   Esc closes")
+                            .font(.ui(12)).foregroundStyle(Palette.quiet).lineLimit(1)
+                        ZoomButton(zoom: zoom)
+                    }
+                    .padding(.trailing, 42)
                 }
             HStack(alignment: .top, spacing: 6) {
                 ForEach(Array(beside.sides.enumerated()), id: \.element.id) { index, side in
@@ -57,8 +62,9 @@ private struct BesidePicture: View {
     let side: FilesBeside.Side
     let zoom: Zoom
     let part: String
-    /// Kept, because a drag draws it again and again.
+    /// Kept, because a drag draws them again and again.
     @State private var image: CGImage?
+    @State private var whole: CGImage?
 
     var body: some View {
         Group {
@@ -77,10 +83,10 @@ private struct BesidePicture: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay {
-            if zoom.isOn, side.shown?.isWhole == true, let image { ActualPicture(picture: image, zoom: zoom, part: part) }
+            if zoom.isOn, let whole { ActualPicture(picture: whole, zoom: zoom, part: part) }
         }
         .overlay(alignment: .bottom) {
-            if side.trouble == nil, side.shown?.isWhole != true {
+            if side.trouble == nil, side.shown == nil || zoom.isOn && side.whole == nil {
                 HStack(spacing: 7) {
                     ProgressView().controlSize(.mini)
                     Text(side.shown == nil ? "Developing…" : "Developing all pixels…").font(.ui(12)).foregroundStyle(.white)
@@ -93,6 +99,7 @@ private struct BesidePicture: View {
             }
         }
         .onChange(of: side.shown?.id, initial: true) { image = side.shown?.picture.image }
+        .onChange(of: side.whole?.id, initial: true) { whole = side.whole?.picture.image }
     }
 }
 

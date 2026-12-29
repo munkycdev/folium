@@ -34,6 +34,7 @@ TABLE = {
     KIT + "Anniversary.swift": ("explore", "ExploreScreen", ""),
     APP + "Albums.swift": ("albums", "Inspector", "smart-album"),
     APP + "RuleEditor.swift": ("rules", "Dialogs", "rule-editor edit-rule"),
+    APP + "Playing.swift": ("movies", "FoliumApp MainWindow Overlays", "moving"),
     APP + "MonthPicker.swift": ("catalog", "Dialogs", ""),
     APP + "BesideView.swift": ("beside", "Inspector Overlays", "raw-pair beside"),
 }
@@ -50,6 +51,7 @@ AREAS = [
     (r"rules|Rule[A-Z]|collections|Albums", "rules albums"),
     (r"library|Library|browse|marks|pairing|previews|thumbnails|Catalog|Inspector|Overlays|Timeline|Navigator|Sidebar|"
      r"Comparison|Zoom|Arrangement|PhotoDrag|Poster|Videos|(catalog|ffi)/src/lib\.rs|media\.rs|text\.rs|words\.rs|/Wording|Notice|Toast|MainWindow|Dialogs\.swift|Folders", "catalog"),
+    (r"Poster|Overlays|previews|card_pictures|ffi/src/library\.rs", "movies"),
     (r"Explore|Facet", "explore"),
     (r"first_look|FirstLook|folium-reader|/drive\.rs", "first-look"),
 ]

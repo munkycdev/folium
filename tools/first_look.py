@@ -405,7 +405,8 @@ The table is complete. It does not see what only you can see. Please look in the
   - a RAW file without a JPEG: Space shows the picture that the camera has put into it, and E what Folium develops. Folium
     starts neutral, so they differ a little. Grey and skin have no cast
   - pictures that you took upright: none stands on its side or on its head
-Videos and Live Photos stand still, because Folium has no player yet.
+  - a video: select it, press Space and then Return. It plays, with its sound, and the line can be dragged
+  - a Live Photo, if there is one: the same keys play it once
 
 When you have seen enough, quit Folium with Command-Q. Then the copies are compared once more.
 """

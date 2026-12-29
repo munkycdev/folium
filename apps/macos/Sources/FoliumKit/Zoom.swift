@@ -32,7 +32,9 @@ public final class Zoom {
     /// Moves a photo of this size in its frame, as a drag does.
     public func drag(from start: CGPoint, by way: CGSize, size: CGSize, in frame: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
-        let half = CGSize(width: frame.width / size.width / 2, height: frame.height / size.height / 2)
+        // A smaller photo beside a larger one does not hold it back.
+        let shared = half
+        let half = CGSize(width: min(shared.width, frame.width / size.width / 2), height: min(shared.height, frame.height / size.height / 2))
         // A drag starts from what is shown, not from what another photo could show.
         let seen = Self.within(start, half)
         middle = Self.within(CGPoint(x: seen.x - way.width / size.width, y: seen.y - way.height / size.height), half)

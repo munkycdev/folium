@@ -91,4 +91,16 @@ struct ZoomTests {
         navigator.close()
         #expect(!navigator.zoom.isOn)
     }
+
+    @Test func aSmallPhotoDoesNotHoldBackTheLargeOneBesideIt() {
+        let zoom = Zoom()
+        let frame = CGSize(width: 600, height: 400)
+        zoom.toggle()
+        zoom.show("large", size: CGSize(width: 6000, height: 4000), in: frame)
+        zoom.show("small", size: CGSize(width: 300, height: 200), in: frame)
+        zoom.move(right: 8)
+        let before = zoom.middle
+        zoom.drag(from: before, by: CGSize(width: -3, height: 0), size: CGSize(width: 300, height: 200), in: frame)
+        #expect(zoom.middle.x > before.x && zoom.middle.x < before.x + 0.02)
+    }
 }

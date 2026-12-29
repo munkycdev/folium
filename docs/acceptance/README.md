@@ -43,7 +43,8 @@ screen on GitHub's Mac showed that it is.
 | RAW and JPEG side by side | `beside.json`: 3 positions, 1 colour, 8 checks. The mockup does not show it, so it has the frame of its Compare |
 | Edit | `edit.json`: 45 positions, 16 colours, 37 checks of what clicks and keys do, from opening a photo to the version that the Catalog shows |
 | Export | `export.json`: 1 position, 13 checks of the dialog, of the ways to it, and of the names that lie in the folder afterwards. The folder exists only in memory. The mockup has no such dialog. The folder window of macOS itself is NOT VERIFIED |
-| First look | `first-look.json`: 4 positions, 9 checks, all on a real read-only disk image with made up files. No page may say that something is archived. `tools/first_look.py --synthetic` tries 14 ways to change the image and prints the table. The mockup has no such page |
+| First look | `first-look.json`: 4 positions, 11 checks, all on a real read-only disk image with made up files. No page may say that something is archived. `tools/first_look.py --synthetic` tries 14 ways to change the image and prints the table. The mockup has no such page |
+| Playing | `movies.json`: 17 checks of videos and a Live Photo in Quick Look. The mockup shows only stills. NOT VERIFIED by them: that sound is heard, because they are silent, that the picture moves, because their pictures show only the still below it (a photo of the window on Dave's Mac did, on 28 December), and that a video goes on from the drive when its card is given back |
 | Shared | Not built. The page says so |
 
 ## PRODUCT.md, line by line

@@ -1,6 +1,6 @@
 //! The drive is read behind everything else (ADR 018, part 4).
 
-use crate::library::{ScanAccount, ScanOutcome};
+use crate::library::{LibraryFilter, LibraryOrder, PlayablePlace, ScanAccount, ScanOutcome};
 use crate::{ARCHIVE, Folium, PickerImage, SyntheticFile, Waiting, mixed_card};
 use std::sync::Arc;
 use std::thread;
@@ -84,4 +84,31 @@ fn a_raw_of_any_camera_has_a_picture_in_the_picker() {
     let found = folium.picker_image(mount, item).unwrap();
     let PickerImage::Image { image } = found else { panic!("no picture") };
     assert!(image.ends_with(&jpeg[2..]) && image.len() == jpeg.len() + 36);
+}
+
+#[test]
+fn a_video_and_the_motion_of_a_live_photo_can_be_played() {
+    let folium = Folium::synthetic(None).unwrap();
+    folium.simulate_sample_library();
+    folium.simulate_live_photo();
+    folium.simulate_archive(Some(ARCHIVE.into()));
+    folium.work(0).unwrap();
+    folium.read_drive().unwrap();
+    let photos =
+        folium.library_page_in_order(LibraryFilter::default(), LibraryOrder::Newest, 0, 200);
+    let photos = photos.unwrap();
+    let playable = |name: &str| {
+        let photo = photos.iter().find(|photo| photo.name.starts_with(name)).unwrap();
+        folium.playable(photo.capture).unwrap()
+    };
+    let live = playable("IMG_7001").unwrap();
+    assert!(live.is_live && live.name == "IMG_7001.MOV");
+    let PlayablePlace::Here { movie } = live.place else { panic!("not here") };
+    assert_eq!(folium.read_movie(movie, 4, 4).unwrap(), b"ftyp");
+    let video = photos.iter().find(|photo| photo.has_video && !photo.has_image).unwrap();
+    let found = folium.playable(video.capture).unwrap().unwrap();
+    assert!(!found.is_live && matches!(found.place, PlayablePlace::Here { .. }));
+    assert_eq!(playable("DSCF6070"), None);
+    folium.simulate_archive(None);
+    assert_eq!(playable("IMG_7001").unwrap().place, PlayablePlace::NoDrive);
 }

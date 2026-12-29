@@ -23,6 +23,7 @@ const SCENES: [&[u8]; 12] = [
 ];
 /// A RAW file with a grey ramp. `develop/tests/synthetic` has written it.
 pub const RAMP: &[u8] = include_bytes!("scenes/ramp.dng");
+const LIVE: &[u8] = include_bytes!("../../folium-domain/src/fixtures/live.jpg");
 const CLIP: &[u8] = include_bytes!("scenes/clip.mov");
 const CLIP_TIME: &[u8] = b"2026-12-20T09:30:00";
 
@@ -182,6 +183,18 @@ pub fn mixed_card() -> Vec<DriveFile> {
 /// The first photo on that card once the camera has emptied it.
 pub fn photo_after_the_trip() -> DriveFile {
     ("DCIM/100_FUJI/DSCF8101.JPG".into(), photo(8101, Some("2026-12-26T10:12:00")))
+}
+
+/// A Live Photo as an iPhone makes it. Both files carry one identifier, and the motion has sound.
+pub fn live_photo() -> [DriveFile; 2] {
+    let scene = SCENES[5];
+    // The second block of the fixture says when it was taken and holds the identifier.
+    let end = 22 + usize::from(u16::from_be_bytes([LIVE[22], LIVE[23]]));
+    let still = [&scene[..2], &LIVE[20..end], &scene[2..]].concat();
+    [
+        ("2026/2026-12-20/IMG_7001.JPG".into(), still),
+        ("2026/2026-12-20/IMG_7001.MOV".into(), include_bytes!("scenes/live.mov").to_vec()),
+    ]
 }
 
 pub(crate) fn clip(time: &str) -> Vec<u8> {
