@@ -13,6 +13,7 @@ from __future__ import annotations
 import concurrent.futures
 import io
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -116,6 +117,14 @@ VIDEOS = {
     6071: "8753c0a6-1dd8-b71b-0b43-504ed80d6cc7",  # Snow on Maple in the Hoh
 }
 
+# The window of the archive has a library of its own. Its numbers take photos from above.
+AGAIN = {
+    8101: 6041, 8102: 6043, 8103: 5102, 8104: 5103, 8105: 6039,
+    8210: 6056, 8211: 6053, 8212: 6047, 8213: 6052, 8220: 6046, 8230: 6050, 8231: 6035, 8232: 5022, 8233: 5013,
+    8301: 6015, 8302: 6017, 8303: 6048, 8304: 6049, 8305: 6051, 8306: 5023, 8307: 6034, 8308: 6038, 8309: 6054,
+    8310: 5101, 8311: 6055,
+}
+
 # The part of its window that shows the archive.
 ARCHIVE = (270, 80, 1130, 780)
 
@@ -152,6 +161,10 @@ def plain(jpeg):
 
 def film(still, path):
     """Twelve seconds that come slowly nearer, with the date that the library looks for."""
+    if not shutil.which("ffmpeg"):  # A Mac can do without.
+        swift = os.path.join(os.path.dirname(os.path.abspath(__file__)), "film.swift")
+        subprocess.run(["swift", swift, still, path], check=True)
+        return
     subprocess.run(["ffmpeg", "-v", "error", "-loop", "1", "-i", still, "-t", "12", "-r", "15", "-vf",
                     "scale=960:640:force_original_aspect_ratio=increase,crop=960:640,zoompan=z='1+on/1800':d=1:s=960x640:fps=15",
                     "-c:v", "libx264", "-crf", "24", "-pix_fmt", "yuv420p", "-movflags", "use_metadata_tags",
@@ -178,6 +191,7 @@ def swap():
         source = source.replace(old, new)
     line = '        %d => include_bytes!("scenes/site/%d.%s"),\n'
     photos = "".join(line % (n, n, "jpg") for n in PHOTOS)
+    photos += "".join(line % (n, again, "jpg") for n, again in AGAIN.items())
     films = "".join(line % (n, n, "mov") for n in VIDEOS)
     source += """
 fn site_photo(number: u32) -> &'static [u8] {
@@ -211,6 +225,13 @@ def shoot(folder):
     checks = os.path.join(folder, "checks")
     subprocess.run([sys.executable, "-B", os.path.join(TREE, "tools/look.py"), "--only", "timeline-hover", "--keep", checks])
     os.rename(os.path.join(checks, "catalog-timeline-hover.png"), os.path.join(folder, "catalog.png"))
+    os.rmdir(checks)
+    # A Retina screen draws twice the pixels. Those stay in `2x`, and the window gets its size in points.
+    os.makedirs(os.path.join(folder, "2x"))
+    for name in ("catalog", "places", "edit", "sources"):
+        small, large = os.path.join(folder, name + ".png"), os.path.join(folder, "2x", name + ".png")
+        os.rename(small, large)
+        subprocess.run(["sips", "-z", "860", "1400", large, "--out", small], check=True, stdout=subprocess.DEVNULL)
 
 
 def keep(folder):
