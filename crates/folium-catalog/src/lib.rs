@@ -14,6 +14,7 @@ mod edits;
 mod edits_tests;
 mod exports;
 mod feeds;
+mod folder;
 mod located;
 #[cfg(test)]
 mod located_tests;
@@ -87,6 +88,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/015_words.sql"),
     include_str!("../migrations/016_edits.sql"),
     include_str!("../migrations/017_places.sql"),
+    include_str!("../migrations/018_folder.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.
@@ -189,6 +191,9 @@ impl SqliteCatalog {
              PRAGMA temp_store = MEMORY;",
         )
         .map_err(failed)?;
+        // Reading one photo takes more statements than the 16 that are kept otherwise, and making
+        // them again took ten times as long as running them.
+        db.set_prepared_statement_cache_capacity(256);
         add_functions(&db).map_err(failed)?;
         let version: usize =
             db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(failed)?;

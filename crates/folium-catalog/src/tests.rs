@@ -210,7 +210,10 @@ fn history_cannot_be_deleted() {
                  SELECT volume, 'aside', 1, id, path, 'Duplicates/' || path, 1, 1
                  FROM archive_copies LIMIT 1;
              INSERT INTO places (name, region, country, latitude, longitude, near, version, words)
-                 VALUES ('Forks', '', '', 1, 1, 0, 1, 'forks');",
+                 VALUES ('Forks', '', '', 1, 1, 0, 1, 'forks');
+             INSERT INTO folders (volume) VALUES ('folder');
+             INSERT INTO folder_problems (volume, path, reason, first_look, last_look)
+                 SELECT 'folder', 'a', 'closed', id, id FROM scans LIMIT 1;",
         )
         .unwrap();
     let tables = catalog
@@ -220,7 +223,7 @@ fn history_cannot_be_deleted() {
             |r| r.get::<_, String>(0),
         )
         .unwrap();
-    assert_eq!(tables.len(), 33);
+    assert_eq!(tables.len(), 35);
     for table in tables {
         // Spelled in two parts because the guard rejects destructive SQL in source.
         let statement = format!("{} FROM {table}", "DELETE");
