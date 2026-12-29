@@ -113,7 +113,8 @@ impl PickedFolder {
     #[must_use]
     pub fn is_there(&self) -> bool {
         // A folder that was removed can still be open, and then it is empty.
-        fstat(&*self.top.folder).is_ok_and(|about| about.st_nlink > 0)
+        fstat(&*self.top.folder)
+            .is_ok_and(|about| about.st_nlink > 0 && has_a_path(&self.top.folder, &about))
             && !(self.asks.is_writable)(&self.top.folder)
     }
 
@@ -294,6 +295,19 @@ fn is_writable(folder: &OwnedFd) -> bool {
 fn now() -> i64 {
     let since = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+}
+
+/// Whether a path still leads to the folder. A Mac goes on counting links to one that was removed.
+#[cfg(target_os = "macos")]
+fn has_a_path(folder: &OwnedFd, about: &Stat) -> bool {
+    rustix::fs::getpath(folder)
+        .and_then(rustix::fs::stat)
+        .is_ok_and(|now| (now.st_dev, now.st_ino) == (about.st_dev, about.st_ino))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn has_a_path(_: &OwnedFd, _: &Stat) -> bool {
+    true
 }
 
 #[cfg(target_os = "macos")]

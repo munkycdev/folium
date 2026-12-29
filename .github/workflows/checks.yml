@@ -37,6 +37,9 @@ jobs:
         with:
           path: develop/target/debug/folium-develop
           key: ${{ steps.kept.outputs.cache-primary-key }}
+      # A disk of a Mac behaves otherwise than one of Linux, and the other checks of a pull request run there.
+      - name: Read a folder on the disk of a Mac
+        run: cargo test --locked --quiet -p folium-reader
       - id: built
         uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:
@@ -52,15 +55,11 @@ jobs:
             target
             apps/macos/.build
           key: diag93-built-1
-      - run: |
-          mkdir -p shots
-          time python3 -B tools/app.py --install
-          A=~/Applications/Folium.app; ls -la ~/Applications; codesign --verify --strict --deep -vv $A; codesign -d --entitlements - $A
-          open $A; sleep 25; screencapture -x shots/installed.png; pgrep -fl "Folium.app/Contents/MacOS"
-          echo "== while it is open"; python3 -B tools/app.py --install && exit 1 || true
-          pkill -f "Applications/Folium.app/Contents/MacOS/Folium"; sleep 3
-          echo "== over the old one"; time python3 -B tools/app.py --install; ls -la ~/Applications
-          open $A; sleep 10; screencapture -x shots/again.png; pgrep -fl "Folium.app/Contents/MacOS"
+      - name: Open the app like somebody who double clicks it, with made up photos
+        env:
+          OPTIONS: --kept-helper
+        run: |
+          python3 -B tools/bundle.py --try --keep shots $OPTIONS || { log show --last 5m --style compact --predicate '(process == "Folium" AND subsystem != "com.apple.appintents") OR process CONTAINS "openAndSave" OR process == "FoliumDevelop" OR (process == "kernel" AND eventMessage CONTAINS "olium")' > shots/log.txt; exit 1; }
       - name: Keep the pictures of the screen, which show made up photos only
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
