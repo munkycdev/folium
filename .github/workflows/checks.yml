@@ -70,7 +70,7 @@ jobs:
 
   open2:
     needs: open1
-    if: always() && needs.open1.result == 'cancelled'
+    if: always() && (needs.open1.result == 'cancelled' || needs.open1.result == 'failure')
     # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
     # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
     runs-on: macos-26
@@ -135,7 +135,7 @@ jobs:
 
   open3:
     needs: open2
-    if: always() && needs.open2.result == 'cancelled'
+    if: always() && (needs.open2.result == 'cancelled' || needs.open2.result == 'failure')
     # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
     # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
     runs-on: macos-26
@@ -200,7 +200,7 @@ jobs:
 
   open4:
     needs: open3
-    if: always() && needs.open3.result == 'cancelled'
+    if: always() && (needs.open3.result == 'cancelled' || needs.open3.result == 'failure')
     # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
     # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
     runs-on: macos-26
@@ -265,7 +265,7 @@ jobs:
 
   open5:
     needs: open4
-    if: always() && needs.open4.result == 'cancelled'
+    if: always() && (needs.open4.result == 'cancelled' || needs.open4.result == 'failure')
     # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
     # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
     runs-on: macos-26
