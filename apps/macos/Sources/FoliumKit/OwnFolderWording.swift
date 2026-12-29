@@ -71,7 +71,7 @@ extension ScanAccount {
         }
         var all = names.map { why, files in LeftOut(why: Self.sentence(why), what: Self.some(files), count: files.count) }
         if !libraries.isEmpty { all.append(LeftOut(why: "They are libraries of other programs", what: Self.some(libraries), count: libraries.count)) }
-        if other > 0 { all.append(LeftOut(why: "They are hidden, or no photos or videos", what: "Documents, settings of other programs and the like", count: Int(other))) }
+        if other > 0 { all.append(LeftOut(why: "Hidden files, and files that are no photos or videos", what: "Documents, settings of other programs and the like", count: Int(other))) }
         return all.sorted { ($1.count, $0.why) < ($0.count, $1.why) }
     }
 

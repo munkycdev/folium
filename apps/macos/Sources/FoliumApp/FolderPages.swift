@@ -46,7 +46,7 @@ struct StartPage: View {
         case .starting, .open: ""
         case .welcome: "Show your photos"
         case .restore, .lost: "Your catalog cannot be used"
-        case .refused: "Folium cannot open your photos"
+        case .refused: own.isSecond ? "Folium is open already" : "Folium cannot open your photos"
         }
     }
 
@@ -58,7 +58,8 @@ struct StartPage: View {
                         "Your stars, albums and edits are kept on this Mac. Nothing goes online."]
         case .restore(let taken): ["It is missing or damaged. Folium keeps your stars, albums and edits in it, and made copies. The newest is from \(taken.formatted(date: .long, time: .shortened)).",
                                    "Your photos are not affected."]
-        case .lost: ["It is missing or damaged. Folium kept your stars, albums and edits for “\(own.name)” in it, and found no copy that can be used. If you have a backup of this Mac, quit and restore the folder “\(InstalledApp.container)” from it first. A new catalog begins with nothing, and what is left of the old one stays.",
+        case .lost: ["It is missing or damaged. Folium kept your stars, albums and edits for “\(own.name)” in it, and found no copy that can be used.",
+                     "If you have a backup of this Mac, quit and restore the folder “\(InstalledApp.container)” from it first. A new catalog begins with nothing, and what is left of the old one stays.",
                      "Your photos are not affected."]
         case .refused(let why): [why]
         }
@@ -79,7 +80,7 @@ struct StartPage: View {
                 Button("Begin a new catalog") { Task { await own.startAnew() } }.buttonStyle(.folium).part("start-anew")
             case .refused:
                 quit
-                if !own.isRefused { choose("Choose folder…", isMain: false) }
+                if !own.isRefused, !own.isSecond { choose("Choose folder…", isMain: false) }
             }
         }
     }

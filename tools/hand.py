@@ -55,6 +55,14 @@ def type_in(text):
         press(None, text=letter)
 
 
+def in_front():
+    """The number of the program that gets the keys now."""
+    front = subprocess.run(["lsappinfo", "front"], stdout=subprocess.PIPE, text=True).stdout.strip()
+    said = subprocess.run(["lsappinfo", "info", "-only", "pid", front], stdout=subprocess.PIPE, text=True).stdout
+    number = said.partition("=")[2].strip()
+    return int(number) if number.isdigit() else None
+
+
 def is_allowed():
     return bool(system().CGPreflightPostEventAccess())
 

@@ -171,6 +171,12 @@ public final class OwnFolder {
     /// Whether this copy of Folium must not open any folder.
     public private(set) var isRefused = false
 
+    /// Whether another Folium has the catalog. Another folder is no help then.
+    public var isSecond: Bool {
+        guard case .refused(let why) = page else { return false }
+        return why.hasPrefix("Folium is open already")
+    }
+
     public var name: String { current?.name ?? "" }
     public var question: Question? { asked.map { Question(known: $0.name, picked: $0.picked.name) } }
 

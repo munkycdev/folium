@@ -151,6 +151,7 @@ def powers(app, folder):
 def use(app, folder, steps, picks):
     """Opens the app like somebody who double clicks it, answers its folder dialog, and returns what it said."""
     with tempfile.TemporaryDirectory(prefix="folium-said-") as work:
+        unseen = []
         said, asked, wrong, end = os.path.join(work, "said"), False, None, time.monotonic() + 150
         opened = subprocess.Popen(["open", "-n", "-W", "--stdout", said, "--stderr", os.path.join(work, "errors"), app, "--args", "--accept", json.dumps(steps)])
         try:
@@ -158,7 +159,9 @@ def use(app, folder, steps, picks):
                 text = open(said, errors="replace").read() if os.path.exists(said) else ""
                 if picks and not asked and "FOLIUM-PICKS" in text:
                     asked = True
-                    answer(folder)
+                    if not answer(folder, running(app + "/Contents/MacOS/Folium")):
+                        unseen = ["Folium was not in front, so nobody answered its folder dialog"]
+                        break
                 if wrong is None:
                     wrong = powers(app, folder)
                 time.sleep(0.1)
@@ -172,21 +175,22 @@ def use(app, folder, steps, picks):
             errors = f.read().strip()
     reports = [json.loads(line.split(" ", 1)[1]) for line in text.splitlines() if line.startswith("FOLIUM-REPORT ")]
     problems = [line for line in text.splitlines() if line.startswith("FOLIUM-PROBLEM")]
+    problems += unseen
     if "FOLIUM-DONE" not in text:
         problems.append("it did not get to the end. " + errors[-600:])
     return reports, problems, wrong
 
 
-def answer(folder):
-    """Types the path into the dialog of macOS. Go to Folder opens with Shift-Command-G."""
-    time.sleep(2)
-    hand.press("g", shift=True, command=True)
-    time.sleep(1.5)
-    hand.type_in(folder)
-    time.sleep(1.5)
-    hand.press("return")
-    time.sleep(1.5)
-    hand.press("return")
+def answer(folder, process):
+    """Types the path into the dialog of macOS. Go to Folder opens with Shift-Command-G. Returns whether it could.
+    A key goes to whatever is in front, and that could be a message that somebody is writing."""
+    for pause, act in ((2, lambda: hand.press("g", shift=True, command=True)), (1.5, lambda: hand.type_in(folder)),
+                       (1.5, lambda: hand.press("return")), (1.5, lambda: hand.press("return"))):
+        time.sleep(pause)
+        if process is None or hand.in_front() != process:
+            return False
+        act()
+    return True
 
 
 def checksums(folder):

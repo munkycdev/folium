@@ -222,7 +222,8 @@ struct OwnFolderTests {
         #expect(own.page == .open && own.remark == nil)
         // One that was open before has work of somebody. Folium does not go back to the beginning.
         mac.change { $0.refusal = "Folium is open already, and only one can keep your work." }
-        #expect(await started().page == .refused("Folium is open already, and only one can keep your work."))
+        let second = await started()
+        #expect(second.page == .refused("Folium is open already, and only one can keep your work.") && second.isSecond)
     }
 
     @Test func aLostCatalogIsNotBegunAnewByItself() async {
