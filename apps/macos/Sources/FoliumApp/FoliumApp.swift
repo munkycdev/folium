@@ -524,7 +524,7 @@ extension CGImage {
 
 extension Darkroom.Helper {
     /// The one in the bundle of the installed app, or the one that `tools/develop.py` has built. Nil if there is none.
-    static var ofThisApp: Self? {
+    @MainActor static var ofThisApp: Self? {
         if InstalledApp.isThis { return .inBundle }
         let develop = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../../../develop").standardizedFileURL
         let built = develop.appending(path: "target/debug/folium-develop")

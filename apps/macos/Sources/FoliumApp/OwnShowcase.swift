@@ -9,7 +9,7 @@ enum OwnShowcase {
     private static let folium: Folium? = isRequested ? try? Folium.syntheticOwn() : nil
 
     static let mac: PretendFolders = {
-        let folium = folium
+        let folium = OwnShowcase.folium
         return PretendFolders {
             guard let folium else { throw CancellationError() }
             return folium

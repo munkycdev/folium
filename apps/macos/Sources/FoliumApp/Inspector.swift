@@ -695,6 +695,7 @@ private struct PlaceLine: View {
 struct FileRow: View {
     let file: LibraryFile
     let part: String
+    @Environment(\.home) private var home
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
