@@ -127,6 +127,8 @@ struct Acceptance {
                 report()
             case "picture": Snapshot.draw(window)
             case "wait": await settle()
+            // Somebody else looks at the running programs meanwhile.
+            case "stay": try? await Task.sleep(for: .seconds(numbers[0]))
             case "wait-for-mark":
                 for _ in 0..<100 where models.library.landed != nil { try? await Task.sleep(for: .milliseconds(100)) }
             // What comes by itself can take longer than anything that somebody clicks for.
