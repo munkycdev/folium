@@ -31,7 +31,8 @@ A run passes only if all of these hold:
 - **`boundaries.py` reads the source and proves nothing about what a program does.** For the way online it lists
   the frameworks that may be imported and refuses the known names, addresses that are not a file's, and reading
   from any address but in three known places. `MapTiler.swift` is the one file that may go online. It and its test are kept by their checksums in `boundaries.json`. To change it: change the file, put the new checksums there,
-  and have a Claude that did not write it check both. Another host needs Dave's yes.
+  and have a Claude that did not write it check both. Another host needs Dave's yes. In the installed app only one service can go
+  online (ADR 028). `boundaries.py` compares the rights of each program of the bundle, and what the services are built from.
 - **One crate makes new files outside of Folium's own folder** (`folium-export`, ADR 026). Dave agreed on
   27 December 2026: new JPEGs only, in a folder that was just picked, never on the archive drive or at a source.
   Its source is kept by its checksum in `boundaries.json`. Everywhere else `boundaries.py` refuses the known ways
