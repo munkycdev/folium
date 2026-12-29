@@ -6,6 +6,7 @@
 
 use crate::{CaptureTime, Located, Position};
 use alloc::{format, string::String, vec, vec::Vec};
+use core::convert::Infallible;
 use core::ops::Range;
 
 /// A fraction as cameras store it.
@@ -48,8 +49,22 @@ const BLOCK: u64 = 4096;
 /// offset, and its errors are returned as they are.
 pub fn read_facts<E>(
     size: u64,
-    mut read: impl FnMut(u64, &mut [u8]) -> Result<usize, E>,
+    read: impl FnMut(u64, &mut [u8]) -> Result<usize, E>,
 ) -> Result<MediaFacts, E> {
+    reading(size, read, |file| {
+        let mut facts = MediaFacts::default();
+        // `None` here only means that the file ended or stopped making sense.
+        let _ = examine(file, &mut facts);
+        facts
+    })
+}
+
+/// Lets `look` go through a file. An error of `read` is returned as it is.
+fn reading<T, E>(
+    size: u64,
+    mut read: impl FnMut(u64, &mut [u8]) -> Result<usize, E>,
+    look: impl FnOnce(&mut File<'_>) -> T,
+) -> Result<T, E> {
     let mut failure = None;
     let mut fetch = |offset: u64, buffer: &mut [u8]| {
         let mut filled = 0;
@@ -66,10 +81,8 @@ pub fn read_facts<E>(
         Some(filled)
     };
     let mut file = File { fetch: &mut fetch, size, block: None, held: Vec::new(), budget: 512 };
-    let mut facts = MediaFacts::default();
-    // `None` here only means that the file ended or stopped making sense.
-    let _ = examine(&mut file, &mut facts);
-    failure.map_or(Ok(facts), Err)
+    let found = look(&mut file);
+    failure.map_or(Ok(found), Err)
 }
 
 /// A JPEG that a camera or a converter has put inside a RAW file.
@@ -81,33 +94,69 @@ pub struct Rendering {
     pub orientation: u8,
 }
 
-/// The largest JPEG inside the content of a RAW file. For a camera that the system does not know, it
-/// is the only picture there is without developing the file.
-pub fn rendering_inside(content: &[u8]) -> Option<Rendering> {
-    let size = content.len() as u64;
-    let mut fetch = |offset: u64, buffer: &mut [u8]| {
-        let rest = content.get(usize::try_from(offset).ok()?..)?;
+/// The largest JPEG inside a RAW file of `size` bytes, which `read` reads as in [`read_facts`]. For a
+/// camera that the system does not know, it is the only picture there is without developing the file.
+pub fn rendering_inside<E>(
+    size: u64,
+    read: impl FnMut(u64, &mut [u8]) -> Result<usize, E>,
+) -> Result<Option<Rendering>, E> {
+    reading(size, read, largest_inside)
+}
+
+/// The JPEG of a [`Rendering`] that says itself how it has to be turned.
+pub fn say_orientation(jpeg: &mut Vec<u8>, orientation: u8) {
+    let read = |offset: u64, buffer: &mut [u8]| {
+        let rest =
+            usize::try_from(offset).ok().and_then(|offset| jpeg.get(offset..)).unwrap_or(&[]);
         let count = rest.len().min(buffer.len());
         buffer[..count].copy_from_slice(&rest[..count]);
-        Some(count)
+        Ok::<_, Infallible>(count)
     };
-    let mut file = File { fetch: &mut fetch, size, block: None, held: Vec::new(), budget: 512 };
+    let Ok(own) = reading(jpeg.len() as u64, read, own_orientation);
+    if own.is_none() && orientation != 1 && jpeg.starts_with(&[0xFF, 0xD8]) {
+        // An Exif block with this one entry, before all others.
+        let mut block =
+            b"\xFF\xE1\0\x22Exif\0\0MM\0\x2A\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0".to_vec();
+        block.extend([orientation, 0, 0, 0, 0, 0, 0]);
+        jpeg.splice(2..2, block);
+    }
+}
+
+/// How a JPEG says that it has to be turned.
+fn own_orientation(file: &mut File<'_>) -> Option<u32> {
+    let mut at = 2;
+    loop {
+        let [mark, code] = file.array(at)?;
+        if mark != 0xFF || code == 0xDA {
+            return None;
+        }
+        if code == 0xE1 && &file.array(at + 4)? == b"Exif\0\0" {
+            let (little, first) = tiff_start(file, at + 10)?;
+            let all = entries(file, at + 10, first, little);
+            return number(file, all.iter().find(|entry| entry.tag == 0x0112)?, little);
+        }
+        at += 2 + u64::from(file.u16(at + 2)?).max(2);
+    }
+}
+
+fn largest_inside(file: &mut File<'_>) -> Option<Rendering> {
+    let size = file.size;
     let mut facts = MediaFacts::default();
-    let _ = examine(&mut file, &mut facts);
+    let _ = examine(file, &mut facts);
     if let Some(at) = facts.embedded_image {
         return Some(Rendering { at, orientation: 1 });
     }
     file.budget = 512;
-    let (little, first) = tiff_start(&mut file, 0)?;
+    let (little, first) = tiff_start(file, 0)?;
     let (mut directories, mut next) = (vec![first], 0);
     let (mut largest, mut orientation) = ((0, 0..0), 1);
     while let Some(&directory) = directories.get(next) {
         next += 1;
-        let all = entries(&mut file, 0, directory, little);
+        let all = entries(file, 0, directory, little);
         let mut value = |tag| {
             let entry = all.iter().find(|entry| entry.tag == tag)?;
             // Several strips are no JPEG that could be taken out.
-            (entry.count == 1).then(|| number(&mut file, entry, little))?
+            (entry.count == 1).then(|| number(file, entry, little))?
         };
         if next == 1 {
             orientation = value(0x0112).filter(|o| (1..=8).contains(o)).map_or(1, |o| o as u8);
@@ -117,7 +166,7 @@ pub fn rendering_inside(content: &[u8]) -> Option<Rendering> {
         let strip = value(0x0111).zip(value(0x0117)).filter(|_| is_jpeg);
         for (at, length) in [named, strip].into_iter().flatten() {
             let range = u64::from(at)..u64::from(at) + u64::from(length);
-            let pixels = if range.end <= size { pixels(&mut file, range.start) } else { None };
+            let pixels = if range.end <= size { pixels(file, range.start) } else { None };
             if pixels.is_some_and(|pixels| pixels > largest.0) {
                 largest = (pixels?, range);
             }
@@ -129,7 +178,7 @@ pub fn rendering_inside(content: &[u8]) -> Option<Rendering> {
         more.push(u64::from(directory) + 2 + all.len() as u64 * 12);
         for at in more {
             // In a damaged file they can lead to each other.
-            let found = tiff_u32(&mut file, at, little).filter(|found| *found != 0);
+            let found = tiff_u32(file, at, little).filter(|found| *found != 0);
             directories.extend(
                 found.filter(|found| directories.len() < 32 && !directories.contains(found)),
             );
@@ -877,6 +926,38 @@ mod tests {
         file
     }
 
+    fn inside(content: &[u8]) -> Option<Rendering> {
+        let read = |offset: u64, buffer: &mut [u8]| {
+            let rest = content.get(offset as usize..).unwrap_or(&[]);
+            let count = rest.len().min(buffer.len());
+            buffer[..count].copy_from_slice(&rest[..count]);
+            Ok::<_, Infallible>(count)
+        };
+        rendering_inside(content.len() as u64, read).unwrap()
+    }
+
+    #[test]
+    fn a_picture_says_how_it_is_turned() {
+        let own = |jpeg: &[u8]| {
+            let mut jpeg = jpeg.to_vec();
+            say_orientation(&mut jpeg, 8);
+            jpeg
+        };
+        let plain = [0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 1, 2, 0xFF, 0xDA, 0, 2];
+        let told = own(&plain);
+        assert_eq!((told.len(), &told[..2], &told[38..]), (48, &plain[..2], &plain[2..]));
+        // What it says itself is never changed.
+        assert_eq!(own(&told), told);
+        let mut other = told.clone();
+        say_orientation(&mut other, 6);
+        assert_eq!(other, told);
+        let mut upright = plain.to_vec();
+        say_orientation(&mut upright, 1);
+        assert_eq!(upright, plain);
+        assert_eq!(own(b"II*\0"), b"II*\0");
+        assert_eq!(own(&[]), []);
+    }
+
     #[test]
     fn the_largest_picture_inside_a_raw_is_found() {
         let frame = |code: u8, side: u8| {
@@ -891,23 +972,20 @@ mod tests {
             &[(&first, 0), (&inner, 104), (&[(0x0103, 7), (0x0111, 542), (0x0117, 15)], 0)],
             &jpegs,
         );
-        assert_eq!(rendering_inside(&file), Some(Rendering { at: 527..542, orientation: 6 }));
+        assert_eq!(inside(&file), Some(Rendering { at: 527..542, orientation: 6 }));
         assert_eq!(&file[527..542], &large);
         // The values of a sensor alone are no picture, nor is one that is cut off or packed otherwise.
-        assert_eq!(rendering_inside(&raw(&[(&[(0x0201, 542), (0x0202, 15)], 0)], &jpegs)), None);
-        assert_eq!(rendering_inside(&raw(&[(&[(0x0201, 542), (0x0202, 16)], 0)], &jpegs)), None);
-        assert_eq!(
-            rendering_inside(&raw(&[(&[(0x0103, 1), (0x0111, 527), (0x0117, 15)], 0)], &jpegs)),
-            None
-        );
+        assert_eq!(inside(&raw(&[(&[(0x0201, 542), (0x0202, 15)], 0)], &jpegs)), None);
+        assert_eq!(inside(&raw(&[(&[(0x0201, 542), (0x0202, 16)], 0)], &jpegs)), None);
+        assert_eq!(inside(&raw(&[(&[(0x0103, 1), (0x0111, 527), (0x0117, 15)], 0)], &jpegs)), None);
         // Directories that lead to themselves come to an end.
-        assert_eq!(rendering_inside(&raw(&[(&[(0x014A, 8)], 8)], &jpegs)), None);
+        assert_eq!(inside(&raw(&[(&[(0x014A, 8)], 8)], &jpegs)), None);
         for end in 0..file.len() {
-            let _ = rendering_inside(&file[..end]);
+            let _ = inside(&file[..end]);
         }
-        let raf = rendering_inside(RAF).unwrap();
+        let raf = inside(RAF).unwrap();
         assert_eq!((Some(raf.at), raf.orientation), (facts(RAF).embedded_image, 1));
-        assert_eq!(rendering_inside(JPEG), None);
+        assert_eq!(inside(JPEG), None);
     }
 
     /// The TIFF block inside the camera JPEG.

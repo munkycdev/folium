@@ -1,7 +1,7 @@
 //! The drive is read behind everything else (ADR 018, part 4).
 
 use crate::library::{ScanAccount, ScanOutcome};
-use crate::{ARCHIVE, Folium, PickerImage, RAMP, SyntheticFile, Waiting};
+use crate::{ARCHIVE, Folium, PickerImage, SyntheticFile, Waiting, mixed_card};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -62,14 +62,26 @@ fn a_look_that_is_asked_for_does_not_read_a_drive_that_may_be_damaged() {
     assert_eq!(last_look(&folium).unread, 1, "it is spared until somebody has answered");
 }
 
-/// Not every camera puts its picture where its own format says, so then the whole file is given.
+/// Only a few cameras put their picture where their own format says it.
 #[test]
 fn a_raw_of_any_camera_has_a_picture_in_the_picker() {
     let folium = Folium::synthetic(None).unwrap();
+    let is_jpeg = |name: &String| name.ends_with("DSCF8021.JPG");
+    let (_, jpeg) = mixed_card().into_iter().find(|(name, _)| is_jpeg(name)).unwrap();
+    // The camera was held on its side. Behind the picture come the values of the sensor.
+    let mut raw = b"II*\0\x08\0\0\0\x03\0".to_vec();
+    for (tag, value) in [(0x0112u16, 6), (0x0201, 50), (0x0202, jpeg.len() as u32)] {
+        raw.extend([tag.to_le_bytes(), 4u16.to_le_bytes()].concat());
+        raw.extend([1u32.to_le_bytes(), value.to_le_bytes()].concat());
+    }
+    raw.extend([0; 4]);
+    raw.extend(&jpeg);
+    raw.resize(3_000_000, 7);
     let name = "DCIM/100MSDCF/DSC00001.ARW".to_owned();
-    let file = SyntheticFile { name, bytes: RAMP.to_vec(), captured: None };
+    let file = SyntheticFile { name, bytes: raw, captured: None };
     let mount = folium.insert("sony", "Sony", vec![file]).unwrap();
     let item = folium.open_picker(mount.clone()).unwrap().remove(0);
     let found = folium.picker_image(mount, item).unwrap();
-    assert_eq!(found, PickerImage::Image { image: RAMP.to_vec() });
+    let PickerImage::Image { image } = found else { panic!("no picture") };
+    assert!(image.ends_with(&jpeg[2..]) && image.len() == jpeg.len() + 36);
 }

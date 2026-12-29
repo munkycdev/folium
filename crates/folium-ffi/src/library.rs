@@ -8,7 +8,7 @@ use folium_catalog::{
     Bucket, FileEvidence, GridEntry, Left, Loss, NextPreview, Order, Pairing, Set, SqliteCatalog,
     ThumbnailJob, Unit, Unsaved, Within,
 };
-use folium_domain::{ItemId, Located, MediaKind, MountId, VolumeId};
+use folium_domain::{ItemId, Located, MediaKind, MountId, Rendering, VolumeId, say_orientation};
 use folium_engine::inventory::{
     DriveEntry, DriveFile, DriveReader, DriveStore, Finding, PositionStore, ScanEnd, UnplacedFile,
     Wanted, read_again, read_positions, read_rest, scan,
@@ -16,6 +16,7 @@ use folium_engine::inventory::{
 use folium_engine::ports::{ArchiveError, Asset, CatalogError, Revision, SourceError};
 use folium_engine::{CardFile, EngineError};
 use folium_testkit::library::sample_library;
+use std::convert::Infallible;
 use std::ops::Range;
 use std::sync::PoisonError;
 use std::sync::atomic::Ordering;
@@ -1243,20 +1244,23 @@ impl Folium {
     }
 }
 
-/// The picture that a camera or a converter has put inside a RAW file.
-#[derive(uniffi::Record)]
-pub struct PictureInside {
-    pub jpeg: Vec<u8>,
-    /// How it has to be turned, from 1 to 8, unless the JPEG says so itself.
-    pub orientation: u8,
-}
-
-/// The largest picture inside the content of a RAW file, for one that macOS cannot open.
+/// The largest picture that a camera or a converter has put inside a RAW file, for one that macOS
+/// cannot open. It says itself how it has to be turned.
 #[uniffi::export]
-pub fn picture_inside(content: Vec<u8>) -> Option<PictureInside> {
-    let found = folium_domain::rendering_inside(&content)?;
-    let range = usize::try_from(found.at.start).ok()?..usize::try_from(found.at.end).ok()?;
-    Some(PictureInside { jpeg: content.get(range)?.to_vec(), orientation: found.orientation })
+pub fn picture_inside(content: Vec<u8>) -> Option<Vec<u8>> {
+    let read = |offset: u64, buffer: &mut [u8]| {
+        let start = usize::try_from(offset).ok();
+        let rest = start.and_then(|start| content.get(start..)).unwrap_or(&[]);
+        let count = rest.len().min(buffer.len());
+        buffer[..count].copy_from_slice(&rest[..count]);
+        Ok::<_, Infallible>(count)
+    };
+    let Ok(found) = folium_domain::rendering_inside(content.len() as u64, read);
+    let Rendering { at, orientation } = found?;
+    let range = usize::try_from(at.start).ok()?..usize::try_from(at.end).ok()?;
+    let mut jpeg = content.get(range)?.to_vec();
+    say_orientation(&mut jpeg, orientation);
+    Some(jpeg)
 }
 
 /// Larger images are left without a thumbnail for now.

@@ -23,7 +23,7 @@ pub use consent::{
 };
 pub use content::{ContentDigest, ContentHasher, ParseDigestError};
 pub use export::{Described, ExportName, NotAJpeg, describe};
-pub use facts::{MediaFacts, Ratio, Rendering, read_facts, rendering_inside};
+pub use facts::{MediaFacts, Ratio, Rendering, read_facts, rendering_inside, say_orientation};
 pub use media::{
     ASIDE, CaptureTime, Day, MediaKind, ParseCaptureTimeError, ShootCount, UNDATED,
     archive_candidate, aside_place, beside, beside_none, count_shoot, date_in_name, dated_place,

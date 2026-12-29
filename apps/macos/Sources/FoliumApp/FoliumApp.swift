@@ -446,12 +446,7 @@ private func drawn(_ image: Data, to pixels: Int) -> CGImage? {
 
 /// The same of the picture that the camera has put inside a RAW file. In its own size it is at most 65535 pixels long.
 func drawnInside(_ raw: Data, to pixels: Int = 65535) -> CGImage? {
-    guard let inside = pictureInside(content: raw), let source = CGImageSourceCreateWithData(inside.jpeg as CFData, nil),
-          let picture = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
-    let own = (CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])?[kCGImagePropertyOrientation]
-    if own != nil || inside.orientation == 1 { return drawn(inside.jpeg, to: pixels) }
-    // Only the RAW file says how the camera was held, so the picture is told first.
-    return jpeg(picture, quality: 0.95, orientation: inside.orientation).flatMap { drawn($0, to: pixels) }
+    pictureInside(content: raw).flatMap { drawn($0, to: pixels) }
 }
 
 extension CGImage {

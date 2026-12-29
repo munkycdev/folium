@@ -70,7 +70,7 @@ public struct FirstLook: Sendable {
     }
 
     struct Row {
-        var files = 0, videos = 0, unread = 0, tooLarge = 0, notOpened = 0
+        var files = 0, videos = 0, unread = 0, tooLarge = 0, notOpened = 0, withoutPicture = 0
         var bytes: UInt64 = 0
         var facts: [Fact: Agreement] = [:]
         /// Photos that Edit can open, with the shape they should have.
@@ -117,7 +117,7 @@ public struct FirstLook: Sendable {
     public func report(picturesAfter: Duration, progress: @Sendable (Int, Int) -> Void = { _, _ in },
                        say: @Sendable ([String]) -> Void) async throws {
         var rows: [String: Row] = [:]
-        var photos = 0, pairs = 0, live = 0, still = 0, thumbnails = 0, previews = 0, wrong = 0
+        var photos = 0, pairs = 0, live = 0, still = 0, thumbnails = 0, previews = 0, wrong = 0, unjudged = 0
         let days = try folium.libraryDays(filter: LibraryFilter())
         let all = try folium.libraryPageInOrder(filter: LibraryFilter(), order: .newest, skip: 0,
                                                 limit: days.reduce(0) { $0 + $1.captures })
@@ -146,28 +146,30 @@ public struct FirstLook: Sendable {
                 row.reading.append(clock.measure { content = read(file) })
                 guard let content else { row.unread += 1; continue }
                 let mac = examine(content)
-                if let mac {
-                    var large: Data?
-                    row.drawing.append(clock.measure { large = enlarge(content) })
-                    if let longest = large.flatMap(examine)?.longest { row.longest.append(longest) }
-                    if let shape = mac.shape { shapes.append(shape) }
-                } else {
-                    row.notOpened += 1
-                }
+                if mac == nil { row.notOpened += 1 }
+                if let shape = mac?.shape { shapes.append(shape) }
+                var large: Data?
+                let time = clock.measure { large = enlarge(content) }
+                let drawn = large.flatMap(examine)
+                if let drawn { row.drawing.append(time) } else { row.withoutPicture += 1 }
+                if let longest = drawn?.longest { row.longest.append(longest) }
                 row.facts[.date, default: .init()].add(details.captured, mac?.captured) { $0.prefix(19) == $1.prefix(19) }
                 row.facts[.camera, default: .init()].add(file.camera, mac?.camera) { $0.localizedCaseInsensitiveContains($1) }
                 row.facts[.lens, default: .init()].add(file.lens, mac?.lens) { $0 == $1 }
                 row.facts[.place, default: .init()].add(place, mac?.place) { abs($0.x - $1.x) < 0.0005 && abs($0.y - $1.y) < 0.0005 }
                 // Also where macOS cannot open the file, because that is when it matters most.
-                if let asset = editable.first(where: { $0.name == file.name }) { row.editable.append((asset, photo.capture, mac?.shape)) }
+                if let asset = editable.first(where: { $0.name == file.name }) { row.editable.append((asset, photo.capture, mac?.shape ?? drawn?.shape)) }
             }
             // What the grid shows is one picture for all files, so it is judged once.
-            if let shown = thumbnail.flatMap(examine)?.shape, !shapes.isEmpty, !shapes.contains(shown) { wrong += 1 }
+            if let shown = thumbnail.flatMap(examine)?.shape {
+                if shapes.isEmpty { unjudged += details.isVideo ? 0 : 1 } else if !shapes.contains(shown) { wrong += 1 }
+            }
         }
         var lines = ["\(counted(photos, "photo or video", "photos and videos")). \(counted(pairs, "pair")) of RAW and JPEG. "
             + "\(counted(live, "Live Photo")), and \(still) without its motion.",
             "Small pictures: \(thumbnails) of \(photos), all of them \(Self.seconds(picturesAfter)) after the start. "
-            + "Large pictures: \(previews). In the grid \(wrong) \(wrong == 1 ? "is" : "are") upright where the file is wide, or the other way round."]
+            + "Large pictures: \(previews). In the grid \(wrong) \(wrong == 1 ? "is" : "are") upright where the file is wide, or the other way round."
+            + (unjudged == 0 ? "" : " NOT COMPARED, because macOS cannot open them: \(unjudged).")]
         if let scan = try folium.archiveReport().scan { lines += Self.notShown(scan) }
         for (type, row) in rows.sorted(by: { $0.key < $1.key }) { lines += Self.lines(type, row) }
         say(lines)
@@ -266,6 +268,7 @@ public struct FirstLook: Sendable {
         var lines = ["", "\(type) · \(counted(row.files, "file")), \(Int64(row.bytes / UInt64(max(row.files, 1)) / 1_000_000)) MB on average"]
         if row.unread > 0 { lines.append("  NOT READ: \(row.unread)") }
         if row.notOpened > 0 { lines.append("  macOS cannot open: \(row.notOpened)") }
+        if row.withoutPicture > 0 { lines.append("  WITHOUT A LARGE PICTURE: \(row.withoutPicture)") }
         if row.tooLarge > 0 { lines.append("  NOT COMPARED, larger than 256 MB: \(row.tooLarge)") }
         if row.videos > 0 { lines.append("  Not compared, because they are videos: \(row.videos)") }
         guard row.reading.count > row.unread else { return lines }
