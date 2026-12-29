@@ -33,7 +33,8 @@ struct FirstLookTests {
 
     @Test func itTellsWhatIsRightFromWhatIsRead() async throws {
         let library = try await library()
-        let right = try await report(library.folium) { _ in SystemFacts(camera: "X-T5", shape: .wide) }
+        let right = try await report(library.folium) { _ in SystemFacts(camera: "X-T5", shape: .wide, longest: 160) }
+        #expect(try line("Large picture:", of: "RAF", in: right).hasSuffix("160 pixels long at least"))
         #expect(try line("Camera:", of: "RAF", in: right).contains(" same"))
         #expect(try !line("Camera:", of: "RAF", in: right).contains("DIFFERENT"))
         #expect(try line("Date of the photo:", of: "RAF", in: right).contains("read by Folium only"))

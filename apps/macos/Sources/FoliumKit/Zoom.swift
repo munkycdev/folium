@@ -83,10 +83,10 @@ extension LibraryModel {
         public let isInside: Bool
 
         /// What the window says about it. `shown` is what was drawn, `whole` is what the
-        /// picture says it has. Nothing smaller passes for the original (ADR 007).
-        public func words(shown: (width: Int, height: Int), whole: (width: Int, height: Int)) -> String {
+        /// picture says it has, and `isInside` that only the picture inside a RAW file could be read. Nothing smaller passes for the original (ADR 007).
+        public func words(shown: (width: Int, height: Int), whole: (width: Int, height: Int), isInside: Bool = false) -> String {
             let size = "\(shown.width) × \(shown.height) pixels"
-            if isInside { return "Camera’s JPEG inside \(file) · \(size)" }
+            if self.isInside || isInside { return "Camera’s JPEG inside \(file) · \(size)" }
             // A photo on its side has its width and height the other way round.
             guard max(shown.width, shown.height) >= max(whole.width, whole.height) else {
                 return "This is a preview of \(file) · \(size)"

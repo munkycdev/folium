@@ -11,6 +11,8 @@ public struct SystemFacts: Equatable, Sendable {
     /// Degrees north and east.
     public var place: SIMD2<Double>?
     public var shape: Shape?
+    /// The longer side in pixels.
+    public var longest: Int?
 
     /// How a picture stands once it is turned as the camera was held.
     public enum Shape: Equatable, Sendable {
@@ -20,8 +22,8 @@ public struct SystemFacts: Equatable, Sendable {
     }
 
     public init(captured: String? = nil, camera: String? = nil, lens: String? = nil, place: SIMD2<Double>? = nil,
-                shape: Shape? = nil) {
-        (self.captured, self.camera, self.lens, self.place, self.shape) = (captured, camera, lens, place, shape)
+                shape: Shape? = nil, longest: Int? = nil) {
+        (self.captured, self.camera, self.lens, self.place, self.shape, self.longest) = (captured, camera, lens, place, shape, longest)
     }
 }
 
@@ -76,6 +78,8 @@ public struct FirstLook: Sendable {
         var developed = 0, turned = 0
         var failures: [String: Int] = [:]
         var reading: [Duration] = [], drawing: [Duration] = [], developing: [Duration] = []
+        /// How long the large pictures are, in pixels.
+        var longest: [Int] = []
     }
 
     let folium: Folium
@@ -143,7 +147,9 @@ public struct FirstLook: Sendable {
                 guard let content else { row.unread += 1; continue }
                 let mac = examine(content)
                 if let mac {
-                    row.drawing.append(clock.measure { _ = enlarge(content) })
+                    var large: Data?
+                    row.drawing.append(clock.measure { large = enlarge(content) })
+                    if let longest = large.flatMap(examine)?.longest { row.longest.append(longest) }
                     if let shape = mac.shape { shapes.append(shape) }
                 } else {
                     row.notOpened += 1
@@ -267,7 +273,7 @@ public struct FirstLook: Sendable {
             lines.append("  \(fact.title): \(row.facts[fact]?.words ?? Agreement.nothing)")
         }
         lines.append("  Reading: \(times(row.reading))")
-        lines.append("  Large picture: \(times(row.drawing))")
+        lines.append("  Large picture: \(times(row.drawing))" + (row.longest.min().map { ", \($0) pixels long at least" } ?? ""))
         return lines
     }
 

@@ -263,6 +263,24 @@ def make_up(folder):
     after = 10 + 12 * int.from_bytes(block[8:10], "big")
     more = struct.pack(">HHHIIHHIII", 2, 0x0201, 4, 1, len(block) + 30, 0x0202, 4, 1, len(inside), 0)
     put("DSC00007.ARW", block[:after] + struct.pack(">I", len(block)) + block[after + 4:] + more + inside)
+    # One that begins with a stamp of 16 by 12 pixels without a lens, as Nikon's do. The photo lies behind it.
+    with open(os.path.join(KIT, "scenes", "05.jpg"), "rb") as f:
+        inside = f.read()
+    stamp = bytes(range(192)) * 3
+    second = 10 + 12 * 14 + 4 + 6
+    entries = [(0x00FE, 4, 1), (0x0100, 4, 16), (0x0101, 4, 12), (0x0102, 3, 0), (0x0103, 3, 1), (0x0106, 3, 2), (0x010F, 2, 0), (0x0111, 4, second + 30),
+               (0x0112, 3, 1), (0x0115, 3, 3), (0x0116, 4, 12), (0x0117, 4, len(stamp)), (0x011C, 3, 1), (0x014A, 4, second)]
+    head = b"MM\0*\0\0\0\x08" + struct.pack(">H", len(entries))
+    for tag, kind, number in entries:
+        if tag == 0x0102:
+            head += struct.pack(">HHII", tag, kind, 3, second - 6)
+        elif tag == 0x010F:
+            head += struct.pack(">HHI", tag, kind, 4) + b"NIK\0"
+        else:
+            head += struct.pack(">HHI", tag, kind, 1) + (struct.pack(">HH", number, 0) if kind == 3 else struct.pack(">I", number))
+    head += b"\0" * 4 + struct.pack(">HHH", 8, 8, 8)
+    head += struct.pack(">HHHIIHHIII", 2, 0x0201, 4, 1, second + 30 + len(stamp), 0x0202, 4, 1, len(inside), 0)
+    put("DSC_0008.NEF", head + stamp + inside)
     put("notes.txt", b"Made up.")
     if sys.platform == "darwin":
         subprocess.run(["sips", "-s", "format", "heic", os.path.join(folder, "DSCF0002.JPG"), "--out", os.path.join(folder, "IMG_0006.HEIC")],

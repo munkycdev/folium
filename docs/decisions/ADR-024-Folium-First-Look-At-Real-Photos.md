@@ -68,6 +68,8 @@ A separate Claude tried to break this plan on 28 December 2026. It found no way 
 
 Two separate Claudes read the result on 28 December 2026. Neither found a way to change a file. The window still said *Files verified* for several photos together, and had an *Archive* column. The table left out a file that Folium could not read, and a RAW file that macOS cannot open was never tried in Edit. A rewritten `.DS_Store` would have been reported as a changed photo. A command without quotation marks would have printed the name of the folder. The guard did not see five other ways to open a file. These are repaired, and checks hold most of them.
 
+**Dave ran it on 28 December 2026** with copies of real photos. Everything was read and developed, nothing differed from macOS, and the copies were unchanged. Two faults showed. The RAW files of one camera had no picture, because macOS does not know that camera. And for some RAW files macOS shows only the stamp of a few pixels with which they begin. In both cases Folium now shows the largest JPEG that the camera has put inside the file, and in the actual size it says so.
+
 Known, and left as it is:
 
 - Every photo says *Only known location*, because Folium cannot know of the originals.

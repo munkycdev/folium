@@ -1,7 +1,7 @@
 //! The drive is read behind everything else (ADR 018, part 4).
 
 use crate::library::{ScanAccount, ScanOutcome};
-use crate::{ARCHIVE, Folium, Waiting};
+use crate::{ARCHIVE, Folium, PickerImage, RAMP, SyntheticFile, Waiting};
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
@@ -60,4 +60,16 @@ fn a_look_that_is_asked_for_does_not_read_a_drive_that_may_be_damaged() {
     assert_eq!(folium.work(0).unwrap(), Waiting::ManyGone { files: 25 });
     assert!(!folium.read_drive().unwrap());
     assert_eq!(last_look(&folium).unread, 1, "it is spared until somebody has answered");
+}
+
+/// Not every camera puts its picture where its own format says, so then the whole file is given.
+#[test]
+fn a_raw_of_any_camera_has_a_picture_in_the_picker() {
+    let folium = Folium::synthetic(None).unwrap();
+    let name = "DCIM/100MSDCF/DSC00001.ARW".to_owned();
+    let file = SyntheticFile { name, bytes: RAMP.to_vec(), captured: None };
+    let mount = folium.insert("sony", "Sony", vec![file]).unwrap();
+    let item = folium.open_picker(mount.clone()).unwrap().remove(0);
+    let found = folium.picker_image(mount, item).unwrap();
+    assert_eq!(found, PickerImage::Image { image: RAMP.to_vec() });
 }

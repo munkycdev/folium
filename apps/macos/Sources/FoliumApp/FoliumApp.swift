@@ -427,25 +427,35 @@ enum Snapshot {
 
 /// Makes a small JPEG with the system's decoders. Runs away from the main thread.
 @Sendable func shrink(_ image: Data, to pixels: Int = 480) -> Data? {
+    let own = drawn(image, to: pixels)
+    if let own, own.longest >= pixels { return jpeg(own) }
+    // Of some RAW files macOS shows only the stamp at their beginning, and of others nothing.
+    guard let inside = drawnInside(image, to: pixels), inside.longest > own?.longest ?? 0 else { return own.flatMap { jpeg($0) } }
+    return jpeg(inside)
+}
+
+/// An image the right way up, and no longer than so many pixels.
+private func drawn(_ image: Data, to pixels: Int) -> CGImage? {
     let options: [CFString: Any] = [
         kCGImageSourceCreateThumbnailFromImageAlways: true,
         kCGImageSourceCreateThumbnailWithTransform: true,
         kCGImageSourceThumbnailMaxPixelSize: pixels,
     ]
-    guard let source = CGImageSourceCreateWithData(image as CFData, nil),
-          let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-    else { return shrinkInside(image, to: pixels) }
-    return jpeg(small)
+    return CGImageSourceCreateWithData(image as CFData, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options as CFDictionary) }
 }
 
-/// The same with the picture that the camera has put inside a RAW file, for one that macOS does not know.
-private func shrinkInside(_ raw: Data, to pixels: Int) -> Data? {
+/// The same of the picture that the camera has put inside a RAW file. In its own size it is at most 65535 pixels long.
+func drawnInside(_ raw: Data, to pixels: Int = 65535) -> CGImage? {
     guard let inside = pictureInside(content: raw), let source = CGImageSourceCreateWithData(inside.jpeg as CFData, nil),
           let picture = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
     let own = (CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])?[kCGImagePropertyOrientation]
-    if own != nil || inside.orientation == 1 { return shrink(inside.jpeg, to: pixels) }
+    if own != nil || inside.orientation == 1 { return drawn(inside.jpeg, to: pixels) }
     // Only the RAW file says how the camera was held, so the picture is told first.
-    return jpeg(picture, quality: 0.95, orientation: inside.orientation).flatMap { shrink($0, to: pixels) }
+    return jpeg(picture, quality: 0.95, orientation: inside.orientation).flatMap { drawn($0, to: pixels) }
+}
+
+extension CGImage {
+    var longest: Int { max(width, height) }
 }
 
 /// The picture of a version as it is kept for good.

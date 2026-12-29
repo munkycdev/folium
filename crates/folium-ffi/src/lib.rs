@@ -498,7 +498,8 @@ impl Folium {
             FileKind::Image => Ok(Some(whole)),
             FileKind::Raw => {
                 let facts = self.engine().facts_for_picker(&mount_id, &name);
-                facts.map(|facts| facts.embedded_image)
+                // Without a known picture inside, the whole file says where it has one.
+                facts.map(|facts| Some(facts.embedded_image.unwrap_or(whole)))
             }
             FileKind::Video => {
                 let card = Some(MovieCard::Picker { mount });

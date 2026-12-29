@@ -108,7 +108,7 @@ enum FirstLookStart {
         let isTurned = (all[kCGImagePropertyOrientation] as? Int ?? 1) >= 5
         return SystemFacts(captured: captured, camera: text(tiff[kCGImagePropertyTIFFModel]),
                            lens: text(exif[kCGImagePropertyExifLensModel]), place: place,
-                           shape: .init(width: isTurned ? height : width, height: isTurned ? width : height))
+                           shape: .init(width: isTurned ? height : width, height: isTurned ? width : height), longest: max(width, height))
     }
 }
 
