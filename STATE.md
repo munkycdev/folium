@@ -271,8 +271,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   only. Built on made up files: a reader for a folder that keeps changing, a catalog of its own for each folder, the first page, the
   folder's card and page, and a bundle in Apple's App Sandbox with a service for developing. **It may not open real photos yet.**
   Dave is asked once more, together with what the guard newly allows.
-- **Waits for Dave's answer:** whether stars go along when another program changes a photo in the folder. Until then the changed
-  photo starts fresh.
+  Dave decided on 28 December that a photo which another program changes in the folder starts without stars. The old entry keeps them.
 - **Next.** Finish the reviews and the rehearsal of the app on made up files, then ask Dave. To do without a question: a large picture
   of their own for RAW files that hold only a small one.
 

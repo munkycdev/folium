@@ -30,8 +30,8 @@ Folium has a window, an engine and Edit, but started normally it shows a made up
 **What was done in Folium**
 
 11. **Deleted in the folder is deleted at its source.** Dave decided on 26 December that such a photo leaves the view and stays in the catalog. Its stars stay with it, and it comes back with the file. No number of such photos stops the reading. The question about many lost files (ADR 018) guards an archive that Folium writes to, and this folder is none.
-12. **A file with other content under the same name** is a new version, if its capture time is the same. Whether it takes over stars, flag, keywords and albums is a question to Dave. The old entry keeps its own. A pair of RAW and JPEG stays a pair.
-13. **An edit goes along if only the words in the file have changed** and its picture has not, which another program does when somebody rates a photo there. If the picture has changed, the edit stays with the old version and its finished picture, and *Versions* names it.
+12. **A file with other content under the same name is a new photo, and starts without stars.** Dave decided this on 28 December, 8:50 PM Pacific ("No, start fresh"), over handing the stars on. The old entry keeps its stars, flag, keywords and albums, and is found under *Deleted at source*. A pair of RAW and JPEG stays a pair.
+13. **An edit stays with the photo it was made for**, with its finished picture, also when another program has changed only the words in the file. This follows from default 12.
 14. **The catalog lives in the app's own place** (`~/Library/Containers/…/Application Support/Folium`), with the finished edits beside it. Folium makes a recovery point each day on which something changed, and before an update changes the form of the catalog. It never removes one. If the catalog is missing and there are recovery points, it says so and does not start with an empty one. A catalog of a newer Folium, and a second Folium that is running, are said in words.
 
 **The rest**
@@ -71,11 +71,10 @@ A separate Claude tried to break the first draft. It found no way to write to a 
 - The reader with 200,000 made up files: time and memory of a look, the order at names such as `2024` and `2024-01`, and a look that is taken up again.
 - The folder leaves in the middle, comes back under another path, another drive comes in its place, or its permission is withdrawn.
 - 30 files are rewritten, and 30 are deleted: reading goes on, and nothing is lost but the view.
-- Stars, an album and an edit are still there after quitting, after an update, after the folder was away, and after another program has rated the photo.
+- Stars, an album and an edit are still there after quitting, after an update, after the folder was away, and with the old entry after another program has rated the photo.
 - Only on made up files. A check never opens a real folder.
 
 ## What Dave decides
 
-- Whether stars go along with a file that another program has changed (default 12).
 - Which folder, and when. That is a separate yes, once all of this has passed on made up files.
 - Later: whether files with the same content are one photo with one set of stars, as today, or several.
