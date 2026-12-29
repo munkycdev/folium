@@ -6,7 +6,7 @@ for (const id of ["before", "after", "close"]) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
     // Somebody who presses Enter on Next can press it again.
-    if (document.activeElement === event.currentTarget && event.detail === 0) sessionStorage.setItem("step", id);
+    if (id !== "close" && document.activeElement === event.currentTarget && event.detail === 0) sessionStorage.setItem("step", id);
     location.replace(event.currentTarget.href);
   });
 }

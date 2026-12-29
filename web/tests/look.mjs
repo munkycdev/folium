@@ -93,6 +93,8 @@ for (const [name, width, height, touch] of [["desktop", 1440, 900, false], ["pan
   check(await page.getByRole("alert").isVisible(), says("a wrong code is not explained"));
   check(await page.locator("#code:focus").inputValue().catch(() => "") === "birch-000", says("a wrong code cannot be corrected at once"));
   await look("wrong-code");
+  await page.keyboard.type("maple-000");
+  check(await page.locator("#code").inputValue() === "maple-000", says("a new code is added to the wrong one"));
   await page.goto(address + "/a/evenings-in-the-hills");
   await look("closed");
 
@@ -136,6 +138,10 @@ for (const [name, width, height, touch] of [["desktop", 1440, 900, false], ["pan
     check(await page.locator("#after:focus").count() === 1, says("Next loses the focus of the keyboard"));
     check((await page.title()).startsWith(`${n} of 10`), says("the title does not say which picture it is"));
   }
+  await page.locator("#close").focus();
+  await go(() => page.keyboard.press("Enter"));
+  await go(() => page.locator(".wall a").first().click());
+  check(await page.locator("#close:focus").count() === 0, says("the way out has the focus when a picture opens"));
   await go(() => page.keyboard.press("Escape"));
   check(page.url().startsWith(album + "#"), says("Escape does not lead back to the album"));
   await page.goto(album);
@@ -149,6 +155,9 @@ for (const [name, width, height, touch] of [["desktop", 1440, 900, false], ["pan
 // Without scripts everything but the keys and the swipe still works.
 const plain = await browser.newContext({ javaScriptEnabled: false });
 const page = await plain.newPage();
+await page.goto(address + "/a/evenings-in-the-hills/k8vse");
+await page.getByRole("button", { name: "CEDAR-482" }).click();
+check(page.url().endsWith("/k8vse"), "the sample code forgets the picture that the link led to");
 await page.goto(address);
 await page.getByRole("button", { name: "Open the sample album" }).click();
 await page.locator(".wall a").nth(2).click();

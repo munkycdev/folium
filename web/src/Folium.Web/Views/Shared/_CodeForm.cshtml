@@ -17,8 +17,13 @@
   @if (wrong)
   {
     <p id="code-error" class="wrong" role="alert">@Model.Wrong</p>
+    <script src="~/code.js" defer></script>
   }
 </form>
 <form class="sample" method="post" action="/open">
   No code? Try the sample: <button name="code" value="@SampleAlbum.Code">@SampleAlbum.Code</button>
+  @if (Model.To is not null)
+  {
+    <input type="hidden" name="to" value="@Model.To">
+  }
 </form>

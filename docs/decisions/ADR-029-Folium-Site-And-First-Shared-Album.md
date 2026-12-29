@@ -56,6 +56,10 @@ Each of these is a change of its own. The second one stores data, so it gets a c
 7. Repairs of .NET reach the site only with a new version, because nothing goes live by itself.
 8. The page says that there is no download, and lists what works, what is being built and what is planned. It has to be kept true.
 
+## Known and left
+
+After a wrong code and then the right one, Back can show the browser's question whether to send a form again. The page *Too many tries* has no field, and the guest opens the link once more.
+
 ## Not proven
 
 That Container Apps puts the address of the visitor last in `X-Forwarded-For`, which the limit of tries needs. To be checked once the site is live. The browser checks use Chromium at three sizes. Safari on an iPhone and VoiceOver are **NOT VERIFIED**.
