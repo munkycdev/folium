@@ -1,0 +1,10 @@
+@{
+    ViewData["Title"] = "Open an album · Folium";
+    ViewData["Body"] = "lost";
+}
+<main>
+  <partial name="_Mark" />
+  <h1>This album needs a code</h1>
+  <p>Enter the code from your invitation. If you were here before, you may have to enter it again. If it no longer works, ask the person who invited you.</p>
+  <partial name="_CodeForm" model="new CodeForm(To: Context.Request.Path)" />
+</main>

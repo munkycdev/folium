@@ -63,12 +63,18 @@ Each is a change of its own and is tried with made-up or public domain pictures.
 | 3 | The page *Shared* in the app, after the mockup, with *Revoke code* and *Close album*, and a pretend site |
 | 4 | The service that sends, the key, and a rehearsal on a Mac. Then a first album with public domain photos goes live, sent by the real app |
 | 5 | Changes to a live album: what is new, changed or withdrawn, for review. A photo that is withdrawn goes at once and alone. Several invitations, an end date. Until then an album has one edition |
-| 6 | Story, Timeline, captions and videos. Then favourites, comments and downloads |
+| 6 | Story with a map of approved places, Timeline, captions and videos. Then favourites, comments and downloads |
 
 ## What Dave decides
 
 1. How the site knows that it is Dave's Mac: the key in its security chip, as above, or signing in with a Microsoft account.
 2. Whether Dave's own photos may leave the Mac this way. This also covers what the guard newly allows: one part of Folium that sends pictures to one address.
+
+   **Answered on 29 December 2026, 1:47 PM Pacific:** "Ask me again before the first one". Everything is built and tried with public domain photos.
+
+## The map in albums, later
+
+Dave wants albums to use the online map in the future, and asked for its key in Azure Key Vault, then whether it is a secret at all. It is not: a guest's browser shows it in each request, and MapTiler's [guide](https://docs.maptiler.com/guides/maps-apis/maps-platform/how-to-protect-your-map-key/) has a website lock its key to its domain. Fetching maps on the site, so that nobody sees the key, needs MapTiler's approval and costs extra ([terms, 6.1](https://www.maptiler.com/terms/cloud/)). So the site would need a key of its own that is good for `folium.munkyc.dev` only, as an ordinary setting, and no vault. The free plan has one key, and one that is locked to a website does not work on the Mac, so this takes the paid plan at $30 a month ([prices](https://www.maptiler.com/cloud/pricing/), 29 December 2026). Proposed to Dave: albums begin with Folium's own offline map, which costs nothing and tells MapTiler nothing about guests. Not decided, and not needed before step 6.
 
 ## Defaults that Dave did not specify
 

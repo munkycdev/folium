@@ -1,0 +1,30 @@
+@page "/a/{album}/{picture}"
+@model PhotoModel
+@{
+    var place = $"{Model.Place + 1} of {Model.Edition.Pictures.Count}";
+    ViewData["Title"] = $"{place} · {Model.Edition.Title} · Folium";
+    ViewData["Body"] = "photo";
+}
+@section Head {
+  <script src="~/keys.js" defer></script>
+}
+<div class="stage">
+  <header>
+    <a id="close" href="@Model.Address#@Model.Picture.Id">Back to the album</a>
+    <h1>@Model.Edition.Title</h1>
+    <span>@place</span>
+  </header>
+  <main>
+    <img src="@Model.Address/@Model.Picture.Id/large.jpg" alt="Photo @place" width="@Model.Picture.Width" height="@Model.Picture.Height">
+    <nav aria-label="Photos">
+      @if (Model.Before is { } before)
+      {
+        <a id="before" href="@Model.Address/@before.Id" aria-label="Previous photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg></a>
+      }
+      @if (Model.After is { } after)
+      {
+        <a id="after" href="@Model.Address/@after.Id" aria-label="Next photo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg></a>
+      }
+    </nav>
+  </main>
+</div>
