@@ -479,6 +479,17 @@ pub struct ThumbnailRequest {
     pub movie: Option<Movie>,
 }
 
+/// A RAW file whose preview is too small for a whole screen.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SoftPicture {
+    pub asset: i64,
+    /// The longer side of the preview in pixels, or 0 if there is none.
+    pub side: u32,
+}
+
+/// What a preview needs so that it looks sharp on a whole screen, in pixels of its longer side.
+const SHARP: u32 = 2000;
+
 /// A video on the archive or on a card. `read_movie` gives its content.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct Movie {
@@ -1209,6 +1220,18 @@ impl Folium {
         catalog.store_preview(asset, jpeg.as_deref()).map_err(refused)
     }
 
+    /// The RAW file of a photo if the preview that is kept of it is too small, as when a camera has
+    /// put only a small picture inside. Folium can develop a larger one. `None` before a preview
+    /// was made, and for a photo that shows another file or a version.
+    pub fn soft_picture(&self, capture: i64) -> Result<Option<SoftPicture>, FoliumError> {
+        let found = self.engine().catalog().raw_preview(capture).map_err(refused)?;
+        Ok(found.and_then(|(asset, jpeg)| {
+            let size = jpeg.and_then(|jpeg| size_of(&jpeg));
+            let side = size.map_or(0, |(width, height)| width.max(height));
+            (side < SHARP).then_some(SoftPicture { asset, side })
+        }))
+    }
+
     /// Part of a video, at most 4 MB. A video can be larger than the memory.
     pub fn read_movie(&self, movie: Movie, at: u64, length: u32) -> Result<Vec<u8>, FoliumError> {
         let _busy = self.busy();
@@ -1283,19 +1306,29 @@ impl Folium {
 /// cannot open. It says itself how it has to be turned.
 #[uniffi::export]
 pub fn picture_inside(content: Vec<u8>) -> Option<Vec<u8>> {
-    let read = |offset: u64, buffer: &mut [u8]| {
-        let start = usize::try_from(offset).ok();
-        let rest = start.and_then(|start| content.get(start..)).unwrap_or(&[]);
-        let count = rest.len().min(buffer.len());
-        buffer[..count].copy_from_slice(&rest[..count]);
-        Ok::<_, Infallible>(count)
-    };
-    let Ok(found) = folium_domain::rendering_inside(content.len() as u64, read);
+    let Ok(found) = folium_domain::rendering_inside(content.len() as u64, reader(&content));
     let Rendering { at, orientation } = found?;
     let range = usize::try_from(at.start).ok()?..usize::try_from(at.end).ok()?;
     let mut jpeg = content.get(range)?.to_vec();
     say_orientation(&mut jpeg, orientation);
     Some(jpeg)
+}
+
+/// Width and height of a JPEG.
+fn size_of(jpeg: &[u8]) -> Option<(u32, u32)> {
+    let Ok(facts) = folium_domain::read_facts(jpeg.len() as u64, reader(jpeg));
+    facts.dimensions
+}
+
+/// Reads parts of what is in memory already.
+fn reader(content: &[u8]) -> impl FnMut(u64, &mut [u8]) -> Result<usize, Infallible> {
+    |offset, buffer| {
+        let start = usize::try_from(offset).ok();
+        let rest = start.and_then(|start| content.get(start..)).unwrap_or(&[]);
+        let count = rest.len().min(buffer.len());
+        buffer[..count].copy_from_slice(&rest[..count]);
+        Ok(count)
+    }
 }
 
 /// How a video is read in parts.
@@ -1319,6 +1352,13 @@ pub(crate) enum Image {
 }
 
 impl Folium {
+    /// The preview of a photo that is only a RAW file, if it is sharp on a whole screen. It is what the large view shows.
+    pub(crate) fn sharp_preview(&self, capture: i64) -> Result<Option<Vec<u8>>, FoliumError> {
+        let found = self.engine().catalog().raw_preview(capture).map_err(refused)?;
+        let is_sharp = |jpeg: &Vec<u8>| size_of(jpeg).is_some_and(|(w, h)| w.max(h) >= SHARP);
+        Ok(found.and_then(|(_, jpeg)| jpeg).filter(is_sharp))
+    }
+
     pub(crate) fn item(&self, entry: GridEntry) -> GridPhoto {
         let mut photo = item(entry);
         if self.is_only_reading() && photo.archived {

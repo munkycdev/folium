@@ -85,7 +85,7 @@ public final class EditModel {
     /// Finishes versions while the page is closed.
     private let finisher: Darkroom?
     let helper: Darkroom.Helper?
-    private let encode: @Sendable (Developed) -> Data?
+    let encode: @Sendable (Developed) -> Data?
 
     private var draft: PhotoDraft?
     /// What is stored, or waits in line for that.
@@ -106,6 +106,11 @@ public final class EditModel {
     private var finishing: Task<Void, Never>?
     /// How many others develop files at this moment. Versions wait for them.
     var lent = 0
+    /// The last picture that was asked for a RAW file with only a small one.
+    var sharpening: Task<Developed?, Never>?
+    /// The files that Folium cannot develop, and those of which it has no larger picture to give.
+    var hopeless: Set<Int64> = []
+    var complete: Set<Int64> = []
     /// What cannot be finished. It is tried again when Folium starts.
     private var given: Set<Int64> = []
     /// The version that somebody waits for. It is finished before the others.
@@ -114,7 +119,7 @@ public final class EditModel {
     private var lacksRoom = false
     /// What leaves the smallest disk usable.
     static let reserve: UInt64 = 1_000_000_000
-    private let room: @Sendable () -> UInt64
+    let room: @Sendable () -> UInt64
     private let changes: ChangeLog?
     /// The state of the catalog in which nothing was left to finish, and whether files were away.
     private var finished: (revision: UInt64, isWaiting: Bool, at: ContinuousClock.Instant)?

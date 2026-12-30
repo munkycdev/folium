@@ -177,6 +177,28 @@ fn without_the_drive_the_large_preview_is_good_enough() {
 }
 
 #[test]
+fn a_sharp_picture_of_a_raw_file_takes_the_place_of_the_small_one() {
+    let bench = Bench::new();
+    let all = LibraryFilter::default();
+    let photos = bench.folium.library_page_in_order(all, LibraryOrder::Newest, 0, 999).unwrap();
+    let raw = photos.iter().find(|p| p.has_raw && !p.has_image).unwrap().capture;
+    let small = bench.made(raw, 1);
+    let asset = bench.folium.request_preview(raw).unwrap().unwrap().asset;
+    let keep = |jpeg: &Vec<u8>| bench.folium.store_preview(asset, Some(jpeg.clone()), 1 << 40);
+    keep(&picture(1616, 1080, 2)).unwrap();
+    assert_eq!(bench.folium.guest_source(raw).unwrap(), GuestSource::Made { made: small });
+    let sharp = picture(2560, 1707, 3);
+    keep(&sharp).unwrap();
+    match bench.folium.guest_source(raw).unwrap() {
+        GuestSource::Image { image, is_inside: false, .. } => assert_eq!(image, sharp),
+        other => panic!("{other:?}"),
+    }
+    let made = bench.made(raw, 4);
+    bench.folium.simulate_archive(None);
+    assert_eq!(bench.folium.guest_source(raw).unwrap(), GuestSource::Made { made });
+}
+
+#[test]
 fn what_keeps_it_from_being_sent_is_said() {
     let bench = Bench::new();
     let album = bench.album("The coast", &bench.photos[..1]);

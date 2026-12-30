@@ -386,8 +386,14 @@ impl Folium {
         let sharing = self.sharing()?;
         let shown = self.engine().catalog().to_share(capture).map_err(refused)?;
         let Some(shown) = shown else { return Ok(GuestSource::Video) };
+        // Of a RAW file whose camera has put only a small picture inside, Folium may have made a sharp one (ADR 031). It is
+        // what the large view shows, so guests get the same.
+        let sharp = match &shown.from {
+            ShareFrom::Original => self.sharp_preview(capture)?,
+            _ => None,
+        };
         let source = match &shown.from {
-            ShareFrom::Original => shown.original,
+            ShareFrom::Original => sharp.as_deref().map_or(shown.original, ContentDigest::of),
             ShareFrom::Version(_, picture) => *picture,
             ShareFrom::Unfinished => return Ok(GuestSource::Unfinished),
         };
@@ -400,6 +406,9 @@ impl Folium {
             return Ok(self.read_finished(finished).map_or(GuestSource::Unfinished, |image| {
                 GuestSource::Image { source, image, is_inside: false }
             }));
+        }
+        if let Some(image) = sharp {
+            return Ok(GuestSource::Image { source, image, is_inside: false });
         }
         let original = self.read_original(capture)?;
         if let Original::Read { image, is_inside, .. } = original {

@@ -118,7 +118,7 @@ struct Acceptance {
         for step in steps {
             guard let name = step.first as? String else { continue }
             let wasAtRest = isAtRest
-            isAtRest = ["report", "wait", "wait-for-edits", "wait-for-drive"].contains(name)
+            isAtRest = ["report", "wait", "wait-for-edits", "wait-for-drive", "catch"].contains(name)
             let words = step.dropFirst().compactMap { $0 as? String }
             let numbers = step.compactMap { $0 is String ? nil : ($0 as? NSNumber)?.doubleValue }
             switch name {
@@ -134,6 +134,10 @@ struct Acceptance {
             // What comes by itself can take longer than anything that somebody clicks for.
             case "wait-for":
                 for _ in 0..<200 where Parts.frames[words[0]] == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            // What stays only for a moment. The next step finds the window as it is then.
+            case "catch":
+                for _ in 0..<1000 where Parts.frames[words[0]] == nil { try? await Task.sleep(for: .milliseconds(20)) }
+                if Parts.frames[words[0]] == nil { problem("\(words[0]) never came") }
             // A video has come to its end, or the motion of a Live Photo.
             case "wait-for-still":
                 for _ in 0..<100 where models.player.state != .ready { try? await Task.sleep(for: .milliseconds(100)) }

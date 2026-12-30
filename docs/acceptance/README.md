@@ -12,7 +12,7 @@ that could not be done, because the screen was locked or another app was in fron
 The step `card` puts the sample card in, takes a card out or brings the one of the trip back `emptied`, and `source` lets a source have a photo `back` that was deleted there, or `all` of them, and `album-error` lets a change to an
 album fail, because nobody clicks for that. `choose` opens the menu of a
 part with Control and a click, and does what one of its entries does, and `pick` does so with a
-button that has a menu. `hold` presses a key and stays on it. `at-once` types faster than any window can answer, and `wait-for-menu` waits until a menu is open. `drag-to`
+button that has a menu. `hold` presses a key and stays on it. `at-once` types faster than any window can answer, and `wait-for-menu` waits until a menu is open. `catch` waits for a part that stays only for a moment, and the next step sees the window as it is then. `drag-to`
 drags one part onto another. macOS gives a drop to whatever window lies there, so the window
 first moves to a free place. Without one, or while somebody uses the Mac, the result is
 `NOT VERIFIED`. `drive` connects or removes the archive drive. `export-folder` lets the folder for exports be `gone`, `full`, on another disk (`other-disk`) or `good` again, and the fact `exports` lists the names in it. `helper` lets the program that develops photos `stop`, stop each time it starts (`broken`), or work again (`repaired`), and `wait-for-edits` waits until the pictures of chosen versions are finished. `drive-changes` counts everything but reading that was ever asked of the drive. The fact `in-NAME` is how many photos an album holds, and `first-photo` is the
@@ -41,6 +41,7 @@ screen on GitHub's Mac showed that it is.
 | Album details | `albums.json`: 18 checks, two of them with positions, one with colours |
 | Rule editor | `rules.json`: 8 positions, 3 colours, 13 checks of what clicks and keys do. The mockup has no such dialog, so the numbers come from its others |
 | RAW and JPEG side by side | `beside.json`: 3 positions, 3 colours, 9 checks. The mockup does not show it, so it has the frame of its Compare |
+| Sharp pictures of RAW files | `soft.json`: 2 positions, 1 colour, 7 checks with a made up RAW file that has a small picture of its camera inside. A RAW file of a real camera is NOT VERIFIED |
 | Edit | `edit.json`: 45 positions, 16 colours, 37 checks of what clicks and keys do, from opening a photo to the version that the Catalog shows |
 | Export | `export.json`: 1 position, 13 checks of the dialog, of the ways to it, and of the names that lie in the folder afterwards. The folder exists only in memory. The mockup has no such dialog. The folder window of macOS itself is NOT VERIFIED |
 | The app to double-click | `own-start.json`: 7 checks of the first page and of what it says when something is wrong. `own.json`: 14 checks with a made up folder that leaves, moves and changes. The mockup has no such pages. `tools/bundle.py --try` starts the real bundle in its sandbox on a made up folder, twice, and with `--with-map` a third time for the online map with a made up MapTiler |

@@ -338,6 +338,11 @@ struct LargePicture: View {
     @State private var choice: (capture: Int64, version: EditModel.Choice)?
     @State private var large: (capture: Int64, picture: LibraryModel.LargePicture)?
     @State private var actual: (capture: Int64, answer: ActualPicture.Answer)?
+    /// The photo that Folium develops, because its camera has left only a small picture, and the one of which it develops every pixel.
+    @State private var sharpening: Int64?
+    @State private var completing: Int64?
+    /// Those pixels, so that nobody waits twice for them.
+    @State private var whole: (capture: Int64, answer: ActualPicture.Answer)?
 
     /// The picture of the grid stands in while the large one is read.
     private var data: Data? {
@@ -350,6 +355,7 @@ struct LargePicture: View {
         Group {
             if let data, let image = NSImage(data: data) {
                 Image(nsImage: image).resizable().interpolation(.high).scaledToFit().accessibilityLabel("Preview")
+                    .part(image.representations.first.map { "\(shows)-\($0.pixelsWide)x\($0.pixelsHigh)" })
             } else {
                 VStack(spacing: 10) {
                     Icon(isVideo ? .video : .photo, 31).foregroundStyle(Palette.faint)
@@ -391,21 +397,55 @@ struct LargePicture: View {
             guard let capture, let picture = await library.largePicture(capture), !Task.isCancelled else { return }
             large = (capture, picture)
         }
+        // A mark does not begin it again. Edit develops its photo itself.
+        .task(id: zoom == nil || isVideo || isZoomed ? nil : capture) {
+            guard zoom != nil, !isVideo, !isZoomed, let capture else { return }
+            await Parts.whileUnderway {
+                // Whoever holds an arrow key passes photos, and the picture of the camera comes first.
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled else { return }
+                _ = await library.largePicture(capture)
+                guard await edit.isSoft(capture), !Task.isCancelled else { return }
+                sharpening = capture
+                let isSharp = await edit.sharpen(capture)
+                if sharpening == capture { sharpening = nil }
+                guard isSharp, let picture = await library.largePicture(capture), !Task.isCancelled else { return }
+                large = (capture, picture)
+            }
+        }
         .task(id: isZoomed ? capture : nil) {
             guard isZoomed, let capture else { return actual = nil }
             // Of a video there is only a still.
             guard !isVideo else { return actual = (capture, .init(remark: "This is a still. A video has no actual size here.")) }
+            if let whole, whole.capture == capture, await edit.showsOriginal(capture) { return actual = whole }
             // Whoever holds an arrow key passes photos without reading each of them.
             await Parts.whileUnderway {
                 try? await Task.sleep(for: .milliseconds(120))
                 guard !Task.isCancelled else { return }
                 let answer = await ActualPicture.read(capture, library)
-                if !Task.isCancelled { actual = (capture, answer) }
+                guard !Task.isCancelled else { return }
+                actual = (capture, answer)
+                guard let name = answer.softRaw, await edit.canDevelop(capture, named: name), !Task.isCancelled else { return }
+                completing = capture
+                let made = await edit.everyPixel(capture, named: name)
+                if completing == capture { completing = nil }
+                guard await edit.showsOriginal(capture) else {
+                    // The chosen version was finished meanwhile.
+                    let version = await ActualPicture.read(capture, library)
+                    if !Task.isCancelled { actual = (capture, version) }
+                    return
+                }
+                guard let picture = made?.image, picture.longest > answer.picture?.longest ?? 0, !Task.isCancelled else { return }
+                let full = ActualPicture.Answer(picture: picture, remark: "\(name) as Folium develops it · \(picture.width) × \(picture.height) pixels")
+                (actual, whole) = ((capture, full), (capture, full))
             }
         }
     }
 
     private var isZoomed: Bool { zoom?.isOn == true }
+
+    /// What the size of the picture is called for the acceptance checks.
+    private var shows: String { part.replacing("actual", with: "large") }
 
     /// What this picture is, where that is not plain. It never passes for more than it is.
     private var remark: (text: String, part: String)? {
@@ -413,9 +453,11 @@ struct LargePicture: View {
         if isZoomed {
             guard let actual, actual.capture == capture else { return ("Reading the original…", "actual-reading") }
             let original = version == nil || actual.answer.isVersion ? "" : "The original without your changes. "
+            if completing == capture { return (original + "The camera’s small picture. Folium is developing every pixel…", "sharpening") }
             return (original + actual.answer.remark, actual.answer.picture == nil ? "actual-missing" : "actual-remark")
         }
         if let remark = version?.remark { return (remark, "version-unfinished") }
+        if sharpening == capture, capture != nil { return ("The camera’s small picture. Folium is developing a sharp one…", "sharpening") }
         guard let large, large.capture == capture, large.picture.isSmall, !isVideo else { return nil }
         return (Home(library.folium).smallPreview, "small-preview")
     }
@@ -429,7 +471,16 @@ struct ActualPicture: View {
         var picture: CGImage?
         /// Whether it is the version that was chosen, and not the original.
         var isVersion = false
+        /// The name of the file if this is a small picture, which is all that is inside some RAW files.
+        var softRaw: String?
         let remark: String
+
+        /// The same, and whether every pixel of the file has to be developed first.
+        func of(_ file: String) -> Self {
+            var answer = self
+            if picture?.longest ?? 0 < 2000 { answer.softRaw = file }
+            return answer
+        }
     }
 
     let picture: CGImage
@@ -475,7 +526,8 @@ struct ActualPicture: View {
     static func read(_ capture: Int64, _ library: LibraryModel) async -> Answer {
         switch await library.actualSize(capture) {
         case .preview(let reason): Answer(remark: reason)
-        case .picture(let data, let name): await draw(data) { name.words(shown: $0, whole: $1, isInside: $2) }
+        case .picture(let data, let name):
+            await draw(data) { name.words(shown: $0, whole: $1, isInside: $2) }.of(name.file)
         case .version(let data, let name): await draw(data, isVersion: true) { _, _, _ in "Actual size · \(name)" }
         }
     }

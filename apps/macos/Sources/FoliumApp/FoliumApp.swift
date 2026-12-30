@@ -186,6 +186,8 @@ enum Showcase: String {
     case editRaw = "edit-raw"
     /// Such a file with a JPEG of the same photo.
     case rawPair = "raw-pair"
+    /// A RAW file with a small picture of the camera inside, which is all that macOS shows of it.
+    case softRaw = "soft-raw"
     /// The library with a Live Photo, on a drive that is here.
     case moving
     /// The installed app with a folder that exists in memory only, and before one was picked.
@@ -327,8 +329,10 @@ enum Showcase: String {
         }
         if self == .editRaw { library.folium.simulateRawPhoto() }
         if self == .rawPair { library.folium.simulateRawPair() }
+        if self == .softRaw { library.folium.simulateSoftRaw() }
         if self == .moving { library.folium.simulateLivePhoto() }
         await readDrive(models)
+        if self == .softRaw { try? library.folium.simulateOnlyInside() }
         repeat {
             await library.makeThumbnails()
             try? await Task.sleep(for: .milliseconds(20))
@@ -362,7 +366,7 @@ enum Showcase: String {
         }
         if self == .paired { await library.confirmPairs() }
         // Developing needs the files themselves.
-        if ![.edit, .editRaw, .moving, .rawPair].contains(self) { library.folium.simulateArchive(volume: nil) }
+        if ![.edit, .editRaw, .moving, .rawPair, .softRaw].contains(self) { library.folium.simulateArchive(volume: nil) }
         await library.reload()
         switch self {
         case .gap: await library.show(.notArchived)
@@ -385,6 +389,11 @@ enum Showcase: String {
         // An album opens with its first photo selected. Another one here would depend on which comes first.
         library.select(self == .smartAlbum ? 0 : self == .edit ? 1 : self == .editRaw ? raw : (0..<library.total).first { library.item(at: $0)?.hasRaw == true })
         if self == .rawPair { library.select((0..<library.total).first { library.item(at: $0)?.name == "DSCF6080.DNG" }) }
+        if self == .softRaw {
+            library.select((0..<library.total).first { library.item(at: $0)?.name == "DSCF6074.DNG" })
+            // So slow that the developing can be seen. Until here it would only slow the start.
+            library.folium.simulateSlowDriveReads(milliseconds: 700)
+        }
         if self == .edit || self == .editRaw { models.navigator.open(Module.edit) }
         if self == .files { models.navigator.tab = .files }
         if self == .quickLook { models.navigator.toggleQuickLook() }

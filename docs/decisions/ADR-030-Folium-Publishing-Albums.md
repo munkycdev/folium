@@ -143,6 +143,7 @@ The page and its dialogs (step 3):
 46. *Guest preview* also works for an album that is closed or was never online, so that Dave can see what *Share again* would show. The mockup turns it off.
 47. Folium ends with its window, so it asks before it closes the window as well. That question takes the place of every other dialog, and *Stay* leads back to what was written there. For the window there is a menu *File* with *Close* and Command-W, which did nothing before.
 48. The page says *Live* and *photos* where the mockup has *Active* and *items*. The code is smaller, because it is longer.
+49. Of a RAW file with only a small picture inside, guests get the sharp one that Folium made for the large view (ADR 031), and the small one of the camera if nobody has looked at the photo large yet. Sharing develops none, because it takes seconds for each photo. The review shows which one it is.
 
 ## For Dave to choose, once an album can be seen
 
