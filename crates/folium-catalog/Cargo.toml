@@ -24,4 +24,5 @@ required-features = ["synthetic"]
 workspace = true
 
 [dev-dependencies]
+folium-testkit.workspace = true
 tempfile = "3"

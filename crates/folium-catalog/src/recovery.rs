@@ -14,7 +14,16 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-const ENDING: &str = "foliumcatalog";
+/// What a recovery point is one of.
+pub(crate) struct Kind {
+    pub(crate) name: &'static str,
+    pub(crate) ending: &'static str,
+    /// The newest schema that this Folium knows.
+    pub(crate) schema: usize,
+}
+
+const CATALOG: Kind =
+    Kind { name: "Folium catalog", ending: "foliumcatalog", schema: MIGRATIONS.len() };
 
 /// A recovery point whose contents were read back and matched its seal.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,18 +61,7 @@ const LARGE: u64 = 20 << 20;
 impl SqliteCatalog {
     /// The recovery points in a folder, the newest first.
     pub fn recovery_points(folder: &Path) -> Result<Vec<PossiblePoint>> {
-        let mut found = Vec::new();
-        for entry in fs::read_dir(folder).map_err(failed)? {
-            let entry = entry.map_err(failed)?;
-            let path = entry.path();
-            if path.extension().is_some_and(|ending| ending == ENDING) {
-                let about = entry.metadata().map_err(failed)?;
-                let written = about.modified().map_err(failed)?;
-                found.push(PossiblePoint { path, written, size: about.len() });
-            }
-        }
-        found.sort_by(|a, b| (b.written, &b.path).cmp(&(a.written, &a.path)));
-        Ok(found)
+        points(folder, &CATALOG)
     }
 
     /// Saves one if the last whole one is a day old, or a week if it is large. `free` is the space
@@ -73,26 +71,8 @@ impl SqliteCatalog {
         folder: &Path,
         free: Option<u64>,
     ) -> Result<Option<RecoveryPoint>> {
-        let size: u64 = self
-            .db
-            .query_row(
-                "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size",
-                [],
-                |r| r.get(0),
-            )
-            .map_err(failed)?;
-        // What is written until the disk is full would stay, and the stars need room, too.
-        if free.is_some_and(|free| free < 2 * size + (500 << 20)) {
-            return Ok(None);
-        }
-        // One that was cut off has no seal and is none.
-        let last = Self::recovery_points(folder)?.into_iter().find(|point| is_sealed(&point.path));
-        let is_due = last.is_none_or(|last| {
-            // A clock that was set back makes none.
-            let age = last.written.elapsed().unwrap_or_default();
-            age >= if last.size > LARGE { 7 * DAY } else { DAY }
-        });
-        if is_due { save(&self.db, folder).map(Some) } else { Ok(None) }
+        let saved = save_if_due(&self.db, folder, free, &CATALOG)?;
+        saved.map(|path| Self::check_recovery_point(&path)).transpose()
     }
 
     /// Saves a new recovery point in `folder` and reads it back.
@@ -109,14 +89,7 @@ impl SqliteCatalog {
     /// recovery point and any catalog in use stay as they are. Every photo's
     /// availability still has to be checked again, and a card asked for again.
     pub fn restore(point: &Path, to: &Path) -> Result<Self> {
-        if to.try_exists().map_err(failed)? {
-            return Err(CatalogError("a file with that name already exists".into()));
-        }
-        let saved = open_read_only(point)?;
-        check(&saved, point)?;
-        copy(&saved, to)?;
-        // The copy carries the seal, so it can be held to the same contents.
-        check(&open_read_only(to)?, to)?;
+        restore_file(point, to, &CATALOG)?;
         // The recovery point already holds what a schema change would start from.
         let mut new = Self::prepare(Connection::open(to).map_err(failed)?, None)?;
         // `VACUUM INTO` leaves it to the system when the copy reaches the disk. Moving a change into
@@ -149,17 +122,7 @@ impl SqliteCatalog {
     /// one. Nothing here is replaced or removed, so one that is restored or begun anew takes the
     /// next number, as in `catalog-2.sqlite`. The highest is in use.
     pub fn catalog_in(folder: &Path) -> (Option<PathBuf>, PathBuf) {
-        let named = |number: usize| match number {
-            1 => folder.join("catalog.sqlite"),
-            _ => folder.join(format!("catalog-{number}.sqlite")),
-        };
-        let taken = fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            let number = name.strip_prefix("catalog")?.strip_suffix(".sqlite")?;
-            if number.is_empty() { Some(1) } else { number.strip_prefix('-')?.parse().ok() }
-        });
-        let last: usize = taken.max().unwrap_or(0);
-        ((last > 0).then(|| named(last)), named(last + 1))
+        latest_of(folder, "catalog", |_| true)
     }
 
     /// Looks into a file without changing it and without reading all of it.
@@ -191,19 +154,102 @@ fn is_sealed(point: &Path) -> bool {
     open_read_only(point).and_then(read).unwrap_or(false)
 }
 
-pub(crate) fn save(db: &Connection, folder: &Path) -> Result<RecoveryPoint> {
-    let name: String = db
-        .query_row("SELECT strftime('Folium catalog %Y-%m-%d %H%M%S', 'now')", [], |r| r.get(0))
+/// The file with the highest number that counts, such as `catalog-2.sqlite`, and the name for the next one.
+pub(crate) fn latest_of(
+    folder: &Path,
+    stem: &str,
+    counts: impl Fn(&Path) -> bool,
+) -> (Option<PathBuf>, PathBuf) {
+    let named = |number: usize| match number {
+        1 => folder.join(format!("{stem}.sqlite")),
+        _ => folder.join(format!("{stem}-{number}.sqlite")),
+    };
+    let taken = fs::read_dir(folder).into_iter().flatten().flatten().filter_map(|entry| {
+        let name = entry.file_name().into_string().ok()?;
+        let number = name.strip_prefix(stem)?.strip_suffix(".sqlite")?;
+        if number.is_empty() { Some(1) } else { number.strip_prefix('-')?.parse().ok() }
+    });
+    let mut taken: Vec<usize> = taken.filter(|number| *number > 0).collect();
+    taken.sort_unstable();
+    let next = named(taken.last().map_or(1, |last| last + 1));
+    (taken.into_iter().rev().map(named).find(|file| counts(file)), next)
+}
+
+/// The recovery points of a kind in a folder, the newest first.
+pub(crate) fn points(folder: &Path, kind: &Kind) -> Result<Vec<PossiblePoint>> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(folder).map_err(failed)? {
+        let entry = entry.map_err(failed)?;
+        let path = entry.path();
+        if path.extension().is_some_and(|ending| ending == kind.ending) {
+            let about = entry.metadata().map_err(failed)?;
+            let written = about.modified().map_err(failed)?;
+            found.push(PossiblePoint { path, written, size: about.len() });
+        }
+    }
+    found.sort_by(|a, b| (b.written, &b.path).cmp(&(a.written, &a.path)));
+    Ok(found)
+}
+
+/// Saves one if the last whole one is a day old, or a week if it is large.
+pub(crate) fn save_if_due(
+    db: &Connection,
+    folder: &Path,
+    free: Option<u64>,
+    kind: &Kind,
+) -> Result<Option<PathBuf>> {
+    let size: u64 = db
+        .query_row(
+            "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size",
+            [],
+            |r| r.get(0),
+        )
         .map_err(failed)?;
-    let mut path = folder.join(format!("{name}.{ENDING}"));
+    // What is written until the disk is full would stay, and the stars need room, too.
+    if free.is_some_and(|free| free < 2 * size + (500 << 20)) {
+        return Ok(None);
+    }
+    // One that was cut off has no seal and is none.
+    let last = points(folder, kind)?.into_iter().find(|point| is_sealed(&point.path));
+    let is_due = last.is_none_or(|last| {
+        // A clock that was set back makes none.
+        let age = last.written.elapsed().unwrap_or_default();
+        age >= if last.size > LARGE { 7 * DAY } else { DAY }
+    });
+    if is_due { save_as(db, folder, kind).map(Some) } else { Ok(None) }
+}
+
+/// Saves a new recovery point of a catalog and reads it back.
+pub(crate) fn save(db: &Connection, folder: &Path) -> Result<RecoveryPoint> {
+    SqliteCatalog::check_recovery_point(&save_as(db, folder, &CATALOG)?)
+}
+
+/// Saves a new recovery point. Whoever asked for it reads it back.
+pub(crate) fn save_as(db: &Connection, folder: &Path, kind: &Kind) -> Result<PathBuf> {
+    let time: String = db
+        .query_row("SELECT strftime('%Y-%m-%d %H%M%S', 'now')", [], |r| r.get(0))
+        .map_err(failed)?;
+    let (name, ending) = (kind.name, kind.ending);
+    let mut path = folder.join(format!("{name} {time}.{ending}"));
     let mut attempt = 1;
     while path.try_exists().map_err(failed)? {
         attempt += 1;
-        path = folder.join(format!("{name} {attempt}.{ENDING}"));
+        path = folder.join(format!("{name} {time} {attempt}.{ending}"));
     }
     copy(db, &path)?;
     seal(&path, fingerprint(db)?)?;
-    check(&open_read_only(&path)?, &path)
+    Ok(path)
+}
+
+/// Copies a recovery point into a new file. The seal goes with it, so the copy is held to the same contents.
+pub(crate) fn restore_file(point: &Path, to: &Path, kind: &Kind) -> Result<()> {
+    if to.try_exists().map_err(failed)? {
+        return Err(CatalogError("a file with that name already exists".into()));
+    }
+    let saved = open_read_only(point)?;
+    check_file(&saved, kind)?;
+    copy(&saved, to)?;
+    check_file(&open_read_only(to)?, kind).map(drop)
 }
 
 /// SQLite refuses to write into a file that already has contents.
@@ -233,21 +279,22 @@ fn seal(path: &Path, contents: ContentDigest) -> Result<()> {
     db.execute_batch("COMMIT").map_err(failed)
 }
 
-fn open_read_only(path: &Path) -> Result<Connection> {
+pub(crate) fn open_read_only(path: &Path) -> Result<Connection> {
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(failed)?;
     db.execute_batch("PRAGMA trusted_schema = OFF; PRAGMA cell_size_check = ON;")
         .map_err(failed)?;
     Ok(db)
 }
 
-fn check(db: &Connection, path: &Path) -> Result<RecoveryPoint> {
+/// When it was taken and its schema, if it is still what was saved.
+pub(crate) fn check_file(db: &Connection, kind: &Kind) -> Result<(i64, usize)> {
     let (taken, contents): (i64, String) = db
         .query_row("SELECT taken, contents FROM recovery_seal ORDER BY id DESC LIMIT 1", [], |r| {
             Ok((r.get(0)?, r.get(1)?))
         })
         .map_err(|e| CatalogError(format!("not a finished recovery point: {e}")))?;
     let schema: usize = db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(failed)?;
-    if schema > MIGRATIONS.len() {
+    if schema > kind.schema {
         return Err(CatalogError(format!("made by a newer version of Folium (schema {schema})")));
     }
     let sound: String =
@@ -269,6 +316,11 @@ fn check(db: &Connection, path: &Path) -> Result<RecoveryPoint> {
     if !sealed || fingerprint(db)?.to_string() != contents {
         return Err(CatalogError("the recovery point does not match what was saved".into()));
     }
+    Ok((taken, schema))
+}
+
+fn check(db: &Connection, path: &Path) -> Result<RecoveryPoint> {
+    let (taken, schema) = check_file(db, &CATALOG)?;
     let catalog = if schema < 2 {
         String::new()
     } else {

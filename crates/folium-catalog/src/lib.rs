@@ -28,6 +28,7 @@ mod recovery;
 mod renditions;
 mod rules;
 mod scans;
+pub mod shared;
 #[cfg(feature = "synthetic")]
 mod synthetic;
 mod text;
@@ -168,6 +169,46 @@ fn failed(error: impl ToString) -> CatalogError {
 
 type Result<T> = std::result::Result<T, CatalogError>;
 
+/// How Folium keeps everything that nobody could make again: one program at a time, and each change is on
+/// the disk before the next one.
+fn set_up(db: &Connection) -> Result<()> {
+    db.execute_batch(
+        "PRAGMA locking_mode = EXCLUSIVE;
+         PRAGMA journal_mode = WAL;
+         PRAGMA synchronous = FULL;
+         PRAGMA fullfsync = ON;
+         PRAGMA foreign_keys = ON;
+         PRAGMA trusted_schema = OFF;
+         PRAGMA temp_store = MEMORY;",
+    )
+    .map_err(failed)?;
+    // Reading one photo takes more statements than the 16 that are kept otherwise, and making
+    // them again took ten times as long as running them.
+    db.set_prepared_statement_cache_capacity(256);
+    Ok(())
+}
+
+/// The schema of a file, unless it is newer than `newest`.
+fn version_of(db: &Connection, newest: usize) -> Result<usize> {
+    let version = db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(failed)?;
+    if version > newest {
+        return Err(CatalogError(format!(
+            "schema {version} is newer than this version of Folium understands"
+        )));
+    }
+    Ok(version)
+}
+
+fn bring_up_to_date(db: &mut Connection, migrations: &[&str], version: usize) -> Result<()> {
+    for (index, migration) in migrations.iter().enumerate().skip(version) {
+        let tx = db.transaction().map_err(failed)?;
+        tx.execute_batch(migration).map_err(failed)?;
+        tx.pragma_update(None, "user_version", index + 1).map_err(failed)?;
+        tx.commit().map_err(failed)?;
+    }
+    Ok(())
+}
+
 impl SqliteCatalog {
     /// For checks: refuses every change until it is lifted again, as a full disk does.
     pub fn refuse_changes(&self, refuse: bool) -> Result<()> {
@@ -191,38 +232,15 @@ impl SqliteCatalog {
     }
 
     fn prepare(mut db: Connection, folder: Option<&Path>) -> Result<Self> {
-        db.execute_batch(
-            "PRAGMA locking_mode = EXCLUSIVE;
-             PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = FULL;
-             PRAGMA fullfsync = ON;
-             PRAGMA foreign_keys = ON;
-             PRAGMA trusted_schema = OFF;
-             PRAGMA temp_store = MEMORY;",
-        )
-        .map_err(failed)?;
-        // Reading one photo takes more statements than the 16 that are kept otherwise, and making
-        // them again took ten times as long as running them.
-        db.set_prepared_statement_cache_capacity(256);
+        set_up(&db)?;
         add_functions(&db).map_err(failed)?;
-        let version: usize =
-            db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(failed)?;
-        if version > MIGRATIONS.len() {
-            return Err(CatalogError(format!(
-                "schema {version} is newer than this version of Folium understands"
-            )));
-        }
+        let version = version_of(&db, MIGRATIONS.len())?;
         if let Some(folder) = folder
             && (1..MIGRATIONS.len()).contains(&version)
         {
             recovery::save(&db, folder)?;
         }
-        for (index, migration) in MIGRATIONS.iter().enumerate().skip(version) {
-            let tx = db.transaction().map_err(failed)?;
-            tx.execute_batch(migration).map_err(failed)?;
-            tx.pragma_update(None, "user_version", index + 1).map_err(failed)?;
-            tx.commit().map_err(failed)?;
-        }
+        bring_up_to_date(&mut db, MIGRATIONS, version)?;
         Ok(Self {
             db,
             verified: None,
@@ -233,6 +251,11 @@ impl SqliteCatalog {
             renditions: renditions::Store::beside(None),
             damaged: RefCell::default(),
         })
+    }
+
+    /// What names this catalog wherever it is, also after it was moved or restored.
+    pub fn identity(&self) -> Result<String> {
+        self.db.query_row("SELECT id FROM catalog_identity", [], |r| r.get(0)).map_err(failed)
     }
 
     /// Changes whenever anything in this catalog does, except thumbnails. For
