@@ -16,20 +16,22 @@ struct Sidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            field
+            let isShared = navigator.module == .shared && !models.shares.albums.isEmpty
+            if !isShared { field }
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 13) {
                     switch navigator.module {
                     case .explore: explorePlaces
+                    case .shared where isShared: SharedList(models: models)
                     default: catalogPlaces
                     }
                 }
                 .padding(.leading, 11)
                 .padding(.trailing, 11)
-                .padding(.top, 13)
+                .padding(.top, isShared ? 15 : 13)
                 .padding(.bottom, 16)
             }
-            if navigator.module != .catalog { lightbox } else if let own = models.own {
+            if isShared { EmptyView() } else if navigator.module != .catalog { lightbox } else if let own = models.own {
                 FolderCard(own: own, models: models, asking: $asking)
             } else if !models.home.isFolder {
                 DrivePanel(models: models, asking: $asking)

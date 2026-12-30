@@ -28,6 +28,9 @@ mod own_tests;
 mod places;
 #[cfg(test)]
 mod places_tests;
+mod shared;
+#[cfg(test)]
+mod shared_tests;
 mod sources;
 
 use drive::Drive;
@@ -313,6 +316,8 @@ pub struct Folium {
     busy: AtomicU32,
     /// Synthetic folders for exports, by their paths.
     folders: Mutex<HashMap<String, (SyntheticFolder, bool)>>,
+    /// Shared albums, where Folium has them.
+    sharing: Option<shared::Sharing>,
 }
 
 /// Holds back the reader of the rest of the drive as long as it lives.
@@ -397,6 +402,7 @@ impl Folium {
             checks_identical: AtomicBool::new(false),
             busy: AtomicU32::new(0),
             folders: Mutex::default(),
+            sharing: None,
         }
     }
 
@@ -419,7 +425,9 @@ impl Folium {
         let recorder = mac.clone();
         catalog.on_verified(move |item| recorder.record(&["verified", item.as_str()]));
         let drive = Drive::Synthetic(mac.clone());
-        Ok(Arc::new(Self::around(mac, drive, catalog)))
+        let mut folium = Self::around(mac, drive, catalog);
+        folium.sharing = Some(shared::Sharing::pretended()?);
+        Ok(Arc::new(folium))
     }
 
     /// Every connected card with its decision and progress.

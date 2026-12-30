@@ -129,9 +129,12 @@ impl SharedAlbums {
             [],
         )?;
         let waits = self.exists(&format!("SELECT 1 FROM line l WHERE {WAITS}"), [])?;
-        if self.session.trouble == Some(Trouble::SiteForgot)
-            || !(self.session.looks || waits || is_open)
-        {
+        if self.session.trouble == Some(Trouble::SiteForgot) {
+            return Ok(None);
+        }
+        if !(self.session.looks || waits || is_open) {
+            // Whatever it was, nothing waits for it any more.
+            self.session.trouble = None;
             return Ok(None);
         }
         let Some(next) = self.session.next else { return self.ask(SiteRequest::Look, None, None) };
@@ -533,7 +536,17 @@ impl SharedAlbums {
         )?;
         for (line, edition) in lines {
             match (said, edition) {
-                (Said::Live(live), Some(edition)) if self.edition(edition)? != *live => {}
+                (Said::Live(live), Some(edition)) => {
+                    let mut live = live.clone();
+                    let known = self.edition(edition)?;
+                    // Erased words can't be compared. The photos can, and the words don't come back this way.
+                    if self.is_erased(edition)? {
+                        (live.title, live.introduction) = Default::default();
+                    }
+                    if known == live {
+                        return Ok(Some(line));
+                    }
+                }
                 _ => return Ok(Some(line)),
             }
         }

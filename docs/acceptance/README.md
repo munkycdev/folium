@@ -47,7 +47,7 @@ screen on GitHub's Mac showed that it is.
 | The app to double-click | `own-start.json`: 7 checks of the first page and of what it says when something is wrong. `own.json`: 14 checks with a made up folder that leaves, moves and changes. The mockup has no such pages. `tools/bundle.py --try` starts the real bundle in its sandbox on a made up folder, twice, and with `--with-map` a third time for the online map with a made up MapTiler |
 | First look | `first-look.json`: 4 positions, 11 checks, all on a real read-only disk image with made up files. No page may say that something is archived. `tools/first_look.py --synthetic` tries 14 ways to change the image and prints the table. The mockup has no such page |
 | Playing | `movies.json`: 17 checks of videos and a Live Photo in Quick Look. The mockup shows only stills. NOT VERIFIED by them: that sound is heard, because they are silent, that the picture moves, because their pictures show only the still below it (a photo of the window on Dave's Mac did, on 28 December), and that a video goes on from the drive when its card is given back |
-| Shared | Not built. The page says so |
+| Shared | `shared.json`: 10 positions, 6 colours, 24 checks of the page, its dialogs and the guest preview, with a site that exists in memory only. `site` lets it answer, be `offline`, `refuses` everything or takes no entry (`refuses-entries`), `guest-sees` is what that site shows for the code on the page, and `copied` what could be pasted. The installed app cannot share yet, and says so |
 
 ## PRODUCT.md, line by line
 
@@ -136,4 +136,4 @@ that it does not exist.
 | Edit: the camera's JPEG at hand for comparison | Checked: `beside.json`. ⇧C shows both files side by side, and in Edit the title opens the other file |
 | Edit: exports | Checked: `export.json`. One version at a time, in full size. An export that waits for its original (*deferred*) is missing |
 | Edit: masks | Missing |
-| Shared: editions, invitations, preview | Missing |
+| Shared: invitations, preview, taking back | Checked: `shared.json`. Changes to an album that is live are missing |

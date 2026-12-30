@@ -25,7 +25,7 @@ final class PaintedRelief: NSView {
     /// Where the camera looks, in shares of the world, and from where.
     private var (x, y, zoom, turn, tilt) = (0.5, 0.5, 2.0, 0.0, 35.0)
     private var last = CGPoint.zero
-    private var isDrawn = false
+    private var (hasBegun, isDrawn) = (false, false)
     /// The way closer takes a moment, and by how many steps it leads.
     private var coming: Task<Void, Never>?
     private var steps = 0.0
@@ -41,7 +41,8 @@ final class PaintedRelief: NSView {
     override var isFlipped: Bool { true }
     override func setFrameSize(_ size: NSSize) {
         super.setFrameSize(size)
-        if isDrawn { tell() }
+        // The first order can come before the view has a size.
+        if hasBegun { tell() }
     }
 
     // MARK: The world
@@ -130,6 +131,7 @@ final class PaintedRelief: NSView {
         case "tilt": tilt = number("to") ?? tilt
         default: break
         }
+        hasBegun = true
         tell()
     }
 

@@ -48,7 +48,9 @@ def style():
     def points(*places):
         return {"type": "geojson", "data": {"type": "MultiPoint", "coordinates": [[longitude, latitude] for latitude, longitude in places]}}
 
+    # The map is wide and low. So these are to its left and right at first, and after the turn, from afar and close by.
     names = [(TOP[0] + down, TOP[1] + across) for across in (-0.12, 0.12) for down in (-0.02, 0.03)]
+    names += [(TOP[0] - 0.86 * away, TOP[1] + 0.31 * away) for away in (-0.07, 0.07, -0.008, 0.008)]
     return {
         "version": 8, "name": "folium", "center": [0, 0], "zoom": 1, "pitch": 35, "bearing": 0, "projection": {"type": "globe"},
         "glyphs": at("/fonts/{fontstack}/{range}.pbf"), "sprite": [{"id": "misc", "url": "https://%s/sprites/misc/sprite" % HOST}],

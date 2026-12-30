@@ -1,5 +1,5 @@
 -- Shared albums (ADR 030). They belong to Folium and not to a catalog, so they are in a file of their own
--- beside the catalogs. Rows are only added, never changed or removed.
+-- beside the catalogs. Rows are only added, never changed or removed. The one exception is that somebody can erase words.
 
 -- An album that guests see at an address that says nothing about it.
 CREATE TABLE albums (
@@ -58,12 +58,19 @@ CREATE TABLE editions (
     album_id INTEGER NOT NULL REFERENCES albums,
     catalog TEXT CHECK (length(catalog) = 32 AND catalog NOT GLOB '*[^0-9a-f]*'),
     collection INTEGER CHECK (collection IS NULL OR catalog IS NOT NULL),
-    title TEXT NOT NULL,
-    introduction TEXT NOT NULL,
     cover_id INTEGER NOT NULL REFERENCES photos,
     made_at INTEGER NOT NULL DEFAULT (unixepoch())
 ) STRICT;
 CREATE INDEX editions_by_album ON editions (album_id);
+
+-- The title and the introduction of an edition. Dave wants to be able to erase them (29 December 2026). Then the row stays,
+-- says when, and is empty.
+CREATE TABLE words (
+    edition_id INTEGER PRIMARY KEY REFERENCES editions,
+    title TEXT NOT NULL,
+    introduction TEXT NOT NULL,
+    erased_at INTEGER
+) STRICT;
 
 CREATE TABLE edition_photos (
     edition_id INTEGER NOT NULL REFERENCES editions,
@@ -161,6 +168,11 @@ CREATE TRIGGER keep_files BEFORE DELETE ON files BEGIN SELECT RAISE(ABORT, 'hist
 CREATE TRIGGER fix_files BEFORE UPDATE ON files BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
 CREATE TRIGGER keep_editions BEFORE DELETE ON editions BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
 CREATE TRIGGER fix_editions BEFORE UPDATE ON editions BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
+CREATE TRIGGER keep_words BEFORE DELETE ON words BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
+CREATE TRIGGER fix_words BEFORE UPDATE ON words
+    WHEN NOT (NEW.edition_id = OLD.edition_id AND NEW.title = '' AND NEW.introduction = ''
+              AND OLD.erased_at IS NULL AND NEW.erased_at IS NOT NULL)
+    BEGIN SELECT RAISE(ABORT, 'history stays as it is, but for words that are erased'); END;
 CREATE TRIGGER keep_edition_photos BEFORE DELETE ON edition_photos BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
 CREATE TRIGGER fix_edition_photos BEFORE UPDATE ON edition_photos BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
 CREATE TRIGGER keep_invitations BEFORE DELETE ON invitations BEGIN SELECT RAISE(ABORT, 'history is kept'); END;

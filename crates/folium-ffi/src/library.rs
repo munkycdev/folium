@@ -1352,6 +1352,13 @@ pub(crate) enum Image {
 }
 
 impl Folium {
+    /// The preview of a photo that is only a RAW file, if it is sharp on a whole screen. It is what the large view shows.
+    pub(crate) fn sharp_preview(&self, capture: i64) -> Result<Option<Vec<u8>>, FoliumError> {
+        let found = self.engine().catalog().raw_preview(capture).map_err(refused)?;
+        let is_sharp = |jpeg: &Vec<u8>| size_of(jpeg).is_some_and(|(w, h)| w.max(h) >= SHARP);
+        Ok(found.and_then(|(_, jpeg)| jpeg).filter(is_sharp))
+    }
+
     pub(crate) fn item(&self, entry: GridEntry) -> GridPhoto {
         let mut photo = item(entry);
         if self.is_only_reading() && photo.archived {

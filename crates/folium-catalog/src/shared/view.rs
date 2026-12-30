@@ -82,10 +82,15 @@ pub struct SharedAlbum {
     pub title: String,
     /// The introduction.
     pub introduction: String,
+    /// Whether somebody has erased both.
+    pub is_erased: bool,
     /// Which of the pictures is at the top.
     pub cover: usize,
     /// The photos in their order.
     pub pictures: Vec<SharedPicture>,
+    /// The catalog that they are from, and the album or Smart Album there that was shared, if it was one. Nothing for an
+    /// edition that was read from the site.
+    pub from: Option<(String, Option<i64>)>,
     /// How many pictures the site still needs before a waiting edition can go live, and of how many.
     pub to_send: Option<(usize, usize)>,
     /// Why the site did not take the last thing that was asked for.
@@ -146,6 +151,11 @@ impl SharedAlbums {
                 })
             },
         )?;
+        let from = self.maybe_row(
+            "SELECT catalog, collection FROM editions WHERE id = ?1 AND catalog IS NOT NULL",
+            [shown],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         let to_send = waiting.map(|waiting| self.to_send(waiting)).transpose()?;
         let refused = self.all(
             &format!(
@@ -175,14 +185,16 @@ impl SharedAlbums {
             cover: edition.photos.iter().position(|p| p.address == edition.cover).unwrap_or(0),
             title: edition.title,
             introduction: edition.introduction,
+            is_erased: self.is_erased(shown)?,
             pictures,
+            from,
             to_send,
             refused,
             invitations: invitations.collect::<Result<_>>()?,
         })
     }
 
-    fn album_state(&self, album: i64, now: i64) -> Result<AlbumState> {
+    pub(super) fn album_state(&self, album: i64, now: i64) -> Result<AlbumState> {
         let last = self.last_said(album)?;
         let is_closing = self.is_closing(album)?;
         // An edition that was sent and never answered can be there all the same.
@@ -277,6 +289,14 @@ impl SharedAlbums {
         } else {
             InvitationState::NeverSent
         })
+    }
+
+    /// Whether the words of an edition were erased.
+    pub(super) fn is_erased(&self, edition: i64) -> Result<bool> {
+        self.exists(
+            "SELECT 1 FROM words WHERE edition_id = ?1 AND erased_at IS NOT NULL",
+            [edition],
+        )
     }
 
     fn to_send(&self, edition: i64) -> Result<(usize, usize)> {

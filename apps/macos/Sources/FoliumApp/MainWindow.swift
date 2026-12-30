@@ -11,6 +11,7 @@ struct Models {
     let moves: MovesModel
     let edit: EditModel
     let export: ExportModel
+    let shares: SharesModel
     let places: PlacesModel
     let map: OnlineMap
     let player: MoviePlayer
@@ -40,7 +41,7 @@ struct Models {
 
     /// The latest of what was said.
     @MainActor var notice: Notice? {
-        [albums.notice, library.notice, edit.notice, export.notice].compactMap { $0 }.max { $0.at < $1.at }
+        [albums.notice, library.notice, edit.notice, export.notice, shares.notice].compactMap { $0 }.max { $0.at < $1.at }
     }
 
     /// Opens the selected photo for editing. Of a video there is only a still to see.
@@ -143,10 +144,12 @@ struct MainWindow: View {
             .blur(radius: isCovered ? 4 : 0)
             .allowsHitTesting(!isCovered)
             .accessibilityHidden(isCovered)
-            .overlay { Viewer(models: models) }
+            .overlay { Viewer(models: models) { models.share(onlySelection: true) { asking = $0 } } }
             .onChange(of: navigator.overlay == .quickLook) { if navigator.overlay != .quickLook { models.player.stop() } }
             .overlay { if edit.isDark { EditAlone(models: models) } }
-            .overlay { Dialog(asking: $asking, models: models) }
+            .overlay { Dialog(asking: $asking, models: models).opacity(models.shares.asksBeforeQuit ? 0 : 1).disabled(models.shares.asksBeforeQuit).accessibilityHidden(models.shares.asksBeforeQuit) }
+            // It takes the place of everything else, and what somebody was about to write is still there afterwards.
+            .overlay { if models.shares.asksBeforeQuit { Dialog(asking: quitting, models: models) } }
             .overlay(alignment: .bottom) { Toast(models: models) }
             .background(Palette.canvas)
             .foregroundStyle(Palette.ivory)
@@ -172,7 +175,8 @@ struct MainWindow: View {
     fileprivate static let goesOnKey = "next photo after a rating"
     @AppStorage(MainWindow.goesOnKey) private var goesOn = false
 
-    private var hasDialog: Bool { asking != nil || models.albums.editing != nil || models.importer.picker != nil }
+    private var quitting: Binding<Asking?> { Binding { .share(.quit) } set: { models.shares.asksBeforeQuit = $0 != nil } }
+    private var hasDialog: Bool { asking != nil || models.shares.asksBeforeQuit || models.albums.editing != nil || models.importer.picker != nil }
     private var isCovered: Bool { hasDialog || navigator.overlay != nil || edit.isDark }
 
     /// The card that asks. It waits for what lies over the window, and closes nothing.
@@ -224,7 +228,7 @@ struct MainWindow: View {
         case .catalog: CatalogScreen(models: models, asking: $asking)
         case .explore: ExploreScreen(models: models, asking: $asking)
         case .edit: EditScreen(models: models, asking: $asking)
-        case .shared: SharedScreen(models: models)
+        case .shared: SharedScreen(models: models, asking: $asking)
         }
     }
 }
@@ -262,6 +266,7 @@ private struct Upkeep: ViewModifier {
                     try? await Task.sleep(for: .seconds(1))
                 }
             }
+            .task { await models.shares.keepSending() }
             .task {
                 // A check moves the folder itself.
                 guard let own = models.own, Acceptance.requested == nil else { return }
@@ -286,6 +291,25 @@ private struct Upkeep: ViewModifier {
     }
 }
 
+/// Folium ends with its window. So the question before quitting has to come while there is still a window to ask it in.
+private final class ClosingQuestion: NSObject, NSWindowDelegate {
+    /// Everything else stays with whoever looked after the window before.
+    nonisolated(unsafe) private weak var before: NSObject?
+
+    init(before: NSObject?) { self.before = before }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard AppDelegate.shares?.mayQuit() != false else { return false }
+        return (before as? any NSWindowDelegate)?.windowShouldClose?(sender) ?? true
+    }
+
+    nonisolated override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || before?.responds(to: selector) == true
+    }
+
+    nonisolated override func forwardingTarget(for selector: Selector!) -> Any? { before }
+}
+
 /// The window has no title bar of its own. Its buttons sit in the middle of the header.
 private struct WindowSetup: NSViewRepresentable {
     /// Nothing but the photos is on the screen then.
@@ -294,14 +318,20 @@ private struct WindowSetup: NSViewRepresentable {
 
     final class Probe: NSView {
         private var watch: (any NSObjectProtocol)?
+        private var back: (any NSObjectProtocol)?
         private var firstKey: (any NSObjectProtocol)?
         /// A dialog has the focus then, and keeps it.
         var isAsking = false
+        private var closing: ClosingQuestion?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard let window else { return }
             place(in: window)
+            if !(window.delegate is ClosingQuestion) {
+                let question = ClosingQuestion(before: window.delegate as? NSObject)
+                (closing, window.delegate) = (question, question)
+            }
             // AppKit gives the search field the focus, and then the keys of the Catalog are text.
             // It does so when the window opens, which can be long before it is in front.
             DispatchQueue.main.async { [weak window] in window?.makeFirstResponder(nil) }
@@ -316,6 +346,12 @@ private struct WindowSetup: NSViewRepresentable {
             }
             watch = NotificationCenter.default.addObserver(
                 forName: NSWindow.didResizeNotification, object: window, queue: .main
+            ) { [weak self, weak window] _ in
+                MainActor.assumeIsolated { if let window { self?.place(in: window) } }
+            }
+            // The last change of size on the way back from full screen comes too early.
+            back = NotificationCenter.default.addObserver(
+                forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main
             ) { [weak self, weak window] _ in
                 MainActor.assumeIsolated { if let window { self?.place(in: window) } }
             }
@@ -561,22 +597,25 @@ struct HeaderBar: View {
     }
 
     private var share: some View {
-        Button { navigator.open(.shared) } label: {
+        // It has the green of the mockup where Folium can share.
+        let isOn = models.shares.canShare
+        let isNew = isOn && navigator.module == .shared
+        return Button { models.share { asking = $0 } } label: {
             HStack(spacing: 8) {
                 Icon(.share)
-                Text("Share").font(.ui(13, .medium))
+                Text(isNew ? "New share" : "Share").font(.ui(13, isOn ? .semibold : .medium))
             }
-                // It gets the green of the mockup once Folium can share.
-                .foregroundStyle(Palette.quiet)
-                .frame(width: 93, height: 33)
-                .overlay { Capsule(style: .circular).strokeBorder(Palette.line) }
+                .foregroundStyle(isOn ? Palette.ink : Palette.quiet)
+                .frame(width: isNew ? 124 : 93, height: 33)
+                .background(isOn ? Palette.sage : .clear, in: .capsule(style: .circular))
+                .overlay { if !isOn { Capsule(style: .circular).strokeBorder(Palette.line) } }
                 .contentShape(.capsule(style: .circular))
         }
         .buttonStyle(Undimmed())
         .disabled(navigator.showsPhotos && library.total == 0)
         .compositingGroup()
         .opacity(navigator.showsPhotos && library.total == 0 ? 0.4 : 1)
-        .help("Shared albums. Sharing is not built yet")
+        .help(isOn ? "Share the selected photos or this album" : "Shared albums. Sharing is not built yet")
         .part("share")
     }
 }
@@ -775,6 +814,10 @@ private struct Keys: ViewModifier {
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         let isEscape = key == "\u{1B}"
         if early.keep(event) { return true }
+        if models.shares.asksBeforeQuit {
+            if isEscape { models.shares.asksBeforeQuit = false }
+            return isEscape
+        }
         if let picker = models.importer.picker {
             if isEscape { models.importer.cancelPicker() }
             return isEscape || picker.handle(key, flags)
@@ -784,7 +827,11 @@ private struct Keys: ViewModifier {
             return isEscape
         }
         if asking != nil {
-            if isEscape { asking = nil }
+            if case .share(.guest(_, photo: _?)) = asking, ["\u{F702}", "\u{F703}"].contains(key) {
+                models.stepInGuestPreview(key == "\u{F702}" ? -1 : 1, &asking)
+                return true
+            }
+            if isEscape { asking = asking?.before }
             return isEscape
         }
         if isEscape, navigator.overlay == nil, asksAboutCard {
