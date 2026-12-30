@@ -128,6 +128,8 @@ next three features.
 | RAW and JPEG side by side | One review of the result | 6, among them a RAW file that was developed unseen after the view was closed, and a dragged JPEG that moved the RAW beside it to its middle. All 8 window checks had passed | 4 | 5 minutes, 152,000 tokens |
 | The online map in the installed app | Challenge to the design, before code | 12, among them two keys that would have ended each other's questions, a rehearsal that would have tried painted squares, and an app that would have gone online with a key typed elsewhere | not counted | 3 minutes, 126,000 tokens |
 | The online map in the installed app | One review of the result | 9, among them a rehearsal that could not pass because two programs never run together, a service that macOS would have kept from the Keychain, and two rules of the guard that one line could have passed by. No way for a photo to leave the Mac | 3 | 4 minutes, 169,000 tokens |
+| The bare map | One review of the result | 9, among them a square of 30 bytes that stopped the service, a true reason that turned into "cannot be reached" after a moment, and a rehearsal that never looked at what was drawn. None about photos or the key | 8 | 3 minutes, 139,000 tokens |
+| The bare map | One look at the repairs | 4: two of the new tests could not fail, and one unreadable square turned the whole map off for good. All three came from the repairs | 3 | 3 minutes, 157,000 tokens |
 
 The first full run of the export had one failed check, and it was no weak check: a click in an empty library was lost while
 the library was read again. It had been so since the page was built. Repeating the check 80 times instead of running it

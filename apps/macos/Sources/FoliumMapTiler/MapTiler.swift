@@ -17,7 +17,7 @@ public struct MapTile: Hashable, Sendable {
 
 /// Why MapTiler gave no picture.
 public enum MapTilerProblem: Int, Error {
-    /// It does not know the key. The numbers go from the service to Folium.
+    /// It does not know the key, or refuses it for a reason that Folium does not know. The numbers go from the service to Folium.
     case refused = 1
     /// It was asked too often, or the month is used up.
     case tooMany

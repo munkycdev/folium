@@ -53,7 +53,7 @@ struct MapDrawingTests {
     }
 
     @Test(.timeLimit(.minutes(1))) func aDeepExpressionIsReadOnce() {
-        #expect(Self.style(land: String(repeating: "[", count: 400) + "1" + String(repeating: "]", count: 400)) == nil)
+        #expect(Self.style(land: String(repeating: "[", count: 400) + ##""#ffffff""## + String(repeating: "]", count: 400)) != nil)
     }
 
     /// The last colour of such an expression is the one for everything else.

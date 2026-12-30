@@ -79,10 +79,8 @@ public final class OnlineMap<Picture: Sendable> {
 
     /// The squares on the screen, from the middle outwards.
     private var wanted: [MapTile] = []
-    /// Squares that MapTiler does not have, and those that did not arrive.
+    /// Squares that MapTiler does not have or that cannot be read, and those that did not arrive.
     @ObservationIgnored private var absent: Set<MapTile> = []
-    /// Those that arrived and could not be read. They are not asked for again either.
-    @ObservationIgnored private var unreadable: Set<MapTile> = []
     @ObservationIgnored private var failed: Set<MapTile> = []
     @ObservationIgnored private var loading: Set<MapTile> = []
     @ObservationIgnored private var stored: [MapTile: Data] = [:]
@@ -229,7 +227,7 @@ public final class OnlineMap<Picture: Sendable> {
     private func leave() {
         service?.close()
         service = nil
-        (loading, absent, unreadable, failed) = ([], [], [], [])
+        (loading, absent, failed) = ([], [], [])
     }
 
     private nonisolated static func ask(_ service: any MapPictures, _ tile: MapTile) async -> Result<Data, MapTilerProblem> {
@@ -274,7 +272,7 @@ public final class OnlineMap<Picture: Sendable> {
     private func fill() {
         // What was asked for and has left the screen may still arrive. It counts at MapTiler either way.
         for tile in wanted where loading.count < Self.most.atOnce {
-            guard pictures[tile] == nil, !loading.contains(tile), !absent.contains(tile), !unreadable.contains(tile), !failed.contains(tile) else { continue }
+            guard pictures[tile] == nil, !loading.contains(tile), !absent.contains(tile), !failed.contains(tile) else { continue }
             loading.insert(tile)
             Task { [run] in await load(tile, run) }
         }
@@ -284,9 +282,7 @@ public final class OnlineMap<Picture: Sendable> {
             pictures = pictures.filter { onScreen.contains($0.key) }
         }
         // One lost picture is no reason to leave. That none is there is one.
-        if loading.isEmpty, !wanted.isEmpty, !wanted.contains(where: { pictures[$0] != nil }) {
-            if !failed.isEmpty { stop(.service(.away)) } else if wanted.contains(where: unreadable.contains) { stop(.service(.unreadable)) }
-        }
+        if loading.isEmpty, !failed.isEmpty, !wanted.isEmpty, !wanted.contains(where: { pictures[$0] != nil }) { stop(.service(.away)) }
     }
 
     private func load(_ tile: MapTile, _ mine: Int) async {
@@ -302,8 +298,7 @@ public final class OnlineMap<Picture: Sendable> {
         case (.success(let data), let picture?):
             store(data, of: tile)
             if wanted.contains(tile) { pictures[tile] = picture }
-        case (.failure(.nothingThere), _): absent.insert(tile)
-        case (.failure(.unreadable), _): unreadable.insert(tile)
+        case (.failure(.nothingThere), _), (.failure(.unreadable), _): absent.insert(tile)
         case (.failure(.notAllowed), _): return stop(.service(.notAllowed))
         case (.failure(.refused), _): return stop(.service(.refused))
         case (.failure(.limited), _): return stop(.service(.limited))

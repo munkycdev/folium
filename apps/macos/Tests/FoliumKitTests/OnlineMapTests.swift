@@ -131,17 +131,28 @@ struct OnlineMapTests {
         #expect(!map.isOn && map.problem == .service(.limited) && pocket.kept == "goodkey1")
     }
 
-    /// The reason stays the true one, and the same squares are not fetched again and again.
-    @Test func squaresThatCannotBeReadAreAskedForOnceAndSaid() async {
+    /// The offline map shows there, and the same squares are not fetched again and again.
+    @Test func squaresThatCannotBeReadAreAskedForOnceAndTheMapStays() async {
         let (pocket, painter) = (Pocket("goodkey1"), Painter { number, _ in number > 1 ? .failure(.unreadable) : .success(Data([1])) })
         let map = map(pocket, painter)
         await map.show(frame, in: size)
         await settle(map) { !map.isBusy }
-        #expect(map.isOn && map.missing == 11 && painter.count == 12, "one picture is better than none")
+        #expect(map.isOn && map.missing == 11 && painter.count == 12)
+        let elsewhere = MapFrame(middle: Spot(10, 10), zoom: 9)
+        await map.show(elsewhere, in: size)
+        await settle(map) { !map.isBusy }
+        let count = painter.count
+        #expect(map.isOn && map.problem == nil && count > 12)
         await map.show(frame, in: size)
-        #expect(painter.count == 12)
-        await map.show(MapFrame(middle: Spot(10, 10), zoom: 9), in: size)
-        await settle(map) { !map.isOn }
+        // Whatever is asked for has begun by then.
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(map.isOn && painter.count == count)
+    }
+
+    @Test func whatCannotBeReadAtFirstIsSaid() async {
+        let map = map(Pocket(), Painter { _, _ in .failure(.unreadable) })
+        await map.show(frame, in: size)
+        #expect(await !map.use("goodkey1"))
         #expect(!map.isOn && map.problem == .service(.unreadable))
     }
 
