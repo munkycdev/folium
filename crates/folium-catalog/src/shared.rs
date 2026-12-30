@@ -15,6 +15,7 @@ pub use line::{SiteAnswer, SiteRequest, Then, Trouble};
 pub use view::{AlbumState, InvitationState, SharedAlbum, SharedInvitation, SharedPicture};
 
 use crate::recovery::{self, Kind, PossiblePoint};
+use crate::renditions::Finished;
 use crate::{
     Condition, Result, SqliteCatalog, Store, bring_up_to_date, failed, set_up, version_of,
 };
@@ -54,6 +55,8 @@ pub enum ShareError {
     NotShared,
     /// The site says something about the album that this Folium does not know.
     TooNew,
+    /// Guests may see the album, or it waits for them.
+    StillShared,
     /// A picture that was made for guests is not in its folder any more.
     PictureGone,
     /// The file or the folder beside it could not be used.
@@ -71,6 +74,7 @@ impl fmt::Display for ShareError {
             Self::TooNew => f.write_str(
                 "A newer Folium has changed this album. Update Folium to share it again. You can close it.",
             ),
+            Self::StillShared => f.write_str("Close this album first. Then its words can be erased."),
             Self::PictureGone => {
                 f.write_str("A picture for guests is missing on this Mac. Open the preview again.")
             }
@@ -128,6 +132,38 @@ pub struct Draft {
     pub collection: Option<i64>,
 }
 
+/// A photo as the Catalog shows it now.
+pub struct ToShare {
+    /// The file that stands for it.
+    pub original: ContentDigest,
+    /// The version that was chosen for it, if its picture is finished, and what that picture is.
+    pub version: Option<(Finished, ContentDigest)>,
+}
+
+impl SqliteCatalog {
+    /// What guests would get of a photo. Nothing if it has no picture that stands still, such as a video.
+    pub fn to_share(&self, photo: i64) -> Result<Option<ToShare>> {
+        let read = |sql: &str, id: i64| -> Result<Option<ContentDigest>> {
+            self.db
+                .prepare_cached(sql)
+                .and_then(|mut s| s.query_row([id], |r| digest(r, 0)).optional())
+                .map_err(failed)
+        };
+        if let Some(chosen) = self.preferred(photo)?
+            && self.is_finished(chosen.id)?
+        {
+            let finished = self.finished(chosen.id)?;
+            let original = read("SELECT sha256 FROM assets WHERE id = ?1", chosen.asset)?;
+            if let (Some(original), Some(picture)) = (original, finished.digest()) {
+                return Ok(Some(ToShare { original, version: Some((finished, picture)) }));
+            }
+        }
+        let original = "SELECT sha256 FROM assets WHERE photo_id = ?1 AND kind IN (1, 2)
+             ORDER BY kind DESC, id LIMIT 1";
+        Ok(read(original, photo)?.map(|original| ToShare { original, version: None }))
+    }
+}
+
 /// All shared albums. Only one program may have them open.
 pub struct SharedAlbums {
     db: Connection,
@@ -179,6 +215,8 @@ impl SharedAlbums {
         let mut db =
             file.map_or_else(Connection::open_in_memory, Connection::open).map_err(failed)?;
         set_up(&db)?;
+        // What is erased is overwritten in the file as well.
+        db.execute_batch("PRAGMA secure_delete = ON").map_err(failed)?;
         let version = version_of(&db, MIGRATIONS.len())?;
         if let Some(folder) = folder
             && (1..MIGRATIONS.len()).contains(&version)
@@ -446,6 +484,31 @@ impl SharedAlbums {
         Ok(())
     }
 
+    /// Erases every title and introduction of an album that nobody can see any more, from this file. The photos, the pictures
+    /// and everything else stay. Older recovery points and the site keep the words. `now` is in seconds since 1970.
+    pub fn erase_words(&mut self, album: i64, now: i64) -> Shared<()> {
+        if !self.exists("SELECT 1 FROM albums WHERE id = ?1", [album])? {
+            return Err(ShareError::NotShared);
+        }
+        if !matches!(
+            self.album_state(album, now)?,
+            view::AlbumState::Closed | view::AlbumState::Stopped
+        ) {
+            return Err(ShareError::StillShared);
+        }
+        self.run(
+            "UPDATE words SET title = '', introduction = '', erased_at = unixepoch()
+             WHERE erased_at IS NULL
+             AND edition_id IN (SELECT id FROM editions WHERE album_id = ?1)",
+            [album],
+        )?;
+        // The file beside this one, in which changes wait, holds them too until it is emptied.
+        self.db
+            .query_row("PRAGMA main.wal_checkpoint(TRUNCATE)", [], |r| r.get::<_, i64>(0))
+            .map_err(failed)?;
+        Ok(())
+    }
+
     /// Takes one invitation back. Its code never opens anything again.
     pub fn revoke(&mut self, invitation: i64) -> Shared<()> {
         let tx = self.db.unchecked_transaction().map_err(failed)?;
@@ -525,12 +588,15 @@ impl SharedAlbums {
         from: (Option<&str>, Option<i64>),
     ) -> Result<i64> {
         self.run(
-            "INSERT INTO editions (album_id, title, introduction, cover_id, catalog, collection)
-             VALUES (?1, ?2, ?3,
-                 (SELECT id FROM photos WHERE album_id = ?1 AND address = ?4), ?5, ?6)",
-            params![album, edition.title, edition.introduction, edition.cover, from.0, from.1],
+            "INSERT INTO editions (album_id, cover_id, catalog, collection)
+             VALUES (?1, (SELECT id FROM photos WHERE album_id = ?1 AND address = ?2), ?3, ?4)",
+            params![album, edition.cover, from.0, from.1],
         )?;
         let id = self.db.last_insert_rowid();
+        self.run(
+            "INSERT INTO words (edition_id, title, introduction) VALUES (?1, ?2, ?3)",
+            params![id, edition.title, edition.introduction],
+        )?;
         for (place, photo) in edition.photos.iter().enumerate() {
             self.run(
                 "INSERT INTO edition_photos
@@ -568,7 +634,8 @@ impl SharedAlbums {
         )?;
         self.db
             .prepare_cached(
-                "SELECT e.title, e.introduction, p.address FROM editions e
+                "SELECT w.title, w.introduction, p.address FROM editions e
+                 JOIN words w ON w.edition_id = e.id
                  JOIN photos p ON p.id = e.cover_id WHERE e.id = ?1",
             )
             .and_then(|mut s| {

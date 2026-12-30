@@ -1,0 +1,190 @@
+//! Shared albums through the interface of the app, with a site that exists in memory only.
+
+use crate::edits::{FinishedPicture, NewPhotoEdit};
+use crate::library::{LibraryFilter, LibraryOrder};
+use crate::shared::{
+    ApprovedAlbum, ApprovedPhoto, CodeState, GuestSource, MadeForGuests, Sending, SendingTrouble,
+    SharedAlbumInfo, SharedState, SimulatedSite,
+};
+use crate::{ARCHIVE, Folium, FoliumError, Waiting};
+use folium_testkit::guests::picture;
+use std::sync::Arc;
+
+/// Long after everything.
+const LATER: i64 = 1 << 40;
+
+struct Bench {
+    folium: Arc<Folium>,
+    photos: Vec<i64>,
+}
+
+impl Bench {
+    fn new() -> Self {
+        let folium = Folium::synthetic(None).unwrap();
+        folium.simulate_sample_library();
+        folium.simulate_archive(Some(ARCHIVE.into()));
+        assert_eq!(folium.work(0).unwrap(), Waiting::Nothing);
+        folium.read_drive().unwrap();
+        let all = LibraryFilter::default();
+        let photos = folium.library_page_in_order(all, LibraryOrder::Newest, 0, 999).unwrap();
+        let photos = photos.iter().filter(|p| p.name.starts_with("DSCF60")).map(|p| p.capture);
+        Self { photos: photos.collect(), folium }
+    }
+
+    /// What the app does with a photo before it shows it for approval.
+    fn made(&self, photo: i64, look: u8) -> MadeForGuests {
+        match self.folium.guest_source(photo).unwrap() {
+            GuestSource::Made { made } => made,
+            GuestSource::Image { source, .. } => {
+                let (small, large) = (picture(1024, 683, look), picture(2048, 1365, look));
+                self.folium.keep_for_guests(source, small, large).unwrap()
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn album(&self, title: &str, photos: &[i64]) -> ApprovedAlbum {
+        let photo = |(look, photo): (usize, &i64)| ApprovedPhoto {
+            capture: *photo,
+            made: self.made(*photo, look as u8).id,
+        };
+        ApprovedAlbum {
+            title: title.into(),
+            introduction: String::new(),
+            photos: photos.iter().enumerate().map(photo).collect(),
+            cover: 0,
+            album: None,
+        }
+    }
+
+    fn send(&self) -> Sending {
+        for _ in 0..99 {
+            match self.folium.send_shared().unwrap() {
+                Sending::GoesOn => {}
+                end => return end,
+            }
+        }
+        panic!("it goes on for ever");
+    }
+
+    fn shown(&self, id: i64) -> SharedAlbumInfo {
+        let albums = self.folium.shared_albums(LATER).unwrap();
+        albums.into_iter().find(|album| album.id == id).unwrap()
+    }
+}
+
+#[test]
+fn an_album_is_approved_sent_and_taken_back() {
+    let bench = Bench::new();
+    let mut album = bench.album("The coast", &bench.photos[..2]);
+    let from = bench.folium.create_album("Coast".into(), bench.photos[..2].into()).unwrap();
+    album.album = Some(from);
+    let id = bench.folium.approve_album(None, album).unwrap();
+    let code = bench.folium.invite_guests(id, (0..64).collect()).unwrap();
+    let waiting = bench.shown(id);
+    assert_eq!((waiting.state, waiting.to_send, waiting.sends), (SharedState::Waiting, 4, 4));
+    assert_eq!(waiting.album, Some(from));
+    assert_eq!(bench.folium.simulated_guest_sees(code.clone()), None);
+    assert_eq!(bench.send(), Sending::Nothing);
+    assert_eq!(bench.folium.simulated_guest_sees(code.clone()).as_deref(), Some("The coast"));
+    let live = bench.shown(id);
+    assert_eq!((live.state, live.codes[0].state), (SharedState::Live, CodeState::Good));
+    assert_eq!(live.codes[0].code.as_deref(), Some(&*code));
+    let link = format!("https://folium.munkyc.dev/open#{code}");
+    assert_eq!(live.codes[0].link.as_deref(), Some(&*link));
+    assert!(bench.folium.guest_picture(live.photos[0].large.clone()).unwrap().is_some());
+    bench.folium.revoke_code(live.codes[0].id).unwrap();
+    assert!(bench.folium.can_guests_still_get_in(LATER).unwrap());
+    assert_eq!(bench.send(), Sending::Nothing);
+    assert_eq!(bench.folium.simulated_guest_sees(code), None);
+    assert!(!bench.folium.can_guests_still_get_in(LATER).unwrap());
+    bench.folium.close_shared_album(id).unwrap();
+    bench.send();
+    assert_eq!(bench.shown(id).state, SharedState::Closed);
+    bench.folium.erase_words(id, LATER).unwrap();
+    assert!(bench.shown(id).is_erased);
+}
+
+#[test]
+fn the_version_that_the_catalog_shows_is_what_guests_get() {
+    let bench = Bench::new();
+    let photo = bench.photos[0];
+    let before = bench.made(photo, 1);
+    assert_eq!(bench.folium.guest_source(photo).unwrap(), GuestSource::Made { made: before });
+    let asset = bench.folium.files_to_edit(photo).unwrap()[0].asset;
+    let state = NewPhotoEdit {
+        format: 1,
+        adjustments: "{\"exposure\":10}".into(),
+        instructions: "{}".into(),
+        release: "greycard 0".into(),
+        is_plain: false,
+    };
+    bench.folium.store_edit(asset, state).unwrap();
+    let edit = bench.folium.save_edit_version(asset, "Warm".into()).unwrap();
+    let jpeg = picture(600, 400, 9);
+    let finished = FinishedPicture {
+        edit,
+        release: "greycard 0".into(),
+        width: 600,
+        height: 400,
+        jpeg: jpeg.clone(),
+    };
+    bench.folium.keep_finished(finished).unwrap();
+    bench.folium.prefer_edit(asset, Some(edit)).unwrap();
+    match bench.folium.guest_source(photo).unwrap() {
+        GuestSource::Image { image, is_inside: false, .. } => assert_eq!(image, jpeg),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn without_the_drive_the_large_preview_is_good_enough() {
+    let bench = Bench::new();
+    let (with, without) = (bench.photos[0], bench.photos[1]);
+    let request = bench.folium.request_preview(with).unwrap().unwrap();
+    let jpeg = picture(2560, 1707, 3);
+    bench.folium.store_preview(request.asset, Some(jpeg.clone()), 1 << 40).unwrap();
+    bench.folium.simulate_archive(None);
+    match bench.folium.guest_source(with).unwrap() {
+        GuestSource::Image { image, .. } => assert_eq!(image, jpeg),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(bench.folium.guest_source(without).unwrap(), GuestSource::NoDrive);
+}
+
+#[test]
+fn what_keeps_it_from_being_sent_is_said() {
+    let bench = Bench::new();
+    let album = bench.album("The coast", &bench.photos[..1]);
+    let id = bench.folium.approve_album(None, album).unwrap();
+    for (site, trouble) in [
+        (SimulatedSite::Offline, SendingTrouble::NoAnswer),
+        (SimulatedSite::Refuses, SendingTrouble::NotAllowed { why: "unknown key".into() }),
+    ] {
+        bench.folium.simulate_site(site);
+        assert_eq!(bench.send(), Sending::Waits);
+        assert_eq!(bench.folium.sending_trouble(), Some(trouble));
+        assert_eq!(bench.shown(id).state, SharedState::Waiting);
+    }
+    assert!(bench.folium.stop_sharing(id).unwrap());
+    bench.folium.simulate_site(SimulatedSite::Answers);
+    assert_eq!(bench.send(), Sending::Nothing);
+    assert_eq!(bench.folium.sending_trouble(), None);
+    assert_eq!(bench.shown(id).state, SharedState::Stopped);
+}
+
+#[test]
+fn photos_of_somebodys_own_cannot_be_shared_yet() {
+    let own = Folium::synthetic_own().unwrap();
+    assert!(!own.can_share());
+    assert_eq!(own.shared_albums(0).unwrap(), []);
+    assert_eq!(own.send_shared().unwrap(), Sending::Nothing);
+    let album = ApprovedAlbum {
+        title: "Mine".into(),
+        introduction: String::new(),
+        photos: vec![],
+        cover: 0,
+        album: None,
+    };
+    assert!(matches!(own.approve_album(None, album), Err(FoliumError::Refused(_))));
+}

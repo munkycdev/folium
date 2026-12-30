@@ -668,7 +668,7 @@ fn nothing_that_was_written_down_can_be_changed_or_removed() {
         )
         .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
         .unwrap();
-    assert_eq!(tables.len(), 16);
+    assert_eq!(tables.len(), 17);
     for table in tables {
         let rows: i64 =
             db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap();
@@ -1341,6 +1341,78 @@ fn pictures_that_are_not_for_guests_are_refused_and_good_ones_are_made_once() {
     // Nothing of all this is left behind.
     assert_eq!(desk.shared.albums(now()).unwrap(), []);
     assert_eq!(desk.shared.next_request().unwrap(), None);
+}
+
+#[test]
+fn the_words_of_a_closed_album_can_be_erased_and_nothing_else() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "First Regretted", &[1]);
+    let mut draft = desk.draft("Second Regretted", &[1, 2]);
+    // So long that it needs pages of its own.
+    draft.introduction = "Regretted too. ".repeat(200);
+    let other = desk.approve(None, "Another", &[3]);
+    desk.run();
+    desk.shared.approve(Some(album), &draft).unwrap();
+    assert_eq!(desk.shared.erase_words(album, later()), Err(ShareError::StillShared));
+    desk.run();
+    assert_eq!(desk.shared.erase_words(album, later()), Err(ShareError::StillShared));
+    desk.shared.close(album).unwrap();
+    assert_eq!(desk.shared.erase_words(album, later()), Err(ShareError::StillShared));
+    desk.run();
+    // Until the site has noticed.
+    assert_eq!(desk.shared.erase_words(album, now()), Err(ShareError::StillShared));
+    let holds = |desk: &Desk| {
+        ["shared.sqlite", "shared.sqlite-wal"].iter().any(|file| {
+            let bytes = std::fs::read(desk.folder.path().join(file)).unwrap_or_default();
+            bytes.windows(9).any(|part| part == b"Regretted")
+        })
+    };
+    assert!(holds(&desk));
+    let pictures = desk.album(album, later()).pictures;
+    desk.shared.erase_words(album, later()).unwrap();
+    assert!(!holds(&desk));
+    let shown = desk.album(album, later());
+    assert_eq!((shown.title.as_str(), shown.introduction.as_str()), ("", ""));
+    assert_eq!((shown.is_erased, shown.state), (true, AlbumState::Closed));
+    assert_eq!(shown.pictures, pictures);
+    assert!(desk.shared.guest_picture(pictures[1].large).unwrap().is_some());
+    assert_eq!(desk.album(other, now()).title, "Another");
+    // A second time changes nothing, and it does not come back from the site by itself.
+    desk.shared.erase_words(album, later()).unwrap();
+    desk.restart();
+    desk.run();
+    assert!(!holds(&desk));
+    // It can be shared again, with new words.
+    desk.approve(Some(album), "Wanted", &[1]);
+    desk.run();
+    assert_eq!(desk.album(album, now()).title, "Wanted");
+    assert!(!desk.album(album, now()).is_erased);
+    assert_eq!(desk.shared.erase_words(77, later()), Err(ShareError::NotShared));
+}
+
+#[test]
+fn an_album_without_words_that_arrives_late_is_closed_all_the_same() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "Regretted", &[1]);
+    for _ in 0..3 {
+        desk.step(Way::Good);
+    }
+    desk.step(Way::Late);
+    desk.shared.close(album).unwrap();
+    // It may have arrived.
+    assert_eq!(desk.shared.erase_words(album, later()), Err(ShareError::StillShared));
+    desk.run();
+    desk.shared.erase_words(album, later()).unwrap();
+    let late = desk.late.take().unwrap();
+    desk.deliver(&late);
+    assert_eq!(desk.site.live(), ["Regretted"]);
+    desk.shared.look_again();
+    desk.run();
+    assert_eq!(desk.site.live(), Vec::<String>::new());
+    assert_eq!(
+        (desk.state(album), desk.album(album, now()).title.as_str()),
+        (AlbumState::Closed, "")
+    );
 }
 
 /// What somebody wants of an album, whatever happens on the way.
