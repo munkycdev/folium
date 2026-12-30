@@ -109,7 +109,7 @@ private struct SharedDesk: View {
     private var shares: SharesModel { models.shares }
 
     var body: some View {
-        ScrollView {
+        SteadyScroll {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 9) {
                     Text("Shared albums").font(.display(34)).kerning(-0.8).frame(height: 41.5).lineLimit(1)
