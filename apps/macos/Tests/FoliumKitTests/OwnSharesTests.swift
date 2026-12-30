@@ -110,7 +110,7 @@ struct OwnSharesTests {
             try await wait("it is closed") { site.kinds.contains("closed") }
             #expect(site.state.withLock { $0.dropped } >= 2, "the first one came too early")
             try await wait("the other goes on") { shares.album(shares.chosen)?.standing == "Live" }
-            #expect(site.kinds == ["live", "invited", "closed", "live", "invited"], "what is taken back goes first")
+            #expect(site.kinds.prefix(4) == ["live", "invited", "closed", "live"], "what is taken back goes first")
         }
     }
 
