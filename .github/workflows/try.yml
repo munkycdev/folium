@@ -5,7 +5,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - run: |
-          curl --version | head -1; type -a curl; ls -l /dev/null; sysctl fs.protected_regular; env | grep -i curl; cat ~/.curlrc 2>/dev/null
+          curl --version | head -1; type -a curl; ls -l /dev/null; sysctl fs.protected_regular; env | grep -i curl; true
           cat > s.py <<'P'
           import http.server
           class H(http.server.BaseHTTPRequestHandler):
