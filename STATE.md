@@ -321,8 +321,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - The full run of main f2b37a2, built as for real photos, passed on 29 December: 509 window checks and the rehearsal of the installed app.
 - **Another home for the code** (ADR 032), begun on 29 December at Dave's word: a trial of Entire, Buildkite and Octopus Deploy. In the end GitHub only
   runs the checks on a Mac. Phase 1 copies `main` and the branches of open pull requests to Entire with `.github/workflows/entire.yml`. It only adds there,
-  and its self-test fails if somebody lets it force. GitHub still decides and deploys. **NOT VERIFIED** until it has run on `main`: the sign-in and the copy.
-  Next in this trial: compare both sides after a day of merges, then Buildkite beside GitHub.
+  and its self-test fails if somebody lets it force. GitHub still decides and deploys. The first copy ran on 29 December: `main` and the
+  one open branch have the same newest commits on both sides, read back through Entire's own interface. **NOT VERIFIED:** a day of merges, and whether Claude's cloud
+  sessions can push there, which needs a stored secret. Next in this trial: compare again after a day, then Buildkite beside GitHub.
 - **Next.** Dave enters the key again with this version, which shows whether the map works with a real one. Then what Dave finds: roads, hills and
   names on the map, or the next feature. Offered were Lightroom's stars and keywords, suggested tags, and the real archive drive.
 
