@@ -71,7 +71,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 - **The offline map lies below.** It shows wherever a square is missing. When MapTiler refuses the key, or the month is used up, or nothing comes at all, the page goes back to it, says why in one line and offers *Retry Folium*. Without a connection it tries again by itself when the map moves, at most every 30 seconds. After a refusal, or when MapTiler was asked too often, it does not.
 - The inspector's small map is always the offline one, so that looking at photos asks for nothing.
 - MapTiler's logo and the names of MapTiler and OpenStreetMap can always be seen on its map. Its free plan asks for them.
-- **Checked against MapTiler:** the form of the address is from its documentation, and a request with a made-up key is answered with 403, which Folium takes for a refusal. **NOT VERIFIED:** Dave's map with a real key. No check has one. The checks of the window use painted squares and never the network.
+- **Checked against MapTiler:** the form of the address is from its documentation, and a request with a made-up key is answered with 403, which Folium takes for a refusal. Dave's own key was refused too (29 December). MapTiler names the reason in the header `statustext`: *Key usage restricted* for a key that is locked to websites or other apps, *Invalid key* for one that it does not know. Folium now tells the two apart in its own words, says beside the field that a locked key does not work, and no longer asks for a "browser key". An app sends no website, so any lock of that kind shuts it out. **NOT VERIFIED:** Dave's map with a real key. No check has one. The checks of the window use painted squares and never the network.
 
 ## Not in this step
 

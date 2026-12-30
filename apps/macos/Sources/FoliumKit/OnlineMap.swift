@@ -24,7 +24,8 @@ public enum OnlineMapProblem: Equatable, Sendable {
         case .notRead: "macOS did not let Folium read the key in the Keychain."
         case .notKept: "macOS did not keep this key in the Keychain, so Folium does not know it after a restart."
         case .notForgotten: "macOS did not remove the key from the Keychain. Search there for “MapTiler”."
-        case .service(.refused): "MapTiler did not accept this key. It may be wrong, or limited to other apps and websites."
+        case .service(.refused): "MapTiler did not accept this key. Copy the whole key again from “MapTiler keys”."
+        case .service(.limited): "MapTiler knows this key, but it is locked to certain websites or apps. Edit it in “MapTiler keys” and empty “Allowed HTTP origins”."
         case .service(.tooMany): "MapTiler gives no more pictures for this key at the moment. Its free plan has a limit for each month."
         case .service(.nothingThere): "MapTiler did not find your Folium map."
         case .service(.away): "MapTiler cannot be reached, so this is the offline map."
@@ -297,6 +298,7 @@ public final class OnlineMap<Picture: Sendable> {
             if wanted.contains(tile) { pictures[tile] = picture }
         case (.failure(.nothingThere), _): absent.insert(tile)
         case (.failure(.refused), _): return stop(.service(.refused))
+        case (.failure(.limited), _): return stop(.service(.limited))
         case (.failure(.tooMany), _): return stop(.service(.tooMany))
         default: failed.insert(tile)
         }

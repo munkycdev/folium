@@ -307,8 +307,12 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   without a network it said that an album was closed while guests could still get in.
   With 49 safeguards taken out one at a time, the checks missed seven at first. They notice six of them now, and the seventh is there twice.
   **UI NOT VERIFIED**, because there is none yet. Next: step 3, the page *Shared*.
-- **Next.** Dave updates the app and types the key for MapTiler. What Dave finds comes first. To do without a question: a large picture
-  of their own for RAW files that hold only a small one.
+- **A key that MapTiler refuses** (30 December), on `claude/map-key-reason`: Dave's key was refused in the installed app. Most likely it is
+  locked to a website, which shuts every app out. Folium now tells a locked key from an unknown one by MapTiler's own header, says what to
+  change, and no longer asks for a "browser key" (ADR 025). What the guard allows has not changed, only the checksums of the two
+  files it knows. **NOT VERIFIED:** what is wrong with Dave's key, and the map with a real one.
+- **Next.** Dave takes the lock off the key and enters it again. Meanwhile: a large picture of their own for RAW files that hold only
+  a small one, which Dave chose on 29 December.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,
