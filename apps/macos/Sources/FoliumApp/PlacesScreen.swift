@@ -208,7 +208,7 @@ private struct DayColumn: View {
 // MARK: The map
 
 /// The map with a label for each place. It can be dragged, and it comes closer with a pinch, a double click or the buttons.
-/// With relief another program draws the ground, and the pins stand on it all the same (ADR 032).
+/// With relief another program draws the ground, and the pins stand on it all the same (ADR 033).
 private struct WorldMap: View {
     let places: PlacesModel
     let online: OnlineMap
@@ -229,7 +229,7 @@ private struct WorldMap: View {
                 ReliefHand(places: places).accessibilityHidden(true)
             } else {
                 // It lies over the other one until that is complete.
-                MapGround(frame: places.frame ?? .world, labels: labels)
+                MapGround(frame: places.shown ?? .everything, labels: labels)
                     .contentShape(.rect)
                     .gesture(drag.simultaneously(with: pinch))
                     .onTapGesture(count: 2, coordinateSpace: .local) { place in places.zoom(by: 1, at: place) }
@@ -256,8 +256,10 @@ private struct WorldMap: View {
             size = $0
             places.place(in: $0)
         }
-        .task(id: Area(frame: shown, size: size)) {
-            guard shown != nil, size.width > 0 else { return }
+        // The offline map can go in the middle of a drag.
+        .onChange(of: online.isDrawn) { start = nil }
+        .task(id: Area(frame: places.shown, size: size)) {
+            guard places.shown != nil, size.width > 0 else { return }
             await online.look()
         }
         .onDisappear { online.hide() }
@@ -265,9 +267,6 @@ private struct WorldMap: View {
         .accessibilityLabel("Map")
         .part("map")
     }
-
-    /// Without any place this is the world.
-    private var shown: MapFrame? { places.frame ?? (places.hasAnswer && places.pins.isEmpty ? .world : nil) }
 
     private struct Area: Equatable {
         let frame: MapFrame?
@@ -318,18 +317,20 @@ private struct WorldMap: View {
             .onEnded { _ in start = nil }
     }
 
+    private static let howToTurn = "To turn and tilt the map, drag with the right button or with Control held."
+
     private var buttons: some View {
         VStack(spacing: 0) {
             button("Come closer", .plus, "map-closer", isOff: !places.canComeCloser) { places.zoom(by: 1) }
             button("Go further away", .minus, "map-farther", isOff: !places.canGoAway) { places.zoom(by: -1) }
             button("Show all places", .world, "map-all", isOff: places.pins.isEmpty) { places.showAll() }
             if let view = places.relief {
-                button("Put north up. To turn and tilt the map, drag with the right button", .north, "map-north", isOff: false, turned: -view.turn) { places.order(.north) }
+                button("Put north up", .north, "map-north", isOff: false, turned: -view.turn, help: Self.howToTurn) { places.order(.north) }
                 Button { places.order(.tilt(to: places.otherTilt)) } label: {
                     Text(places.otherTilt > 0 ? "3D" : "2D").font(.ui(12, .medium)).foregroundStyle(Palette.ivory).frame(width: 30, height: 30).contentShape(.rect)
                 }
                 .buttonStyle(Undimmed())
-                .help(places.otherTilt > 0 ? "Look from the side. To tilt and turn the map, drag with the right button" : "Look straight down")
+                .help(places.otherTilt > 0 ? "Look from the side. " + Self.howToTurn : "Look straight down")
                 .accessibilityLabel(places.otherTilt > 0 ? "Look from the side" : "Look straight down")
                 .part("map-tilt")
             }
@@ -338,7 +339,7 @@ private struct WorldMap: View {
         .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.196)) }
     }
 
-    private func button(_ name: String, _ sign: Glyph, _ part: String, isOff: Bool, turned: Double = 0, _ action: @escaping () -> Void) -> some View {
+    private func button(_ name: String, _ sign: Glyph, _ part: String, isOff: Bool, turned: Double = 0, help: String = "", _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Icon(sign, 14)
                 .rotationEffect(.degrees(turned))
@@ -348,15 +349,10 @@ private struct WorldMap: View {
         }
         .buttonStyle(Undimmed())
         .disabled(isOff)
-        .help(name)
+        .help(help.isEmpty ? name : name + ". " + help)
         .accessibilityLabel(name)
         .part(part)
     }
-}
-
-extension MapFrame {
-    /// What a map without any place shows.
-    fileprivate static let world = MapFrame(middle: Spot(25, 0), zoom: 1.6)
 }
 
 /// A photo and the name of the place, over that place.

@@ -30,6 +30,8 @@ public final class PlacesModel {
 
     /// What the map shows, or nil until it knows where to begin.
     public private(set) var frame: MapFrame?
+    /// The same, and the world if there is no place at all.
+    public var shown: MapFrame? { frame ?? relief?.frame ?? (hasAnswer && pins.isEmpty ? .everything : nil) }
     private var size = CGSize.zero
 
     private var answer: Answer?
@@ -147,6 +149,7 @@ public final class PlacesModel {
         guard frame == nil, size.width > 0, let answer else { return }
         let matching = answer.pins.filter { $0.photos > 0 }
         frame = Self.home(matching.isEmpty ? answer.pins : matching, in: size)
+        if let frame { mover?(.show(frame)) }
     }
 
     /// The area as far as a day trip reaches that has the most photos.
@@ -223,7 +226,9 @@ public final class PlacesModel {
     public internal(set) var relief: ReliefView? {
         didSet {
             guard let relief else { return }
-            (frame, angle) = (relief.frame, (relief.turn, relief.tilt))
+            angle = (relief.turn, relief.tilt)
+            // Without a place the map has not found its beginning yet.
+            if frame != nil { frame = relief.frame }
         }
     }
     public var isMoving: Bool { relief?.isMoving == true }
@@ -259,8 +264,8 @@ public final class PlacesModel {
     /// The tilt that the button leads to.
     public var otherTilt: Double { (relief?.tilt ?? 0) < 10 ? 55 : 0 }
 
-    public var canComeCloser: Bool { frame.map { $0.zoom < MapFrame.zooms.upperBound } ?? false }
-    public var canGoAway: Bool { frame.map { $0.zoom > MapFrame.zooms.lowerBound } ?? false }
+    public var canComeCloser: Bool { (frame ?? relief?.frame).map { $0.zoom < MapFrame.zooms.upperBound } ?? false }
+    public var canGoAway: Bool { (frame ?? relief?.frame).map { $0.zoom > MapFrame.zooms.lowerBound } ?? false }
 
     public func labels(chosen: Int64?) -> [MapLabel] {
         MapLabel.arrange(pins, chosen: chosen, in: size, at: point)

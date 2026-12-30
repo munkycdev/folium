@@ -15,7 +15,7 @@ extension AppExtensionPoint {
     }
 }
 
-/// The map with relief on the page Places. Another program draws it, and Folium only gives it room (ADR 032).
+/// The map with relief on the page Places. Another program draws it, and Folium only gives it room (ADR 033).
 struct ReliefGround: NSViewRepresentable {
     let places: PlacesModel
     let online: OnlineMap
@@ -29,7 +29,7 @@ struct ReliefGround: NSViewRepresentable {
 
     func updateNSView(_ view: NSView, context: Context) {
         // The page begins where the offline map is, once that knows it.
-        if places.frame != nil { context.coordinator.session.lookAgain() }
+        if places.shown != nil { context.coordinator.session.lookAgain() }
     }
 
     static func dismantleNSView(_ view: NSView, coordinator: ReliefHost) { coordinator.stop() }
@@ -45,6 +45,7 @@ final class ReliefHost: NSObject, EXHostViewControllerDelegate {
     private var connection: NSXPCConnection?
     private var desk: Desk?
     private var search: Task<Void, Never>?
+    private var part: AppExtensionIdentity?
     /// How often macOS was asked to start it.
     private var starts = 0
     private var isOver = false
@@ -55,6 +56,8 @@ final class ReliefHost: NSObject, EXHostViewControllerDelegate {
         session = ReliefSession(places: places, online: online) { [weak self] text in
             (self?.connection?.remoteObjectProxy as? any ReliefPage)?.order(text)
         }
+        session.startAgain = { [weak self] in self?.startAgain() ?? false }
+        session.isVisible = { [weak self] in self?.place.window?.occlusionState.contains(.visible) ?? false }
     }
 
     func start() {
@@ -62,10 +65,8 @@ final class ReliefHost: NSObject, EXHostViewControllerDelegate {
             guard InstalledApp.isThis else { return session.end(.notInstalled) }
             guard let part = await Self.find() else { return session.end(.notStarted) }
             guard !Task.isCancelled else { return }
+            self.part = part
             show(part)
-            // macOS says nothing if it never comes.
-            try? await Task.sleep(for: .seconds(20))
-            if !Task.isCancelled, connection == nil { session.end(.notStarted) }
         }
     }
 
@@ -82,7 +83,6 @@ final class ReliefHost: NSObject, EXHostViewControllerDelegate {
 
     private func show(_ part: AppExtensionIdentity) {
         starts += 1
-        controller?.view.removeFromSuperview()
         let controller = EXHostViewController()
         controller.delegate = self
         controller.view.frame = place.bounds
@@ -104,20 +104,25 @@ final class ReliefHost: NSObject, EXHostViewControllerDelegate {
 
     /// macOS calls this up to twice for one end.
     func hostViewControllerWillDeactivate(_ viewController: EXHostViewController, error: (any Error)?) {
-        guard !isOver, viewController === controller, let part = viewController.configuration?.appExtension else { return }
-        controller = nil
+        if !isOver, viewController === controller { session.fail() }
+    }
+
+    /// Whether macOS starts it or not, it says nothing. `ReliefSession` waits for the page.
+    private func startAgain() -> Bool {
+        guard !isOver, starts < 3, let part else { return false }
         letGo()
-        guard starts < 3 else { return session.end(.stopped) }
         Task {
             try? await Task.sleep(for: .milliseconds(300))
-            if !isOver { show(part) }
+            if !isOver, controller == nil { show(part) }
         }
+        return true
     }
 
     private func letGo() {
         desk?.close()
         connection?.invalidate()
-        (desk, connection) = (nil, nil)
+        controller?.view.removeFromSuperview()
+        (desk, connection, controller) = (nil, nil, nil)
     }
 
     func stop() {
@@ -125,8 +130,6 @@ final class ReliefHost: NSObject, EXHostViewControllerDelegate {
         search?.cancel()
         session.end()
         letGo()
-        controller?.view.removeFromSuperview()
-        controller = nil
     }
 }
 
@@ -177,6 +180,7 @@ struct ReliefHand: NSViewRepresentable {
         private let places: PlacesModel
         /// Whether the drag that is under way turns the map.
         private var isTurning = false
+        private var isHeld = false
 
         init(_ places: PlacesModel) {
             self.places = places
@@ -190,13 +194,15 @@ struct ReliefHand: NSViewRepresentable {
         private func at(_ event: NSEvent) -> CGPoint { convert(event.locationInWindow, from: nil) }
 
         override func mouseDown(with event: NSEvent) {
-            if event.clickCount == 2 { places.zoom(by: 1, at: at(event)) }
+            // A press would stop the way there.
+            isHeld = event.clickCount != 2
+            guard isHeld else { return places.zoom(by: 1, at: at(event)) }
             isTurning = event.modifierFlags.contains(.control)
             places.order(.press(at(event), isTurning: isTurning))
         }
 
-        override func mouseDragged(with event: NSEvent) { places.order(.move(at(event), isTurning: isTurning)) }
-        override func mouseUp(with event: NSEvent) { places.order(.release(at(event), isTurning: isTurning)) }
+        override func mouseDragged(with event: NSEvent) { if isHeld { places.order(.move(at(event), isTurning: isTurning)) } }
+        override func mouseUp(with event: NSEvent) { if isHeld { places.order(.release(at(event), isTurning: isTurning)) } }
 
         override func rightMouseDown(with event: NSEvent) { places.order(.press(at(event), isTurning: true)) }
         override func rightMouseDragged(with event: NSEvent) { places.order(.move(at(event), isTurning: true)) }

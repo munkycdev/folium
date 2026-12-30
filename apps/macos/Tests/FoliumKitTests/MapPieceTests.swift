@@ -2,7 +2,7 @@
 import Foundation
 import Testing
 
-/// What the page of the map can ask for, and what it learns from a style (ADR 032).
+/// What the page of the map can ask for, and what it learns from a style (ADR 033).
 struct MapPieceTests {
     @Test func eachPieceHasOneName() {
         for name in ["style", "squares/v4", "squares/contours-v2/9/79/177", "squares/terrain-rgb-v2/0/0/0.webp", "squares/a/22/4194303/0.png", "signs/misc/sprite.json", "signs/general/sprite@2x.png",
@@ -45,6 +45,12 @@ struct MapPieceTests {
         #expect(made["sprite"] as? [[String: String]] == [["id": "misc", "url": "folium-map://page/data/signs/misc/sprite"]])
         #expect(made["glyphs"] as? String == "folium-map://page/data/letters/{fontstack}/{range}.pbf")
         #expect(made["pitch"] as? Int == 35 && (made["terrain"] as? [String: Any])?["exaggeration"] as? Double == 1.5)
+    }
+
+    @Test func aSourceWithTwoAddressesKeepsNone() throws {
+        let made = try #require(try style(#"{"version": 8, "layers": [], "sources": {"a": {"type": "vector", "url": "https://api.maptiler.com/tiles/v4/tiles.json", "tiles": ["https://example.com/{z}/{x}/{y}"], "logo": "https://example.com/a.png", "maxzoom": 9}}}"#))
+        let source = try #require((made["sources"] as? [String: [String: Any]])?["a"])
+        #expect(Set(source.keys) == ["type", "url", "maxzoom"] && source["url"] as? String == "folium-map://page/data/squares/v4")
     }
 
     @Test func aStyleWithTheKeyInAnotherPlaceIsNotHandedOn() throws {

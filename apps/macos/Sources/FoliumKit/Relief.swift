@@ -1,6 +1,6 @@
 import Foundation
 
-/// How Folium has the page of the map move (ADR 032). Points are on the map, from its upper left corner.
+/// How Folium has the page of the map move (ADR 033). Points are on the map, from its upper left corner.
 public enum MapOrder: Equatable, Sendable {
     /// Draws the map for the first time. Without a turn and a tilt it takes those of the style.
     case begin(MapFrame, turn: Double?, tilt: Double?)
@@ -77,7 +77,7 @@ enum MapReport: Equatable {
         case "heard": self = .heard(words.number ?? 0)
         case "drawn": self = .drawn
         case "lost", "failed": self = .over
-        case "heights": self = .heights((words.nets ?? []).filter(\.isSound))
+        case "heights": self = .heights((words.nets ?? []).prefix(2).filter(\.isSound))
         case "camera":
             guard let longitude = words.longitude, let latitude = words.latitude, let zoom = words.zoom, let turn = words.turn, let tilt = words.tilt,
                   let width = words.width, let height = words.height, let matrix = words.matrix, matrix.count == 16,

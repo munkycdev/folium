@@ -133,6 +133,8 @@ next three features.
 | Why MapTiler refuses a key | One review of the result | 1: the lock on the app was not named. The guard allows nothing new | 2 choices, both settled | 1 minute, 90,000 tokens |
 | The bare map | One review of the result | 9, among them a square of 30 bytes that stopped the service, a true reason that turned into "cannot be reached" after a moment, and a rehearsal that never looked at what was drawn. None about photos or the key | 8 | 3 minutes, 139,000 tokens |
 | The bare map | One look at the repairs | 4: two of the new tests could not fail, and one unreadable square turned the whole map off for good. All three came from the repairs | 3 | 3 minutes, 157,000 tokens |
+| The map with relief | Design challenge before code | 12, among them pins that would have drifted because two sides moved the camera, and a height of 0 taken for true where nothing was known | 0 | not measured |
+| The map with relief | One review of the result, which also ran the page | 14: 2 serious (double click did nothing, "Loading" without end), 8 real, 4 small. A gap in the guard's own list was among them | 0 | 11 minutes, 254,000 tokens |
 
 The first full run of the export had one failed check, and it was no weak check: a click in an empty library was lost while
 the library was read again. It had been so since the page was built. Repeating the check 80 times instead of running it

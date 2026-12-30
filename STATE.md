@@ -310,17 +310,25 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **A key that MapTiler refuses** (30 December): Dave's key was refused in the installed app. It is a good key without a lock. Folium asked
   for finished pictures of the custom map, which MapTiler's free plan does not have, and nobody had tried that with a real key. Folium now
   tells a locked key from an unknown one by MapTiler's own header, and no longer asks for a "browser key" (ADR 025).
-- **The bare map** (30 December), on `claude/drawn-map`: Dave chose that Folium draws the custom map itself from MapTiler's data, and
+- **The bare map** (30 December, replaced by the next entry): Dave chose that Folium draws the custom map itself from MapTiler's data, and
   that the first version has no roads, hills or names. The service takes the colours of land and water from Dave's style, reads the squares of
   map data and draws them into the same pictures as before (ADR 025, *The bare map*). It still goes online only to MapTiler. The guard's
   checksums of the two files it knows have changed, and what it allows has not. **NOT VERIFIED:** the map in the app with a real key.
+- **The map with relief**, on `claude/map-with-relief` (ADR 033): Dave wanted to tilt the map and see contours, and chose raised mountains in a
+  closed-off part. MapLibre draws Dave's style in a program of its own, which has neither a photo nor the key. Folium takes the hand, asks for
+  the pieces and places the pins on the ground. The bare map's drawing is gone. The guard allows a web view in one file, which it knows by its
+  checksum, with the page and the engine. **NOT VERIFIED:** the map in the app with a real key.
 - **Sharp pictures of RAW files**, on `claude/large-raw-pictures` (ADR 031), which Dave chose on 29 December. Some RAW files hold only a small
   picture. Folium develops its own when somebody looks at such a photo large, keeps it, and shows every pixel at actual size. Eight new
   window checks (`docs/acceptance/soft.json`), seven tests with the program that develops, one review and one look at the repairs.
   **NOT VERIFIED:** a RAW file of a real camera in this view, and whether its colours please.
 - The full run of main f2b37a2, built as for real photos, passed on 29 December: 509 window checks and the rehearsal of the installed app.
-- **Next.** Dave enters the key again with this version, which shows whether the map works with a real one. Then what Dave finds: roads, hills and
-  names on the map, or the next feature. Offered were Lightroom's stars and keywords, suggested tags, and the real archive drive.
+- **Another home for the code** (ADR 032), begun on 29 December at Dave's word: a trial of Entire, Buildkite and Octopus Deploy. In the end GitHub only
+  runs the checks on a Mac. Phase 1 copies `main` and the branches of open pull requests to Entire with `.github/workflows/entire.yml`. It only adds there,
+  and its self-test fails if somebody lets it force. GitHub still decides and deploys. The first copy ran on 29 December: `main` and the
+  one open branch have the same newest commits on both sides, read back through Entire's own interface. **NOT VERIFIED:** a day of merges, and whether Claude's cloud
+  sessions can push there, which needs a stored secret. Next in this trial: compare again after a day, then Buildkite beside GitHub.
+- **Next.** Dave sees the map with relief with the real key.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

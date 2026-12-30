@@ -5,7 +5,7 @@ import Testing
 
 @testable import FoliumKit
 
-/// What the page of the map gets, and what MapTiler is asked for on its account (ADR 032).
+/// What the page of the map gets, and what MapTiler is asked for on its account (ADR 033).
 struct MapRelayTests {
     /// Gives made-up pieces and writes down what was asked.
     final class Maker: MapPieces {

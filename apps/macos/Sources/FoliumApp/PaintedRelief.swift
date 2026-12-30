@@ -12,7 +12,7 @@ struct PaintedGround: NSViewRepresentable {
 
     func makeNSView(context: Context) -> PaintedRelief { PaintedRelief(places, online) }
     func updateNSView(_ view: PaintedRelief, context: Context) {
-        if places.frame != nil { view.session.lookAgain() }
+        if places.shown != nil { view.session.lookAgain() }
     }
     static func dismantleNSView(_ view: PaintedRelief, coordinator: ()) { view.session.end() }
 }
@@ -26,6 +26,9 @@ final class PaintedRelief: NSView {
     private var (x, y, zoom, turn, tilt) = (0.5, 0.5, 2.0, 0.0, 35.0)
     private var last = CGPoint.zero
     private var isDrawn = false
+    /// The way closer takes a moment, and by how many steps it leads.
+    private var coming: Task<Void, Never>?
+    private var steps = 0.0
 
     init(_ places: PlacesModel, _ online: OnlineMap) {
         pieces = online.pieces
@@ -103,23 +106,39 @@ final class PaintedRelief: NSView {
             (x, y) = ((from.x + to.x) / 2, (from.y + to.y) / 2)
             let (wide, high) = (bounds.width - 2 * (number("across") ?? 0), bounds.height - 2 * (number("down") ?? 0))
             zoom = max(1, min(number("closest") ?? 12, log2(wide / 256 / max(to.x - from.x, 1e-9)), log2(high / 256 / max(to.y - from.y, 1e-9))))
-        case "press": last = here
+        case "press":
+            last = here
+            // As with the engine, this ends the way there.
+            coming?.cancel()
+            (coming, steps) = (nil, 0)
         case "move":
             let (across, down) = (here.x - last.x, here.y - last.y)
             last = here
             if (order["isTurning"] as? Bool) == true { (turn, tilt) = (turn - across * 0.8, min(max(tilt - down * 0.5, 0), 70)) } else { slide(across, down) }
-        case "pinch", "closer":
-            let steps = min(max(zoom + (number("by") ?? 0), 1), 17) - zoom
-            let (across, down) = (here.x - bounds.midX, here.y - bounds.midY)
-            slide(-across, -down)
-            zoom += steps
-            slide(across, down)
+        case "pinch": comeCloser(number("by") ?? 0, at: here)
+        case "closer":
+            steps += number("by") ?? 0
+            coming?.cancel()
+            coming = Task { [weak self] in
+                guard (try? await Task.sleep(for: .milliseconds(100))) != nil, let self else { return }
+                comeCloser(steps, at: here)
+                (coming, steps) = (nil, 0)
+                tell()
+            }
         case "twist": turn += number("by") ?? 0
         case "turn": turn = number("to") ?? turn
         case "tilt": tilt = number("to") ?? tilt
         default: break
         }
         tell()
+    }
+
+    private func comeCloser(_ by: Double, at place: CGPoint) {
+        let by = min(max(zoom + by, 1), 17) - zoom
+        let (across, down) = (place.x - bounds.midX, place.y - bounds.midY)
+        slide(-across, -down)
+        zoom += by
+        slide(across, down)
     }
 
     private func slide(_ across: Double, _ down: Double) {
@@ -133,8 +152,8 @@ final class PaintedRelief: NSView {
         guard bounds.width > 1 else { return }
         let rows = sums
         let (wide, high) = (2 * far / bounds.width, -2 * far / bounds.height)
-        let matrix = (0..<4).flatMap { column in [rows[0][column] * wide, rows[1][column] * high, 0, rows[2][column]] }
-        let camera: [String: Any] = ["kind": "camera", "longitude": x * 360 - 180, "latitude": latitude, "zoom": zoom, "turn": turn, "tilt": tilt, "width": bounds.width, "height": bounds.height, "matrix": matrix]
+        let matrix: [Double] = (0..<4).flatMap { column in [rows[0][column] * wide, rows[1][column] * high, 0, rows[2][column]] }
+        let camera: [String: Any] = ["kind": "camera", "longitude": x * 360 - 180, "latitude": latitude, "zoom": zoom, "turn": turn, "tilt": tilt, "width": bounds.width, "height": bounds.height, "matrix": matrix, "isMoving": coming != nil]
         let (reach, side) = (bounds.width / scale, 81)
         let steps = (0..<side).map { (Double($0) / Double(side - 1) - 0.5) * 2 * reach }
         let heights = steps.flatMap { down in steps.map { Self.height(x + $0, y + down) } }

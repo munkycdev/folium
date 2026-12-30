@@ -1,4 +1,4 @@
-# ADR 032 · The map with relief
+# ADR 033 · The map with relief
 
 **Status** · Dave decided the direction on 29 December 2026. The bare map (ADR 025) had just been installed: "Well that's disappointing. I'm sad that I can't change the angle and see contours, etc. That's really what I was most interested in". Then, 9:04 PM Pacific, on a card: **"Raised mountains, in a closed-off part"**. The card said that this adds the web map engine MapLibre and loosens one safety check for it, a web view in its own process that sees no photos and is built to contact only MapTiler, and that the photos stay offline. How it is done are working defaults that Dave has not reviewed.
 
@@ -34,7 +34,8 @@ The map *Folium* as it was made in MapTiler's editor: relief, hill shading, cont
 
 ## Around it
 
-- The offline map shows until the map with relief is complete, and the button says *Loading Folium…*. It is back when something fails: the key, the limit of the month, no connection, a part that macOS does not start, or a page that ends or says nothing for too long. Folium starts the page again twice, and then says what is wrong.
+- The offline map shows until the map with relief is complete, and the button says *Loading Folium…*. It is back when something fails: the key, the limit of the month, no connection, a part that macOS does not start, or a page that ends or says nothing for too long. While somebody can see the map, Folium starts the part again twice, and then says what is wrong. A new map may take up to two minutes, as long as something of it keeps coming.
+- **Two small things:** a double click and the buttons count each click, also quick ones. Without any place the map shows the world, and goes to the first place that comes.
 - Somebody who leaves the page Places ends the part and everything that is under way.
 - Pieces are kept in memory only, up to 150 MB, and for as long as Folium is open.
 - **It needs many more requests:** a fresh view asks about 30 times when it lies flat and up to 100 times with a steep tilt. The bare map asked 6 times. The free plan has 100,000 a month. Folium waits until the map has been still for 150 ms, has at most eight under way, and asks for nothing twice.
@@ -51,8 +52,12 @@ The map *Folium* as it was made in MapTiler's editor: relief, hill shading, cont
 
 ## The guard
 
-It allows WebKit in the one file of FoliumRelief and nowhere else, ExtensionKit there and in the one file of Folium that shows it, and the rights of the new program. It keeps the checksum of that file, of the page and of the engine, as it does for the file that asks MapTiler. A page or a script anywhere else in the app is refused.
+It allows WebKit in the one file of FoliumRelief and nowhere else, ExtensionKit there and in the one file of Folium that shows it, and the rights of the new program. It keeps the checksum of that file, of the page and of the engine, and of the three files that say what MapTiler is asked and that take the key out of its answers. A page or a script anywhere else in the app is refused.
 
 ## Later
 
 A larger map: the strip is 224 to 430 points high. Searching for a place. The direction of a photo.
+
+## The challenge and the review
+
+A separate Claude found 12 weak points in the design before there was code. The worst: Folium was to hold the camera while the engine moves it too, so the pins would have drifted. Another Claude read the finished code and ran the page, and found 14 faults, which are repaired: a double click did not come closer, *Loading Folium…* could stay for ever, a click on a place threw the tilt away, and the guard did not cover the list of what can be asked.

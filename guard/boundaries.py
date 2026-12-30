@@ -102,7 +102,7 @@ HANDED = re.compile(r"\b(bookmarkData|resolvingBookmarkData|startAccessingSecuri
 # What macOS lets the installed app do, and the four programs inside of it. Everything else is refused, also by a fault.
 # Dave said yes to the online map in the installed app on 29 December 2026. The one program that goes online has no file.
 # On the same day Dave said yes to a web view that draws the map with relief, in a program of its own that sees no photo
-# (ADR 032). macOS runs no web view without the right to go online, so that program has it, and `PAGE` keeps it from using it.
+# (ADR 033). macOS runs no web view without the right to go online, so that program has it, and `PAGE` keeps it from using it.
 BUNDLE = "apps/macos/Bundle/"
 RIGHTS = {
     "Folium.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.files.user-selected.read-only", "com.apple.security.files.bookmarks.app-scope"},
@@ -133,7 +133,9 @@ ONLINE_TEST = "apps/macos/Tests/FoliumKitTests/MapTilerTests.swift"
 PAGE = "apps/macos/Sources/FoliumRelief/Relief.swift"
 PAGE_PARTS = (".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".wasm")
 PAGE_TEST = "apps/macos/Tests/FoliumKitTests/MapPieceTests.swift"
-SEALED = (ONLINE, ONLINE_TEST, PAGE, PAGE_TEST)
+# What can be asked for, and what takes the key out of the answers.
+PIECE, STYLE = "apps/macos/Sources/FoliumMapTiler/MapPiece.swift", "apps/macos/Sources/FoliumMapTiler/MapStyle.swift"
+SEALED = (ONLINE, ONLINE_TEST, PIECE, STYLE, PAGE, PAGE_TEST)
 # What only the part with the map may bring in, and what Folium needs to show it.
 SPECIAL = {PAGE: ("WebKit", "ExtensionKit", "ExtensionFoundation"), "apps/macos/Sources/FoliumApp/ReliefHost.swift": ("ExtensionKit", "ExtensionFoundation"),
            ONLINE: ("FoundationNetworking",), ONLINE_TEST: ("FoundationNetworking",)}
@@ -473,6 +475,10 @@ MUTATIONS = [
      edit(PARTS, lambda s: s + '\ntargets.last!.dependencies.append("FoliumKit")\n')),
     ("the map's page may read files", "has not the rights that were agreed on",
      edit(BUNDLE + "Relief.entitlements", lambda s: s.replace("<dict>", "<dict><key>com.apple.security.files.user-selected.read-only</key><true/>"))),
+    ("the map can ask for what is near a place", "goes online and is not the file that was checked",
+     edit(PIECE, lambda s: s.replace("    case style\n", "    case style\n    case near(String)\n", 1))),
+    ("the key goes to the map's page", "goes online and is not the file that was checked",
+     edit(STYLE, lambda s: s.replace("has(key, in: entry) ? nil : ", ""))),
     ("the map's page may ask somebody else", "goes online and is not the file that was checked",
      edit(PAGE, lambda s: s.replace("default-src 'none'", "default-src *"))),
     ("the map's page changes", "is part of a page and is not the file that was checked",

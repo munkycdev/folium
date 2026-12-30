@@ -30,6 +30,9 @@ public struct MapFrame: Equatable, Sendable {
     private(set) var x: Double
     private(set) var y: Double
 
+    /// What a map without any place shows.
+    public static let everything = MapFrame(middle: Spot(25, 0), zoom: 1.6)
+
     public init(middle: Spot, zoom: Double) {
         (x, y) = Self.share(middle)
         self.zoom = min(max(zoom, Self.zooms.lowerBound), Self.zooms.upperBound)

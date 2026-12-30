@@ -1,7 +1,7 @@
 import Foundation
 
 /// One of the things that a map is made of. It is all that Folium can ask MapTiler for: there is no way here to name another
-/// address, whatever the page of the map wants (ADR 032).
+/// address, whatever the page of the map wants (ADR 033).
 public enum MapPiece: Hashable, Sendable {
     /// What Dave's map looks like.
     case style

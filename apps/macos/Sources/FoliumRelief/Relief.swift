@@ -4,7 +4,7 @@ import FoliumLink
 import SwiftUI
 import WebKit
 
-/// The part of the installed app that draws the map with relief (ADR 032). macOS runs it as a program of its own, which
+/// The part of the installed app that draws the map with relief (ADR 033). macOS runs it as a program of its own, which
 /// cannot read a file of anybody. It shows one page, and that page asks nobody but Folium for anything.
 @main
 final class ReliefExtension: AppExtension {
@@ -69,7 +69,8 @@ private final class Page: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         files.line = line
         guard web == nil else { return load() }
         WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "own", encodedContentRuleList: Self.rules) { rules, _ in
-            guard let rules, self.web == nil else { return self.tell(#"{"kind":"failed"}"#) }
+            guard self.web == nil else { return }
+            guard let rules else { return self.tell(#"{"kind":"failed"}"#) }
             let settings = WKWebViewConfiguration()
             settings.websiteDataStore = .nonPersistent()
             settings.setURLSchemeHandler(self.files, forURLScheme: Self.scheme)
