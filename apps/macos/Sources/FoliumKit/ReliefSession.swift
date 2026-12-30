@@ -22,6 +22,8 @@ public final class ReliefSession {
     /// What the page has said so far, and for how long it is being waited for.
     @ObservationIgnored private var said = 0
     @ObservationIgnored private var rounds = 0
+    /// Goes up with each page that is waited for.
+    @ObservationIgnored private var page = 0
     @ObservationIgnored private var wasReady = false
     /// Starts the page once more. False if that was tried often enough.
     @ObservationIgnored public var startAgain: () -> Bool = { false }
@@ -34,13 +36,13 @@ public final class ReliefSession {
     public init(places: PlacesModel, online: OnlineMap, patience: Duration = .seconds(8), send: @escaping (String) -> Void) {
         (self.places, self.online, self.patience, self.send) = (places, online, patience, send)
         watch = Task { [weak self, patience] in
-            var (heard, progress, quiet) = (-1, -1, 0)
+            var (asked, progress, quiet) = (0, -1, 0)
             while (try? await Task.sleep(for: patience)) != nil {
                 guard let self, !isOver else { return }
                 guard isVisible() else { continue }
                 if online.isDrawn {
-                    // It has heard nothing in all that time.
-                    if self.heard < given, self.heard == heard { fail() }
+                    // It has had all that time for the orders of the last look.
+                    if heard < asked { fail() }
                 } else {
                     let now = said + (await online.squares())
                     quiet = now == progress ? quiet + 1 : 0
@@ -48,7 +50,7 @@ public final class ReliefSession {
                     rounds += 1
                     if quiet >= 3 || rounds >= 15 { fail(); quiet = 0 }
                 }
-                heard = self.heard
+                asked = given
             }
         }
     }
@@ -79,6 +81,7 @@ public final class ReliefSession {
 
     private func waitForPage() {
         (hasBegun, heard, rounds, early) = (false, given, 0, nil)
+        page += 1
         online.isDrawn = false
         places.relief = nil
     }
@@ -86,6 +89,8 @@ public final class ReliefSession {
     public func hear(_ text: String) {
         guard !isOver, let report = MapReport(text) else { return }
         said += 1
+        // What a page that is gone had said may arrive late.
+        guard isReady || report == .ready || report == .over else { return }
         switch report {
         case .ready:
             waitForPage()
@@ -94,15 +99,15 @@ public final class ReliefSession {
         case .heard(let number): heard = max(heard, number)
         case .camera(let view): if isDrawn { places.relief = view } else { early = view }
         case .heights(let nets): places.take(nets)
-        case .drawn: Task { await look() }
+        case .drawn: Task { [page] in await look(at: page) }
         case .over: fail()
         }
     }
 
     /// The page says that it is done, and only Folium knows whether anything of the map has come.
-    private func look() async {
+    private func look(at mine: Int) async {
         let trouble = await online.whyEmpty()
-        guard !isOver else { return }
+        guard !isOver, mine == page else { return }
         if let trouble { return online.end(.service(trouble)) }
         online.isDrawn = true
         if let early { places.relief = early }

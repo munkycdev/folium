@@ -190,15 +190,38 @@ struct ReliefTests {
             session.hear(#"{"kind":"\#(word)"}"#)
             #expect(!online.isOn && online.problem == .stopped && places.relief == nil && !session.isDrawn)
         }
-        let (places, online, session, _) = try await session([pin(0, 47, -123)], patience: .milliseconds(40))
-        session.hear(#"{"kind":"ready"}"#)
+        let (places, online, session, said) = try await session([pin(0, 47, -123)], patience: .milliseconds(200))
+        await draw(session, online, 47, -123)
         session.hear(#"{"kind":"heard","number":1}"#)
-        try? await Task.sleep(for: .milliseconds(150))
-        #expect(online.isOn, "it has heard everything")
+        // The answer takes a moment, and some of these orders come just before somebody looks.
+        for _ in 0..<40 {
+            places.zoom(by: 0.1)
+            let number = try #require(said.orders.last?["number"] as? Int)
+            try? await Task.sleep(for: .milliseconds(20))
+            session.hear(#"{"kind":"heard","number":\#(number)}"#)
+        }
+        #expect(online.isOn && session.isDrawn, "it has heard everything")
         places.zoom(by: 1)
         await settle { !online.isOn }
         #expect(online.problem == .stopped)
-        _ = session
+    }
+
+    @Test func theLastWordsOfAPageThatIsGoneAreNotThoseOfTheNextOne() async throws {
+        let (places, online, session, _) = try await session([pin(0, 47, -123)], patience: .milliseconds(20))
+        session.startAgain = { true }
+        session.hear(#"{"kind":"ready"}"#)
+        _ = await MapRelayTests.ask(online.pieces!, MapRelayTests.square(1))
+        // While Folium looks whether anything has come, the page ends.
+        session.hear(camera(47, -123))
+        session.hear(#"{"kind":"drawn"}"#)
+        session.fail()
+        session.hear(camera(47, -123))
+        session.hear(#"{"kind":"drawn"}"#)
+        try? await Task.sleep(for: .milliseconds(10))
+        #expect(!session.isDrawn && places.relief == nil)
+        session.startAgain = { false }
+        await settle { !online.isOn }
+        #expect(online.problem == .stopped)
     }
 
     /// A page that is new has nothing to answer to, so its silence is told by what it does not say and what does not come.

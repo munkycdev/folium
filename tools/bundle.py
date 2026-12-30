@@ -409,19 +409,20 @@ def rehearse(kind, keep=None, with_map=False):
         if with_map:
             steps += [*places, ["report"], *enter("not-this-key"), ["key", "escape"], ["wait"], *enter(made_up_map.KEY),
                       ["turn", "map", 90, -50], ["wait"], ["report"], ["look"], ["click", "map-tilt"], ["wait"], ["report"], ["look"],
+                      *[["click", "map-closer"]] * 3, ["wait"], ["report"],
                       # The program that develops photos ends with the page Edit, and all four are asked together.
                       ["click", "rail-edit"], ["wait"]]
         drawn = []
         reports, problems, wrong = use(app, folder, steps + [["stay", 6]], picks=True, keep=keep, with_map=with_map, drawn=drawn)
         ends_well("the first start ends well", problems)
-        if len(reports) == (7 if with_map else 2):
+        if len(reports) == (8 if with_map else 2):
             expect("all 10 photos of the picked folder are there, and the folder has its name", reports[0]["total"] == 10 and "Holidays" in reports[0]["texts"])
             expect("a RAW file is developed by the program behind the service", reports[1].get("edit-state") == "ready")
             expect("no word says that a photo is archived", not any("erified" in text or "Archive" in text for text in reports[0]["texts"]))
         expect("Folium can only read the folder, and the others cannot even do that: %s" % ("nothing else was allowed" if wrong == [] else wrong), wrong == [])
         online = who_goes_online(work)
         expect("macOS lets only the two parts for the map go online: %s" % online, online == {"FoliumApp": "0", "FoliumDevelop": "0", "folium-develop": "0", "FoliumMap": "1", "FoliumRelief": "1"})
-        if with_map and len(reports) == 7:
+        if with_map and len(reports) == 8:
             try_map(expect, reports[2:], drawn, asked, identifier, strangers)
             expect("the key is in the Keychain", has_key())
         reports, problems, _ = use(app, folder, [["wait-for-drive"], ["wait"], *find, ["report"]], picks=False, keep=keep)
@@ -530,7 +531,7 @@ def ring(picture, report):
 
 def try_map(expect, reports, drawn, asked, identifier, strangers):
     """What the made up MapTiler was asked, how the map looks, and what is left of it on this Mac."""
-    offline, refused, online, turned, flat = reports
+    offline, refused, online, turned, flat, closer = reports
     expect("the map is offline before somebody types a key", not offline["map-online"] and "Folium · MapTiler" in offline["texts"])
     expect("a key that MapTiler refuses is said and not used", not refused["map-online"] and not refused["map-key"] and any("did not accept this key" in text for text in refused["texts"]))
     expect("with a key the map with relief is there: %s" % [text for text in online["texts"] if "ap" in text and len(text) < 90], online["map-online"] and online["map-drawn"])
@@ -542,6 +543,7 @@ def try_map(expect, reports, drawn, asked, identifier, strangers):
     expect("the map begins with the tilt of the style, and north is up: %s" % online, (online.get("map-turn"), online.get("map-tilt-now")) == (0, 35))
     expect("a drag with the right button turns and tilts it: %s, %s" % (turned.get("map-turn"), turned.get("map-tilt-now")), abs(turned.get("map-turn", 0)) > 20 and turned.get("map-tilt-now", 0) > 45)
     expect("the button leads straight above: %s" % flat.get("map-tilt-now"), flat.get("map-tilt-now") == 0)
+    expect("three quick clicks on + count each: %s, then %s" % (flat.get("map-zoom"), closer.get("map-zoom")), abs(closer.get("map-zoom", 0) - flat.get("map-zoom", 0) - 3) < 0.2)
     for name, picture, report in zip(("at first", "turned and tilted", "from above"), drawn[1:], (online, turned, flat)):
         seen, pin = ring(picture, report), report["parts"].get("pin-0")
         stands = pin and (pin[0] + pin[2] / 2, pin[1] + pin[3] / 2)

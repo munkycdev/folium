@@ -30,7 +30,7 @@
   "page": {
     "apps/macos/Bundle/Relief/page.html": "8d7641c28801a3ad7d0071fd81b623822e586427cdfa4ecfe9670a2712a631c9",
     "apps/macos/Bundle/Relief/page.css": "8c7930ab3a639d5c994a5b3d87e0f9e7daeed1a8280bd2d84d8e4658b930e82d",
-    "apps/macos/Bundle/Relief/page.mjs": "191299d754b820ad7ae7ec5afff40d9a0707c823146541ee2dff207ec2ca66a5",
+    "apps/macos/Bundle/Relief/page.mjs": "5ce46584abe87ef5e1f7043c536238ba56aecfbcbdb6f702051fea341e61834a",
     "apps/macos/Bundle/Relief/maplibre-gl.mjs": "f99eb3be858d8282bb7d02c7b5523e733b5a1dbd2ed9fcd80ca0439d9ee2b2f5",
     "apps/macos/Bundle/Relief/maplibre-gl-worker.mjs": "e3fcb6ebf12f6192267019387b9d430c84303a78102e8270340f5366099dbd57"
   },
