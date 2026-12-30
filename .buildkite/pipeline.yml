@@ -1,0 +1,16 @@
+# Folium's Linux checks and those of its site, beside .github/workflows until both have agreed long enough (ADR 032).
+# Synthetic data only. No secrets, nothing is published, and no verdict of this is a condition for a merge yet.
+steps:
+  - label: "Linux checks"
+    key: checks
+    command: bash .buildkite/checks.sh
+    agents: { queue: linux-medium }
+    timeout_in_minutes: 40
+
+  - label: "The site"
+    key: site
+    command: bash .buildkite/site.sh
+    agents: { queue: linux-medium }
+    timeout_in_minutes: 15
+    artifact_paths: "shots/*"
+    if_changed: ["web/**", "crates/folium-domain/src/fixtures/guests/**", ".github/workflows/web.yml", ".buildkite/**"]
