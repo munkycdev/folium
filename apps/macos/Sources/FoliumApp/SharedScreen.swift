@@ -76,7 +76,7 @@ private struct SharedDesk: View {
                         .part("guest-preview")
                 }
                 if let trouble = shares.trouble { Remark(text: trouble.sentence, part: "sending-trouble", retry: retry).padding(.top, 13) }
-                if let remark = album.remark(shares.trouble) { Remark(text: remark, part: "album-remark", retry: album.refused == nil ? nil : retry).padding(.top, 13) }
+                if let remark = album.remark(shares.trouble) { Remark(text: remark, part: "album-remark", retry: again).padding(.top, 13) }
                 GuestHero(shares: shares, album: album.guestAlbum, name: album.name, access: album.access)
                     // The mockup gives it three tenths of the window.
                     .frame(height: min(380, max(190, ((height + HeaderBar.height) * 0.3).rounded())))
@@ -98,6 +98,12 @@ private struct SharedDesk: View {
         .background(Palette.canvas)
         .part("shared-desk")
         .id(album.id)
+    }
+
+    /// What was refused is asked again only when somebody wants it.
+    private var again: (() -> Void)? {
+        guard album.refused != nil else { return nil }
+        return { retry() }
     }
 
     private func retry() { Task { await shares.tryAgain() } }

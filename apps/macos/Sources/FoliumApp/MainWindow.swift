@@ -147,7 +147,9 @@ struct MainWindow: View {
             .overlay { Viewer(models: models) { models.share(onlySelection: true) { asking = $0 } } }
             .onChange(of: navigator.overlay == .quickLook) { if navigator.overlay != .quickLook { models.player.stop() } }
             .overlay { if edit.isDark { EditAlone(models: models) } }
-            .overlay { Dialog(asking: $asking, models: models) }
+            .overlay { Dialog(asking: $asking, models: models).disabled(models.shares.asksBeforeQuit).accessibilityHidden(models.shares.asksBeforeQuit) }
+            // It comes above everything, and what somebody was about to write stays below it.
+            .overlay { if models.shares.asksBeforeQuit { Dialog(asking: quitting, models: models) } }
             .overlay(alignment: .bottom) { Toast(models: models) }
             .background(Palette.canvas)
             .foregroundStyle(Palette.ivory)
@@ -164,10 +166,6 @@ struct MainWindow: View {
                 // A new card has a question for the photographer.
                 if let card { navigator.ask(about: card) }
             }
-            .onChange(of: models.shares.asksBeforeQuit) {
-                guard models.shares.asksBeforeQuit else { return }
-                (asking, models.shares.asksBeforeQuit) = (.share(.quit), false)
-            }
             .onChange(of: models.importer.picker != nil) { _, isOpen in
                 if isOpen, let card = models.importer.card { navigator.noteListing(of: card.mount) }
             }
@@ -177,7 +175,8 @@ struct MainWindow: View {
     fileprivate static let goesOnKey = "next photo after a rating"
     @AppStorage(MainWindow.goesOnKey) private var goesOn = false
 
-    private var hasDialog: Bool { asking != nil || models.albums.editing != nil || models.importer.picker != nil }
+    private var quitting: Binding<Asking?> { Binding { .share(.quit) } set: { models.shares.asksBeforeQuit = $0 != nil } }
+    private var hasDialog: Bool { asking != nil || models.shares.asksBeforeQuit || models.albums.editing != nil || models.importer.picker != nil }
     private var isCovered: Bool { hasDialog || navigator.overlay != nil || edit.isDark }
 
     /// The card that asks. It waits for what lies over the window, and closes nothing.
@@ -808,8 +807,8 @@ private struct Keys: ViewModifier {
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         let isEscape = key == "\u{1B}"
         if early.keep(event) { return true }
-        if asking == .share(.quit) {
-            if isEscape { asking = nil }
+        if models.shares.asksBeforeQuit {
+            if isEscape { models.shares.asksBeforeQuit = false }
             return isEscape
         }
         if let picker = models.importer.picker {

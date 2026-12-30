@@ -127,10 +127,10 @@ Dave wants albums to use the online map in the future, and asked for its key in 
 
 The page and its dialogs (step 3):
 
-33. *Share* takes the selected photos. In an album it offers all of it, chosen, and if several photos are selected there, only those are chosen and the others are offered. The mockup offers the whole view everywhere, which in a library of thousands is too much. *Share selection…* in the menu of a photo and *Share* in Quick Look take exactly the selection, also in an album. Of more than 1,000 photos the first are offered, and the dialog says so. The name of an album is filled in as the title, as in the mockup. *New share* leads to the Catalog and keeps what was selected there.
+33. *Share* takes the selected photos. In an album it offers all of it, chosen, and if several photos are selected there, only those are chosen and the others are offered. The mockup offers the whole view everywhere, which in a library of thousands is too much. *Share selection…* in the menu of a photo and *Share* in Quick Look take exactly the selection, also in an album. Of more than 1,000 photos the first are offered, and the dialog says so. Videos are left out before that. If several are selected in an album that large, only those are offered. The name of an album is filled in as the title, as in the mockup. *New share* leads to the Catalog and keeps what was selected there.
 34. The photos come in the order that the Catalog shows. The first is the cover, until another one is made the cover with Control and a click.
 35. The review shows each picture as guests get it as soon as it is made, and goes on only when all chosen ones are. A photo that can't be read says so and has to be left out by hand.
-36. If the original is away with its drive, the picture is made from Folium's large preview, which is larger than what guests get. If there is none, the review waits for the drive. If a chosen version has no finished picture, the review waits for it or the photo is left out. Guests never get the original in its place, because it would show what was edited away.
+36. If the original is away with its drive, the picture is made from Folium's large preview, which is larger than what guests get. If there is none, the review waits for the drive. If a chosen version has no finished picture, Folium develops it at once. If that fails, the review says why and the photo is left out. Guests never get the original in its place, because it would show what was edited away.
 37. The code is made when Dave presses *Publish*, not before. An album has one code at a time. After *Revoke code* the album stays, and a new code can be made. In the mockup revoking also ends the album, so *Close album* is a button of its own.
 38. *Stop publishing* asks nothing, because it can be shared again. *Revoke*, *Close* and *Erase* ask first.
 39. *Share again* publishes exactly what was approved last, with a new code. An album whose words were erased can only be shared as a new one.
@@ -141,7 +141,7 @@ The page and its dialogs (step 3):
 44. Whoever leaves the review and shares the same photos again finds title, introduction, choices and cover as they were, until Folium quits. Other photos begin anew.
 45. An introduction can be written, which the mockup lacks. *Approve guest view* shows it in full, and a title that is too long for the cover too.
 46. *Guest preview* also works for an album that is closed or was never online, so that Dave can see what *Share again* would show. The mockup turns it off.
-47. Folium ends with its window, so it asks before it closes the window as well. That question comes before every other dialog.
+47. Folium ends with its window, so it asks before it closes the window as well. That question lies over every other dialog, and *Stay* leads back to what was written there.
 48. The page says *Live* and *photos* where the mockup has *Active* and *items*. The code is smaller, because it is longer.
 
 ## For Dave to choose, once an album can be seen

@@ -43,7 +43,7 @@ struct FoliumApp: App {
                                     : { DayOfYear(month: 7, day: 19) }, changes: library.changes)
         let edit = EditModel(folium: folium, helper: .ofThisApp, changes: library.changes) { finished($0) }
         let export = ExportModel(folium: folium, edit: edit)
-        let shares = SharesModel(folium: folium, draw: drawnForGuests)
+        let shares = SharesModel(folium: folium, edit: edit, draw: drawnForGuests)
         (AppDelegate.edit, AppDelegate.export, AppDelegate.shares) = (edit, export, shares)
         return Models(navigator: Navigator(library: library), importer: importer, sources: SourcesModel(folium: folium), albums: albums,
                       lastChange: LastChange(library: library, albums: albums), moves: MovesModel(importer: importer, changes: library.changes),

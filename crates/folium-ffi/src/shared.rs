@@ -375,6 +375,11 @@ impl Folium {
         self.sharing()?.albums().guest_picture(picture).map_err(refused)
     }
 
+    /// Those of these photos that guests could get, in the same order. Videos are left out.
+    pub fn stills(&self, captures: Vec<i64>) -> Result<Vec<i64>, FoliumError> {
+        self.engine().catalog().stills(&captures).map_err(refused)
+    }
+
     /// What to make the pictures for guests of a photo from: the version that the Catalog shows, or else the original. If
     /// the original is away, the large preview is good enough, because it is larger than what guests get.
     pub fn guest_source(&self, capture: i64) -> Result<GuestSource, FoliumError> {

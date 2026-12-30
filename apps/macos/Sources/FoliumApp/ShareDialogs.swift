@@ -24,7 +24,7 @@ struct ShareDialog: View {
         case .revoke(let id, let code):
             let isGood = shares.album(id)?.codes.first { $0.id == code }?.state != .waiting
             question("Revoke this code?", """
-                \(isGood ? "Whoever opened “\(name(id))” with this code no longer gets in." : "This code will never open “\(name(id))”.") \
+                \(isGood ? "Whoever opened “\(name(id))” with this code no longer gets in." : "This code will not open “\(name(id))”.") \
                 You can make a new code. The album, files and versions stay as they are. What guests have saved can't be recalled.
                 """, "Revoke code", .lock) { await shares.revoke(code) }
         case .close(let id):
@@ -40,8 +40,9 @@ struct ShareDialog: View {
                 """, "Erase words", .pencil) { await shares.eraseWords(id) }
         case .quit:
             question("Guests can still get in", """
-                You closed an album or revoked a code, and it does not hold everywhere yet. That takes some seconds once the site \
-                answers. If you quit before, guests can keep access until you open Folium again.
+                You closed an album or revoked a code, and it does not hold everywhere yet. \
+                \(shares.albums.contains { $0.refused != nil } ? "The site did not take a change. Stay, and try again on the page Shared." : "That takes some seconds once the site answers.") \
+                If you quit before, guests can keep access until you open Folium again.
                 """, "Quit anyway", .lock, cancel: "Stay") {
                 shares.quitsAnyway = true
                 NSApp.terminate(nil)
@@ -119,9 +120,12 @@ struct ShareDialog: View {
         close()
         Task {
             if let id { return await shares.publishAgain(id) }
-            await shares.publish()
-            // Otherwise the draft is still there, and what went wrong is said.
-            if shares.draft == nil { navigator.open(.shared) } else { asking = .share(.approve) }
+            switch await shares.publish() {
+            case true?: navigator.open(.shared)
+            // The draft is still there, and what went wrong is said.
+            case false?: asking = .share(.approve)
+            case nil: break
+            }
         }
     }
 

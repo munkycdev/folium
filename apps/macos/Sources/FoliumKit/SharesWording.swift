@@ -33,7 +33,8 @@ extension SharedAlbumInfo {
         case .live: codes.contains { $0.state == .good || $0.state == .takingBack } ? "View only" : "Nobody has a code"
         case .closing: "Guests can still get in"
         case .stopping, .unknown: "Guests may see it"
-        case .closed, .stopped, .needsApproval: "Access off"
+        case .needsApproval: "Waits for your yes"
+        case .closed, .stopped: "Access off"
         }
     }
 
@@ -67,11 +68,13 @@ extension SharedAlbumInfo {
     public var viewing: (title: String, text: String) {
         switch state {
         case .waiting: ("View only", "Nobody can open it yet. Then no account is required, and anyone with the code can view this album.")
-        case .live where needsCode && !codes.contains { $0.state == .takingBack }:
-            ("View only", "The album is online, and nobody can open it without a code.")
+        case .live where !codes.contains { [.good, .takingBack, .unknown].contains($0.state) }:
+            ("View only", needsCode ? "The album is online, and nobody can open it without a code."
+                : "The album is online. Nobody can open it before its code works.")
         case .live: ("View only", "No account required. Anyone with the code can view this album.")
         case .closing, .stopping, .unknown: ("View only", "No account required. Whoever has the code may still view this album.")
-        case .closed, .needsApproval: ("Access is off", "Nobody can open this album. It stays here, and so do its pictures.")
+        case .needsApproval: ("Waits for your yes", "The list was restored from a copy. Until Folium has asked the site, guests may still see this album.")
+        case .closed: ("Access is off", "Nobody can open this album. It stays here, and so do its pictures.")
         case .stopped: ("Access is off", "Nobody has seen this album. It stays here, and so do its pictures.")
         }
     }

@@ -151,6 +151,23 @@ pub enum ShareFrom {
 }
 
 impl SqliteCatalog {
+    /// Those of these photos that have a picture that stands still, in the same order.
+    pub fn stills(&self, photos: &[i64]) -> Result<Vec<i64>> {
+        let mut found = Vec::with_capacity(photos.len());
+        let mut look = self
+            .db
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM assets WHERE photo_id = ?1 AND kind IN (1, 2))",
+            )
+            .map_err(failed)?;
+        for photo in photos {
+            if look.query_row([photo], |r| r.get(0)).map_err(failed)? {
+                found.push(*photo);
+            }
+        }
+        Ok(found)
+    }
+
     /// What guests would get of a photo. Nothing if it has no picture that stands still, such as a video.
     pub fn to_share(&self, photo: i64) -> Result<Option<ToShare>> {
         let read = |sql: &str, id: i64| -> Result<Option<ContentDigest>> {

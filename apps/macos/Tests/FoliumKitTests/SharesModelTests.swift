@@ -8,6 +8,7 @@ import Testing
 struct SharesModelTests {
     let library: LibraryModel
     let shares: SharesModel
+    let picture: Data
     let clock = Clock()
     var folium: Folium { library.folium }
 
@@ -15,6 +16,8 @@ struct SharesModelTests {
     final class Clock: Sendable {
         let ahead = Mutex<Int64>(0)
         let draws = Mutex(true)
+        /// What is drawn is no picture that guests can get.
+        let spoils = Mutex(false)
         var now: Int64 { Int64(Date.now.timeIntervalSince1970) + ahead.withLock { $0 } }
     }
 
@@ -27,8 +30,10 @@ struct SharesModelTests {
         await library.look(at: 0..<library.total)
         let root = URL(filePath: #filePath).appending(path: "../../../../../crates/folium-domain/src/fixtures/guests/guest.jpg").standardizedFileURL
         let picture = try #require(FileManager.default.contents(atPath: root.path))
+        self.picture = picture
         shares = SharesModel(folium: folium, now: { [clock] in clock.now }) { [clock] _, _ in
-            clock.draws.withLock { $0 } ? GuestDrawing(small: picture, large: picture) : nil
+            if clock.spoils.withLock({ $0 }) { return GuestDrawing(small: Data(), large: Data()) }
+            return clock.draws.withLock { $0 } ? GuestDrawing(small: picture, large: picture) : nil
         }
     }
 
@@ -151,6 +156,56 @@ struct SharesModelTests {
         #expect(await shares.begin(from: library, named: "None"))
         try await whileMaking { shares.draft?.videos == 1 }
         #expect(shares.draft?.obstacle == "Albums for guests show photos only. There is none here.")
+    }
+
+    @Test func anEditedPhotoWaitsForItsPicture() async throws {
+        let photo = select(1)[0]
+        #expect(await shares.begin(from: library, named: "Edited"))
+        try await draftReady()
+        let before = shares.draft?.guestAlbum.photos
+        // Somebody edits it and comes back to the same selection. The picture from before is not taken for granted.
+        let asset = try #require(try folium.filesToEdit(capture: photo).first).asset
+        let state = NewPhotoEdit(format: 1, adjustments: "{\"exposure\":10}", instructions: "{}", release: "greycard 0", isPlain: false)
+        _ = try folium.storeEdit(asset: asset, state: state)
+        let version = try folium.saveEditVersion(asset: asset, name: "Warm")
+        try folium.preferEdit(asset: asset, edit: version)
+        #expect(await shares.begin(from: library, named: "Edited"))
+        try await whileMaking { shares.draft?.items.first?.picture == .undeveloped("Folium could not develop it.") }
+        #expect(shares.draft?.obstacle?.hasPrefix("The marked photo has an edit without a picture. Folium could not develop it.") == true)
+        #expect(shares.draft?.guestAlbum.photos != before)
+        // Its picture comes while the dialog is open.
+        try await whileMaking {
+            if shares.draft?.obstacle != nil {
+                try? folium.keepFinished(picture: FinishedPicture(edit: version, release: "greycard 0", width: 600, height: 400, jpeg: picture))
+            }
+            return shares.draft?.obstacle == nil
+        }
+    }
+
+    @Test func whatCannotBeKeptSaysWhyAndIsTriedAgain() async throws {
+        _ = select(1)
+        clock.spoils.withLock { $0 = true }
+        #expect(await shares.begin(from: library, named: "Spoilt"))
+        try await whileMaking { if case .failed = shares.draft?.items.first?.picture { true } else { false } }
+        #expect(shares.draft?.obstacle?.hasPrefix("A picture for guests can't be kept.") == true)
+        clock.spoils.withLock { $0 = false }
+        try await whileMaking { shares.draft?.obstacle == nil }
+    }
+
+    @Test func ofTooManyTheFirstAreOffered() async throws {
+        let few = SharesModel(folium: folium, most: 3) { _, _ in nil }
+        let some = select(5) + [try #require((0..<library.total).compactMap { library.item(at: $0) }.first { $0.isVideo }).capture]
+        let album = try folium.createAlbum(name: "Many", captures: some)
+        await library.show(.album(album))
+        await library.look(at: 0..<library.total)
+        library.select(nil as Int?)
+        #expect(await few.begin(from: library, named: "Many"))
+        #expect(few.draft?.items.count == 3 && few.draft?.all == 5 && few.draft?.videos == 1, "a video takes no place")
+        // The chosen ones may be further down.
+        library.select(capture: some[3])
+        library.toggle((0..<library.total).first { library.item(at: $0)?.capture == some[4] }!)
+        #expect(await few.begin(from: library, named: "Many"))
+        #expect(Set(few.draft?.approved.map(\.id) ?? []) == [some[3], some[4]] && few.draft?.all == nil && few.draft?.album == album)
     }
 
     @Test func nothingIsLostWithoutANetwork() async throws {
