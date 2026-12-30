@@ -1,5 +1,5 @@
-//! Shared albums as the app shows them (ADR 030). Until the service that sends is built, a site that exists in memory only
-//! plays along, and whoever opens photos of their own has no shared albums.
+//! Shared albums as the app shows them (ADR 030). In a synthetic library a site that exists in memory only plays along.
+//! Those of somebody's own are kept in a folder, and the app takes each request to the service that sends.
 
 use crate::library::Original;
 use crate::{Folium, FoliumError, count, refused};
@@ -208,28 +208,103 @@ pub enum SimulatedSite {
     RefusesEntries,
 }
 
-/// The shared albums and the site that plays along.
+/// What there is of the shared albums on this Mac.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SharesKept {
+    /// They are open.
+    Open,
+    /// Their file is gone or damaged, and guests may still see albums.
+    Lost {
+        /// When the newest whole copy was made, in seconds since 1970, if there is one.
+        taken: Option<i64>,
+    },
+    /// They cannot be opened now, and nothing was changed.
+    Closed {
+        /// Why.
+        why: String,
+    },
+}
+
+/// Something to ask the site. The service that sends signs it.
+#[derive(Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum SiteQuestion {
+    /// Which number the journal takes next.
+    Look,
+    /// An entry of the journal.
+    Read {
+        /// Its number.
+        number: u64,
+    },
+    /// To take this entry.
+    AddEntry {
+        /// Its number.
+        number: u64,
+        /// Its text, which is to be sealed.
+        text: String,
+    },
+    /// A picture.
+    GetPicture {
+        /// Its checksum.
+        name: String,
+    },
+    /// To take this picture.
+    AddPicture {
+        /// Its checksum.
+        name: String,
+        /// The picture.
+        picture: Vec<u8>,
+    },
+}
+
+/// What the site said.
+#[derive(Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SiteReply {
+    /// The status of HTTP.
+    pub status: u16,
+    /// The content.
+    pub body: Vec<u8>,
+}
+
+/// What to do next for the site.
+#[derive(Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum NextStep {
+    /// Ask this, and say what came of it.
+    Ask {
+        /// The question.
+        question: SiteQuestion,
+    },
+    /// Something waits and can't be done now.
+    Wait,
+    /// Nothing waits.
+    Nothing,
+}
+
+/// The shared albums, and the site that plays along in a synthetic library.
 pub(crate) struct Sharing {
     albums: Mutex<SharedAlbums>,
-    site: Mutex<(PretendSite, SimulatedSite)>,
+    pretended: Option<Mutex<(PretendSite, SimulatedSite)>>,
 }
 
 impl Sharing {
     pub(crate) fn pretended() -> Result<Self, FoliumError> {
         let albums = SharedAlbums::in_memory().map_err(refused)?;
-        Ok(Self { albums: Mutex::new(albums), site: Mutex::default() })
+        Ok(Self { albums: Mutex::new(albums), pretended: Some(Mutex::default()) })
     }
 
-    fn albums(&self) -> MutexGuard<'_, SharedAlbums> {
+    pub(crate) fn kept(albums: SharedAlbums) -> Self {
+        Self { albums: Mutex::new(albums), pretended: None }
+    }
+
+    pub(crate) fn albums(&self) -> MutexGuard<'_, SharedAlbums> {
         self.albums.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn site(&self) -> MutexGuard<'_, (PretendSite, SimulatedSite)> {
-        self.site.lock().unwrap_or_else(PoisonError::into_inner)
+    fn site(&self) -> Option<MutexGuard<'_, (PretendSite, SimulatedSite)>> {
+        self.pretended.as_ref().map(|site| site.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     fn deliver(&self, request: &SiteRequest) -> Option<SiteAnswer> {
-        let (site, behaves) = &mut *self.site();
+        let (site, behaves) = &mut *self.site()?;
         let (status, body) = match (behaves, request) {
             (SimulatedSite::Offline, _) => return None,
             (SimulatedSite::Refuses, _) => (401, br#"{"refused":"unknown key"}"#.to_vec()),
@@ -294,7 +369,7 @@ fn made(copies: &GuestCopies) -> MadeForGuests {
 
 impl Folium {
     fn sharing(&self) -> Result<&Sharing, FoliumError> {
-        self.sharing.as_ref().ok_or_else(|| refused("Folium cannot share these photos yet."))
+        self.sharing.get().ok_or_else(|| refused("Folium cannot share these photos."))
     }
 }
 
@@ -302,13 +377,13 @@ impl Folium {
 impl Folium {
     /// Whether this Folium has shared albums at all.
     pub fn can_share(&self) -> bool {
-        self.sharing.is_some()
+        self.sharing.get().is_some()
     }
 
     /// All albums that are or were shared, the newest first. `now` is in seconds since 1970. With many large albums this takes
     /// a moment, so not on the main thread.
     pub fn shared_albums(&self, now: i64) -> Result<Vec<SharedAlbumInfo>, FoliumError> {
-        let Some(sharing) = &self.sharing else { return Ok(vec![]) };
+        let Some(sharing) = self.sharing.get() else { return Ok(vec![]) };
         let here = self.engine().catalog().identity().map_err(refused)?;
         let albums = sharing.albums().albums(now).map_err(refused)?;
         let info = |album: folium_catalog::shared::SharedAlbum| {
@@ -354,13 +429,13 @@ impl Folium {
 
     /// Whether guests can still see something that was taken back. Folium says so before it quits.
     pub fn can_guests_still_get_in(&self, now: i64) -> Result<bool, FoliumError> {
-        let Some(sharing) = &self.sharing else { return Ok(false) };
+        let Some(sharing) = self.sharing.get() else { return Ok(false) };
         sharing.albums().can_still_get_in(now).map_err(refused)
     }
 
     /// Why nothing is sent although something waits.
     pub fn sending_trouble(&self) -> Option<SendingTrouble> {
-        self.sharing.as_ref()?.albums().trouble().map(|trouble| match trouble {
+        self.sharing.get()?.albums().trouble().map(|trouble| match trouble {
             Trouble::NoAnswer => SendingTrouble::NoAnswer,
             Trouble::SiteFails(_) => SendingTrouble::SiteFails,
             Trouble::NotAllowed(why) => SendingTrouble::NotAllowed { why: why.clone() },
@@ -498,9 +573,57 @@ impl Folium {
         self.sharing()?.albums().revoke(code).map_err(refused)
     }
 
-    /// Does the next thing that waits for the site. Call it away from the main thread, and again until there is nothing to do.
+    /// Whether each request has to be taken to the real site, with [`Folium::next_for_site`]. Otherwise one plays along.
+    pub fn has_real_site(&self) -> bool {
+        self.sharing.get().is_some_and(|sharing| sharing.pretended.is_none())
+    }
+
+    /// What to ask the real site next. Only one question is under way at a time.
+    pub fn next_for_site(&self) -> Result<NextStep, FoliumError> {
+        let Some(sharing) = self.sharing.get().filter(|s| s.pretended.is_none()) else {
+            return Ok(NextStep::Nothing);
+        };
+        let mut albums = sharing.albums();
+        let question = match albums.next_request().map_err(refused)? {
+            None if albums.trouble().is_some() => return Ok(NextStep::Wait),
+            None => return Ok(NextStep::Nothing),
+            Some(SiteRequest::Look) => SiteQuestion::Look,
+            Some(SiteRequest::Read(number)) => SiteQuestion::Read { number },
+            Some(SiteRequest::AddEntry(number, text)) => SiteQuestion::AddEntry { number, text },
+            Some(SiteRequest::GetPicture(picture)) => {
+                SiteQuestion::GetPicture { name: picture.to_string() }
+            }
+            Some(SiteRequest::AddPicture(picture, bytes)) => {
+                SiteQuestion::AddPicture { name: picture.to_string(), picture: bytes }
+            }
+        };
+        Ok(NextStep::Ask { question })
+    }
+
+    /// Takes in what the site said to the last question, or that nothing came back.
+    pub fn site_replied(&self, reply: Option<SiteReply>) -> Result<Sending, FoliumError> {
+        let answer = reply.map(|reply| SiteAnswer { status: reply.status, body: reply.body });
+        Ok(match self.sharing()?.albums().answered(answer).map_err(refused)? {
+            Then::GoOn => Sending::GoesOn,
+            Then::Wait => Sending::Waits,
+        })
+    }
+
+    /// Whether somebody should look through what guests can see, because the shared albums were restored or begun anew.
+    pub fn shares_need_review(&self) -> Result<bool, FoliumError> {
+        self.sharing.get().map_or(Ok(false), |s| s.albums().needs_review().map_err(refused))
+    }
+
+    /// Somebody has looked through it.
+    pub fn shares_were_reviewed(&self) -> Result<(), FoliumError> {
+        self.sharing()?.albums().note_review().map_err(refused)
+    }
+
+    /// Does the next thing that waits for the pretended site. Call it away from the main thread, and again until there is nothing to do.
     pub fn send_shared(&self) -> Result<Sending, FoliumError> {
-        let Some(sharing) = &self.sharing else { return Ok(Sending::Nothing) };
+        let Some(sharing) = self.sharing.get().filter(|s| s.pretended.is_some()) else {
+            return Ok(Sending::Nothing);
+        };
         let request = sharing.albums().next_request().map_err(refused)?;
         let Some(request) = request else {
             let is_stuck = sharing.albums().trouble().is_some();
@@ -515,20 +638,20 @@ impl Folium {
 
     /// Asks the site anew, such as when somebody wants to try again.
     pub fn look_at_site_again(&self) {
-        if let Some(sharing) = &self.sharing {
+        if let Some(sharing) = self.sharing.get() {
             sharing.albums().look_again();
         }
     }
 
     /// Synthetic: how the site behaves from now on.
     pub fn simulate_site(&self, site: SimulatedSite) {
-        if let Some(sharing) = &self.sharing {
-            sharing.site().1 = site;
+        if let Some(mut pretended) = self.sharing.get().and_then(Sharing::site) {
+            pretended.1 = site;
         }
     }
 
     /// Synthetic: the title of the album that a guest sees with this code now.
     pub fn simulated_guest_sees(&self, code: String) -> Option<String> {
-        self.sharing.as_ref()?.site().0.sees(&InviteCode::known(code))
+        self.sharing.get()?.site()?.0.sees(&InviteCode::known(code))
     }
 }

@@ -641,6 +641,15 @@ fn a_damaged_file_is_said_and_stays() {
     assert!(crate::is_damage(&error), "{error:?}");
     desk.shared = SharedAlbums::restore(&point, &place).unwrap();
     assert_eq!(desk.state(1), AlbumState::Live);
+    // Somebody may have closed it after the copy was made. That is asked once the site has said what it knows.
+    assert!(!desk.shared.needs_review().unwrap());
+    desk.run();
+    assert!(desk.shared.needs_review().unwrap());
+    desk.restart();
+    assert!(desk.shared.needs_review().unwrap());
+    desk.shared.note_review().unwrap();
+    desk.restart();
+    assert!(!desk.shared.needs_review().unwrap());
     assert!(std::fs::read(&file).unwrap().starts_with(b"xxx"));
     // A copy that was changed is no recovery point.
     let mut bytes = std::fs::read(&point).unwrap();
@@ -668,7 +677,7 @@ fn nothing_that_was_written_down_can_be_changed_or_removed() {
         )
         .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
         .unwrap();
-    assert_eq!(tables.len(), 17);
+    assert_eq!(tables.len(), 18);
     for table in tables {
         let rows: i64 =
             db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap();

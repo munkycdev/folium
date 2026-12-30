@@ -115,8 +115,14 @@ public final class SharesModel {
     /// An album holds no more photos.
     public nonisolated static let most = 1000
 
-    /// Whether this Folium has shared albums at all.
-    public let canShare: Bool
+    /// Whether this Folium has shared albums that can be used now.
+    public private(set) var canShare: Bool
+    /// What there is of the shared albums of somebody's own. Nil in a synthetic library, and before Folium has looked.
+    public private(set) var kept: SharesKept?
+    /// The key that the site has to know. It is asked for when something is not sent.
+    public private(set) var key: SiteKey?
+    /// They were restored, and somebody should look through what guests can see.
+    public private(set) var needsReview = false
     public private(set) var albums: [SharedAlbumInfo] = []
     /// Why nothing is sent although something waits.
     public private(set) var trouble: SendingTrouble?
@@ -138,15 +144,59 @@ public final class SharesModel {
     private let most: Int
     private let draw: @Sendable (_ image: Data, _ isInside: Bool) -> GuestDrawing?
     private let now: @Sendable () -> Int64
+    /// Where the albums of somebody's own are. Nil in a synthetic library.
+    private let system: SharesSystem?
+    /// How long it waits after something that did not work, and when it looks whether an entry has arrived after all.
+    private let pauses: Pauses
     private var nap: Task<Void, Never>?
     private var asked = 0
     /// One code and one approval at a time, however often somebody clicks.
     private var isGiving = false
+    /// A picture is on its way to the site.
+    private var isSendingPicture = false
+    /// When the site is asked once more what it has, because an entry got no answer and can still arrive.
+    private var looks: [ContinuousClock.Instant] = []
+    /// How often in a row something was not sent.
+    private var failures = 0
 
-    public init(folium: Folium, edit: EditModel? = nil, most: Int = SharesModel.most, now: @escaping @Sendable () -> Int64 = { Int64(Date.now.timeIntervalSince1970) },
-                draw: @escaping @Sendable (_ image: Data, _ isInside: Bool) -> GuestDrawing?) {
-        (self.folium, self.edit, self.most, self.now, self.draw) = (folium, edit, most, now, draw)
+    public struct Pauses: Sendable {
+        public init() {}
+
+        var first = Duration.seconds(5), longest = Duration.seconds(60)
+        var looks = [Duration.seconds(60), .seconds(600)]
+    }
+
+    public init(folium: Folium, edit: EditModel? = nil, system: SharesSystem? = nil, pauses: Pauses = .init(), most: Int = SharesModel.most,
+         now: @escaping @Sendable () -> Int64 = { Int64(Date.now.timeIntervalSince1970) },
+         draw: @escaping @Sendable (_ image: Data, _ isInside: Bool) -> GuestDrawing?) {
+        (self.folium, self.edit, self.system, self.pauses, self.most, self.now, self.draw) = (folium, edit, system, pauses, most, now, draw)
         canShare = folium.canShare()
+    }
+
+    // MARK: What is kept
+
+    /// Opens the shared albums of somebody's own. Again, if that did not work.
+    public func open() async { await keep { $0.open($1) } }
+    /// Goes on from the newest copy of them.
+    public func restore() async { await keep { $0.restore($1) } }
+    /// Begins with what the site shows.
+    public func beginAnew() async { await keep { $0.beginAnew($1) } }
+
+    private func keep(_ run: @escaping @Sendable (SharesSystem, Folium) -> SharesKept) async {
+        guard let system, !canShare, !isBusy else { return }
+        isBusy = true
+        let folium = folium
+        kept = await Task.detached { run(system, folium) }.value
+        canShare = kept == .open
+        await refresh()
+        // What there is may have to be asked from the site first.
+        if canShare { nap?.cancel() } else { isBusy = false }
+    }
+
+    /// Somebody has looked through the albums after a restore.
+    public func reviewed() async {
+        guard let system else { return }
+        await ask { try system.reviewed($0) }
     }
 
     public var shown: SharedAlbumInfo? { album(chosen) ?? albums.first }
@@ -323,14 +373,24 @@ public final class SharesModel {
         defer { isGiving = false }
         await ask { _ = try $0.inviteGuests(shared: album, chance: Self.chance()) }
     }
-    public func revoke(_ code: Int64) async { await ask { try $0.revokeCode(code: code) } }
-    public func close(_ album: Int64) async { await ask { try $0.closeSharedAlbum(shared: album) } }
+    public func revoke(_ code: Int64) async {
+        await ask { try $0.revokeCode(code: code) }
+        hurry()
+    }
+    public func close(_ album: Int64) async {
+        await ask { try $0.closeSharedAlbum(shared: album) }
+        hurry()
+    }
+
+    /// What was taken back does not wait for a picture that is on its way. That is sent again after it.
+    private func hurry() { if isSendingPicture { system?.line.dropPicture() } }
 
     /// Holds back what guests have not seen yet.
     public func stop(_ album: Int64) async {
         if await ask({ try $0.stopSharing(shared: album) }) == false {
             notice = Notice("It was too late to stop it. You can close the album.", isTrouble: true)
         }
+        hurry()
     }
 
     /// Erases the title and the introduction on this Mac. No picture goes with them.
@@ -341,7 +401,30 @@ public final class SharesModel {
         }
     }
 
-    public func tryAgain() async { await ask { $0.lookAtSiteAgain() } }
+    public func tryAgain() async {
+        failures = 0
+        await ask { $0.lookAtSiteAgain() }
+    }
+
+    /// Why nothing is sent, and what helps.
+    public var troubleSentence: String? {
+        switch (trouble, key) {
+        case (nil, _): nil
+        case (_, .noChip): "This Mac has no security chip for the key that the site asks for, so it can't publish."
+        case (_, .unusable):
+            "Folium can't use its key on this Mac, such as after a move from another one. Until the site gets a new key, nothing changes for guests, not even what you take back."
+        case (.notAllowed("unknown key"), .key):
+            "The site does not know this Mac yet. It needs the key of this Mac, which is no secret. Until then nothing changes for guests, not even what you take back."
+        case (.notAllowed("wrong time"), _):
+            "The clock of this Mac is wrong by more than two minutes, so the site takes nothing from it. Set the clock, and try again."
+        case (let trouble?, _): trouble.sentence
+        }
+    }
+
+    /// What the site has to get before it knows this Mac. Nil if that is not the trouble.
+    public var keyToCopy: String? {
+        if case (.notAllowed("unknown key"), .key(let key)) = (trouble, key) { key } else { nil }
+    }
 
     /// Says that a code or its link can be pasted now.
     public func saysCopied(_ what: String) { notice = Notice("\(what) copied.") }
@@ -373,28 +456,64 @@ public final class SharesModel {
 
     public func refresh() async {
         guard canShare else { return }
-        let (folium, now) = (folium, now())
-        let (found, trouble) = await Task.detached { (Result { try folium.sharedAlbums(now: now) }, folium.sendingTrouble()) }.value
+        let (folium, system, now) = (folium, system, now())
+        let (found, trouble, needsReview) = await Task.detached {
+            (Result { try folium.sharedAlbums(now: now) }, folium.sendingTrouble(), system?.needsReview(folium) ?? false)
+        }.value
         switch found {
         case .success(let albums): if albums != self.albums { self.albums = albums }
         case .failure(let error): notice = Notice(error.sentence, isTrouble: true)
         }
-        if trouble != self.trouble { self.trouble = trouble }
+        if trouble != self.trouble {
+            // Without a key the service sends nothing, and that looks as if the site did not answer.
+            if let system, trouble != nil { key = await system.line.key() }
+            self.trouble = trouble
+        }
+        if needsReview != self.needsReview { self.needsReview = needsReview }
     }
 
     /// Sends what waits, as long as the window is there.
     public func keepSending() async {
-        guard canShare else { return }
+        if system != nil, kept == nil { await open() }
         while !Task.isCancelled {
-            let (mine, folium) = (asked, folium)
-            let sent = await Task.detached { Result { try folium.sendShared() } }.value
+            guard canShare else {
+                await rest(pauses.longest)
+                continue
+            }
+            let mine = asked
+            if let look = looks.first, look <= .now {
+                looks.removeFirst()
+                folium.lookAtSiteAgain()
+            }
+            let sent = await sendNext()
             await refresh()
-            if case .success(.goesOn) = sent { continue }
+            if sent == .goesOn {
+                failures = 0
+                continue
+            }
             // Something may have been asked for meanwhile.
             guard mine == asked else { continue }
             isBusy = false
-            let isWaiting = if case .success(.nothing) = sent { false } else { true }
-            await rest(isWaiting ? .seconds(5) : isChanging ? .seconds(1) : .seconds(60))
+            failures = sent == .waits ? failures + 1 : 0
+            let pause: Duration = sent == .waits ? min(pauses.first * (1 << min(failures - 1, 10)), pauses.longest)
+                : isChanging ? .seconds(1) : .seconds(60)
+            await rest(looks.first.map { min(pause, max(ContinuousClock.now.duration(to: $0), .zero)) } ?? pause)
+        }
+    }
+
+    /// One question to the site. The one that plays along is asked by the engine.
+    private func sendNext() async -> Sending {
+        let folium = folium
+        guard let system, folium.hasRealSite() else { return await Task.detached { (try? folium.sendShared()) ?? .waits }.value }
+        switch await Task.detached(operation: { (try? folium.nextForSite()) ?? .wait }).value {
+        case .nothing: return .nothing
+        case .wait: return .waits
+        case .ask(let question):
+            if case .addPicture = question { isSendingPicture = true }
+            let reply = await system.line.ask(question)
+            isSendingPicture = false
+            if reply == nil, case .addEntry = question { looks = pauses.looks.map { .now + $0 } }
+            return await Task.detached { (try? folium.siteReplied(reply: reply)) ?? .waits }.value
         }
     }
 

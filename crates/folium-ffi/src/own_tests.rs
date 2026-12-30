@@ -9,6 +9,16 @@ use folium_testkit::library::sample_library;
 use std::collections::BTreeMap;
 use std::io::Write;
 
+/// Copies the files whose names end like this into another folder.
+pub(crate) fn copy_all(from: &Path, to: &Path, ending: &str) {
+    for file in std::fs::read_dir(from).unwrap().map(|file| file.unwrap()) {
+        if file.file_name().to_string_lossy().ends_with(ending) {
+            let mut copy = std::fs::File::create_new(to.join(file.file_name())).unwrap();
+            copy.write_all(&std::fs::read(file.path()).unwrap()).unwrap();
+        }
+    }
+}
+
 /// A folder in which somebody goes on working. The real one is tried in the app itself.
 #[derive(Clone, Default)]
 struct Files(Arc<Mutex<Inside>>);

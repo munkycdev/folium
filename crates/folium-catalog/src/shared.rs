@@ -290,6 +290,7 @@ impl SharedAlbums {
         if is_first {
             // Nobody has shared anything yet, so there is nothing to ask.
             self.note_look()?;
+            self.note_review()?;
         }
         tx.commit().map_err(failed)?;
         // If it breaks off before this, the same happens once more.
@@ -312,6 +313,29 @@ impl SharedAlbums {
         self.run(
             "INSERT INTO looks (home_id) SELECT id FROM homes
              WHERE id = (SELECT max(id) FROM homes) AND id NOT IN (SELECT home_id FROM looks)",
+            [],
+        )
+        .map(drop)
+    }
+
+    /// Whether somebody should look through the albums that guests can see. After a restore, one that was closed or a code
+    /// that was revoked may be good again, because only this file knew of it.
+    pub fn needs_review(&self) -> Result<bool> {
+        self.exists(
+            "SELECT 1 FROM homes WHERE id = (SELECT max(id) FROM homes)
+             AND id IN (SELECT home_id FROM looks) AND id NOT IN (SELECT home_id FROM reviews)
+             AND EXISTS (SELECT 1 FROM albums a WHERE (
+                 SELECT kind FROM journal WHERE album_id = a.id AND kind IN ('live', 'closed', 'unknown')
+                 ORDER BY number DESC LIMIT 1) IN ('live', 'unknown'))",
+            [],
+        )
+    }
+
+    /// Somebody has looked through them.
+    pub fn note_review(&self) -> Result<()> {
+        self.run(
+            "INSERT INTO reviews (home_id) SELECT id FROM homes
+             WHERE id = (SELECT max(id) FROM homes) AND id NOT IN (SELECT home_id FROM reviews)",
             [],
         )
         .map(drop)

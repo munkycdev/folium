@@ -18,6 +18,9 @@ enum InstalledApp {
     /// The part of it that may ask MapTiler for the map, and nothing else (ADR 028).
     static let mapService = identifier + ".map"
 
+    /// The part of it that sends shared albums to Folium's own site and holds the key for that (ADR 030).
+    static let shares = SharesSystem(place: place(SharesSystem.name), line: SiteLink(service: identifier + ".send"))
+
     /// Why this app must not open anything. Nil if macOS holds it to these rights.
     static func refusal() -> String? {
         var code: SecCode?
