@@ -1,10 +1,12 @@
-"""Copies branches of this checkout to another Git server, and only ever adds to it (ADR 032).
+"""Copies branches between two Git servers, and only ever adds to them (ADR 032).
 
-  python3 -B tools/copy_out.py --to URL main BRANCH ...   copies what `origin` has of these branches
-  python3 -B tools/copy_out.py --self-test                whether it adds and never takes away
+  python3 -B tools/copy_out.py --to URL BRANCH ...          copies what `origin` has of these branches
+  python3 -B tools/copy_out.py --to URL --meet BRANCH ...   first brings `main` to the same commit on both, whichever is ahead
+  python3 -B tools/copy_out.py --self-test                  whether it adds and never takes away
 
 Nothing is forced and nothing is deleted there. A branch that was rewritten here stays there as it was,
 and this says so. If that is `main`, or `main` differs afterwards for any other reason, it fails.
+If `main` has moved on both sides, neither is touched and it fails: somebody has to merge them.
 """
 import argparse
 import os
@@ -61,6 +63,29 @@ def copy(to, branches, cwd=None):
     return wrong
 
 
+def meet(there, cwd=None):
+    """Brings `main` of `origin` and of the other server to the newer of the two. What went wrong, as sentences."""
+    here, tips = git("remote", "get-url", "origin", cwd=cwd)[1].strip(), {}
+    for side, where in (("here", here), ("there", there)):
+        code, _, error = git("fetch", "--no-tags", "--end-of-options", where, "+refs/heads/main:refs/meet/" + side, cwd=cwd)
+        if code:
+            return ["main: can't be read %s. %s" % (side, error)]
+        tips[side] = git("rev-parse", "refs/meet/" + side, cwd=cwd)[1].strip()
+    if tips["here"] == tips["there"]:
+        print("main: the same on both sides, %s" % tips["here"][:12], flush=True)
+        return []
+    for old, new, to in (("here", "there", here), ("there", "here", there)):
+        if git("merge-base", "--is-ancestor", tips[old], tips[new], cwd=cwd)[0] == 0:
+            code, out, error = git("push", "--porcelain", "--no-follow-tags", "--end-of-options", to, tips[new] + ":refs/heads/main", cwd=cwd)
+            if code:
+                return ["main: not copied from %s. %s" % (new, (out + error).strip())]
+            if (heads(to, cwd) or {}).get("main") != tips[new]:
+                return ["main: differs after the copy."]
+            print("main: %s moved to %s" % (old, tips[new][:12]), flush=True)
+            return []
+    return ["main: has moved on both sides, %s here and %s there. Nothing was copied." % (tips["here"][:12], tips["there"][:12])]
+
+
 def self_test():
     wrong = []
 
@@ -107,6 +132,48 @@ def self_test():
         expect("and is kept", heads(there)["main"], second)
         code = subprocess.run([sys.executable, "-B", os.path.abspath(__file__), "--to", there, "main"], cwd=desk, stdout=subprocess.DEVNULL).returncode
         expect("and the program says so", code, 1)
+        # Both sides may move main, but not at the same time.
+        far = os.path.join(work, "far.git")
+        do("init", "--quiet", "--bare", far, cwd=work)
+        old = commit("main", "old")
+        do("push", far, old + ":refs/heads/main")
+        new = do("commit-tree", do("write-tree"), "-m", "merged there", "-p", old)
+        do("push", far, new + ":refs/heads/main")
+        expect("a merge there comes here", (meet(far, desk), heads(here)["main"], heads(far)["main"]), ([], new, new))
+        newer = commit("main", "merged here", new)
+        expect("a merge here goes there", (meet(far, desk), heads(here)["main"], heads(far)["main"]), ([], newer, newer))
+        expect("the same on both sides", meet(far, desk), [])
+        mine, theirs = commit("main", "mine", newer), do("commit-tree", do("write-tree"), "-m", "theirs", "-p", newer)
+        do("push", far, theirs + ":refs/heads/main")
+        expect("a merge on both sides fails", [line.split(":")[0] for line in meet(far, desk)], ["main"])
+        expect("and touches neither", (heads(here)["main"], heads(far)["main"]), (mine, theirs))
+        # Somebody merges here in the moment between the look and the copy.
+        do("push", "--force", far, do("commit-tree", do("write-tree"), "-m", "merged there", "-p", mine) + ":refs/heads/main")
+        whole, late = globals()["git"], []
+
+        def interrupted(*arguments, cwd=None):
+            if arguments[0] == "push" and not late:
+                late.append(None)
+                late[0] = commit("main", "in between", mine)
+            return whole(*arguments, cwd=cwd)
+
+        globals()["git"] = interrupted
+        try:
+            expect("a merge in between fails", [line.split(":")[0] for line in meet(far, desk)], ["main"])
+        finally:
+            globals()["git"] = whole
+        expect("and stays", heads(here)["main"], late[0])
+        mine = late[0]
+        expect("nobody there", len(meet(os.path.join(work, "nowhere.git"), desk)), 1)
+        program = [sys.executable, "-B", os.path.abspath(__file__), "--to", far, "--meet"]
+        expect("and the program says so", subprocess.run(program, cwd=desk, stdout=subprocess.DEVNULL).returncode, 1)
+        do("push", "--force", far, do("commit-tree", do("write-tree"), "-m", "merged there", "-p", mine) + ":refs/heads/main")
+        expect("the program brings a merge here", (subprocess.run(program, cwd=desk, stdout=subprocess.DEVNULL).returncode, heads(here)["main"]), (0, heads(far)["main"]))
+        mine = heads(here)["main"]
+        do("config", "receive.hideRefs", "refs/heads/main", cwd=here)
+        do("push", "--force", far, do("commit-tree", do("write-tree"), "-m", "refused here", "-p", mine) + ":refs/heads/main")
+        expect("a refusal here fails", ([line.split(":")[0] for line in meet(far, desk)], heads(here)["main"]), (["main"], mine))
+        do("config", "--unset", "receive.hideRefs", cwd=here)
         # A server that refuses for a reason of its own, and a name that sounds like another reason.
         odd = "claude/repair-non-fast-forward"
         commit(odd, "odd", second)
@@ -121,14 +188,15 @@ def self_test():
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--to", help="the address of the other server")
+    parser.add_argument("--meet", action="store_true", help="bring main to the same commit on both servers first")
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("branches", nargs="*")
     args = parser.parse_args()
     if args.self_test:
         return self_test()
-    if not args.to or not args.branches:
-        parser.error("--to with branches, or --self-test")
-    wrong = copy(args.to, args.branches)
+    if not args.to or not (args.branches or args.meet):
+        parser.error("--to with branches or --meet, or --self-test")
+    wrong = (meet(args.to) if args.meet else []) + (copy(args.to, args.branches) if args.branches else [])
     print("\n".join(wrong) or "Both sides have the same commits.")
     return 1 if wrong else 0
 

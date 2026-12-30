@@ -7,6 +7,9 @@ on:
   push:
     branches: [main]
     paths: ["web/**", "crates/folium-domain/src/fixtures/guests/**", ".github/workflows/web.yml"]
+  # A merge on Entire that changes one of these (ADR 032).
+  repository_dispatch:
+    types: [merged-site]
   workflow_dispatch:
 
 permissions:
