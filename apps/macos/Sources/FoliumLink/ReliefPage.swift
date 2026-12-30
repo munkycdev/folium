@@ -1,7 +1,7 @@
 #if canImport(ObjectiveC)
     import Foundation
 
-    /// The part of the installed app that draws the map with relief, in a web view of its own (ADR 032). It knows neither a
+    /// The part of the installed app that draws the map with relief, in a web view of its own (ADR 033). It knows neither a
     /// photo nor a place of one, and has not the key of MapTiler.
     @objc public protocol ReliefPage {
         /// How the map moves, as the page reads it.

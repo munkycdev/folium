@@ -1,4 +1,4 @@
-# ADR 032 · The map with relief
+# ADR 033 · The map with relief
 
 **Status** · Dave decided the direction on 29 December 2026. The bare map (ADR 025) had just been installed: "Well that's disappointing. I'm sad that I can't change the angle and see contours, etc. That's really what I was most interested in". Then, 9:04 PM Pacific, on a card: **"Raised mountains, in a closed-off part"**. The card said that this adds the web map engine MapLibre and loosens one safety check for it, a web view in its own process that sees no photos and is built to contact only MapTiler, and that the photos stay offline. How it is done are working defaults that Dave has not reviewed.
 

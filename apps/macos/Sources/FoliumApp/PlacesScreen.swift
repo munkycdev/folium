@@ -208,7 +208,7 @@ private struct DayColumn: View {
 // MARK: The map
 
 /// The map with a label for each place. It can be dragged, and it comes closer with a pinch, a double click or the buttons.
-/// With relief another program draws the ground, and the pins stand on it all the same (ADR 032).
+/// With relief another program draws the ground, and the pins stand on it all the same (ADR 033).
 private struct WorldMap: View {
     let places: PlacesModel
     let online: OnlineMap

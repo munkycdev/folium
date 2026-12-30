@@ -1,6 +1,6 @@
 import Foundation
 
-/// How Folium has the page of the map move (ADR 032). Points are on the map, from its upper left corner.
+/// How Folium has the page of the map move (ADR 033). Points are on the map, from its upper left corner.
 public enum MapOrder: Equatable, Sendable {
     /// Draws the map for the first time. Without a turn and a tilt it takes those of the style.
     case begin(MapFrame, turn: Double?, tilt: Double?)

@@ -23,7 +23,7 @@ public enum MapTilerProblem: Int, Error {
 }
 
 /// The only part of Folium that goes online, and only to MapTiler (ADR 025). It asks for the pieces that Dave's map is made of
-/// (ADR 032), and sends nothing but the name of one and the key. `guard/boundaries.py` knows this file by its
+/// (ADR 033), and sends nothing but the name of one and the key. `guard/boundaries.py` knows this file by its
 /// content, so that every change to it is looked at again. In the installed app only the service for the map can
 /// use it, because macOS keeps everything else offline (ADR 028).
 public final class MapTiler: Sendable {

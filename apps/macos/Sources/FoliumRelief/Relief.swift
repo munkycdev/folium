@@ -4,7 +4,7 @@ import FoliumLink
 import SwiftUI
 import WebKit
 
-/// The part of the installed app that draws the map with relief (ADR 032). macOS runs it as a program of its own, which
+/// The part of the installed app that draws the map with relief (ADR 033). macOS runs it as a program of its own, which
 /// cannot read a file of anybody. It shows one page, and that page asks nobody but Folium for anything.
 @main
 final class ReliefExtension: AppExtension {

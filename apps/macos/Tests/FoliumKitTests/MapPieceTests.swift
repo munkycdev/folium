@@ -2,7 +2,7 @@
 import Foundation
 import Testing
 
-/// What the page of the map can ask for, and what it learns from a style (ADR 032).
+/// What the page of the map can ask for, and what it learns from a style (ADR 033).
 struct MapPieceTests {
     @Test func eachPieceHasOneName() {
         for name in ["style", "squares/v4", "squares/contours-v2/9/79/177", "squares/terrain-rgb-v2/0/0/0.webp", "squares/a/22/4194303/0.png", "signs/misc/sprite.json", "signs/general/sprite@2x.png",

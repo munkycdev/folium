@@ -15,7 +15,7 @@ extension AppExtensionPoint {
     }
 }
 
-/// The map with relief on the page Places. Another program draws it, and Folium only gives it room (ADR 032).
+/// The map with relief on the page Places. Another program draws it, and Folium only gives it room (ADR 033).
 struct ReliefGround: NSViewRepresentable {
     let places: PlacesModel
     let online: OnlineMap

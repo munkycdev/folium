@@ -1,4 +1,4 @@
-// The page of the map with relief (ADR 032). It draws, and moves the way Folium says. Folium has the photos, the pins and
+// The page of the map with relief (ADR 033). It draws, and moves the way Folium says. Folium has the photos, the pins and
 // everything that can be clicked, and this page knows of none of them. All its addresses lead to Folium.
 import * as maplibre from './maplibre-gl.mjs';
 

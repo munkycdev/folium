@@ -5,7 +5,7 @@ import Testing
 
 @testable import FoliumKit
 
-/// The map with relief from Folium's side: what it tells the page, what it believes of it, and where the pins stand (ADR 032).
+/// The map with relief from Folium's side: what it tells the page, what it believes of it, and where the pins stand (ADR 033).
 @MainActor
 struct ReliefTests {
     private let size = CGSize(width: 1000, height: 400)

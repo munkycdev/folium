@@ -1,7 +1,7 @@
 import Foundation
 
 /// What MapTiler says about a map, made fit for the page that draws it: every address in it leads to Folium, and the key,
-/// which MapTiler writes into each of them, is gone (ADR 032).
+/// which MapTiler writes into each of them, is gone (ADR 033).
 enum MapStyle {
     /// Where the page asks for everything. There is no such place in any network.
     static let desk = "folium-map://page/data/"

@@ -77,6 +77,8 @@ This needs Rust through `rustup`, and Python 3.9 or later. See [the guard](guard
 - [ADR 028 · The app that reads Dave's photos](docs/decisions/ADR-028-Folium-The-App.md)
 - [ADR 029 · The site, and the way to shared albums](docs/decisions/ADR-029-Folium-Site-And-Shared-Albums.md)
 - [ADR 031 · Sharp pictures of RAW files](docs/decisions/ADR-031-Folium-Sharp-Pictures-Of-RAW-Files.md)
+- [ADR 032 · Trying Entire, Buildkite and Octopus Deploy](docs/decisions/ADR-032-Folium-Another-Home-For-The-Code.md)
+- [ADR 033 · The map with relief](docs/decisions/ADR-033-Folium-The-Map-With-Relief.md)
 
 ## Data inside the app
 

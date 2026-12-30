@@ -52,7 +52,7 @@ def about(name):
         return plistlib.load(f)
 
 
-# The files of the page with the map (ADR 032).
+# The files of the page with the map (ADR 033).
 PAGE = os.path.join(PARTS, "Relief")
 
 

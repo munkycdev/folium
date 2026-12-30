@@ -102,7 +102,7 @@ HANDED = re.compile(r"\b(bookmarkData|resolvingBookmarkData|startAccessingSecuri
 # What macOS lets the installed app do, and the four programs inside of it. Everything else is refused, also by a fault.
 # Dave said yes to the online map in the installed app on 29 December 2026. The one program that goes online has no file.
 # On the same day Dave said yes to a web view that draws the map with relief, in a program of its own that sees no photo
-# (ADR 032). macOS runs no web view without the right to go online, so that program has it, and `PAGE` keeps it from using it.
+# (ADR 033). macOS runs no web view without the right to go online, so that program has it, and `PAGE` keeps it from using it.
 BUNDLE = "apps/macos/Bundle/"
 RIGHTS = {
     "Folium.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.files.user-selected.read-only", "com.apple.security.files.bookmarks.app-scope"},
