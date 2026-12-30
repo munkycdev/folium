@@ -138,8 +138,8 @@ public final class PlacesModel {
     private func goToWanted() {
         guard let wanted, let frame, let pin = pins.first(where: { $0.id == wanted }) else { return }
         self.wanted = nil
-        guard !frame.contains(pin.spot, in: size) else { return }
-        self.frame = MapFrame(middle: pin.spot, zoom: max(frame.zoom, Self.near))
+        guard !shows(pin) else { return }
+        go(to: MapFrame(middle: pin.spot, zoom: max(frame.zoom, Self.near)))
     }
 
     /// The map opens where most photos are.
@@ -177,6 +177,8 @@ public final class PlacesModel {
     public func canOpen(_ label: MapLabel, chosen: Int64?) -> Bool {
         let places = label.pins.map(\.id)
         let question = places + [chosen ?? 0]
+        // Closer than this the map does not go, and with a tilt two places can stay behind each other.
+        if relief != nil, let frame, frame.zoom > Self.closest - 0.5 { return false }
         if let known = apart[question] { return known }
         guard let frame = MapFrame(around: label.pins.map(\.spot), in: size, closest: Self.closest) else { return false }
         let answer = !MapLabel.arrange(pins, chosen: chosen, on: frame, in: size).contains { Set($0.pins.map(\.id)).isSuperset(of: places) }
@@ -185,34 +187,90 @@ public final class PlacesModel {
     }
 
     private func show(_ pins: [MapPin], closest: Double = 12) {
-        if let frame = MapFrame(around: pins.map(\.spot), in: size, closest: closest) { self.frame = frame }
+        let spots = pins.map(\.spot)
+        if relief != nil, let corners = MapFrame.corners(of: spots) {
+            mover?(.fit(corners, closest: closest, margin: MapFrame.margin))
+        } else if let frame = MapFrame(around: spots, in: size, closest: closest) {
+            go(to: frame)
+        }
+    }
+
+    /// The page with relief says itself where it is then. Until it shows, the offline map moves and the page follows.
+    private func go(to frame: MapFrame) {
+        if relief == nil { self.frame = frame }
+        mover?(.show(frame))
     }
 
     public func drag(from start: MapFrame, by way: CGSize) {
         var moved = start
         moved.drag(by: way, in: size)
-        frame = moved
+        go(to: moved)
     }
 
     /// Comes closer by so many steps, or goes away.
     public func zoom(from start: MapFrame? = nil, by steps: Double, at point: CGPoint? = nil) {
+        if relief != nil { return mover?(.closer(by: steps, at: point)) ?? () }
         guard var moved = start ?? frame else { return }
         moved.zoom(by: steps, at: point, in: size)
-        frame = moved
+        go(to: moved)
     }
+
+    // MARK: With relief
+
+    /// Moves the page of the map with relief, as long as it is there.
+    @ObservationIgnored var mover: ((MapOrder) -> Void)?
+    /// How that page shows the map, or nil while the offline map is on the screen.
+    public internal(set) var relief: ReliefView? {
+        didSet {
+            guard let relief else { return }
+            (frame, angle) = (relief.frame, (relief.turn, relief.tilt))
+        }
+    }
+    public var isMoving: Bool { relief?.isMoving == true }
+    /// From where somebody looked at the map last. It is kept while the offline map shows, which has only one side.
+    @ObservationIgnored private(set) var angle: (turn: Double, tilt: Double)?
+    /// How high the ground is at each place. Nil until the page has told of any height at all.
+    private var heights: [Int64: Double]?
+
+    /// A place that has left the net keeps its last height.
+    func take(_ nets: [HeightNet]) {
+        guard !nets.isEmpty else { return }
+        var known = heights ?? [:]
+        for pin in pins {
+            let share = MapFrame.world(pin.spot.latitude, pin.spot.longitude)
+            if let height = nets.lazy.compactMap({ $0.height(share.x, share.y) }).first { known[pin.id] = height }
+        }
+        if known != heights { heights = known }
+    }
+
+    /// Where a place stands on the map, or nil if the map does not know that.
+    private func point(_ pin: MapPin) -> CGPoint? {
+        guard let relief else { return frame?.point(pin.spot, in: size) }
+        // On a map without any relief the ground is flat.
+        guard let height = heights.map({ $0[pin.id] }) ?? 0 else { return nil }
+        return relief.point(pin.spot, height: height)
+    }
+
+    private func shows(_ pin: MapPin) -> Bool { point(pin).map(CGRect(origin: .zero, size: size).contains) ?? false }
+
+    /// What the hand does on the map with relief: a drag, two fingers, or a double click.
+    public func order(_ order: MapOrder) { if relief != nil { mover?(order) } }
+
+    /// The tilt that the button leads to.
+    public var otherTilt: Double { (relief?.tilt ?? 0) < 10 ? 55 : 0 }
 
     public var canComeCloser: Bool { frame.map { $0.zoom < MapFrame.zooms.upperBound } ?? false }
     public var canGoAway: Bool { frame.map { $0.zoom > MapFrame.zooms.lowerBound } ?? false }
 
     public func labels(chosen: Int64?) -> [MapLabel] {
-        frame.map { MapLabel.arrange(pins, chosen: chosen, on: $0, in: size) } ?? []
+        MapLabel.arrange(pins, chosen: chosen, in: size, at: point)
     }
 
     /// The chosen place and the largest ones with photos, as far as the map does not show them.
     public func outside(chosen: Int64?) -> [MapPin] {
-        guard let frame else { return [] }
+        guard frame != nil else { return [] }
         func rank(_ pin: MapPin) -> (Int, Int, Int) { (pin.id == chosen ? 0 : 1, -pin.photos, pin.number) }
-        return Array(pins.filter { ($0.photos > 0 || $0.id == chosen) && !frame.contains($0.spot, in: size) }
+        return Array(pins.filter { ($0.photos > 0 || $0.id == chosen) && !shows($0) }
             .sorted { rank($0) < rank($1) }.prefix(2))
     }
 }

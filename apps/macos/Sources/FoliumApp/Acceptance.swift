@@ -118,7 +118,7 @@ struct Acceptance {
         for step in steps {
             guard let name = step.first as? String else { continue }
             let wasAtRest = isAtRest
-            isAtRest = ["report", "wait", "wait-for-edits", "wait-for-drive"].contains(name)
+            isAtRest = ["report", "wait", "wait-for-edits", "wait-for-drive", "catch"].contains(name)
             let words = step.dropFirst().compactMap { $0 as? String }
             let numbers = step.compactMap { $0 is String ? nil : ($0 as? NSNumber)?.doubleValue }
             switch name {
@@ -126,6 +126,12 @@ struct Acceptance {
                 if !wasAtRest { await settle() }
                 report()
             case "picture": Snapshot.draw(window)
+            // What another program draws in the window is in no picture that Folium makes. macOS makes this one, for
+            // whoever listens.
+            case "look":
+                print("FOLIUM-LOOK \(window.windowNumber)")
+                fflush(stdout)
+                try? await Task.sleep(for: .seconds(3))
             case "wait": await settle()
             // Somebody else looks at the running programs meanwhile.
             case "stay": try? await Task.sleep(for: .seconds(numbers[0]))
@@ -134,6 +140,10 @@ struct Acceptance {
             // What comes by itself can take longer than anything that somebody clicks for.
             case "wait-for":
                 for _ in 0..<200 where Parts.frames[words[0]] == nil { try? await Task.sleep(for: .milliseconds(100)) }
+            // What stays only for a moment. The next step finds the window as it is then.
+            case "catch":
+                for _ in 0..<1000 where Parts.frames[words[0]] == nil { try? await Task.sleep(for: .milliseconds(20)) }
+                if Parts.frames[words[0]] == nil { problem("\(words[0]) never came") }
             // A video has come to its end, or the motion of a Live Photo.
             case "wait-for-still":
                 for _ in 0..<100 where models.player.state != .ready { try? await Task.sleep(for: .milliseconds(100)) }
@@ -181,6 +191,7 @@ struct Acceptance {
             case "drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]))
             case "drag-across": await drag(words[0], (numbers[0], 0.5), (numbers[1], 0.5))
             case "drag-hold": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]), letsGo: false)
+            case "turn": await turn(words[0], numbers[0], numbers[1])
             case "drag-by":
                 let width = Parts.frames[words[0]]?.width ?? 1
                 await drag(words[0], (0.5, 0.5), (0.5 + numbers[0] / width, 0.5))
@@ -249,7 +260,7 @@ struct Acceptance {
             try? await Task.sleep(for: .milliseconds(300))
             // A slow Mac can have the answer and still be placing the parts. What never comes to rest is not waited for.
         } while Parts.underway > 0 || models.library.isLoading || models.importer.isWorking || models.moves.isMoving || models.moves.isReading
-            || models.edit.isBusy || models.navigator.beside?.isBusy == true || models.export.isBusy || models.places.isLoading || models.map.isBusy
+            || models.edit.isBusy || models.navigator.beside?.isBusy == true || models.export.isBusy || models.places.isLoading || models.map.isBusy || models.places.isMoving
             || models.importer.picker.map { $0.isReading || $0.picturesMissing > 0 } == true
             || (looks < 20 && (Parts.frames != before || Parts.frames["actual-reading"] != nil))
     }
@@ -366,6 +377,17 @@ struct Acceptance {
                                                    y: start.y + (end.y - start.y) * share))
         }
         if letsGo { await mouse(.leftMouseUp, end) }
+    }
+
+    /// A drag with the right button from the lower left of a part, where nothing else lies, so many points across and down.
+    private func turn(_ part: String, _ across: Double, _ down: Double) async {
+        guard let start = await point(part, 0.12, 0.6) else { return }
+        await mouse(.rightMouseDown, start)
+        for step in 1...8 {
+            let share = Double(step) / 8
+            await mouse(.rightMouseDragged, NSPoint(x: start.x + across * share, y: start.y - down * share))
+        }
+        await mouse(.rightMouseUp, NSPoint(x: start.x + across, y: start.y - down))
     }
 
     /// Drags one part onto another. macOS leads it from the first movement on, and gives the
@@ -618,7 +640,8 @@ struct Acceptance {
         }
         state["map-online"] = models.map.isOn
         state["map-key"] = models.map.hasKey
-        state["map-missing"] = models.map.missing
+        state["map-drawn"] = models.map.isDrawn
+        if let view = models.places.relief { (state["map-turn"], state["map-tilt-now"]) = (Int(view.turn.rounded()), Int(view.tilt.rounded())) }
         state["map-asked"] = PaintedMap.asked.withLock { $0 }
         for album in models.albums.albums {
             state["in-\(album.name)"] = models.albums.counts[album.id].map { Int($0.photos) }

@@ -314,7 +314,13 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   that the first version has no roads, hills or names. The service takes the colours of land and water from Dave's style, reads the squares of
   map data and draws them into the same pictures as before (ADR 025, *The bare map*). It still goes online only to MapTiler. The guard's
   checksums of the two files it knows have changed, and what it allows has not. **NOT VERIFIED:** the map in the app with a real key.
-- **Next.** The large picture of its own for RAW files that hold only a small one (PR 44), which Dave chose on 29 December.
+- **Sharp pictures of RAW files**, on `claude/large-raw-pictures` (ADR 031), which Dave chose on 29 December. Some RAW files hold only a small
+  picture. Folium develops its own when somebody looks at such a photo large, keeps it, and shows every pixel at actual size. Eight new
+  window checks (`docs/acceptance/soft.json`), seven tests with the program that develops, one review and one look at the repairs.
+  **NOT VERIFIED:** a RAW file of a real camera in this view, and whether its colours please.
+- The full run of main f2b37a2, built as for real photos, passed on 29 December: 509 window checks and the rehearsal of the installed app.
+- **Next.** Dave enters the key again with this version, which shows whether the map works with a real one. Then what Dave finds: roads, hills and
+  names on the map, or the next feature. Offered were Lightroom's stars and keywords, suggested tags, and the real archive drive.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

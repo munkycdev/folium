@@ -5,30 +5,7 @@ import Testing
 
 @testable import FoliumKit
 
-/// Gives made-up pictures and writes down what was asked.
-private final class Painter: MapPictures {
-    let asked = Mutex<[MapTile]>([])
-    let isClosed = Mutex(false)
-    let answer: @Sendable (Int, MapTile) -> Result<Data, MapTilerProblem>
-    /// While it is closed, answers wait behind it.
-    let gate = Mutex(true)
-
-    init(_ answer: @escaping @Sendable (Int, MapTile) -> Result<Data, MapTilerProblem> = { _, _ in .success(Data("a picture".utf8)) }) {
-        self.answer = answer
-    }
-
-    func picture(of tile: MapTile) async throws(MapTilerProblem) -> Data {
-        let number = asked.withLock { asked in
-            asked.append(tile)
-            return asked.count
-        }
-        while !gate.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(2)) }
-        return try answer(number, tile).get()
-    }
-
-    func close() { isClosed.withLock { $0 = true } }
-    var count: Int { asked.withLock(\.count) }
-}
+private typealias Maker = MapRelayTests.Maker
 
 private final class Pocket: MapKeyPlace {
     struct Closed: Error {}
@@ -72,152 +49,79 @@ private final class Pocket: MapKeyPlace {
 @MainActor
 @Suite(.serialized)
 struct OnlineMapTests {
-    private let size = CGSize(width: 1093, height: 292.4)
-    private let frame = MapFrame(middle: Spot(47.96, -124.02), zoom: 9.93)
     private let settings = UserDefaults(suiteName: "folium-map-\(UUID())")!
 
-    private func map(_ pocket: Pocket, _ painter: Painter) -> OnlineMap<Data> {
-        OnlineMap(place: pocket, settings: settings, connect: { $0.count < 8 ? nil : painter }, decode: { $0 })
+    private func map(_ pocket: Pocket, _ maker: Maker) -> OnlineMap {
+        OnlineMap(place: pocket, settings: settings, connect: { $0.count < 8 ? nil : maker })
     }
 
     /// Waits until everything has arrived.
-    private func settle(_ map: OnlineMap<Data>, _ isDone: () -> Bool) async {
+    private func settle(_ map: OnlineMap, _ isDone: () -> Bool) async {
         for _ in 0..<400 where !isDone() { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
     @Test func nothingIsAskedForWithoutAKey() async {
-        let (pocket, painter) = (Pocket(), Painter())
-        let map = map(pocket, painter)
-        await map.show(frame, in: size)
+        let (pocket, maker) = (Pocket(), Maker())
+        let map = map(pocket, maker)
+        await map.look()
         #expect(await !map.use())
         #expect(await !map.use("abc"))
-        #expect(map.problem == .notAKey && !map.isOn && !map.hasKey && painter.count == 0)
+        #expect(map.problem == .notAKey && !map.isOn && !map.hasKey && maker.count == 0)
     }
 
     @Test func theKeyIsKeptOnceItHasWorked() async {
-        let (pocket, painter) = (Pocket(), Painter())
-        let map = map(pocket, painter)
-        await map.show(frame, in: size)
+        let (pocket, maker) = (Pocket(), Maker())
+        let map = map(pocket, maker)
+        await map.look()
         #expect(await map.use("  goodkey1\n"))
-        await settle(map) { map.missing == 0 }
         #expect(map.isOn && map.hasKey && map.problem == nil && pocket.kept == "goodkey1")
-        // Each square once, and only those on the screen.
-        #expect(painter.count == 12 && Set(painter.asked.withLock { $0 }) == Set(frame.tiles(in: size)))
+        // What the map looks like is enough to know that, and the page asks for the rest.
+        #expect(maker.asked.withLock { $0 } == [.style])
 
         // A later start needs no typing.
-        let next = Painter()
+        let next = Maker()
         let later = self.map(pocket, next)
-        await later.show(frame, in: size)
-        await settle(later) { later.missing == 0 && later.isOn }
-        #expect(later.isOn && later.hasKey && next.count == 12 && pocket.reads.withLock { $0 } == 2)
+        await later.look()
+        #expect(later.isOn && later.hasKey && next.count == 1 && pocket.reads.withLock { $0 } == 2)
     }
 
     @Test func aRefusedKeyIsNotKept() async {
-        let (pocket, painter) = (Pocket(), Painter { _, _ in .failure(.refused) })
-        let map = map(pocket, painter)
-        await map.show(frame, in: size)
+        let (pocket, maker) = (Pocket(), Maker { _, _ in .failure(.refused) })
+        let map = map(pocket, maker)
+        await map.look()
         #expect(await !map.use("refusedkey"))
-        #expect(map.problem == .service(.refused) && !map.isOn && pocket.kept == nil && painter.count == 1 && painter.isClosed.withLock { $0 })
+        #expect(map.problem == .service(.refused) && !map.isOn && pocket.kept == nil && maker.count == 1 && maker.isClosed.withLock { $0 })
         // It does not ask again by itself.
-        await map.show(MapFrame(middle: Spot(47, -124), zoom: 9), in: size)
-        #expect(painter.count == 1)
+        await map.look()
+        #expect(maker.count == 1)
     }
 
-    @Test func aKeyThatIsLockedLaterEndsTheMapWithThatReason() async {
-        let (pocket, painter) = (Pocket("goodkey1"), Painter { number, _ in number > 5 ? .failure(.limited) : .success(Data([1])) })
-        let map = map(pocket, painter)
-        await map.show(frame, in: size)
-        await settle(map) { !map.isOn }
-        #expect(!map.isOn && map.problem == .service(.limited) && pocket.kept == "goodkey1")
-    }
-
-    /// The reason stays the true one, and the same squares are not fetched again and again.
-    @Test func squaresThatCannotBeReadAreAskedForOnceAndSaid() async {
-        let (pocket, painter) = (Pocket("goodkey1"), Painter { number, _ in number > 1 ? .failure(.unreadable) : .success(Data([1])) })
-        let map = map(pocket, painter)
-        await map.show(frame, in: size)
-        await settle(map) { !map.isBusy }
-        #expect(map.isOn && map.missing == 11 && painter.count == 12, "one picture is better than none")
-        await map.show(frame, in: size)
-        #expect(painter.count == 12)
-        await map.show(MapFrame(middle: Spot(10, 10), zoom: 9), in: size)
-        await settle(map) { !map.isOn }
+    @Test func whatCannotBeReadAtFirstIsSaid() async {
+        let map = map(Pocket(), Maker { _, _ in .failure(.unreadable) })
+        await map.look()
+        #expect(await !map.use("goodkey1"))
         #expect(!map.isOn && map.problem == .service(.unreadable))
     }
 
     @Test func aWrongReplacementLeavesTheMapOn() async {
-        let (pocket, good, bad) = (Pocket("goodkey1"), Painter(), Painter { _, _ in .failure(.refused) })
-        let map = OnlineMap<Data>(place: pocket, settings: settings, connect: { $0 == "goodkey1" ? good : bad }, decode: { $0 })
-        await map.show(frame, in: size)
+        let (pocket, good, bad) = (Pocket("goodkey1"), Maker(), Maker { _, _ in .failure(.refused) })
+        let map = OnlineMap(place: pocket, settings: settings, connect: { $0 == "goodkey1" ? good : bad })
+        await map.look()
         #expect(await !map.use("otherkey1"))
         #expect(map.isOn && map.problem == .service(.refused) && pocket.kept == "goodkey1")
         #expect(!good.isClosed.withLock { $0 } && bad.isClosed.withLock { $0 })
     }
 
-    @Test func theOfflineMapComesBackWhenPicturesEnd() async {
-        let painter = Painter { number, _ in number > 5 ? .failure(.tooMany) : .success(Data([1])) }
-        let map = map(Pocket("goodkey1"), painter)
-        await map.show(frame, in: size)
-        await settle(map) { !map.isOn }
-        #expect(!map.isOn && map.problem == .service(.tooMany) && map.pictures.isEmpty && map.hasKey && painter.isClosed.withLock { $0 })
-    }
-
-    @Test func oneLostPictureIsAskedForAgainWhenTheMapMoves() async {
-        let lost = frame.tiles(in: size)[7]
-        let painter = Painter { number, tile in tile == lost && number < 13 ? .failure(.away) : .success(Data([1])) }
-        let map = map(Pocket("goodkey1"), painter)
-        await map.show(frame, in: size)
-        await settle(map) { painter.count == 12 && map.missing == 1 }
-        #expect(map.isOn && map.missing == 1 && map.problem == nil && painter.count == 12)
-        await map.show(frame, in: size)
-        await settle(map) { map.missing == 0 }
-        #expect(map.missing == 0)
-    }
-
-    @Test func withoutAConnectionTheOfflineMapStays() async {
-        let isAway = Mutex(false)
-        let painter = Painter { _, _ in isAway.withLock { $0 } ? .failure(.away) : .success(Data([1])) }
-        let map = map(Pocket("goodkey1"), painter)
-        await map.show(frame, in: size)
-        await settle(map) { map.missing == 0 }
-        isAway.withLock { $0 = true }
-        await map.show(MapFrame(middle: Spot(10, 10), zoom: 9), in: size)
-        await settle(map) { !map.isOn }
-        #expect(!map.isOn && map.problem == .service(.away) && map.hasKey)
-        // The next try waits, or somebody asks for it.
-        let asked = painter.count
-        await map.show(frame, in: size)
-        #expect(painter.count == asked)
-        isAway.withLock { $0 = false }
-        #expect(await map.use() && map.isOn)
-    }
-
-    @Test func whatWasFetchedIsNotFetchedAgain() async {
-        let painter = Painter()
-        let map = map(Pocket("goodkey1"), painter)
-        await map.show(frame, in: size)
-        await settle(map) { map.isOn && map.missing == 0 }
-        await map.show(MapFrame(middle: Spot(47.96, -124.02), zoom: 10.93), in: size)
-        // Until the right ones are there, the others lie below them.
-        #expect(map.layers.first?.tile.zoom == 10)
-        await settle(map) { map.missing == 0 }
-        #expect(map.layers.allSatisfy { $0.tile.zoom == 11 })
-        let asked = painter.count
-        await map.show(frame, in: size)
-        await settle(map) { map.missing == 0 }
-        #expect(map.missing == 0 && painter.count == asked)
-    }
-
     @Test func itStaysOfflineUntilSomebodyWantsItAgain() async {
-        let (pocket, painter) = (Pocket("goodkey1"), Painter())
-        let map = map(pocket, painter)
-        await map.show(frame, in: size)
+        let (pocket, maker) = (Pocket("goodkey1"), Maker())
+        let map = map(pocket, maker)
+        await map.look()
         map.turnOff()
-        #expect(!map.isOn && map.hasKey && map.problem == nil && map.pictures.isEmpty)
-        let later = self.map(pocket, painter)
-        let asked = painter.count
-        await later.show(frame, in: size)
-        #expect(!later.isOn && painter.count == asked)
+        #expect(!map.isOn && map.hasKey && map.problem == nil)
+        let later = self.map(pocket, maker)
+        let asked = maker.count
+        await later.look()
+        #expect(!later.isOn && maker.count == asked)
         await later.readKey()
         #expect(later.hasKey)
         #expect(await later.use() && later.isOn)
@@ -226,8 +130,8 @@ struct OnlineMapTests {
     }
 
     @Test func aLockedKeychainIsSaid() async {
-        let map = map(Pocket(isLocked: true), Painter())
-        await map.show(frame, in: size)
+        let map = map(Pocket(isLocked: true), Maker())
+        await map.look()
         #expect(map.problem == .notRead && !map.isOn)
         #expect(await map.use("goodkey1"))
         #expect(map.isOn && map.problem == .notKept)
@@ -235,38 +139,25 @@ struct OnlineMapTests {
 
     // MARK: Found by the review
 
-    @Test func aRefusedReplacementDoesNotFreezeWhatIsOnItsWay() async {
-        let (good, bad) = (Painter(), Painter { _, _ in .failure(.refused) })
-        let map = OnlineMap<Data>(place: Pocket("goodkey1"), settings: settings, connect: { $0 == "goodkey1" ? good : bad }, decode: { $0 })
-        await map.show(frame, in: size)
-        good.gate.withLock { $0 = false }
-        await map.show(MapFrame(middle: Spot(10, 10), zoom: 9), in: size)
-        #expect(await !map.use("otherkey1"))
-        good.gate.withLock { $0 = true }
-        await settle(map) { map.missing == 0 && !map.isBusy }
-        #expect(map.isOn && map.missing == 0 && !map.isBusy)
-    }
-
     @Test func aRemovedKeyIsNotUsedAgainEvenIfItIsStillThere() async {
-        let (pocket, painter) = (Pocket("goodkey1"), Painter())
-        let map = map(pocket, painter)
-        await map.show(frame, in: size)
-        await settle(map) { !map.isBusy }
+        let (pocket, maker) = (Pocket("goodkey1"), Maker())
+        let map = map(pocket, maker)
+        await map.look()
         pocket.locked.withLock { $0 = true }
         await map.forget()
         #expect(map.problem == .notForgotten && !map.hasKey)
         pocket.locked.withLock { $0 = false }
-        let next = Painter()
+        let next = Maker()
         let later = self.map(pocket, next)
-        await later.show(frame, in: size)
+        await later.look()
         #expect(!later.isOn && next.count == 0)
     }
 
     @Test func aDeniedKeychainCanBeAskedAgain() async {
         let pocket = Pocket("goodkey1", isLocked: true)
-        let map = map(pocket, Painter())
-        await map.show(frame, in: size)
-        await map.show(frame, in: size)
+        let map = map(pocket, Maker())
+        await map.look()
+        await map.look()
         // Not with each movement of the map.
         #expect(map.problem == .notRead && pocket.reads.withLock { $0 } == 1)
         pocket.locked.withLock { $0 = false }
@@ -274,54 +165,38 @@ struct OnlineMapTests {
     }
 
     @Test func aMistypedKeyDoesNotChangeWhatWasSaidBefore() async {
-        let painter = Painter { _, _ in .failure(.away) }
-        let map = map(Pocket("goodkey1"), painter)
-        await map.show(frame, in: size)
+        let maker = Maker { _, _ in .failure(.away) }
+        let map = map(Pocket("goodkey1"), maker)
+        await map.look()
         #expect(map.problem == .service(.away))
         #expect(await !map.use("abc"))
         #expect(await !map.use("ab"))
         map.endTyping()
         #expect(map.problem == .service(.away))
         // Without another key there is nothing to go back to.
-        let empty = self.map(Pocket(), Painter { _, _ in .failure(.refused) })
+        let empty = self.map(Pocket(), Maker { _, _ in .failure(.refused) })
         #expect(await !empty.use("refusedkey"))
         empty.endTyping()
         #expect(empty.problem == .service(.refused))
     }
 
     @Test func aClosedDialogDropsTheKeyThatIsBeingTried() async {
-        let (pocket, painter) = (Pocket(), Painter())
-        let map = map(pocket, painter)
-        await map.show(frame, in: size)
-        painter.gate.withLock { $0 = false }
+        let (pocket, maker) = (Pocket(), Maker())
+        let map = map(pocket, maker)
+        await map.look()
+        maker.gate.withLock { $0 = false }
         let dialog = Task { await map.use("goodkey1") }
-        await settle(map) { painter.count == 1 }
+        await settle(map) { maker.count == 1 }
         map.endTyping()
-        painter.gate.withLock { $0 = true }
+        maker.gate.withLock { $0 = true }
         #expect(await !dialog.value)
-        #expect(!map.isOn && !map.isTrying && !map.hasKey && pocket.kept == nil && painter.count == 1)
-    }
-
-    @Test func nothingMoreIsAskedForOnceThePageIsGone() async {
-        let painter = Painter()
-        let map = map(Pocket("goodkey1"), painter)
-        painter.gate.withLock { $0 = false }
-        let page = Task { await map.show(frame, in: size) }
-        await settle(map) { painter.count == 1 }
-        map.hide()
-        painter.gate.withLock { $0 = true }
-        await page.value
-        await settle(map) { !map.isBusy }
-        #expect(map.isOn && painter.count == 1)
-        await map.show(frame, in: size)
-        await settle(map) { map.missing == 0 }
-        #expect(map.missing == 0 && painter.count == 12)
+        #expect(!map.isOn && !map.isTrying && !map.hasKey && pocket.kept == nil && maker.count == 1)
     }
 
     @Test func aRemovedKeyIsNotWrittenBack() async {
         let pocket = Pocket(pause: 20)
-        let map = map(pocket, Painter())
-        await map.show(frame, in: size)
+        let map = map(pocket, Maker())
+        await map.look()
         let typing = Task { await map.use("goodkey1") }
         await settle(map) { map.hasKey }
         await map.forget()
@@ -330,11 +205,11 @@ struct OnlineMapTests {
     }
 
     @Test func aTypedKeyWinsOverTheKeychain() async {
-        let (old, new) = (Painter(), Painter())
+        let (old, new) = (Maker(), Maker())
         let pocket = Pocket("goodkey1")
         pocket.gate.withLock { $0 = false }
-        let map = OnlineMap<Data>(place: pocket, settings: settings, connect: { $0 == "goodkey1" ? old : new }, decode: { $0 })
-        let page = Task { await map.show(frame, in: size) }
+        let map = OnlineMap(place: pocket, settings: settings, connect: { $0 == "goodkey1" ? old : new })
+        let page = Task { await map.look() }
         await settle(map) { pocket.reads.withLock { $0 } == 1 }
         new.gate.withLock { $0 = false }
         let dialog = Task { await map.use("otherkey1") }
@@ -347,8 +222,8 @@ struct OnlineMapTests {
     }
 
     @Test func aMoveDuringTheFirstQuestionDoesNotEndIt() async {
-        let map = map(Pocket("goodkey1"), Painter())
-        let page = Task { await map.show(frame, in: size) }
+        let map = map(Pocket("goodkey1"), Maker())
+        let page = Task { await map.look() }
         page.cancel()
         await page.value
         #expect(map.isOn && map.problem == nil)
@@ -360,10 +235,10 @@ struct OnlineMapTests {
         for isLocked in [true, false] {
             let pocket = Pocket("goodkey1", isLocked: isLocked)
             pocket.gate.withLock { $0 = false }
-            let map = map(pocket, Painter())
-            let page = Task { await map.show(frame, in: size) }
+            let map = map(pocket, Maker())
+            let page = Task { await map.look() }
             await settle(map) { pocket.reads.withLock { $0 } == 1 }
-            let (moved, dialog) = (Task { await map.show(frame, in: size) }, Task { await map.readKey() })
+            let (moved, dialog) = (Task { await map.look() }, Task { await map.readKey() })
             // Both have come to the question, because this comes after them.
             try? await Task.sleep(for: .milliseconds(30))
             pocket.gate.withLock { $0 = true }
@@ -374,13 +249,12 @@ struct OnlineMapTests {
     }
 
     @Test func aNewReasonIsNotReplacedByTheOldOne() async {
-        let good = Painter { number, _ in number > 12 ? .failure(.tooMany) : .success(Data([1])) }
-        let bad = Painter { _, _ in .failure(.refused) }
-        let map = OnlineMap<Data>(place: Pocket("goodkey1"), settings: settings, connect: { $0 == "goodkey1" ? good : bad }, decode: { $0 })
-        await map.show(frame, in: size)
-        await settle(map) { !map.isBusy }
+        let good = Maker { _, piece in piece == .style ? .success(Data([1])) : .failure(.tooMany) }
+        let bad = Maker { _, _ in .failure(.refused) }
+        let map = OnlineMap(place: Pocket("goodkey1"), settings: settings, connect: { $0 == "goodkey1" ? good : bad })
+        await map.look()
         #expect(await !map.use("otherkey1"))
-        await map.show(MapFrame(middle: Spot(10, 10), zoom: 9), in: size)
+        _ = await MapRelayTests.ask(map.pieces!, .squares(set: "v4"))
         await settle(map) { !map.isOn }
         map.endTyping()
         #expect(map.problem == .service(.tooMany))
@@ -388,8 +262,8 @@ struct OnlineMapTests {
 
     @Test func aKeychainOpenedForTheDialogBringsTheMap() async {
         let pocket = Pocket("goodkey1", isLocked: true)
-        let map = map(pocket, Painter())
-        await map.show(frame, in: size)
+        let map = map(pocket, Maker())
+        await map.look()
         pocket.locked.withLock { $0 = false }
         await map.readKey()
         #expect(!map.isOn && map.problem == nil)
@@ -399,10 +273,10 @@ struct OnlineMapTests {
     }
 
     @Test func aKeyTypedWhileMacOSAsksCounts() async {
-        let (old, new) = (Painter(), Painter())
+        let (old, new) = (Maker(), Maker())
         let pocket = Pocket("goodkey1")
         pocket.gate.withLock { $0 = false }
-        let map = OnlineMap<Data>(place: pocket, settings: settings, connect: { $0 == "goodkey1" ? old : new }, decode: { $0 })
+        let map = OnlineMap(place: pocket, settings: settings, connect: { $0 == "goodkey1" ? old : new })
         let first = Task { await map.use() }
         await settle(map) { pocket.reads.withLock { $0 } == 1 }
         let typed = Task { await map.use("otherkey1") }
@@ -414,22 +288,22 @@ struct OnlineMapTests {
     }
 
     @Test func aPageLeftWhileMacOSAsksAsksForNothing() async {
-        let (pocket, painter) = (Pocket("goodkey1"), Painter())
+        let (pocket, maker) = (Pocket("goodkey1"), Maker())
         pocket.gate.withLock { $0 = false }
-        let map = map(pocket, painter)
-        let page = Task { await map.show(frame, in: size) }
+        let map = map(pocket, maker)
+        let page = Task { await map.look() }
         await settle(map) { pocket.reads.withLock { $0 } == 1 }
         map.hide()
         pocket.gate.withLock { $0 = true }
         await page.value
-        #expect(painter.count == 0 && !map.isOn)
-        await map.show(frame, in: size)
+        #expect(maker.count == 0 && !map.isOn)
+        await map.look()
         #expect(map.isOn)
     }
 
     @Test func aKeyThatWasNotKeptIsKeptTheNextTime() async {
         let pocket = Pocket(isLocked: true)
-        let map = map(pocket, Painter())
+        let map = map(pocket, Maker())
         #expect(await map.use("goodkey1"))
         #expect(map.problem == .notKept)
         pocket.locked.withLock { $0 = false }
@@ -437,45 +311,46 @@ struct OnlineMapTests {
         #expect(map.problem == nil && pocket.kept == "goodkey1")
     }
 
-    // MARK: Squares
+    // MARK: What the page asks for
 
-    @Test func theSquaresCoverTheMapWithoutAGap() {
-        for (middle, zoom) in [(Spot(47.96, -124.02), 9.93), (Spot(-17, 179.9), 6.4), (Spot(84, 0), 3.5), (Spot(25, 0), 1), (Spot(0, 0), 17)] {
-            var frame = MapFrame(middle: middle, zoom: zoom)
-            frame.drag(by: .zero, in: size)
-            let tiles = frame.tiles(in: size)
-            let places = tiles.flatMap { frame.places(of: $0, in: size) }
-            #expect(tiles.count == Set(tiles).count)
-            for x in stride(from: 1.25, to: size.width, by: 91) {
-                for y in stride(from: 1.25, to: size.height, by: 48) {
-                    #expect(places.count { $0.contains(CGPoint(x: x, y: y)) } == 1, "\(middle.longitude) \(zoom): \(x), \(y)")
-                }
-            }
+    @Test func aRefusalInTheMiddleBringsTheOfflineMapWithItsReason() async {
+        for problem in [MapTilerProblem.tooMany, .limited, .refused] {
+            let (pocket, maker) = (Pocket("goodkey1"), Maker { _, piece in piece == .style ? .success(Data([1])) : .failure(problem) })
+            let map = map(pocket, maker)
+            await map.look()
+            #expect(map.isOn)
+            _ = await MapRelayTests.ask(map.pieces!, .squares(set: "v4"))
+            await settle(map) { !map.isOn }
+            #expect(!map.isOn && map.problem == .service(problem) && map.hasKey && pocket.kept == "goodkey1" && maker.isClosed.withLock { $0 })
+            #expect(map.pieces == nil)
         }
     }
 
-    /// The numbers are from OpenStreetMap's page about tile names: Forks at step 10.
-    @Test func aSquareIsWhereItsNumbersSay() throws {
-        let frame = MapFrame(middle: Spot(47.950, -124.385), zoom: 10)
-        let tile = MapTile(zoom: 10, column: 158, row: 355)
-        #expect(frame.tiles(in: size).contains(tile))
-        let place = try #require(frame.places(of: tile, in: size).first)
-        // Its upper left corner.
-        let corner = frame.point(Spot(atan(sinh(.pi * (1 - 2 * 355.0 / 1024))) * 180 / .pi, 158.0 / 1024 * 360 - 180), in: size)
-        #expect(abs(place.minX - corner.x) <= 0.5 && abs(place.minY - corner.y) <= 0.5 && place.width == 256)
+    @Test func withoutAConnectionTheNextTryWaitsOrSomebodyAsksForIt() async {
+        let isAway = Mutex(false)
+        let maker = Maker { _, _ in isAway.withLock { $0 } ? .failure(.away) : .success(Data([1])) }
+        let map = map(Pocket("goodkey1"), maker)
+        await map.look()
+        isAway.withLock { $0 = true }
+        _ = await MapRelayTests.ask(map.pieces!, (0..<6).map(MapRelayTests.square))
+        await settle(map) { !map.isOn }
+        #expect(!map.isOn && map.problem == .service(.away) && map.hasKey)
+        let asked = maker.count
+        await map.look()
+        #expect(maker.count == asked)
+        isAway.withLock { $0 = false }
+        #expect(await map.use() && map.isOn)
     }
 
-    #if canImport(Security)
-        /// Only on a machine that is thrown away afterwards.
-        @Test(.enabled(if: ProcessInfo.processInfo.environment["CI"] != nil)) func theKeychainKeepsOneKey() throws {
-            let place = MapKeychain(service: "Folium test \(UUID())")
-            #expect(try place.read() == nil)
-            try place.keep("firstkey1")
-            try place.keep("secondkey")
-            #expect(try place.read() == "secondkey")
-            try place.forget()
-            try place.forget()
-            #expect(try place.read() == nil)
-        }
-    #endif
+    /// The old relay may still have answers on their way when a new key was typed.
+    @Test func troubleWithTheOldKeyDoesNotEndTheMapOfTheNewOne() async {
+        let (old, new) = (Maker { _, piece in piece == .style ? .success(Data([1])) : .failure(.tooMany) }, Maker())
+        let map = OnlineMap(place: Pocket("goodkey1"), settings: settings, connect: { $0 == "goodkey1" ? old : new })
+        await map.look()
+        let before = map.pieces!
+        #expect(await map.use("otherkey1"))
+        _ = await MapRelayTests.ask(before, .squares(set: "v4"))
+        try? await Task.sleep(for: .milliseconds(30))
+        #expect(map.isOn && map.problem == nil && map.run == 2)
+    }
 }

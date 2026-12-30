@@ -20,6 +20,7 @@ public enum Glyph: String, CaseIterable, Sendable {
     case focus = "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M9 12h6"
     case share = "M6 9H4v12h16V9h-2M12 15V2M7 7l5-5 5 5"
     case map = "M3 5l6-3 6 3 6-3v17l-6 3-6-3-6 3zM9 2v17M15 5v17"
+    case north = "M12 2l4.5 10L12 22 7.5 12zM7.5 12h9"
     case edit = "M18 8a6 6 0 1 1-12 0 6 6 0 1 1 12 0M14 15a6 6 0 1 1-12 0 6 6 0 1 1 12 0M22 15a6 6 0 1 1-12 0 6 6 0 1 1 12 0"
     case people = "M3 21v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2M9 3a4 4 0 1 1 0 8 4 4 0 1 1 0-8M16 4a4 4 0 0 1 0 7M17 14q5 1 5 6"
     case lightbox = "M3 5h18v14H3zM7 9h10v6H7z"
