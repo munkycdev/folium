@@ -77,13 +77,13 @@ struct ShareDialog: View {
                 somebody passes it on. They get no places, file names or original files. Folium can't see what a photo shows, \
                 such as a house number or a sign.
                 """).padding(.top, 11)
-            if !models.home.isFolder {
-                Text("Pretend site. Nothing leaves this Mac.").font(.ui(12)).foregroundStyle(Palette.quiet)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Palette.well, in: .rect(cornerRadius: 7))
-                    .padding(.top, 15)
-            }
+            Text(models.home.isFolder ? "Publish sends \(count == 1 ? "this picture" : "these pictures") and the words to folium.munkyc.dev."
+                : "Pretend site. Nothing leaves this Mac.")
+                .font(.ui(12)).foregroundStyle(Palette.quiet)
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Palette.well, in: .rect(cornerRadius: 7))
+                .padding(.top, 15)
             HStack(spacing: 9) {
                 Spacer()
                 if id == nil {
