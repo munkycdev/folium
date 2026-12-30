@@ -8,7 +8,6 @@ jobs:
   open:
     # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
     # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
-    if: ${{ !contains(fromJSON('["push", "repository_dispatch"]'), github.event_name) }}
     runs-on: macos-26
     timeout-minutes: 75
     steps:
@@ -73,7 +72,6 @@ jobs:
   look:
     # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
     # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
-    if: ${{ !contains(fromJSON('["push", "repository_dispatch"]'), github.event_name) }}
     runs-on: macos-26-intel
     timeout-minutes: 75
     steps:
