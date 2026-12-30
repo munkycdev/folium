@@ -323,7 +323,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   runs the checks on a Mac. Phase 1 copies `main` and the branches of open pull requests to Entire with `.github/workflows/entire.yml`. It only adds there,
   and its self-test fails if somebody lets it force. GitHub still decides and deploys. The first copy ran on 29 December: `main` and the
   one open branch have the same newest commits on both sides, read back through Entire's own interface. **NOT VERIFIED:** a day of merges, and whether Claude's cloud
-  sessions can push there, which needs a stored secret. Next in this trial: compare again after a day, then Buildkite beside GitHub.
+  sessions can push there, which needs a stored secret.
+  Phase 2 began the same evening: `.buildkite/` runs the Linux checks and those of the site on Buildkite as well, and decides nothing. The guard's sandbox
+  works there in a container of its own, because Buildkite's refuses `pivot_root`. The guard is unchanged. Both jobs passed there. **NOT VERIFIED:** that both agree
+  for 20 changes and 7 nights, and that a fault made on purpose fails on both. Next in this trial: each change starts Buildkite too, which needs a webhook on GitHub and Dave's yes.
 - **Next.** Dave enters the key again with this version, which shows whether the map works with a real one. Then what Dave finds: roads, hills and
   names on the map, or the next feature. Offered were Lightroom's stars and keywords, suggested tags, and the real archive drive.
 

@@ -36,9 +36,20 @@ A job of GitHub stops when its replacement is proven, not before. No check gets 
 - **Branches are up to three hours behind**, because their own runs can't sign in. A pull request that opens and merges between two copies reaches Entire only through `main`: about 7 of the first 43 would have. That is enough for this phase. Phase 2 needs every change, so it has to be settled before Buildkite reads from Entire.
 - Entire can also keep transcripts of Claude's work in the repository. That stays off while the code goes to a public copy.
 
+## Buildkite beside GitHub
+
+`.buildkite/` holds the two Linux jobs of `.github/workflows`, step by step the same: `checks.sh` with the guard from the base revision, and `site.sh` with Azurite, the image and a browser. The pipeline is `munkyc/folium`.
+
+- **It decides nothing yet.** It writes no verdict to GitHub, holds no secret, keeps no image and does not build forks.
+- **The guard's sandbox needs a container of its own.** Buildkite runs each job in a container that refuses `pivot_root`, so every case of the guard failed there, as it should when it can't shut the engine in. `checks.sh` starts another container on the same machine without that filter (`seccomp=unconfined`). It gets no other right, and the checks run in it as an ordinary user. The guard is unchanged. The machine is new for each job.
+- **A branch is judged together with `main`**, like a pull request on GitHub. If the two conflict, it fails and says so.
+- **It reads the code from GitHub for now.** The copy on Entire is up to three hours behind and misses short-lived branches.
+- What it downloads is pinned: images by digest, the installer of Rust by checksum.
+
 ## Not proven
 
 - Whether Claude's cloud sessions can push to Entire. Entire has no sign-in without a secret for them, so they would need a stored one, for at most a year. Their machines reach Entire's server. Nobody needs this before phase 4.
-- The guard's closed sandbox on Buildkite's Linux machines, and Buildkite's link to Entire, which is a preview.
+- Buildkite's link to Entire, which is a preview.
+- That both say the same for 20 changes and 7 nights, and that a fault made on purpose fails on both.
 
 **The way back** from phase 1 is to remove the workflow and the service account. Nothing depends on the copy.
