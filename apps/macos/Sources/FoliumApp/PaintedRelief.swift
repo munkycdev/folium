@@ -133,7 +133,7 @@ final class PaintedRelief: NSView {
         guard bounds.width > 1 else { return }
         let rows = sums
         let (wide, high) = (2 * far / bounds.width, -2 * far / bounds.height)
-        let matrix = (0..<4).flatMap { column in [rows[0][column] * wide, rows[1][column] * high, 0, rows[2][column]] }
+        let matrix: [Double] = (0..<4).flatMap { column in [rows[0][column] * wide, rows[1][column] * high, 0, rows[2][column]] }
         let camera: [String: Any] = ["kind": "camera", "longitude": x * 360 - 180, "latitude": latitude, "zoom": zoom, "turn": turn, "tilt": tilt, "width": bounds.width, "height": bounds.height, "matrix": matrix]
         let (reach, side) = (bounds.width / scale, 81)
         let steps = (0..<side).map { (Double($0) / Double(side - 1) - 0.5) * 2 * reach }
