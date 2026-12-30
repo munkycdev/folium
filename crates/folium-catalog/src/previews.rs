@@ -192,6 +192,26 @@ impl SqliteCatalog {
         Ok(())
     }
 
+    /// The RAW file whose own preview a photo shows, and that preview if the file has a picture at
+    /// all. `None` if another file or a finished version is shown, or if nothing was made yet.
+    pub fn raw_preview(&self, capture: i64) -> Result<Option<(i64, Option<Vec<u8>>)>> {
+        if let Some(edit) = self.preferred(capture)?
+            && self.is_finished(edit.id)?
+        {
+            return Ok(None);
+        }
+        self.db
+            .prepare_cached(
+                "SELECT a.id, p.jpeg FROM assets a CROSS JOIN thumbnails.previews p
+                      ON p.asset_id = a.id AND p.sha256 = a.sha256
+                 WHERE a.photo_id = ?1 AND a.kind = 1 AND NOT EXISTS
+                      (SELECT 1 FROM assets o WHERE o.photo_id = a.photo_id AND o.kind = 2)
+                 ORDER BY a.id LIMIT 1",
+            )
+            .and_then(|mut s| s.query_row([capture], |r| Ok((r.get(0)?, r.get(1)?))).optional())
+            .map_err(failed)
+    }
+
     /// The preview that is kept for a photo. For a chosen edit it is a copy of its finished
     /// picture, or nothing until that copy is made.
     pub fn preview(&self, capture: i64) -> Result<Option<Vec<u8>>> {

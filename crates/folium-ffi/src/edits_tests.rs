@@ -1,8 +1,9 @@
 //! A photo is read once for editing, and what is done to it reaches no file (ADR 023).
 
 use crate::edits::{EditableAt, EditableContent, FinishedPicture, NewPhotoEdit, PhotoEdit};
-use crate::library::{LibraryFilter, LibraryOrder};
+use crate::library::{LibraryFilter, LibraryOrder, SoftPicture};
 use crate::{ARCHIVE, Folium, Waiting};
+use folium_testkit::library::STAMP;
 use std::sync::Arc;
 
 const RAW: &str = "DSCF6002.RAF";
@@ -125,4 +126,48 @@ fn a_photo_on_a_card_can_be_edited_while_its_import_runs() {
 fn photos(folium: &Folium) -> Vec<i64> {
     let page = folium.library_page_in_order(everything(), LibraryOrder::Newest, 0, 9).unwrap();
     page.into_iter().filter(|p| !p.has_video).map(|p| p.capture).collect()
+}
+
+#[test]
+fn a_raw_file_with_only_a_small_picture_inside_is_known_until_there_is_a_large_one() {
+    let folium = Folium::synthetic(None).unwrap();
+    folium.simulate_sample_library();
+    folium.simulate_soft_raw();
+    folium.simulate_archive(Some(ARCHIVE.into()));
+    assert_eq!(folium.work(0).unwrap(), Waiting::Nothing);
+    folium.read_drive().unwrap();
+    folium.simulate_only_inside().unwrap();
+    let photos = folium.library_page_in_order(everything(), LibraryOrder::Newest, 0, 999).unwrap();
+    let of = |name: &str| photos.iter().find(|p| p.name.starts_with(name)).unwrap().capture;
+    let (soft, pair) = (of("DSCF6074"), of("DSCF6002"));
+    assert_eq!(folium.soft_picture(soft).unwrap(), None, "nothing was made yet");
+    let request = folium.request_preview(soft).unwrap().unwrap();
+    assert_eq!(request.image, STAMP, "only the picture inside");
+    let asset = request.asset;
+    folium.store_preview(asset, Some(request.image), 1 << 40).unwrap();
+    assert_eq!(folium.soft_picture(soft).unwrap(), Some(SoftPicture { asset, side: 180 }));
+
+    // The JPEG of the camera shows a pair, however small it is.
+    let request = folium.request_preview(pair).unwrap().unwrap();
+    folium.store_preview(request.asset, Some(STAMP.to_vec()), 1 << 40).unwrap();
+    assert_eq!(folium.soft_picture(pair).unwrap(), None);
+
+    // A finished version is shown instead of the RAW file.
+    let edit = folium.store_edit(asset, brighter(10)).unwrap().edit.unwrap();
+    folium.prefer_edit(asset, Some(edit.id)).unwrap();
+    assert!(folium.soft_picture(soft).unwrap().is_some(), "it is not finished yet");
+    let (release, jpeg) = ("greycard 0".into(), b"finished".to_vec());
+    let picture = FinishedPicture { edit: edit.id, release, width: 3, height: 2, jpeg };
+    folium.keep_finished(picture).unwrap();
+    assert_eq!(folium.soft_picture(soft).unwrap(), None);
+    folium.prefer_edit(asset, None).unwrap();
+
+    // One that nothing can show has no picture, and can be developed all the same.
+    folium.store_preview(asset, None, 1 << 40).unwrap();
+    assert_eq!(folium.soft_picture(soft).unwrap(), Some(SoftPicture { asset, side: 0 }));
+    let mut large = STAMP.to_vec();
+    let size = large.windows(4).position(|w| w == [0, 120, 0, 180]).unwrap();
+    large[size..size + 4].copy_from_slice(&[0x07, 0xD0, 0x0B, 0xB8]);
+    folium.store_preview(asset, Some(large), 1 << 40).unwrap();
+    assert_eq!(folium.soft_picture(soft).unwrap(), None, "2000 by 3000");
 }

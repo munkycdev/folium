@@ -47,6 +47,7 @@ AREAS = [
     (r"departed|feeds|[Ss]ources", "departed archive"),
     (r"^develop/|/edit|Edit[A-Z]|Darkroom|renditions|unsaved", "edit"),
     (r"FilesBeside", "beside"),
+    (r"Sharpening|Overlays|previews", "soft"),
     (r"[Ee]xport", "export"),
     (r"atlas|[Pp]laces|located|position|/Map|OnlineMap|facts\.rs", "places"),
     (r"rules|Rule[A-Z]|collections|Albums", "rules albums"),
