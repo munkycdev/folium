@@ -123,6 +123,14 @@ struct OnlineMapTests {
         #expect(painter.count == 1)
     }
 
+    @Test func aKeyThatIsLockedLaterEndsTheMapWithThatReason() async {
+        let (pocket, painter) = (Pocket("goodkey1"), Painter { number, _ in number > 5 ? .failure(.limited) : .success(Data([1])) })
+        let map = map(pocket, painter)
+        await map.show(frame, in: size)
+        await settle(map) { !map.isOn }
+        #expect(!map.isOn && map.problem == .service(.limited) && pocket.kept == "goodkey1")
+    }
+
     @Test func aWrongReplacementLeavesTheMapOn() async {
         let (pocket, good, bad) = (Pocket("goodkey1"), Painter(), Painter { _, _ in .failure(.refused) })
         let map = OnlineMap<Data>(place: pocket, settings: settings, connect: { $0 == "goodkey1" ? good : bad }, decode: { $0 })

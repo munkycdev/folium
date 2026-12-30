@@ -17,7 +17,7 @@ public struct MapTile: Hashable, Sendable {
 
 /// Why MapTiler gave no picture.
 public enum MapTilerProblem: Int, Error {
-    /// It does not know the key, or the key is not for this. The numbers go from the service to Folium.
+    /// It does not know the key, or does not say why it refuses it. The numbers go from the service to Folium.
     case refused = 1
     /// It was asked too often, or the month is used up.
     case tooMany
@@ -25,6 +25,8 @@ public enum MapTilerProblem: Int, Error {
     case nothingThere
     /// It did not answer, or not as expected.
     case away
+    /// It knows the key, and the key is locked to websites or to other apps.
+    case limited
 }
 
 /// The only part of Folium that goes online, and only to MapTiler (ADR 025). It asks for squares of Dave's
@@ -103,10 +105,16 @@ public final class MapTiler: Sendable {
         switch answer.statusCode {
         case 200 where data.count <= Self.largest && answer.mimeType == "image/png": return data
         case 204, 400, 404: throw .nothingThere
-        case 401, 403: throw .refused
+        case 401, 403: throw Self.isLimited(answer) ? .limited : .refused
         case 402, 429: throw .tooMany
         default: throw .away
         }
+    }
+
+    /// Whether MapTiler says that the key is locked. Its own words go no further than this (seen on 30 December 2026:
+    /// "403 Key usage restricted - …" for a locked key, "403 Invalid key - …" for one that it does not know).
+    private static func isLimited(_ answer: HTTPURLResponse) -> Bool {
+        answer.value(forHTTPHeaderField: "statustext")?.localizedStandardContains("restricted") ?? false
     }
 
     /// Ends what is under way. Afterwards every question ends with `away`. The session itself is not ended, because

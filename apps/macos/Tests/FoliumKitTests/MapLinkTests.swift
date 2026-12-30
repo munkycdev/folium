@@ -34,7 +34,7 @@ struct MapLinkTests {
     }
 
     @Test func eachProblemKeepsItsName() async {
-        for problem in [MapTilerProblem.refused, .tooMany, .nothingThere, .away] {
+        for problem in [MapTilerProblem.refused, .tooMany, .nothingThere, .away, .limited] {
             #expect(await ask([[.answered(nil, problem.rawValue)]]).0 == .failure(problem))
         }
         #expect(await ask([[.answered(Self.picture, 99)]]).0 == .failure(.away))

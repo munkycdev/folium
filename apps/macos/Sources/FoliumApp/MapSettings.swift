@@ -50,6 +50,7 @@ struct MapSettingsDialog: View {
             link("MapTiler keys", .keys, "map-link-keys")
         }
         .padding(.top, 15)
+        Words("A key that is locked to a website does not work in Folium.").padding(.top, 8)
         if let problem = map.problem {
             Text(problem.explanation)
                 .foregroundStyle(Palette.copper)
@@ -61,7 +62,7 @@ struct MapSettingsDialog: View {
                 .padding(.top, 15)
         }
         Field(name: "MapTiler API key",
-              prompt: !map.hasKey ? "Paste a browser key" : map.isOn ? "Enter a replacement key" : "Leave this empty to use the kept key",
+              prompt: !map.hasKey ? "Paste your API key" : map.isOn ? "Enter a replacement key" : "Leave this empty to use the kept key",
               text: $key, isSecret: true, done: use)
             .padding(.top, 15)
         HStack(spacing: 8) {
@@ -165,6 +166,7 @@ final class PaintedMap: MapPictures {
         guard MapTiler.isKey(key) else { return nil }
         switch key {
         case "refusedkey": trouble = .refused
+        case "limitedkey": trouble = .limited
         case "usedupkey": trouble = .tooMany
         case "unreachable":
             // The second try works.

@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod export;
+pub mod guests;
 pub mod library;
 pub mod providers;
 pub mod remote;
