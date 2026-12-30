@@ -105,7 +105,8 @@ struct ShareDialog: View {
 
     /// All that guests read. The cover has room for a short title only.
     private func words(of album: GuestAlbum) -> some View {
-        ScrollView {
+        let room = max(60, limit - 560)
+        return SteadyScroll(hasBar: wordsHeight > room) {
             VStack(alignment: .leading, spacing: 6) {
                 if album.title.count > 50 { Text(album.title).font(.ui(14, .semibold)).fixedSize(horizontal: false, vertical: true) }
                 if !album.introduction.isEmpty { Words(album.introduction) }
@@ -114,7 +115,7 @@ struct ShareDialog: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { wordsHeight = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(height: min(wordsHeight, max(60, limit - 560)))
+        .frame(height: min(wordsHeight, room))
         .part("approve-words")
     }
 
@@ -171,6 +172,7 @@ private struct ReviewDialog: View {
     var body: some View {
         if let draft = shares.draft {
             let rows = CGFloat((draft.items.count + 3) / 4)
+            let (height, room) = (rows * 131.5 - 1, max(140, limit - 480))
             VStack(alignment: .leading, spacing: 0) {
                 DialogHead(eyebrow: "01 / 02  ·  Private until approved", title: "Share a selection") { asking = nil }
                 Words("Check the exact pictures guests should see. All future matches stay private.\(leftOut(draft))").padding(.top, 11)
@@ -195,7 +197,7 @@ private struct ReviewDialog: View {
                     plain("Clear") { shares.chooseAll(false) }.part("share-none")
                 }
                 .padding(.top, 13)
-                ScrollView {
+                SteadyScroll(hasBar: height > room) {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 4), spacing: 9) {
                         ForEach(Array(draft.items.enumerated()), id: \.element.id) { index, item in
                             ReviewTile(models: models, item: item, place: "Photo \(index + 1) of \(draft.items.count)", isCover: draft.cover == item.id).part("share-photo-\(index)")
@@ -204,7 +206,7 @@ private struct ReviewDialog: View {
                     .padding(4)
                 }
                 .scrollBounceBehavior(.basedOnSize)
-                .frame(height: min(rows * 131.5 - 1, max(140, limit - 480)))
+                .frame(height: min(height, room))
                 .part("share-photos")
                 .padding(.top, 5)
                 HStack(spacing: 9) {
