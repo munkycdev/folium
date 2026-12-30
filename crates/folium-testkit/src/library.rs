@@ -23,6 +23,8 @@ const SCENES: [&[u8]; 12] = [
 ];
 /// A RAW file with a grey ramp. `develop/tests/synthetic` has written it.
 pub const RAMP: &[u8] = include_bytes!("scenes/ramp.dng");
+/// The picture that a camera has put inside a RAW file, with half as many pixels each way and in orange.
+pub const STAMP: &[u8] = include_bytes!("scenes/stamp.jpg");
 const LIVE: &[u8] = include_bytes!("../../folium-domain/src/fixtures/live.jpg");
 const CLIP: &[u8] = include_bytes!("scenes/clip.mov");
 const CLIP_TIME: &[u8] = b"2026-12-20T09:30:00";

@@ -41,7 +41,7 @@ use folium_engine::ports::{Attention, SourceError};
 use folium_engine::{Decision, Engine, Step};
 use folium_testkit::export::SyntheticFolder;
 use folium_testkit::library::{
-    RAMP, live_photo, mixed_card, photo_after_the_trip, raw_pair, trip_card,
+    RAMP, STAMP, live_photo, mixed_card, photo_after_the_trip, raw_pair, trip_card,
 };
 use folium_testkit::providers::SyntheticServices;
 use folium_testkit::synthetic::{SyntheticFile, SyntheticMac, contract_shoot};
@@ -56,6 +56,8 @@ uniffi::setup_scaffolding!();
 
 const ARCHIVE: &str = "field";
 const ARCHIVE_NAME: &str = "Field SSD";
+/// A made up RAW file with a small picture inside.
+const SOFT_RAW: &str = "2026/2026-12-21/DSCF6074.DNG";
 const CARD: &str = "x-t5-a";
 const FOLDER: &str = "2026/2026-12-20/";
 const NO_CARD: &str = "That card is no longer there.";
@@ -718,6 +720,20 @@ impl Folium {
     /// Synthetic: puts a RAW file on the archive that can really be developed.
     pub fn simulate_raw_photo(&self) {
         self.mac.place_on_archive(ARCHIVE, "2026/2026-12-21/DSCF6072.DNG", RAMP.to_vec());
+    }
+
+    /// Synthetic: puts such a file on the archive with the small picture of its camera inside.
+    pub fn simulate_soft_raw(&self) {
+        let bytes = [RAMP, STAMP].concat();
+        self.mac.place_on_archive(ARCHIVE, SOFT_RAW, bytes);
+    }
+
+    /// Synthetic: as if macOS could show nothing of that file but the small picture. Asked for once
+    /// Folium knows the file.
+    pub fn simulate_only_inside(&self) -> Result<(), FoliumError> {
+        self.only_synthetic()?;
+        let (at, size) = (RAMP.len() as u64, STAMP.len() as u64);
+        self.engine().catalog_mut().show_only_inside(SOFT_RAW, at, size).map_err(refused)
     }
 
     /// Synthetic: puts such a file and a JPEG of the same photo on the archive.

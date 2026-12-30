@@ -76,6 +76,7 @@ This needs Rust through `rustup`, and Python 3.9 or later. See [the guard](guard
 - [ADR 027 · Playing videos and Live Photos](docs/decisions/ADR-027-Folium-Playing-Videos.md)
 - [ADR 028 · The app that reads Dave's photos](docs/decisions/ADR-028-Folium-The-App.md)
 - [ADR 029 · The site, and the way to shared albums](docs/decisions/ADR-029-Folium-Site-And-Shared-Albums.md)
+- [ADR 031 · Sharp pictures of RAW files](docs/decisions/ADR-031-Folium-Sharp-Pictures-Of-RAW-Files.md)
 
 ## Data inside the app
 
