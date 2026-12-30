@@ -21,6 +21,10 @@
     ./web/infra/setup.ps1 -BindDomain
 
 .EXAMPLE
+    # Lets another Mac publish from now on. The one before has published 12 entries.
+    ./web/infra/setup.ps1 -Publisher KEY -Until 12
+
+.EXAMPLE
     # Shuts every guest out of every album, for a Mac that is lost or broken. -OpenGuests takes it back.
     ./web/infra/setup.ps1 -CloseGuests
 #>
@@ -45,6 +49,11 @@ param(
 
     # The public half of the key of the Mac that may publish, as Folium shows it.
     [string] $Publisher,
+
+    # Only when another Mac takes over: the number of the last entry that the Mac before has published. What it signed until
+    # then stays good, and it can publish nothing more.
+    [ValidateRange(0, [long]::MaxValue)]
+    [long] $Until,
 
     [switch] $CloseGuests,
     [switch] $OpenGuests
@@ -240,9 +249,14 @@ if ($Publisher) {
     $settings = @{}
     foreach ($one in (Find containerapp show -n $App -g $ResourceGroup).properties.template.containers[0].env) { $settings[$one.name] = $one.value }
     if (-not $settings['Store__Container']) { throw 'There is no storage for albums yet. Run this with -Albums first.' }
-    $known = $settings['Publisher__Keys__0__Key']
-    if ($known -and $known -ne $Publisher) { throw 'Another Mac may publish already. Handing over to a new one is not built yet.' }
-    if (-not $known) { Set-SiteSetting "Publisher__Keys__0__Key=$Publisher" }
+    $macs = @(for ($i = 0; $settings["Publisher__Keys__${i}__Key"]; $i++) { $settings["Publisher__Keys__${i}__Key"] })
+    if ($Publisher -in ($macs | Select-Object -SkipLast 1)) { throw 'This Mac has handed over to another one. It needs a new key to publish again.' }
+    if (-not $macs) { Set-SiteSetting "Publisher__Keys__0__Key=$Publisher" }
+    elseif ($macs[-1] -ne $Publisher) {
+        if (-not $PSBoundParameters.ContainsKey('Until')) { throw 'Another Mac may publish. To let this one take over, say with -Until which entry was its last.' }
+        # In one step, so that there is no moment with two Macs or none.
+        Set-SiteSetting "Publisher__Keys__$($macs.Count - 1)__Until=$Until", "Publisher__Keys__$($macs.Count)__Key=$Publisher"
+    }
     Write-Host '  this Mac may publish, and no other'
 }
 

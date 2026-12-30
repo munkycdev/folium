@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Asks a running site for what nobody may get without a code. It fails if any answer is not a refusal.
-#   web/infra/probe.sh https://folium.munkyc.dev [ALBUM/PHOTO]
-# Without the address of a real photo it can't notice a site that shows every album to everybody.
+#   web/infra/probe.sh https://folium.munkyc.dev [ALBUM/PHOTO [GOOD REVOKED]]
+# Without the address of a real photo it can't notice a site that shows every album to everybody. With a code that opens this
+# album, and one that was taken back, it also asks whether the first still does and the second no longer does.
 set -uo pipefail
 site=${1:?the address of the site}
 photo=${2:-probe2222222/probe2222222}
@@ -17,6 +18,14 @@ expect 403 "an album without a code" "$site/a/${photo%/*}"
 expect 403 "a photo page without a code" "$site/a/$photo"
 expect 404 "a picture without a code" "$site/a/$photo/large.jpg"
 expect 422 "a code that nobody has" --data-urlencode "code=PROBE-0000-0000-0000" "$site/open"
+if [ -n "${3:-}" ]; then
+  jar=$(mktemp)
+  trap 'rm -f "$jar"' EXIT
+  expect 422 "a code that was taken back" --data-urlencode "code=$4" "$site/open"
+  expect 303 "a good code" -c "$jar" --data-urlencode "code=$3" "$site/open"
+  expect 200 "the album with its code" -b "$jar" "$site/a/${photo%/*}"
+  expect 200 "a picture with the code" -b "$jar" "$site/a/$photo/large.jpg"
+fi
 expect 401 "reading the journal without a signature" "$site/publish/journal"
 expect 401 "publishing without a signature" -X PUT --data-binary "probe" "$site/publish/journal/1"
 exit $wrong

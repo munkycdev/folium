@@ -312,8 +312,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   without a window to ask in. A second reader found 11 smaller ones in the repairs, and Dave's Mac that Command-W never did anything and that the window's buttons were half cut off after full screen. All are repaired except that the cover can be chosen with the
   mouse or VoiceOver and not with the keys alone. There are 24 checks now and 9 tests without a window, and the merge waited for all of them on GitHub's Macs.
   Dave decided on 29 December to be able to erase the title and introduction of an album that was stopped or closed. The engine overwrites them in its
-  file, and pictures and photos stay. **NOT VERIFIED:** VoiceOver, a real mouse, real RAW files in an album, and a thousand photos. The installed app
-  still says that it can't share. Next: step 4, the service that sends. It is a new right to go online and needs Dave's yes first.
+  file, and pictures and photos stay. **NOT VERIFIED:** VoiceOver, a real mouse, real RAW files in an album, and a thousand photos. It is merged (PR 42).
+  Step 4, real sending, is PR 52. Dave said "From now on" on 29 December. The installed app keeps shared albums for all picked folders, and a second service that goes
+  online, `FoliumSend`, signs with a key in the security chip and talks to `folium.munkyc.dev` alone. The guard knows its two files and its rights. The page has five new checks for the
+  installed app, written first. A rehearsal on GitHub's Mac shares an album with the program of the real site. **NOT VERIFIED:** the key after a restart of the Mac, a slow or broken line for real,
+  and an album on the live site. **Not built:** a new key after a move to another Mac. Next: a test album with public domain photos on the live site, for the questions after each rollout.
 - **A key that MapTiler refuses** (30 December): Dave's key was refused in the installed app. It is a good key without a lock. Folium asked
   for finished pictures of the custom map, which MapTiler's free plan does not have, and nobody had tried that with a real key. Folium now
   tells a locked key from an unknown one by MapTiler's own header, and no longer asks for a "browser key" (ADR 025).
