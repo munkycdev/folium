@@ -4,7 +4,7 @@ use crate::edits::{FinishedPicture, NewPhotoEdit};
 use crate::library::{LibraryFilter, LibraryOrder};
 use crate::shared::{
     ApprovedAlbum, ApprovedPhoto, CodeState, GuestSource, MadeForGuests, Sending, SendingTrouble,
-    SharedAlbumInfo, SharedState, SimulatedSite,
+    SharedAlbumInfo, SharedState, SimulatedSite, why_not_these_words,
 };
 use crate::{ARCHIVE, Folium, FoliumError, Waiting};
 use folium_testkit::guests::picture;
@@ -121,6 +121,9 @@ fn the_version_that_the_catalog_shows_is_what_guests_get() {
     };
     bench.folium.store_edit(asset, state).unwrap();
     let edit = bench.folium.save_edit_version(asset, "Warm".into()).unwrap();
+    bench.folium.prefer_edit(asset, Some(edit)).unwrap();
+    let source = || bench.folium.guest_source(photo).unwrap();
+    assert_eq!(source(), GuestSource::Unfinished, "guests never get the original in its place");
     let jpeg = picture(600, 400, 9);
     let finished = FinishedPicture {
         edit,
@@ -129,12 +132,33 @@ fn the_version_that_the_catalog_shows_is_what_guests_get() {
         height: 400,
         jpeg: jpeg.clone(),
     };
-    bench.folium.keep_finished(finished).unwrap();
-    bench.folium.prefer_edit(asset, Some(edit)).unwrap();
-    match bench.folium.guest_source(photo).unwrap() {
+    bench.folium.keep_finished(finished.clone()).unwrap();
+    match source() {
         GuestSource::Image { image, is_inside: false, .. } => assert_eq!(image, jpeg),
         other => panic!("{other:?}"),
     }
+    // Its picture turns out to be damaged, and is developed again.
+    {
+        let engine = bench.folium.engine();
+        engine.catalog().note_damaged(&engine.catalog().finished(edit).unwrap());
+    }
+    assert_eq!(source(), GuestSource::Unfinished);
+    bench.folium.keep_finished(finished).unwrap();
+    match source() {
+        GuestSource::Image { image, .. } => assert_eq!(image, jpeg),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn words_that_are_too_long_are_named_while_they_are_written() {
+    let why = |title: &str, words: &str| why_not_these_words(title.into(), words.into());
+    assert_eq!(why("Coast", ""), None);
+    assert_eq!(why(&format!("  {}  ", "a".repeat(200)), &"b\n".repeat(2000)), None);
+    assert_eq!(why(" \t", "").unwrap(), "The album needs a title.");
+    let long = "This title is too long. It can have 200 characters.";
+    assert_eq!(why(&"a".repeat(201), "").unwrap(), long);
+    assert!(why("Coast", &"b".repeat(4001)).unwrap().contains("introduction is too long"));
 }
 
 #[test]

@@ -859,7 +859,7 @@ struct PhotoMenu: View {
             navigator.showsInspector = true
             navigator.tab = .files
         }
-        entry("Share selection…") { models.share { asking = $0 } }
+        entry("Share selection…") { models.share(onlySelection: true) { asking = $0 } }
     }
 
     /// The keys work without the menu, so it only names them.

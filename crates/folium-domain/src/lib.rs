@@ -27,7 +27,7 @@ pub use consent::{
 pub use content::{ContentDigest, ContentHasher, ParseDigestError};
 pub use entry::{
     Edition, Entry, LONGEST_INTRODUCTION, LONGEST_TITLE, MOST_PHOTOS, Said, SharedPhoto, Unfit,
-    tidy_introduction, tidy_title, unsealed,
+    check_words, tidy_introduction, tidy_title, unsealed,
 };
 pub use export::{Described, ExportName, NotAJpeg, describe};
 pub use facts::{MediaFacts, Ratio, Rendering, read_facts, rendering_inside, say_orientation};

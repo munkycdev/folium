@@ -7,6 +7,7 @@ struct ShareDialog: View {
     @Binding var asking: Asking?
     let models: Models
     let limit: CGFloat
+    @State private var wordsHeight: CGFloat = 20
 
     private var shares: SharesModel { models.shares }
 
@@ -21,9 +22,10 @@ struct ShareDialog: View {
             if let album = shares.album(id) { approve(album.guestAlbum, album: id, eyebrow: "Private until you publish") }
         case .guest(let id, let photo): GuestPreview(models: models, asking: $asking, album: id, photo: photo, limit: limit)
         case .revoke(let id, let code):
+            let isGood = shares.album(id)?.codes.first { $0.id == code }?.state != .waiting
             question("Revoke this code?", """
-                Whoever opened “\(name(id))” with this code no longer gets in. You can make a new code. \
-                The album, files and versions stay as they are. What guests have saved can't be recalled.
+                \(isGood ? "Whoever opened “\(name(id))” with this code no longer gets in." : "This code will never open “\(name(id))”.") \
+                You can make a new code. The album, files and versions stay as they are. What guests have saved can't be recalled.
                 """, "Revoke code", .lock) { await shares.revoke(code) }
         case .close(let id):
             question("Close this album?", """
@@ -38,8 +40,8 @@ struct ShareDialog: View {
                 """, "Erase words", .pencil) { await shares.eraseWords(id) }
         case .quit:
             question("Guests can still get in", """
-                You closed an album or revoked a code, and the site has not confirmed it yet. If you quit now, guests keep access \
-                until you open Folium again.
+                You closed an album or revoked a code, and it does not hold everywhere yet. That takes some seconds once the site \
+                answers. If you quit before, guests can keep access until you open Folium again.
                 """, "Quit anyway", .lock, cancel: "Stay") {
                 shares.quitsAnyway = true
                 NSApp.terminate(nil)
@@ -57,6 +59,7 @@ struct ShareDialog: View {
         return VStack(alignment: .leading, spacing: 0) {
             DialogHead(eyebrow: eyebrow, title: "Approve guest view", close: close)
             GuestHero(shares: shares, album: album).frame(height: 190).part("approve-hero").padding(.top, 17)
+            if !album.introduction.isEmpty || album.title.count > 50 { words(of: album).padding(.top, 13) }
             HStack {
                 VStack(alignment: .leading, spacing: 5) {
                     SectionTitle("Invite code").frame(height: 14.7)
@@ -94,6 +97,21 @@ struct ShareDialog: View {
             .padding(.top, 20)
         }
         .padding(25)
+    }
+
+    /// All that guests read. The cover has room for a short title only.
+    private func words(of album: GuestAlbum) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                if album.title.count > 50 { Text(album.title).font(.ui(14, .semibold)).fixedSize(horizontal: false, vertical: true) }
+                if !album.introduction.isEmpty { Words(album.introduction) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { wordsHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(wordsHeight, max(60, limit - 560)))
+        .part("approve-words")
     }
 
     private func publish(_ id: Int64?) {
@@ -143,7 +161,7 @@ private struct ReviewDialog: View {
             let rows = CGFloat((draft.items.count + 3) / 4)
             VStack(alignment: .leading, spacing: 0) {
                 DialogHead(eyebrow: "01 / 02  ·  Private until approved", title: "Share a selection") { asking = nil }
-                Words("Check the exact pictures guests should see. All future matches stay private.\(videos(draft))").padding(.top, 11)
+                Words("Check the exact pictures guests should see. All future matches stay private.\(leftOut(draft))").padding(.top, 11)
                 Field(name: "Guest album title", prompt: "What guests read on the cover", text: title, part: "share-title", done: goOn).padding(.top, 15)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Introduction, if you like").frame(height: 19.6)
@@ -158,7 +176,8 @@ private struct ReviewDialog: View {
                 }
                 .padding(.top, 13)
                 HStack(spacing: 10) {
-                    Text(counted(draft.items.count, "available photo")).font(.ui(12)).foregroundStyle(Palette.quiet)
+                    Text("\(counted(draft.items.count, "available photo"))\(draft.items.count > 1 ? "  ·  Control-click one to make it the cover" : "")")
+                        .font(.ui(12)).foregroundStyle(Palette.quiet).lineLimit(1)
                     Spacer()
                     plain("Select all") { shares.chooseAll(true) }.part("share-all")
                     plain("Clear") { shares.chooseAll(false) }.part("share-none")
@@ -167,7 +186,7 @@ private struct ReviewDialog: View {
                 ScrollView {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 4), spacing: 9) {
                         ForEach(Array(draft.items.enumerated()), id: \.element.id) { index, item in
-                            ReviewTile(models: models, item: item, isCover: draft.cover == item.id).part("share-photo-\(index)")
+                            ReviewTile(models: models, item: item, place: "Photo \(index + 1) of \(draft.items.count)", isCover: draft.cover == item.id).part("share-photo-\(index)")
                         }
                     }
                     .padding(4)
@@ -198,8 +217,10 @@ private struct ReviewDialog: View {
     private var title: Binding<String> { Binding { shares.draft?.title ?? "" } set: { shares.draft?.title = $0 } }
     private var introduction: Binding<String> { Binding { shares.draft?.introduction ?? "" } set: { shares.draft?.introduction = $0 } }
 
-    private func videos(_ draft: ShareDraft) -> String {
-        draft.videos == 0 ? "" : draft.videos == 1 ? " One video is left out." : " \(draft.videos) videos are left out."
+    private func leftOut(_ draft: ShareDraft) -> String {
+        let videos = draft.videos == 0 ? "" : draft.videos == 1 ? " One video is left out." : " \(draft.videos) videos are left out."
+        let more = draft.all.map { " An album holds \(SharesModel.most.formatted()) photos, so the first of \($0.formatted()) are here." }
+        return videos + (more ?? "")
     }
 
     private func goOn() { if shares.draft?.obstacle == nil { asking = .share(.approve) } }
@@ -216,6 +237,8 @@ private struct ReviewDialog: View {
 private struct ReviewTile: View {
     let models: Models
     let item: ShareDraft.Item
+    /// All that VoiceOver can say of a picture.
+    let place: String
     let isCover: Bool
 
     var body: some View {
@@ -255,7 +278,7 @@ private struct ReviewTile: View {
             Button(item.isIn ? "Leave out" : "Include") { models.shares.toggle(item.id) }
         }
         .help("Control-click to use it as the cover")
-        .accessibilityLabel("Photo")
+        .accessibilityLabel(place)
         .accessibilityValue([item.isIn ? "Included" : "Left out", label].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(item.isIn ? .isSelected : [])
         .accessibilityAction(named: "Use as cover") { models.shares.makeCover(item.id) }
@@ -264,6 +287,8 @@ private struct ReviewTile: View {
     private var label: String? {
         switch item.picture {
         case .away where item.isIn: "Drive is away"
+        case .undeveloped where item.isIn: "Edit isn't ready"
+        case .failed where item.isIn: "Can't be kept"
         case .impossible: "Can't be read"
         default: isCover ? "Cover" : item.isIn ? nil : "Private"
         }

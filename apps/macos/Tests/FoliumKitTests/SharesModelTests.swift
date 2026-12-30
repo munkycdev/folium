@@ -74,6 +74,9 @@ struct SharesModelTests {
         #expect(shares.draft?.obstacle == "The album needs a title.")
         shares.draft?.title = " Coast "
         shares.makeCover(some[1])
+        shares.draft?.title = String(repeating: "a", count: 201)
+        #expect(shares.draft?.obstacle == "This title is too long. It can have 200 characters.")
+        shares.draft?.title = " Coast "
         #expect(shares.draft?.obstacle == nil && shares.draft?.guestAlbum.cover == 1 && shares.draft?.guestAlbum.title == "Coast")
         await shares.publish()
         let waiting = try #require(shares.shown)
@@ -94,7 +97,13 @@ struct SharesModelTests {
             clock.ahead.withLock { $0 = 60 }
             await shares.refresh()
             #expect(shares.shown?.mainCode?.standing == "Revoked" && shares.shown?.needsCode == true && shares.shown?.access == "Nobody has a code")
-            await shares.makeCode(shares.shown!.id)
+            // However often somebody clicks, there is one code.
+            let id = shares.shown!.id
+            async let one: Void = shares.makeCode(id)
+            async let two: Void = shares.makeCode(id)
+            _ = await (one, two)
+            await shares.makeCode(id)
+            #expect(shares.shown?.codes.count == 2)
             try await wait { !shares.isBusy }
             #expect(shares.shown?.needsCode == false && shares.shown?.mainCode?.code != code)
         }
@@ -112,6 +121,15 @@ struct SharesModelTests {
         library.toggle(1)
         #expect(await shares.begin(from: library, named: "Coast"))
         #expect(shares.draft?.items.count == 4 && shares.draft?.approved.count == 2)
+        // Whoever leaves and comes back finds the choices again, and other photos begin anew.
+        shares.toggle(shares.draft!.items[3].id)
+        shares.draft?.introduction = "Not lost"
+        #expect(await shares.begin(from: library, named: "Coast"))
+        #expect(shares.draft?.approved.count == 3 && shares.draft?.introduction == "Not lost")
+        #expect(await shares.begin(from: library, named: "Coast", onlySelection: true))
+        #expect(shares.draft?.items.count == 2 && shares.draft?.approved.count == 2 && shares.draft?.introduction == "")
+        #expect(shares.draft?.title == "" && shares.draft?.album == nil)
+        #expect(await shares.begin(from: library, named: "Coast"))
         shares.chooseAll(false)
         #expect(shares.draft?.obstacle == "Choose at least one photo." && shares.draft?.cover == nil)
         shares.toggle(shares.draft!.items[2].id)
@@ -151,7 +169,12 @@ struct SharesModelTests {
             #expect(shares.trouble == nil && shares.shown?.state == .live)
             // It was closed, and the site does not know yet.
             folium.simulateSite(site: .offline)
+            folium.simulateSite(site: .refusesEntries)
             await shares.close(shares.shown!.id)
+            try await wait { !shares.isBusy }
+            #expect(shares.shown?.remark(nil) == "The site did not take it, and guests can still get in: this entry is at fault")
+            folium.simulateSite(site: .offline)
+            await shares.tryAgain()
             try await wait { !shares.isBusy }
             #expect(shares.shown?.access == "Guests can still get in")
             #expect(!shares.mayQuit() && shares.asksBeforeQuit)

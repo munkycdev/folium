@@ -42,7 +42,14 @@ extension SharedAlbumInfo {
 
     /// What has to be known about it and does not go without saying.
     public func remark(_ trouble: SendingTrouble?) -> String? {
-        if let refused, state == .waiting { return "The site did not take this album: \(refused)" }
+        if let refused {
+            let what = switch state {
+            case .waiting: "The site did not take this album"
+            case .closing, .stopping: "The site did not take it, and guests can still get in"
+            default: "The site did not take the last change"
+            }
+            return "\(what): \(refused)"
+        }
         switch state {
         case .waiting:
             if trouble != nil { return nil }
@@ -53,6 +60,19 @@ extension SharedAlbumInfo {
         case .needsApproval: return "The shared albums were restored from a copy, so this one waits for your yes. Publish it again, or leave it."
         case .unknown: return "The site says something about this album that this version of Folium does not know. Guests may see it. You can close it."
         case .live, .closed, .stopped: return nil
+        }
+    }
+
+    /// What the album is for guests now. The title is short.
+    public var viewing: (title: String, text: String) {
+        switch state {
+        case .waiting: ("View only", "Nobody can open it yet. Then no account is required, and anyone with the code can view this album.")
+        case .live where needsCode && !codes.contains { $0.state == .takingBack }:
+            ("View only", "The album is online, and nobody can open it without a code.")
+        case .live: ("View only", "No account required. Anyone with the code can view this album.")
+        case .closing, .stopping, .unknown: ("View only", "No account required. Whoever has the code may still view this album.")
+        case .closed, .needsApproval: ("Access is off", "Nobody can open this album. It stays here, and so do its pictures.")
+        case .stopped: ("Access is off", "Nobody has seen this album. It stays here, and so do its pictures.")
         }
     }
 
@@ -92,7 +112,7 @@ extension SendingTrouble {
         switch self {
         case .noAnswer: "The site does not answer. Folium goes on by itself once it does."
         case .siteFails: "The site has a problem. Folium tries again by itself."
-        case .notAllowed(let why): "The site does not let this Mac publish: \(why)"
+        case .notAllowed(let why): "The site does not let this Mac publish: \(why). Until it does, nothing changes for guests, not even what you take back."
         case .siteForgot: "The site knows less than it did, so Folium sends nothing. Somebody has to look at the site first."
         }
     }

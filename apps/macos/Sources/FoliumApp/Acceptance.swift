@@ -214,7 +214,7 @@ struct Acceptance {
                 await models.edit.simulate(fault)
             // The site that plays along answers, is offline, or lets nobody publish.
             case "site":
-                let site: SimulatedSite = switch words[0] { case "offline": .offline; case "refuses": .refuses; default: .answers }
+                let site: SimulatedSite = switch words[0] { case "offline": .offline; case "refuses": .refuses; case "refuses-entries": .refusesEntries; default: .answers }
                 models.library.folium.simulateSite(site: site)
             // The folder for exports is gone or full, or works again.
             case "export-folder":
@@ -596,6 +596,9 @@ struct Acceptance {
         state["copied"] = Clipboard.last.isEmpty ? "nothing" : Clipboard.last == models.shares.shown?.mainCode?.link ? "link"
             : Clipboard.last == models.shares.shown?.mainCode?.code ? "code" : "something else"
         state["share-title"] = models.shares.draft?.title ?? ""
+        state["share-introduction"] = models.shares.draft?.introduction ?? ""
+        state["share-cover"] = models.shares.draft?.guestAlbum.cover ?? -1
+        state["guest-cover"] = models.shares.shown.map { Int($0.cover) } ?? -1
         if let picker = importer.picker {
             state["picker-order"] = picker.tiles.map(\.title)
             // By what is on the screen, not by what the model believes to be there.

@@ -10,7 +10,19 @@ public struct ShareDraft: Sendable {
             case made(MadeForGuests)
             /// The original is needed, and its drive is away. That can change.
             case away
+            /// The version that was chosen for it has no picture yet, and the original would show what was edited away.
+            case undeveloped
+            /// It could not be kept, such as on a full disk. It says why.
+            case failed(String)
             case impossible
+
+            /// Whether that can change by itself.
+            var canChange: Bool {
+                switch self {
+                case .away, .undeveloped, .failed: true
+                case .waiting, .made, .impossible: false
+                }
+            }
         }
 
         /// The photo in the library.
@@ -27,6 +39,16 @@ public struct ShareDraft: Sendable {
     public let album: Int64?
     /// How many videos were left out.
     public internal(set) var videos = 0
+    /// How many photos there are in all, if they are more than an album holds. Only the first are offered then.
+    public internal(set) var all: Int?
+    /// What it began with. Whoever comes back to the same photos finds the choices again.
+    var offer = Offer(photos: [], chosen: [], album: nil)
+
+    struct Offer: Equatable, Sendable {
+        let photos: [Int64]
+        let chosen: Set<Int64>
+        let album: Int64?
+    }
     /// Somebody's choice for the top. Without one it is the first photo.
     var chosenCover: Int64?
 
@@ -39,14 +61,19 @@ public struct ShareDraft: Sendable {
     /// What still keeps it from being looked at as a whole.
     public var obstacle: String? {
         let some = approved
+        let isNamed = !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if isNamed, let why = whyNotTheseWords(title: title, introduction: introduction) { return why }
         if items.isEmpty { return "Albums for guests show photos only. There is none here." }
         if some.isEmpty { return "Choose at least one photo." }
         if some.count > SharesModel.most { return "An album holds at most \(SharesModel.most.formatted()) photos." }
         let away = some.count { $0.picture == .away }
         if away > 0 { return "\(counted(away, "photo")) can't be read while the drive is away. Connect it, or leave \(away == 1 ? "it" : "them") out." }
         if some.contains(where: { $0.picture == .impossible }) { return "The marked photos can't be read. Leave them out." }
+        let raw = some.count { $0.picture == .undeveloped }
+        if raw > 0 { return "\(counted(raw, "photo")) \(raw == 1 ? "has an edit that is" : "have edits that are") not developed yet. Folium does that when it can read the original. Wait, or leave \(raw == 1 ? "it" : "them") out." }
+        for item in some { if case .failed(let why) = item.picture { return "A picture for guests can't be kept: \(why)" } }
         if ready < some.count { return "Making pictures: \(ready.formatted()) of \(some.count.formatted())" }
-        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "The album needs a title." }
+        if !isNamed { return "The album needs a title." }
         return nil
     }
 
@@ -105,6 +132,8 @@ public final class SharesModel {
     private let now: @Sendable () -> Int64
     private var nap: Task<Void, Never>?
     private var asked = 0
+    /// One code and one approval at a time, however often somebody clicks.
+    private var isGiving = false
 
     public init(folium: Folium, now: @escaping @Sendable () -> Int64 = { Int64(Date.now.timeIntervalSince1970) },
                 draw: @escaping @Sendable (_ image: Data, _ isInside: Bool) -> GuestDrawing?) {
@@ -117,21 +146,22 @@ public final class SharesModel {
 
     // MARK: Choosing
 
-    /// Begins with the selected photos. In an album it begins with all of it, unless several are selected.
-    /// Returns whether there is something to share.
-    public func begin(from library: LibraryModel, named name: String?) async -> Bool {
-        let (folium, view, selected) = (folium, library.view, library.selected)
+    /// Begins with the selected photos. In an album it begins with all of it, unless several are selected or only the
+    /// selection is asked for. Returns whether there is something to share.
+    public func begin(from library: LibraryModel, named name: String?, onlySelection: Bool = false) async -> Bool {
+        let (folium, view, selected, most) = (folium, library.view, library.selected, Self.most)
         var album: Int64?
-        if case .album(let id, undecided: false) = view.scope { album = id }
+        // Of a large album the first are offered, and then the chosen ones could be missing.
+        if case .album(let id, undecided: false) = view.scope, !onlySelection, selected.count < 2 || library.total <= most { album = id }
         guard album != nil || !selected.isEmpty else {
             notice = Notice("Select the photos that you want to share, or open an album.")
             return false
         }
-        let offers = album != nil
+        let (offers, total) = (album != nil, album == nil ? selected.count : library.total)
         let found = await Task.detached {
             Result {
-                offers ? try folium.libraryCaptures(filter: view.filter, order: view.order, skip: 0, limit: UInt32(Self.most + 1))
-                    : try folium.libraryArranged(filter: view.filter, order: view.order, captures: Array(selected))
+                offers ? try folium.libraryCaptures(filter: view.filter, order: view.order, skip: 0, limit: UInt32(most))
+                    : try folium.libraryArranged(filter: view.filter, order: view.order, captures: Array(selected)).prefix(most).map(\.self)
             }
         }.value
         switch found {
@@ -144,7 +174,16 @@ public final class SharesModel {
                 return false
             }
             let isPart = offers && selected.count > 1
-            draft = ShareDraft(title: name ?? "", items: photos.map { .init(id: $0, isIn: !isPart || selected.contains($0)) }, album: album)
+            let offer = ShareDraft.Offer(photos: photos, chosen: isPart ? selected : Set(photos), album: album)
+            // Somebody left the dialog and is back. A photo can have another picture meanwhile.
+            if draft?.offer == offer {
+                for index in draft?.items.indices ?? 0..<0 { draft?.items[index].picture = .waiting }
+                return true
+            }
+            draft = ShareDraft(title: onlySelection ? "" : name ?? "",
+                               items: photos.map { .init(id: $0, isIn: offer.chosen.contains($0)) }, album: album)
+            draft?.offer = offer
+            if total > photos.count, photos.count == most { draft?.all = total }
             return true
         }
     }
@@ -152,12 +191,10 @@ public final class SharesModel {
     public func toggle(_ photo: Int64) {
         guard let index = draft?.items.firstIndex(where: { $0.id == photo }) else { return }
         draft?.items[index].isIn.toggle()
-        nap?.cancel()
     }
 
     public func chooseAll(_ areIn: Bool) {
         for index in draft?.items.indices ?? 0..<0 { draft?.items[index].isIn = areIn }
-        nap?.cancel()
     }
 
     /// Puts a photo at the top. It is then in the album as well.
@@ -179,9 +216,14 @@ public final class SharesModel {
                 isMaking = false
                 try? await Task.sleep(for: .milliseconds(200))
                 tries += 1
-                // The drive may be back.
-                if tries % 10 == 0, let items = self.draft?.items.indices {
-                    for index in items where self.draft?.items[index].picture == .away { self.draft?.items[index].picture = .waiting }
+                // The drive may be back, or an edit developed. They take turns, and one tells it for all like it.
+                let stuck = draft.approved.filter(\.picture.canChange)
+                guard tries % 10 == 0, !stuck.isEmpty else { continue }
+                let old = stuck[tries / 10 % stuck.count]
+                let new = await Task.detached { [folium, draw] in Self.make(old.id, folium, draw) }.value
+                guard let new, new != old.picture else { continue }
+                for index in self.draft?.items.indices ?? 0..<0 where self.draft?.items[index].picture == old.picture {
+                    self.draft?.items[index].picture = .waiting
                 }
                 continue
             }
@@ -206,10 +248,11 @@ public final class SharesModel {
                 guard let drawn = draw(image, isInside) else { return .impossible }
                 return .made(try folium.keepForGuests(source: source, small: drawn.small, large: drawn.large))
             case .noDrive: return .away
+            case .unfinished: return .undeveloped
             case .video: return nil
             case .unreadable: return .impossible
             }
-        } catch { return .impossible }
+        } catch { return .failed(error.sentence) }
     }
 
     /// A picture exactly as guests get it.
@@ -222,30 +265,38 @@ public final class SharesModel {
 
     /// Approves exactly what is in the draft, and makes a code for it.
     public func publish() async {
-        guard let draft, draft.obstacle == nil else { return }
+        guard let draft, draft.obstacle == nil, !isGiving else { return }
+        isGiving = true
+        defer { isGiving = false }
         let photos = draft.approved.compactMap { item -> ApprovedPhoto? in
             if case .made(let made) = item.picture { ApprovedPhoto(capture: item.id, made: made.id) } else { nil }
         }
         let cover = draft.approved.firstIndex { $0.id == draft.cover } ?? 0
         let album = ApprovedAlbum(title: draft.title, introduction: draft.introduction, photos: photos, cover: UInt32(cover), album: draft.album)
-        if let id = await ask({ folium in
-            let id = try folium.approveAlbum(shared: nil, album: album)
-            _ = try folium.inviteGuests(shared: id, chance: Self.chance())
-            return id
-        }) {
+        if let id = await ask({ try $0.approveAlbum(shared: nil, album: album) }) {
+            // It is approved now, whatever becomes of the code. The page offers to make one.
             (chosen, self.draft) = (id, nil)
+            await ask { _ = try $0.inviteGuests(shared: id, chance: Self.chance()) }
         }
     }
 
     /// Approves once more what a closed album showed, with a new code.
     public func publishAgain(_ album: Int64) async {
+        guard !isGiving else { return }
+        isGiving = true
+        defer { isGiving = false }
         await ask { folium in
             try folium.approveAlbumAgain(shared: album)
             _ = try folium.inviteGuests(shared: album, chance: Self.chance())
         }
     }
 
-    public func makeCode(_ album: Int64) async { await ask { _ = try $0.inviteGuests(shared: album, chance: Self.chance()) } }
+    public func makeCode(_ album: Int64) async {
+        guard !isGiving, self.album(album)?.needsCode == true else { return }
+        isGiving = true
+        defer { isGiving = false }
+        await ask { _ = try $0.inviteGuests(shared: album, chance: Self.chance()) }
+    }
     public func revoke(_ code: Int64) async { await ask { try $0.revokeCode(code: code) } }
     public func close(_ album: Int64) async { await ask { try $0.closeSharedAlbum(shared: album) } }
 

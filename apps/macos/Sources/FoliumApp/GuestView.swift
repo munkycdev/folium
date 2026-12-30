@@ -183,8 +183,8 @@ extension Models {
         asking = .share(.guest(id, photo: (photo + offset + count) % count))
     }
 
-    /// Begins to share what is selected, or the album on the screen.
-    @MainActor func share(_ ask: @escaping @MainActor (Asking) -> Void) {
+    /// Begins to share what is selected, or the album on the screen unless only the selection is meant.
+    @MainActor func share(onlySelection: Bool = false, _ ask: @escaping @MainActor (Asking) -> Void) {
         guard shares.canShare else { return navigator.open(.shared) }
         guard navigator.module != .shared else {
             navigator.open(.catalog)
@@ -193,7 +193,7 @@ extension Models {
         var name: String?
         if case .album(let id, _) = library.scope { name = albums.album(id)?.name }
         Task {
-            guard await shares.begin(from: library, named: name) else { return }
+            guard await shares.begin(from: library, named: name, onlySelection: onlySelection) else { return }
             navigator.close()
             ask(.share(.review))
         }

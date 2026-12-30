@@ -136,8 +136,18 @@ pub struct Draft {
 pub struct ToShare {
     /// The file that stands for it.
     pub original: ContentDigest,
-    /// The version that was chosen for it, if its picture is finished, and what that picture is.
-    pub version: Option<(Finished, ContentDigest)>,
+    /// What its picture is made from.
+    pub from: ShareFrom,
+}
+
+/// What the picture of a photo for guests is made from.
+pub enum ShareFrom {
+    /// The file itself.
+    Original,
+    /// The finished picture of the version that was chosen, and what that picture is.
+    Version(Finished, ContentDigest),
+    /// The version that was chosen has no picture now. The original would show guests what somebody has edited away.
+    Unfinished,
 }
 
 impl SqliteCatalog {
@@ -149,18 +159,19 @@ impl SqliteCatalog {
                 .and_then(|mut s| s.query_row([id], |r| digest(r, 0)).optional())
                 .map_err(failed)
         };
-        if let Some(chosen) = self.preferred(photo)?
-            && self.is_finished(chosen.id)?
-        {
-            let finished = self.finished(chosen.id)?;
+        if let Some(chosen) = self.preferred(photo)? {
             let original = read("SELECT sha256 FROM assets WHERE id = ?1", chosen.asset)?;
-            if let (Some(original), Some(picture)) = (original, finished.digest()) {
-                return Ok(Some(ToShare { original, version: Some((finished, picture)) }));
-            }
+            let finished = self.finished(chosen.id)?;
+            let from =
+                match finished.digest().filter(|_| self.is_finished(chosen.id).unwrap_or(false)) {
+                    Some(picture) => ShareFrom::Version(finished, picture),
+                    None => ShareFrom::Unfinished,
+                };
+            return Ok(original.map(|original| ToShare { original, from }));
         }
         let original = "SELECT sha256 FROM assets WHERE photo_id = ?1 AND kind IN (1, 2)
              ORDER BY kind DESC, id LIMIT 1";
-        Ok(read(original, photo)?.map(|original| ToShare { original, version: None }))
+        Ok(read(original, photo)?.map(|original| ToShare { original, from: ShareFrom::Original }))
     }
 }
 

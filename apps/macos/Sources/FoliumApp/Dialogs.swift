@@ -66,7 +66,10 @@ struct Dialog: View {
     let models: Models
 
     var body: some View {
-        if let editing = models.albums.editing {
+        if asking == .share(.quit) {
+            // It is asked wherever somebody is.
+            box(width: Sharing.quit.width) { ShareDialog(sharing: .quit, asking: $asking, models: models, limit: $0) }
+        } else if let editing = models.albums.editing {
             // Groups inside groups need more room than a question.
             box(width: 640) { limit in
                 RuleEditor(model: models.albums, last: editing, limit: limit) { id in

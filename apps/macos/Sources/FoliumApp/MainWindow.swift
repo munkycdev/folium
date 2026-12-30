@@ -144,7 +144,7 @@ struct MainWindow: View {
             .blur(radius: isCovered ? 4 : 0)
             .allowsHitTesting(!isCovered)
             .accessibilityHidden(isCovered)
-            .overlay { Viewer(models: models) { models.share { asking = $0 } } }
+            .overlay { Viewer(models: models) { models.share(onlySelection: true) { asking = $0 } } }
             .onChange(of: navigator.overlay == .quickLook) { if navigator.overlay != .quickLook { models.player.stop() } }
             .overlay { if edit.isDark { EditAlone(models: models) } }
             .overlay { Dialog(asking: $asking, models: models) }
@@ -292,6 +292,25 @@ private struct Upkeep: ViewModifier {
     }
 }
 
+/// Folium ends with its window. So the question before quitting has to come while there is still a window to ask it in.
+private final class ClosingQuestion: NSObject, NSWindowDelegate {
+    /// Everything else stays with whoever looked after the window before.
+    nonisolated(unsafe) private weak var before: NSObject?
+
+    init(before: NSObject?) { self.before = before }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard AppDelegate.shares?.mayQuit() != false else { return false }
+        return (before as? any NSWindowDelegate)?.windowShouldClose?(sender) ?? true
+    }
+
+    nonisolated override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || before?.responds(to: selector) == true
+    }
+
+    nonisolated override func forwardingTarget(for selector: Selector!) -> Any? { before }
+}
+
 /// The window has no title bar of its own. Its buttons sit in the middle of the header.
 private struct WindowSetup: NSViewRepresentable {
     /// Nothing but the photos is on the screen then.
@@ -303,11 +322,16 @@ private struct WindowSetup: NSViewRepresentable {
         private var firstKey: (any NSObjectProtocol)?
         /// A dialog has the focus then, and keeps it.
         var isAsking = false
+        private var closing: ClosingQuestion?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard let window else { return }
             place(in: window)
+            if !(window.delegate is ClosingQuestion) {
+                let question = ClosingQuestion(before: window.delegate as? NSObject)
+                (closing, window.delegate) = (question, question)
+            }
             // AppKit gives the search field the focus, and then the keys of the Catalog are text.
             // It does so when the window opens, which can be long before it is in front.
             DispatchQueue.main.async { [weak window] in window?.makeFirstResponder(nil) }
@@ -784,6 +808,10 @@ private struct Keys: ViewModifier {
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         let isEscape = key == "\u{1B}"
         if early.keep(event) { return true }
+        if asking == .share(.quit) {
+            if isEscape { asking = nil }
+            return isEscape
+        }
         if let picker = models.importer.picker {
             if isEscape { models.importer.cancelPicker() }
             return isEscape || picker.handle(key, flags)

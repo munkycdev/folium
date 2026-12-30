@@ -4,10 +4,10 @@
 use crate::library::Original;
 use crate::{Folium, FoliumError, count, refused};
 use folium_catalog::shared::{
-    AlbumState, Draft, DraftPhoto, GuestCopies, InvitationState, SharedAlbums, SiteAnswer,
-    SiteRequest, Then, Trouble,
+    AlbumState, Draft, DraftPhoto, GuestCopies, InvitationState, ShareFrom, SharedAlbums,
+    SiteAnswer, SiteRequest, Then, Trouble,
 };
-use folium_domain::{ContentDigest, InviteCode};
+use folium_domain::{ContentDigest, InviteCode, Unfit, check_words, tidy_introduction, tidy_title};
 use folium_testkit::guests::PretendSite;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -151,6 +151,8 @@ pub enum GuestSource {
     },
     /// The original is needed, and its drive is away.
     NoDrive,
+    /// The version that was chosen for it is not developed yet, or its picture was damaged. Folium makes it once it can.
+    Unfinished,
     /// It has no picture that stands still.
     Video,
     /// The file is damaged, too large, or not archived yet.
@@ -202,6 +204,8 @@ pub enum SimulatedSite {
     Offline,
     /// It lets nobody publish.
     Refuses,
+    /// It takes no entry, as if each were at fault.
+    RefusesEntries,
 }
 
 /// The shared albums and the site that plays along.
@@ -229,6 +233,9 @@ impl Sharing {
         let (status, body) = match (behaves, request) {
             (SimulatedSite::Offline, _) => return None,
             (SimulatedSite::Refuses, _) => (401, br#"{"refused":"unknown key"}"#.to_vec()),
+            (SimulatedSite::RefusesEntries, SiteRequest::AddEntry(..)) => {
+                (400, br#"{"refused":"this entry is at fault"}"#.to_vec())
+            }
             (_, SiteRequest::Look) => site.look(),
             (_, SiteRequest::Read(number)) => site.read(*number),
             (_, SiteRequest::AddEntry(number, text)) => site.add_entry(*number, text),
@@ -267,6 +274,16 @@ impl From<InvitationState> for CodeState {
             InvitationState::Unknown => Self::Unknown,
         }
     }
+}
+
+/// Why an album cannot have these words, if it cannot. It is said while somebody writes them.
+#[uniffi::export]
+pub fn why_not_these_words(title: String, introduction: String) -> Option<String> {
+    let (title, introduction) = (tidy_title(&title), tidy_introduction(&introduction));
+    check_words(&title, &introduction).err().map(|why| match why {
+        Unfit::NoTitle => "The album needs a title.".into(),
+        why => why.to_string(),
+    })
 }
 
 fn made(copies: &GuestCopies) -> MadeForGuests {
@@ -364,15 +381,20 @@ impl Folium {
         let sharing = self.sharing()?;
         let shown = self.engine().catalog().to_share(capture).map_err(refused)?;
         let Some(shown) = shown else { return Ok(GuestSource::Video) };
-        let source = shown.version.as_ref().map_or(shown.original, |(_, picture)| *picture);
+        let source = match &shown.from {
+            ShareFrom::Original => shown.original,
+            ShareFrom::Version(_, picture) => *picture,
+            ShareFrom::Unfinished => return Ok(GuestSource::Unfinished),
+        };
         if let Some(copies) = sharing.albums().copies_of(source).map_err(refused)? {
             return Ok(GuestSource::Made { made: made(&copies) });
         }
         let source = source.to_string();
-        if let Some((finished, _)) = &shown.version
-            && let Some(image) = self.read_finished(finished)
-        {
-            return Ok(GuestSource::Image { source, image, is_inside: false });
+        if let ShareFrom::Version(finished, _) = &shown.from {
+            // Without it the original would stand for something that somebody has edited away.
+            return Ok(self.read_finished(finished).map_or(GuestSource::Unfinished, |image| {
+                GuestSource::Image { source, image, is_inside: false }
+            }));
         }
         let original = self.read_original(capture)?;
         if let Original::Read { image, is_inside, .. } = original {

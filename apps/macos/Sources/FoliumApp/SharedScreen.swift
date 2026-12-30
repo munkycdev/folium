@@ -76,7 +76,7 @@ private struct SharedDesk: View {
                         .part("guest-preview")
                 }
                 if let trouble = shares.trouble { Remark(text: trouble.sentence, part: "sending-trouble", retry: retry).padding(.top, 13) }
-                if let remark = album.remark(shares.trouble) { Remark(text: remark, part: "album-remark").padding(.top, 13) }
+                if let remark = album.remark(shares.trouble) { Remark(text: remark, part: "album-remark", retry: album.refused == nil ? nil : retry).padding(.top, 13) }
                 GuestHero(shares: shares, album: album.guestAlbum, name: album.name, access: album.access)
                     // The mockup gives it three tenths of the window.
                     .frame(height: min(380, max(190, ((height + HeaderBar.height) * 0.3).rounded())))
@@ -145,7 +145,7 @@ private struct GuestAccess: View {
                 ForEach(album.otherCodes, id: \.id) { other in
                     line(other.code ?? "Another code", other.standing)
                 }
-                line("View only", "No account required. Anyone with the code can view this album.").padding(.top, 16)
+                line(album.viewing.title, album.viewing.text).part("viewing").padding(.top, 16)
                 line("Viewing copies only", "No file names, places, camera details or original files.")
                 privateLibrary.padding(.top, 17)
             }
