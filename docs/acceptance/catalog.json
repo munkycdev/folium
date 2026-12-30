@@ -81,7 +81,7 @@
     "chosen place": [180, 220, "#303733"],
     "canvas": [600, 85, "#181A19"],
     "search": [800, 20, "#272C29"],
-    "share, not ready yet": [1300, 30, "#202421"],
+    "share": [1300, 30, "#8FB49A"],
     "tile footer": [390, 297, "#242725"],
     "chosen tile footer": [770, 297, "#3E322A"],
     "actions": [900, 835, "#202421"],

@@ -39,6 +39,7 @@ public struct ShareDraft: Sendable {
     /// What still keeps it from being looked at as a whole.
     public var obstacle: String? {
         let some = approved
+        if items.isEmpty { return "Albums for guests show photos only. There is none here." }
         if some.isEmpty { return "Choose at least one photo." }
         if some.count > SharesModel.most { return "An album holds at most \(SharesModel.most.formatted()) photos." }
         let away = some.count { $0.picture == .away }

@@ -129,6 +129,10 @@ struct SharesModelTests {
         try await whileMaking { shares.draft?.videos == 1 && shares.draft?.items.first?.picture == .impossible }
         #expect(shares.draft?.items.count == 1)
         #expect(shares.draft?.obstacle == "The marked photos can't be read. Leave them out.")
+        library.select(video)
+        #expect(await shares.begin(from: library, named: "None"))
+        try await whileMaking { shares.draft?.videos == 1 }
+        #expect(shares.draft?.obstacle == "Albums for guests show photos only. There is none here.")
     }
 
     @Test func nothingIsLostWithoutANetwork() async throws {

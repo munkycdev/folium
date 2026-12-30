@@ -275,7 +275,8 @@ enum Showcase: String {
     @MainActor
     private func prepareLargePictures(_ models: Models) async {
         await models.albums.explore()
-        await models.library.look(at: 0..<8)
+        // Guests get more than that, and their pictures are made while the drive is away.
+        await models.library.look(at: 0..<(self == .sharing ? 14 : 8))
         for photo in Set(models.albums.firstCovers.values).union(models.library.visibleCaptures) {
             _ = await models.library.largePicture(photo)
         }
