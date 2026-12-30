@@ -12,14 +12,12 @@ final class Map: NSObject, MapService, Sendable {
     private enum State { case new, asking(MapTiler, key: String), over }
     private let state = Mutex(State.new)
 
-    func picture(zoom: Int, column: Int, row: Int, key: String, _ reply: @escaping @Sendable (Data?, Int) -> Void) {
+    func piece(_ name: String, key: String, _ reply: @escaping @Sendable (Data?, Int) -> Void) {
+        // A name that stands for nothing is not asked for.
+        guard let piece = MapPiece(name) else { return reply(nil, MapTilerProblem.nothingThere.rawValue) }
         guard let tiler = tiler(for: key) else { return reply(nil, MapTilerProblem.away.rawValue) }
         Task {
-            do throws(MapTilerProblem) {
-                reply(try await tiler.picture(of: MapTile(zoom: zoom, column: column, row: row)), 0)
-            } catch {
-                reply(nil, error.rawValue)
-            }
+            do throws(MapTilerProblem) { reply(try await tiler.piece(piece), 0) } catch { reply(nil, error.rawValue) }
         }
     }
 

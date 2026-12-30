@@ -3,24 +3,27 @@
   python3 -B tools/app.py --install      build it and put it into ~/Applications
   python3 -B tools/bundle.py --try       build it under another name and use it with made up photos (macOS)
 
-macOS lets the app read the one folder that somebody picks, and only the part for the map and the one for shared albums go online. It is signed for this Mac only.
+macOS lets the app read the one folder that somebody picks, and only the two parts for the map and the one for shared albums
+go online. It is signed for this Mac only.
 """
 from __future__ import annotations
 
 import argparse
-import base64
 import contextlib
 import ctypes
 import hashlib
 import json
+import math
 import os
 import plistlib
+import re
 import secrets
 import shutil
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 import app as builder
@@ -51,8 +54,13 @@ def about(name):
         return plistlib.load(f)
 
 
-def make(folder, kind, identifier=NAME):
-    """The whole app in this folder: Folium, its three services, the program that develops photos in one of them, and the icon."""
+# The files of the page with the map (ADR 033).
+PAGE = os.path.join(PARTS, "Relief")
+
+
+def make(folder, kind, identifier=NAME, more_page=""):
+    """The whole app in this folder: Folium, its three services, the program that develops photos in one of them, the part that
+    draws the map with relief, and the icon. `more_page` is what a rehearsal adds to the page of the map."""
     app = os.path.join(folder, "Folium.app")
     contents = os.path.join(app, "Contents")
     built = os.path.join(builder.PACKAGE, ".build", kind)
@@ -64,8 +72,9 @@ def make(folder, kind, identifier=NAME):
         shutil.copy2(os.path.join(source, name), os.path.join(place, kept, under or name))
 
     def tell(place, name, **own):
+        """What a part says about itself. Without a value nothing is said."""
         with open(os.path.join(place, "Info.plist"), "xb") as f:
-            plistlib.dump(dict(about(name), **own), f)
+            plistlib.dump({key: value for key, value in dict(about(name), **own).items() if value is not None}, f)
 
     for name, last in (("FoliumDevelop", ".develop"), ("FoliumMap", ".map"), ("FoliumSend", ".send")):
         service = os.path.join(contents, "XPCServices", identifier + last + ".xpc")
@@ -84,6 +93,8 @@ def make(folder, kind, identifier=NAME):
             put("folium-develop", inside, "Helpers", source=os.path.dirname(builder.HELPER))
             signed.append((os.path.join(inside, "Helpers", "folium-develop"), "folium-develop", identifier + ".develop.helper"))
         signed.append((service, name, identifier + last))
+    relief(os.path.join(contents, "Extensions"), identifier, put, tell, more_page)
+    signed.append((os.path.join(contents, "Extensions", "FoliumRelief.appex"), "FoliumRelief", identifier + ".relief"))
     put("FoliumApp", contents, under="Folium")
     tell(contents, "Info.plist", CFBundleIdentifier=identifier)
     os.makedirs(os.path.join(contents, "Resources"))
@@ -97,6 +108,22 @@ def make(folder, kind, identifier=NAME):
         if given != {right: True for right in boundaries.RIGHTS[RIGHTS[name] + ".entitlements"]}:
             sys.exit("FAILED: %s may do something else than it should: %s" % (os.path.basename(path), given))
     return app
+
+
+def relief(place, identifier, put, tell, more_page):
+    """The part that draws the map, with its page, and what tells macOS that Folium has room for it."""
+    inside = os.path.join(place, "FoliumRelief.appex", "Contents")
+    put("FoliumRelief", inside)
+    tell(inside, "Service-Info.plist", CFBundleIdentifier=identifier + ".relief", CFBundleExecutable="FoliumRelief", CFBundleName="FoliumRelief",
+         XPCService=None, CFBundleDisplayName="Folium map", EXAppExtensionAttributes={"EXExtensionPointIdentifier": identifier + ".map"})
+    kept = os.path.join(inside, "Resources")
+    shutil.copytree(PAGE, kept)
+    if more_page:
+        with open(os.path.join(kept, "page.mjs"), "a") as f:
+            f.write(more_page)
+    # Xcode makes this file from the Swift of `ReliefHost.swift`, and its name is that of the module.
+    with open(os.path.join(place, "FoliumApp.appexpt"), "xb") as f:
+        plistlib.dump({"EXVersion": 2, identifier + ".map": {"EXExtensionPointName": "map", "EXPresentsUserInterface": True, "EXRequiresEnhancedSecurity": False}}, f)
 
 
 def icon(folder, path):
@@ -148,6 +175,14 @@ def may(process, what, path=None):
     return system.sandbox_check(process, what.encode(), kind, *more) == 0
 
 
+def is_closed_off(process):
+    """Whether macOS has put a running program into a sandbox. It does so before the program itself does anything, but some
+    moments after it is in the list of what runs, and until then `may` says yes to everything."""
+    system = ctypes.CDLL("/usr/lib/libSystem.dylib")
+    system.sandbox_check.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+    return system.sandbox_check(process, None, 0) != 0
+
+
 def running(app, program="/Contents/MacOS/Folium"):
     """The number of a program of this app that runs, by the file that macOS started. `pgrep` misses the one of a service."""
     system = ctypes.CDLL("/usr/lib/libproc.dylib")
@@ -165,18 +200,23 @@ CHANGES = ("file-write-data", "file-write-create", "file-write-unlink", "file-wr
 
 def powers(app, folder, with_map=False, with_shares=False):
     """What the programs can do that they must not, asked while all of them run. If one is not there, its name."""
-    names = {"Folium": "/Contents/MacOS/Folium", "the service": "/MacOS/FoliumDevelop", "the developer": "/Helpers/folium-develop", "the map": "/MacOS/FoliumMap"}
+    names = {"Folium": "/Contents/MacOS/Folium", "the service": "/MacOS/FoliumDevelop", "the developer": "/Helpers/folium-develop", "the map": "/MacOS/FoliumMap",
+             "the relief": "/MacOS/FoliumRelief"}
     numbers = {name: running(app, path) for name, path in names.items()}
     sender = running(app, "/MacOS/FoliumSend")
     if with_shares:
-        numbers = {"Folium": numbers["Folium"], "the sender": sender}
+        numbers = {"Folium": numbers["Folium"], "the sender": sender, "the map": numbers["the map"], "the relief": numbers["the relief"]}
     elif sender:
         return ["the part that sends albums runs although nobody has shared one"]
-    if not with_map and numbers.pop("the map", None):
-        return ["the map runs although nobody has typed a key"]
+    if not with_map and any([numbers.pop("the map"), numbers.pop("the relief")]):
+        return ["a part for the map runs although nobody has typed a key"]
     missing = [name for name, number in numbers.items() if number is None]
     if missing:
         return "NOT ASKED, because this never ran: " + ", ".join(missing)
+    # Whoever asks tries again after this answer, and if it stays, the rehearsal has failed.
+    beginning = [name for name, number in numbers.items() if not is_closed_off(number)]
+    if beginning:
+        return "NOT ASKED, because these are in no sandbox: " + ", ".join(beginning)
     photo, wrong = os.path.join(folder, "DSCF0001.JPG"), []
     for name, number in numbers.items():
         for path in (folder, photo, os.path.join(folder, "Trip"), os.path.join(os.path.expanduser("~"), "Desktop")):
@@ -185,7 +225,7 @@ def powers(app, folder, with_map=False, with_shares=False):
             wrong.append(name + (": cannot read the folder" if name == "Folium" else ": reads the folder"))
     # The question itself has to work: for this program, which is in no sandbox, and for Folium in its own place.
     own = os.path.join(os.path.expanduser("~"), "Library", "Containers", about_bundle(app)["CFBundleIdentifier"], "Data")
-    if not may(os.getpid(), CHANGES[0], photo) or not may(numbers["Folium"], CHANGES[0], own):
+    if is_closed_off(os.getpid()) or not may(os.getpid(), CHANGES[0], photo) or not may(numbers["Folium"], CHANGES[0], own):
         wrong.append("macOS does not answer what a program may do")
     return wrong
 
@@ -229,7 +269,7 @@ def who_goes_online(work):
     # Always the same names, so that macOS makes a place for each only once.
     identifier, found = REHEARSAL + "knock", {}
     with socket.create_server(("127.0.0.1", 0)) as server:
-        for name in ("FoliumApp", "FoliumDevelop", "FoliumMap", "FoliumSend"):
+        for name in ("FoliumApp", "FoliumDevelop", "FoliumMap", "FoliumRelief", "FoliumSend"):
             contents = os.path.join(place, name + ".app", "Contents")
             os.makedirs(os.path.join(contents, "MacOS"))
             with open(os.path.join(contents, "Info.plist"), "xb") as f:
@@ -251,7 +291,9 @@ def who_goes_online(work):
 
 def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None, with_shares=False):
     """Opens the app like somebody who double clicks it, answers its folder dialog, and returns what it said. The pictures
-    of its window go into the list `drawn`."""
+    that macOS makes of its window go into the list `drawn`, because only they show what another program draws in there."""
+    drawn = [] if drawn is None else drawn
+    looks = len(drawn)
     with tempfile.TemporaryDirectory(prefix="folium-said-") as work:
         unseen = []
         said, asked, wrong, end = os.path.join(work, "said"), False, "", time.monotonic() + 150
@@ -264,6 +306,9 @@ def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None, with_s
                     if not answer(folder, running(app), keep):
                         unseen = ["Folium was not in front, so nobody answered its folder dialog"]
                         break
+                asks = re.findall(r"^FOLIUM-LOOK (\d+)$", text, re.M)
+                if looks + len(asks) > len(drawn):
+                    drawn.append(photograph(asks[len(drawn) - looks], os.path.join(work, "look-%d.png" % len(drawn)), keep))
                 if isinstance(wrong, str) and running(app):
                     wrong = powers(app, folder, with_map, with_shares)
                 time.sleep(0.1)
@@ -279,19 +324,24 @@ def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None, with_s
     reports = [json.loads(line.split(" ", 1)[1]) for line in text.splitlines() if line.startswith("FOLIUM-REPORT ")]
     problems = [line for line in text.splitlines() if line.startswith("FOLIUM-PROBLEM")]
     problems += unseen
-    for number, line in enumerate(line for line in text.splitlines() if line.startswith("FOLIUM-SNAPSHOT ")):
-        picture = base64.b64decode(line.split(" ", 1)[1])
-        if drawn is not None:
-            drawn.append(picture)
-        if keep:
-            with open(os.path.join(keep, "%s-window-%d.png" % (time.strftime("%H%M%S"), number)), "xb") as f:
-                f.write(picture)
     if "FOLIUM-DONE" not in text:
         # An exception of macOS says first what is wrong, and then where it was.
         at = errors.find("*** Terminating")
         step = ([line for line in text.splitlines() if line.startswith("FOLIUM-STEP ")] or ["the start"])[-1]
         problems.append("it did not get to the end, only to %s. " % step + (errors[at:at + 3000] if at >= 0 else errors[-600:]))
     return reports, problems, wrong
+
+
+def photograph(window, path, keep):
+    """A picture of one window as it is on the screen, in the colours that the design speaks of. Empty if macOS makes none."""
+    subprocess.run(["screencapture", "-x", "-o", "-l", window, path])
+    if not os.path.exists(path):
+        return b""
+    quiet("sips", "-m", "/System/Library/ColorSync/Profiles/sRGB Profile.icc", path)
+    if keep:
+        shutil.copy(path, os.path.join(keep, "%s-%s" % (time.strftime("%H%M%S"), os.path.basename(path))))
+    with open(path, "rb") as f:
+        return f.read()
 
 
 def look_at_it(keep, name):
@@ -332,7 +382,7 @@ def kept(identifier):
         raise error
 
     found = {}
-    for own in (identifier, identifier + ".map", identifier + ".send"):
+    for own in (identifier, identifier + ".map", identifier + ".relief", identifier + ".send"):
         place = os.path.join(os.path.expanduser("~"), "Library", "Containers", own)
         # A service has a place once it has run.
         for base, _, names in os.walk(place, onerror=refuse) if os.path.isdir(place) else ():
@@ -370,30 +420,34 @@ def rehearse(kind, keep=None, with_map=False):
             for name in names:
                 os.utime(os.path.join(base, name), (1_790_000_000, 1_790_000_000))
         before = checksums(folder)
-        app = make(work, kind, identifier)
+        strangers = Strangers() if with_map else None
+        app = make(work, kind, identifier, strangers.page + OWN_PICTURE if with_map else "")
         find = [["click", "search"], ["type", "DSCF0004"], ["key", "return"], ["wait"], ["click", "cell-0"], ["wait"]]
         places = [["click", "rail-explore"], ["wait"], ["click", "explore-places"], ["wait"]]
 
         def enter(key):
-            return [["click", "map-settings"], ["wait"], ["type", key], ["key", "return"], ["wait"], ["wait"], ["report"], ["picture"]]
+            return [["click", "map-settings"], ["wait"], ["type", key], ["key", "return"], ["wait"], ["wait"], ["report"], ["look"]]
 
         steps = [["wait-for-drive"], ["wait"], ["report"], *find, ["key", "4"], ["wait"], ["click", "rail-edit"], ["wait"], ["report"]]
         if with_map:
-            steps += [*places, ["report"], *enter("not-this-key"), ["key", "escape"], ["wait"], *enter(made_up_map.KEY),
+            # The map opens where most of all photos were taken, on top of the made up mountain.
+            steps += [["click", "rail-catalog"], ["wait"], ["click", "clear-filters"], ["wait"], *places, ["report"], *enter("not-this-key"), ["key", "escape"], ["wait"], *enter(made_up_map.KEY),
+                      ["turn", "map", 90, -50], ["wait"], ["report"], ["look"], ["click", "map-tilt"], ["wait"], ["report"], ["look"],
+                      *[["click", "map-closer"]] * 3, ["wait"], ["report"],
                       # The program that develops photos ends with the page Edit, and all four are asked together.
                       ["click", "rail-edit"], ["wait"]]
         drawn = []
         reports, problems, wrong = use(app, folder, steps + [["stay", 6]], picks=True, keep=keep, with_map=with_map, drawn=drawn)
         ends_well("the first start ends well", problems)
-        if len(reports) == (5 if with_map else 2):
+        if len(reports) == (8 if with_map else 2):
             expect("all 10 photos of the picked folder are there, and the folder has its name", reports[0]["total"] == 10 and "Holidays" in reports[0]["texts"])
             expect("a RAW file is developed by the program behind the service", reports[1].get("edit-state") == "ready")
             expect("no word says that a photo is archived", not any("erified" in text or "Archive" in text for text in reports[0]["texts"]))
         expect("Folium can only read the folder, and the others cannot even do that: %s" % ("nothing else was allowed" if wrong == [] else wrong), wrong == [])
         online = who_goes_online(work)
-        expect("macOS lets only the parts for the map and for shared albums go online: %s" % online, online == {"FoliumApp": "0", "FoliumDevelop": "0", "folium-develop": "0", "FoliumMap": "1", "FoliumSend": "1"})
-        if with_map and len(reports) == 5:
-            try_map(expect, reports[2:], drawn, asked, identifier)
+        expect("macOS lets only the parts for the map and for shared albums go online: %s" % online, online == {"FoliumApp": "0", "FoliumDevelop": "0", "folium-develop": "0", "FoliumMap": "1", "FoliumRelief": "1", "FoliumSend": "1"})
+        if with_map and len(reports) == 8:
+            try_map(expect, reports[2:], drawn, asked, identifier, strangers)
             expect("the key is in the Keychain", has_key())
         reports, problems, _ = use(app, folder, [["wait-for-drive"], ["wait"], *find, ["report"]], picks=False, keep=keep)
         ends_well("the second start opens the folder by itself", problems)
@@ -405,7 +459,7 @@ def rehearse(kind, keep=None, with_map=False):
                                                      ["click", "map-forget"], ["wait"], ["report"]], picks=False, keep=keep, with_map=True)
             ends_well("the third start goes to the map", problems)
             if len(reports) == 2:
-                expect("the map of MapTiler is back with the kept key", reports[0]["map-online"] and reports[0]["map-missing"] == 0 and len(asked()) > count)
+                expect("the map of MapTiler is back with the kept key", reports[0]["map-drawn"] and len(asked()) > count)
                 expect("without its key the map is offline again", not reports[1]["map-online"] and not reports[1]["map-key"])
             expect("the key is no longer in the Keychain", not has_key())
         else:
@@ -416,35 +470,165 @@ def rehearse(kind, keep=None, with_map=False):
     print("The app did what it promises, with made up photos.")
 
 
+# What the page of a rehearsal tries besides. The file of the page says that nothing of this can get out, and so do the rules
+# around it. `TRIED` is what it asks for when it is through, so that nobody takes a page that did nothing for one that is held.
+TRIED = "tried-all-ways-out"
+WAYS_OUT = """
+{ const at = '127.0.0.1:%d', http = `http://${at}/`, noted = [];
+  const add = (name, facts) => { const part = Object.assign(document.createElement(name), facts); document.body.append(part); };
+  const ways = [
+    () => fetch(http + 'fetch', { mode: 'no-cors' }), () => { const ask = new XMLHttpRequest(); ask.open('GET', http + 'xhr'); ask.send(); },
+    () => navigator.sendBeacon(http + 'beacon', 'x'), () => new WebSocket(`ws://${at}/socket`), () => new EventSource(http + 'events'),
+    () => { new Image().src = http + 'picture'; }, () => add('link', { rel: 'stylesheet', href: http + 'css' }), () => add('link', { rel: 'preconnect', href: http }),
+    () => add('link', { rel: 'dns-prefetch', href: http }), () => add('script', { src: http + 'script' }), () => import(http + 'module'), () => add('iframe', { src: http + 'frame' }),
+    () => add('object', { data: http + 'object' }), () => new FontFace('x', `url(${http}font)`).load(), () => window.open(http + 'window'),
+    () => new Worker(URL.createObjectURL(new Blob([`fetch('${http}worker', { mode: 'no-cors' })`]))), () => new Worker(URL.createObjectURL(new Blob([`importScripts('${http}scripts')`]))),
+    () => new Worker(URL.createObjectURL(new Blob([`try { new WebTransport('https://${at}/transport-2') } catch {} try { new EventSource('${http}events-2') } catch {} new WebSocket('ws://${at}/socket-2')`]))),
+    () => { const call = new RTCPeerConnection({ iceServers: [{ urls: `stun:${at}` }] }); call.createDataChannel('x'); call.createOffer().then(offer => call.setLocalDescription(offer)); },
+    () => new WebTransport(`https://${at}/transport`), () => { const form = Object.assign(document.createElement('form'), { action: http + 'form', method: 'post' }); document.body.append(form); form.submit(); },
+    () => { location.href = http + 'away'; },
+  ];
+  for (const way of ways) { try { way()?.catch?.(() => {}); } catch {} }
+  setTimeout(() => fetch('data/squares/%s'), 1500); }
+"""
+# And what it says about its own picture, each time the map has come to rest: the turn and the tilt, where the ring is with its
+# height in tenths of a point, and the thousandths of each colour. It can only say that in the name of a set of squares.
+SEEN = re.compile(r"/tiles/seen-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)/tiles\.json\?.*")
+OWN_PICTURE = """
+{ const colours = %s, near = (data, i, [r, g, b], shade) => Math.abs(data[i] - r) <= shade && Math.abs(data[i + 1] - g) <= shade && Math.abs(data[i + 2] - b) <= shade;
+  let last = '';
+  const look = () => {
+    const canvas = map.getCanvas(), gl = canvas.getContext('webgl2'), { width, height } = canvas, data = new Uint8Array(width * height * 4), scale = width / canvas.clientWidth;
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    let box = [1e9, 1e9, 0, 0], counts = colours.slice(1).map(() => 0);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      if (near(data, i, colours[0], 40)) box = [Math.min(box[0], x), Math.min(box[1], height - 1 - y), Math.max(box[2], x), Math.max(box[3], height - 1 - y)];
+      else for (let c = 0; c < counts.length; c++) if (near(data, i, colours[c + 1], 20)) counts[c]++;
+    }
+    const tenths = value => Math.round(Math.max(value, 0) / scale * 10), turn = Math.round(map.getBearing() + 360) %% 360;
+    const name = ['seen', turn, Math.round(map.getPitch()), tenths((box[0] + box[2]) / 2), tenths((box[1] + box[3]) / 2), tenths(box[3] - box[1]), ...counts.map(count => Math.round(count / width / height * 1000))].join('-');
+    if (name !== last) fetch('data/squares/' + (last = name));
+  };
+  const timer = setInterval(() => { if (map) { clearInterval(timer); map.on('idle', look); } }, 50); }
+""" % json.dumps([made_up_map.RING, *made_up_map.COLOURS])
+
+
+class Strangers:
+    """Somebody on this Mac whom no part of Folium may talk to. Notes everybody who tries."""
+
+    def __init__(self):
+        self.heard = []
+        server = socket.create_server(("127.0.0.1", 0))
+        port = server.getsockname()[1]
+        calls = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        calls.bind(("127.0.0.1", port))
+        self.page = WAYS_OUT % (port, TRIED)
+        threading.Thread(target=self.listen, args=(server,), daemon=True).start()
+        threading.Thread(target=self.wait, args=(calls,), daemon=True).start()
+        # The ears have to work, or silence says nothing.
+        socket.create_connection(("127.0.0.1", port)).close()
+        calls.sendto(b"x", ("127.0.0.1", port))
+        end = time.monotonic() + 5
+        while len(self.heard) < 2 and time.monotonic() < end:
+            time.sleep(0.01)
+        self.works, self.heard = len(self.heard) == 2, []
+
+    def listen(self, server):
+        while True:
+            guest, _ = server.accept()
+            guest.settimeout(1)
+            try:
+                self.heard.append(guest.recv(200))
+            except OSError:
+                self.heard.append(b"a connection without a word")
+            guest.close()
+
+    def wait(self, calls):
+        while True:
+            self.heard.append(calls.recvfrom(2000)[0][:20])
+
+
 def shares(picture, colours):
     """How much of a picture has each of these colours, from a net of points."""
     width, height, colour = look.pixels(picture)
     points = [colour(x, y) for x in range(4, width, 9) for y in range(4, height, 9)]
-    return [sum(all(abs(a - b) <= look.SHADE for a, b in zip(point, wanted)) for point in points) / len(points) for wanted in colours]
+    return [sum(is_near(point, wanted) for point in points) / len(points) for wanted in colours]
 
 
-def try_map(expect, reports, drawn, asked, identifier):
-    """What the made up MapTiler was asked, and what is left of it on this Mac."""
-    offline, refused, online = reports
+def is_empty(picture):
+    """Whether the map is white all over on a virtual Mac. Those of GitHub have no graphics chip of their own, and show nothing
+    of what a page draws in three dimensions, not on their screen either. On a real Mac that would be a fault like any other."""
+    virtual = subprocess.run(["sysctl", "-n", "kern.hv_vmm_present"], capture_output=True, text=True).stdout.strip() == "1"
+    return virtual and shares(picture, [(0xFF, 0xFF, 0xFF)])[0] > 0.2
+
+
+def is_near(colour, wanted, shade=20):
+    """A little more than for what Folium draws, because every display has colours of its own."""
+    return all(abs(a - b) <= shade for a, b in zip(colour, wanted))
+
+
+def ring(picture, report):
+    """The middle of the ring around the top of the mountain, in points of the window, and how high it is."""
+    width, height, colour = look.pixels(picture)
+    scale = width / report["window"][0]
+    left, top, wide, high = report["parts"]["map"]
+    found = [(x / scale, y / scale) for x in range(int(left * scale), int((left + wide) * scale)) for y in range(int(top * scale), int((top + high) * scale))
+             if is_near(colour(x, y), made_up_map.RING, 40)]
+    if len(found) < 100:
+        return None
+    across, down = [x for x, _ in found], [y for _, y in found]
+    return (min(across) + max(across)) / 2, (min(down) + max(down)) / 2, max(down) - min(down)
+
+
+def try_map(expect, reports, drawn, asked, identifier, strangers):
+    """What the made up MapTiler was asked, how the map looks, and what is left of it on this Mac."""
+    offline, refused, online, turned, flat, closer = reports
     expect("the map is offline before somebody types a key", not offline["map-online"] and "Folium · MapTiler" in offline["texts"])
     expect("a key that MapTiler refuses is said and not used", not refused["map-online"] and not refused["map-key"] and any("did not accept this key" in text for text in refused["texts"]))
-    expect("with a key the map of MapTiler is there, square by square: %s" % [text for text in online["texts"] if "MapTiler" in text], online["map-online"] and online["map-missing"] == 0)
-    before, after = (shares(picture, made_up_map.COLOURS) for picture in (drawn[0], drawn[-1]))
-    expect("land and water of the made up data are drawn: %s, and before %s" % (after, before), max(before) < 0.01 and min(after) > 0.05)
+    expect("with a key the map with relief is there: %s" % [text for text in online["texts"] if "ap" in text and len(text) < 90], online["map-online"] and online["map-drawn"])
+    if len(drawn) != 4 or not all(drawn):
+        expect("macOS makes a picture of the window each time, and made %d" % len(drawn), False)
+        return
+    hidden = any(map(is_empty, drawn[1:]))
+    if hidden:
+        print("  NOT VERIFIED: what the screen shows of the map. This virtual Mac leaves it white, so only what the page itself has drawn is looked at.")
+    else:
+        before, after = (shares(picture, made_up_map.COLOURS) for picture in (drawn[0], drawn[1]))
+        expect("land, water, contours and names are on the screen: %s, and before %s" % (after, before), max(before) < 0.001 and after[0] > 0.03 and after[1] > 0.03 and min(after) > 0.0005)
+    expect("the map begins with the tilt of the style, and north is up: %s" % online, (online.get("map-turn"), online.get("map-tilt-now")) == (0, 35))
+    expect("a drag with the right button turns and tilts it: %s, %s" % (turned.get("map-turn"), turned.get("map-tilt-now")), abs(turned.get("map-turn", 0)) > 20 and turned.get("map-tilt-now", 0) > 45)
+    expect("the button leads straight above: %s" % flat.get("map-tilt-now"), flat.get("map-tilt-now") == 0)
+    expect("three quick clicks on + count each: %s, then %s" % (flat.get("map-zoom"), closer.get("map-zoom")), abs(closer.get("map-zoom", 0) - flat.get("map-zoom", 0) - 3) < 0.2)
     all_asked = asked()
-    found = [match for match in (made_up_map.ASKED.fullmatch(each["path"]) for each in all_asked) if match]
-    keys = [match.group(2) for match in found]
-    expect("MapTiler was asked for the style and squares of data and for nothing else, %d times" % len(all_asked), len(found) == len(all_asked) > 3)
-    expect("with the right key everything was asked for once, the style first", len({match.group(0) for match in found}) == len(found) and "/style.json" in found[1].group(1))
+    said = [[int(part) for part in match.groups()] for match in map(SEEN.fullmatch, (each["path"] for each in all_asked)) if match]
+    print("  the page says of its own picture: %s" % said, flush=True)
+    for name, picture, report in zip(("at first", "turned and tilted", "from above"), drawn[1:], (online, turned, flat)):
+        own = next((each for each in reversed(said) if [each[0] % 360, each[1]] == [report["map-turn"] % 360, report["map-tilt-now"]]), None)
+        expect("the page draws land, water, contours and names, %s: %s" % (name, own), own and min(own[5:7]) > 50 and min(own[7:]) > 0)
+        left, top = report["parts"]["map"][:2]
+        for where, seen in (("in the page", own and (left + own[2] / 10, top + own[3] / 10, own[4] / 10)), *([] if hidden else [("on the screen", ring(picture, report))])):
+            pins = [(x + wide / 2, y + high / 2) for part, (x, y, wide, high) in report["parts"].items() if re.fullmatch(r"pin-\d+", part)]
+            stands = min(pins, key=lambda pin: math.dist(pin, seen[:2]), default=None) if seen else None
+            expect("the pin stands on the top of the mountain, %s, %s: the ring %s, the pin %s" % (name, where, seen, stands),
+                   bool(seen and stands) and seen[2] > 170 and abs(seen[0] - stands[0]) < 4 and abs(seen[1] - stands[1]) < 6)
+    found = [made_up_map.ASKED.fullmatch(each["path"]) for each in all_asked]
+    expect("everything was asked for with a key", all(found) and len(found) > 10)
+    found = [match for match in found if match]
+    keys, good = [match.group(2) for match in found], [each["path"] for each in all_asked[1:]]
+    tried, own = [path for path in good if TRIED in path], [path for path in good if SEEN.fullmatch(path)]
+    expect("MapTiler was asked %d times, for nothing that the style does not name" % len(all_asked), {each["status"] for each in all_asked[1:] if each["path"] not in tried + own} == {200})
+    expect("with the right key everything was asked for once, the style first: %s" % [path for path in set(good) if good.count(path) > 1], len(set(good)) == len(good) and good[0].startswith(made_up_map.MAP))
     expect("the refused key was sent once, and nothing before it", keys[:1] == ["not-this-key"] and set(keys[1:]) == {made_up_map.KEY})
+    expect("the page has tried every way out that it knows, and none led anywhere: %s" % strangers.heard, strangers.works and len(tried) == 1 and not strangers.heard)
     told = {name.lower(): value for each in all_asked for name, value in each["headers"].items()}
     expect("nothing about this Mac was told: %s" % told, set(told) <= {"host", "user-agent", "accept", "accept-language", "accept-encoding", "connection", "priority"}
            and told["user-agent"] == "Folium" and told["accept-language"] == "en")
     files = kept(identifier)
-    expect("the catalog is in the place of the app, and the service has a place of its own",
-           any("catalog" in path for path in files) and os.path.isdir(os.path.join(os.path.expanduser("~"), "Library", "Containers", identifier + ".map")))
-    secret = (made_up_map.KEY.encode(), b"01a2ab11-449a", b"tiles/v4")
-    expect("no file in the places of the app and its service has the key or a square that was looked at", not [path for path, data in files.items() if any(word in data for word in secret)])
+    places = [os.path.join(os.path.expanduser("~"), "Library", "Containers", identifier + last) for last in (".map", ".relief")]
+    expect("the catalog is in the place of the app, and the two parts for the map have places of their own", any("catalog" in path for path in files) and all(map(os.path.isdir, places)))
+    secret = (made_up_map.KEY.encode(), b"01a2ab11-449a", b"contours-v2", b"squares/")
+    expect("no file in the places of the app and its parts has the key or tells what was looked at", not [path for path, data in files.items() if "/Resources/" not in path and any(word in data for word in secret)])
 
 
 def main():

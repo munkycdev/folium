@@ -13,7 +13,7 @@ struct Models {
     let export: ExportModel
     let shares: SharesModel
     let places: PlacesModel
-    let map: MapTilerMap
+    let map: OnlineMap
     let player: MoviePlayer
     /// The folder of somebody's own that Folium shows, in the installed app.
     var own: OwnFolder?

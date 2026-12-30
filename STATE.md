@@ -316,15 +316,21 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   Step 4, real sending, is PR 52. Dave said "From now on" on 29 December. The installed app keeps shared albums for all picked folders, and a second service that goes
   online, `FoliumSend`, signs with a key in the security chip and talks to `folium.munkyc.dev` alone. The guard knows its two files and its rights. The page has six new checks for the
   installed app, five of them written first. Two reviewers found 16 things that count: after a loss the page could say that nothing is shared before it had asked, a number too low for a handover would have opened closed albums again,
-  and an answer from something before the site was taken for one of the site. They are repaired, or written down in ADR 030 as not built. **The site does not know the key of Dave's Mac, and gets it only after Dave has said yes to albums with Dave's own photos.** A rehearsal on GitHub's Mac shares an album with the program of the real site. **NOT VERIFIED:** the key after a restart of the Mac, a slow or broken line for real,
+  and an answer from something before the site was taken for one of the site. They are repaired, or written down in ADR 030 as not built. **The site does not know the key of Dave's Mac, and gets it only after Dave has said yes to albums with Dave's own photos.** A rehearsal on GitHub's Mac shares an album with the program of the real site.
+  Its first complete run found that the installed app stopped as soon as somebody shared a photo with a mouse attached: macOS then always shows scroll bars, the last pictures fitted without the bar and not with it, and it came and
+  went without end. The window checks had always hidden the bars. `SteadyScroll` keeps the width, two checks look at it with the bars, and all 553 window checks were done once that way: nothing else stops. **NOT VERIFIED:** the key after a restart of the Mac, a slow or broken line for real,
   and an album on the live site. **Not built:** a new key after a move to another Mac, and showing there what the old one has shared. Next: a test album with public domain photos on the live site, for the questions after each rollout.
 - **A key that MapTiler refuses** (30 December): Dave's key was refused in the installed app. It is a good key without a lock. Folium asked
   for finished pictures of the custom map, which MapTiler's free plan does not have, and nobody had tried that with a real key. Folium now
   tells a locked key from an unknown one by MapTiler's own header, and no longer asks for a "browser key" (ADR 025).
-- **The bare map** (30 December), on `claude/drawn-map`: Dave chose that Folium draws the custom map itself from MapTiler's data, and
+- **The bare map** (30 December, replaced by the next entry): Dave chose that Folium draws the custom map itself from MapTiler's data, and
   that the first version has no roads, hills or names. The service takes the colours of land and water from Dave's style, reads the squares of
   map data and draws them into the same pictures as before (ADR 025, *The bare map*). It still goes online only to MapTiler. The guard's
   checksums of the two files it knows have changed, and what it allows has not. **NOT VERIFIED:** the map in the app with a real key.
+- **The map with relief**, on `claude/map-with-relief` (ADR 033): Dave wanted to tilt the map and see contours, and chose raised mountains in a
+  closed-off part. MapLibre draws Dave's style in a program of its own, which has neither a photo nor the key. Folium takes the hand, asks for
+  the pieces and places the pins on the ground. The bare map's drawing is gone. The guard allows a web view in one file, which it knows by its
+  checksum, with the page and the engine. **NOT VERIFIED:** the map in the app with a real key.
 - **Sharp pictures of RAW files**, on `claude/large-raw-pictures` (ADR 031), which Dave chose on 29 December. Some RAW files hold only a small
   picture. Folium develops its own when somebody looks at such a photo large, keeps it, and shows every pixel at actual size. Eight new
   window checks (`docs/acceptance/soft.json`), seven tests with the program that develops, one review and one look at the repairs.
@@ -339,10 +345,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   works there in a container of its own, because Buildkite's refuses `pivot_root`. The guard is unchanged. Both jobs passed there, and a webhook starts them for each change.
   **NOT VERIFIED:** that both agree for 20 changes and 7 nights, and that a fault made on purpose fails on both.
   Dave moved the switch forward ("switch now", 29 December, 10:36 PM Pacific): changes merge on Entire now, and `entire.yml` brings `main` back to GitHub,
-  whose checks a change needs as before (ADR 032, *Where changes merge*). **NOT VERIFIED:** a merge that changes a file in `.github/workflows`.
+  whose checks a change needs as before (ADR 032, *Where changes merge*). The change of the switch merged on GitHub, because it changes a workflow, and Entire
+  followed to the same commit. A trial went into `main` there before its last checks had passed. They passed later, and GitHub's `main` had not moved.
   Next in this trial: Buildkite's own link to Entire, so that Entire refuses a merge without passed checks.
-- **Next.** Dave enters the key again with this version, which shows whether the map works with a real one. Then what Dave finds: roads, hills and
-  names on the map, or the next feature. Offered were Lightroom's stars and keywords, suggested tags, and the real archive drive.
+- **Next.** Dave sees the map with relief with the real key.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,
