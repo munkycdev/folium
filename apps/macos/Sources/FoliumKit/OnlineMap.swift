@@ -29,6 +29,8 @@ public enum OnlineMapProblem: Equatable, Sendable {
         case .service(.tooMany): "MapTiler gives no more pictures for this key at the moment. Its free plan has a limit for each month."
         case .service(.nothingThere): "MapTiler did not find your Folium map."
         case .service(.away): "MapTiler cannot be reached, so this is the offline map."
+        case .service(.unreadable): "Folium cannot read what MapTiler sent for your map, so this is the offline map."
+        case .service(.notAllowed): "MapTiler knows this key, but your plan does not include what Folium needs for this map."
         }
     }
 }
@@ -77,7 +79,7 @@ public final class OnlineMap<Picture: Sendable> {
 
     /// The squares on the screen, from the middle outwards.
     private var wanted: [MapTile] = []
-    /// Squares that MapTiler does not have, and those that did not arrive.
+    /// Squares that MapTiler does not have or that cannot be read, and those that did not arrive.
     @ObservationIgnored private var absent: Set<MapTile> = []
     @ObservationIgnored private var failed: Set<MapTile> = []
     @ObservationIgnored private var loading: Set<MapTile> = []
@@ -296,7 +298,8 @@ public final class OnlineMap<Picture: Sendable> {
         case (.success(let data), let picture?):
             store(data, of: tile)
             if wanted.contains(tile) { pictures[tile] = picture }
-        case (.failure(.nothingThere), _): absent.insert(tile)
+        case (.failure(.nothingThere), _), (.failure(.unreadable), _): absent.insert(tile)
+        case (.failure(.notAllowed), _): return stop(.service(.notAllowed))
         case (.failure(.refused), _): return stop(.service(.refused))
         case (.failure(.limited), _): return stop(.service(.limited))
         case (.failure(.tooMany), _): return stop(.service(.tooMany))

@@ -19,8 +19,9 @@ public final class MapLink: MapPictures {
     private let end: @Sendable () -> Void
     private let patience: Duration
 
-    /// `patience` is longer than the service gives MapTiler, so it only counts when the service itself is stuck.
-    init(patience: Duration = .seconds(40), ask: @escaping Question, end: @escaping @Sendable () -> Void) {
+    /// `patience` is longer than the service gives MapTiler for the style and a square, half a minute each, so it only
+    /// counts when the service itself is stuck.
+    init(patience: Duration = .seconds(70), ask: @escaping Question, end: @escaping @Sendable () -> Void) {
         (self.patience, self.ask, self.end) = (patience, ask, end)
     }
 

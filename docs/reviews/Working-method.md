@@ -131,6 +131,8 @@ next three features.
 | Sharp pictures of RAW files | One review of the result | 7, among them a sharp picture that stopped the finishing of a version somebody had chosen, an actual size that showed the original after that version was finished, and three window checks that never pressed a key while something was being developed. No danger for a photo | 4 choices, now logged | 3 minutes, 153,000 tokens |
 | Sharp pictures of RAW files | One look at the repairs | 1, from the repairs: the actual size waited for the version and then showed the original | 0 | 1 minute, 110,000 tokens |
 | Why MapTiler refuses a key | One review of the result | 1: the lock on the app was not named. The guard allows nothing new | 2 choices, both settled | 1 minute, 90,000 tokens |
+| The bare map | One review of the result | 9, among them a square of 30 bytes that stopped the service, a true reason that turned into "cannot be reached" after a moment, and a rehearsal that never looked at what was drawn. None about photos or the key | 8 | 3 minutes, 139,000 tokens |
+| The bare map | One look at the repairs | 4: two of the new tests could not fail, and one unreadable square turned the whole map off for good. All three came from the repairs | 3 | 3 minutes, 157,000 tokens |
 
 The first full run of the export had one failed check, and it was no weak check: a click in an empty library was lost while
 the library was read again. It had been so since the page was built. Repeating the check 80 times instead of running it

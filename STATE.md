@@ -307,17 +307,20 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   without a network it said that an album was closed while guests could still get in.
   With 49 safeguards taken out one at a time, the checks missed seven at first. They notice six of them now, and the seventh is there twice.
   **UI NOT VERIFIED**, because there is none yet. Next: step 3, the page *Shared*.
-- **A key that MapTiler refuses** (30 December), on `claude/map-key-reason`: Dave's key was refused in the installed app. Most likely it is
-  locked to a website, which shuts every app out. Folium now tells a locked key from an unknown one by MapTiler's own header, says what to
-  change, and no longer asks for a "browser key" (ADR 025). What the guard allows has not changed, only the checksums of the two
-  files it knows. **NOT VERIFIED:** what is wrong with Dave's key, and the map with a real one.
+- **A key that MapTiler refuses** (30 December): Dave's key was refused in the installed app. It is a good key without a lock. Folium asked
+  for finished pictures of the custom map, which MapTiler's free plan does not have, and nobody had tried that with a real key. Folium now
+  tells a locked key from an unknown one by MapTiler's own header, and no longer asks for a "browser key" (ADR 025).
+- **The bare map** (30 December), on `claude/drawn-map`: Dave chose that Folium draws the custom map itself from MapTiler's data, and
+  that the first version has no roads, hills or names. The service takes the colours of land and water from Dave's style, reads the squares of
+  map data and draws them into the same pictures as before (ADR 025, *The bare map*). It still goes online only to MapTiler. The guard's
+  checksums of the two files it knows have changed, and what it allows has not. **NOT VERIFIED:** the map in the app with a real key.
 - **Sharp pictures of RAW files**, on `claude/large-raw-pictures` (ADR 031), which Dave chose on 29 December. Some RAW files hold only a small
   picture. Folium develops its own when somebody looks at such a photo large, keeps it, and shows every pixel at actual size. Eight new
   window checks (`docs/acceptance/soft.json`), seven tests with the program that develops, one review and one look at the repairs.
   **NOT VERIFIED:** a RAW file of a real camera in this view, and whether its colours please.
 - The full run of main f2b37a2, built as for real photos, passed on 29 December: 509 window checks and the rehearsal of the installed app.
-- **Next.** Dave takes the lock off the key for MapTiler and enters it again. Then what Dave finds, and the next feature that Dave chooses:
-  offered were Lightroom's stars and keywords, suggested tags, and the real archive drive.
+- **Next.** Dave enters the key again with this version, which shows whether the map works with a real one. Then what Dave finds: roads, hills and
+  names on the map, or the next feature. Offered were Lightroom's stars and keywords, suggested tags, and the real archive drive.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,
