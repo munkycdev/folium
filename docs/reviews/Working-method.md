@@ -135,6 +135,7 @@ next three features.
 | The bare map | One look at the repairs | 4: two of the new tests could not fail, and one unreadable square turned the whole map off for good. All three came from the repairs | 3 | 3 minutes, 157,000 tokens |
 | The map with relief | Design challenge before code | 12, among them pins that would have drifted because two sides moved the camera, and a height of 0 taken for true where nothing was known | 0 | not measured |
 | The map with relief | One review of the result, which also ran the page | 14: 2 serious (double click did nothing, "Loading" without end), 8 real, 4 small. A gap in the guard's own list was among them | 0 | 11 minutes, 254,000 tokens |
+| The map with relief | One look at the repairs | 6: 1 that had to be repaired, 3 that should be, 2 notes. All came from the repairs | 0 | 4 minutes, 159,000 tokens |
 
 The first full run of the export had one failed check, and it was no weak check: a click in an empty library was lost while
 the library was read again. It had been so since the page was built. Repeating the check 80 times instead of running it
