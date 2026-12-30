@@ -24,7 +24,9 @@ struct MapDrawingTests {
 
     func isNear(_ colour: MapColour?, _ red: Int, _ green: Int, _ blue: Int, _ opacity: Double = 1) -> Bool {
         guard let colour else { return false }
-        return zip([colour.red, colour.green, colour.blue], [red, green, blue]).allSatisfy { abs($0 * 255 - Double($1)) < 0.6 } && abs(colour.opacity - opacity) < 0.001
+        func isClose(_ part: Double, _ wanted: Int) -> Bool { abs(part * 255 - Double(wanted)) < 0.6 }
+        guard isClose(colour.red, red), isClose(colour.green, green), isClose(colour.blue, blue) else { return false }
+        return abs(colour.opacity - opacity) < 0.001
     }
 
     // MARK: The style

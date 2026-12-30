@@ -57,7 +57,7 @@ struct MapTilerTests {
         let (_, asked) = await asking(.init()) { service in
             for column in [Int](0...32) + [32, 0] { _ = await Self.draw(service, MapTile(zoom: 10, column: column * 2, row: 0)) }
         }
-        #expect(asked.count == 1 + 33 + 1, "the first one was let go, and the last one not")
+        #expect(asked.count == 35, "the style, 33 squares, and the first one again, which was let go")
     }
 
     @Test func whatFailedIsAskedForAgain() async throws {

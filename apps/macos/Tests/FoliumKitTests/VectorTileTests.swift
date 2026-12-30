@@ -103,7 +103,12 @@ enum Made {
             }
             parts.append(message([(2, Data(tags)), (3, kind), (4, Data(shape))]))
         }
-        let layer = message([(15, 2), (1, name)] + parts.map { (2, $0) } + keys.map { (3, $0) } + values.map { (4, $0) } + [(5, 4096)])
+        var fields: [(Int, Any)] = [(15, 2), (1, name)]
+        for part in parts { fields.append((2, part)) }
+        for key in keys { fields.append((3, key)) }
+        for value in values { fields.append((4, value)) }
+        fields.append((5, 4096))
+        let layer = message(fields)
         return message([(3, layer)])
     }
 }
