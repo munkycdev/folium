@@ -183,6 +183,19 @@ struct OwnSharesTests {
     }
 }
 
+#if canImport(ObjectiveC)
+    /// macOS looks at what can be asked of a service only when something is asked.
+    @Test func aServiceThatIsNotThereIsNoAnswer() async {
+        let link = SiteLink(service: "me.folium.nobody")
+        #expect(await link.key() == .unknown)
+        let picture = Data("a picture".utf8)
+        for question in [SiteQuestion.look, .read(number: 1), .addEntry(number: 1, text: "{}"), .getPicture(name: "a"), .addPicture(name: "a", picture: picture)] {
+            #expect(await link.ask(question) == nil)
+        }
+        link.dropPicture()
+    }
+#endif
+
 /// The site as this Mac sees it, with the forms of the real requests and without a network.
 final class PretendWeb: SiteLine {
     struct State {
