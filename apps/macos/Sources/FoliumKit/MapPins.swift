@@ -36,12 +36,18 @@ public struct MapLabel: Identifiable, Equatable, Sendable {
 
     /// Arranges pins on a map of this size. The chosen place comes first, then those with more photos.
     public static func arrange(_ pins: [MapPin], chosen: Int64?, on frame: MapFrame, in size: CGSize) -> [MapLabel] {
-        let order = pins.filter { frame.contains($0.spot, in: size) }.sorted {
-            ($0.id == chosen ? 0 : 1, -$0.photos, $0.number) < ($1.id == chosen ? 0 : 1, -$1.photos, $1.number)
+        arrange(pins, chosen: chosen, in: size) { frame.point($0.spot, in: size) }
+    }
+
+    /// The same for any map that knows where a pin stands on it, or that it does not show it.
+    static func arrange(_ pins: [MapPin], chosen: Int64?, in size: CGSize, at place: (MapPin) -> CGPoint?) -> [MapLabel] {
+        let map = CGRect(origin: .zero, size: size)
+        let found = pins.compactMap { pin in place(pin).flatMap { map.contains($0) ? (pin: pin, spot: $0) : nil } }.sorted { one, other in
+            let (a, b) = (one.pin, other.pin)
+            return (a.id == chosen ? 0 : 1, -a.photos, a.number) < (b.id == chosen ? 0 : 1, -b.photos, b.number)
         }
         var labels: [MapLabel] = []
-        for pin in order {
-            let spot = frame.point(pin.spot, in: size)
+        for (pin, spot) in found {
             // Six points for each letter is a little more than the font needs.
             let wide = Double(pin.place.title.count + 3 + "\(pin.photos)".count) * 6.1 + 22
             let width = min(max(wide, widths.lowerBound), widths.upperBound)
