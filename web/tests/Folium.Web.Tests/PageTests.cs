@@ -68,8 +68,7 @@ public sealed partial class PageTests : IDisposable
 
     [Theory]
     [InlineData("/nowhere")]
-    [InlineData("/open")]
-    [InlineData("/a/evenings-in-the-hills")]
+    [InlineData("/a")]
     [InlineData("/appsettings.json")]
     public async Task Any_other_address_says_that_there_is_nothing(string path)
     {

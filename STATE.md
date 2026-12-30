@@ -58,7 +58,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Skipped.** Input by a person: clicks, keys, right clicks, scrolling and VoiceOver on a real Mac. The
   checks create their events inside the app, which cannot show that macOS delivers them.
 - **Owner decisions.** Dave adopted the rules for finished work in ADR 011 on 25 December 2026. Dave allowed pushing branches, and
-  on 26 December merging finished pull requests. Deploying is not allowed, except for the site that Dave asked for on 28 December: Dave runs its setup, and later versions wait for a start by hand. Exact RAW and JPEG pairs join without asking. The app must match the
+  on 26 December merging finished pull requests. Deploying is not allowed, except for the site that Dave asked for on 28 December: Dave runs its setup, and since 29 December each merge that changes it goes live by itself. Exact RAW and JPEG pairs join without asking. The app must match the
   mockups. `design/` stays out of Git while the repository is public.
 - **Waiting for Dave.** ADR 012 items 1 and 2: where interrupted files live, and
   the folder layout.
@@ -283,14 +283,22 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   try, the basic checks on a Mac, which had stopped responding once more without a log. GitHub had no Mac for `open` that night. Such a
   job never begins, and the night no longer counts as failed for that alone. The same try had passed on the same code before the merge. On Dave's Mac the dialog opens within seconds. **NOT VERIFIED:** an external disk, what macOS asks for Documents and
   Desktop, and the double click in Finder.
-- **The online map in the installed app**, on `claude/map-in-the-app` (ADR 028, *The online map*). Dave said yes on 29 December. The app
+- **The online map in the installed app** (PR 39, ADR 028, *The online map*). Dave said yes on 29 December. The app
   that reads the photos stays offline. A second service in the bundle goes online, only to MapTiler, sees no file and keeps the key. A challenge
   before the code found 12 weak points and a review after it 9, all repaired. The rehearsal now tries the real
   bundle with a made up MapTiler, and no longer trusts `sandbox_check` about the network, which always says no. **NOT VERIFIED:** the map
   with a real key, and what macOS asks when the service has changed.
 - **The site** (ADR 029). Dave asked on 28 December for a landing page at folium.munkyc.dev that also begins shared albums, and chose
-  the page only for its launch. `web/` has it, with 11 checks of the server and 91 in a browser. The door for guests is built and
-  reviewed, and waits in the history. The page is live since 29 December, and all 91 checks pass at its own address. Dave decided that each merge that changes the site goes live by itself. **NOT VERIFIED:** Safari and VoiceOver.
+  the page only for its launch. It is live since 29 December, and all its checks passed at its own address. Dave decided that each merge
+  that changes the site goes live by itself. **NOT VERIFIED:** Safari and VoiceOver.
+- **Shared albums** (ADR 030), begun on 29 December at Dave's word. Step 1, the site, is in `web/`: a store that only grows, a journal
+  signed by the Mac, the door for publishing and the door for guests, with taking back and closing. 120 checks of the server, three of
+  them on Azurite, and 777 in a browser at seven sizes, with drawn albums that a pretend Mac publishes. With 26 safeguards taken
+  out one at a time, the checks noticed each. Two reviewers found no way in without a code and about 20 faults, which are repaired: the
+  worst were a wall of upright photos that shrank to strips, and shutting guests out after a rollout that did not start. **Nothing is published, and the live site has no store yet:** `setup.ps1 -Albums` makes it once Dave has
+  agreed to the storage account. **NOT VERIFIED:** the rights on the real storage, the setup in the real Azure (it ran against a pretend one),
+  and the way back to the version before after a bad rollout. **Known gap:** the questions after a rollout can't notice a version that shows every album, until the live site has an album for that (step 4, before the first real one). Open with Dave: how the site knows the Mac. Dave's own photos wait for a
+  new yes before the first one. Next: step 2, the engine.
 - **Next.** Dave updates the app and types the key for MapTiler. What Dave finds comes first. To do without a question: a large picture
   of their own for RAW files that hold only a small one.
 

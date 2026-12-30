@@ -1,0 +1,30 @@
+@page "/a/{album}"
+@model AlbumModel
+@{
+    ViewData["Title"] = Model.Edition.Title + " · Folium";
+    ViewData["Body"] = "album";
+    var count = Model.Edition.Pictures.Count;
+    var cover = Model.Edition.Pictures.First(p => p.Id == Model.Edition.Cover);
+}
+<header><partial name="_Mark" /></header>
+<main>
+  <div class="cover">
+    <img src="@Model.Address/@cover.Id/large.jpg" alt="" width="@cover.Width" height="@cover.Height" fetchpriority="high">
+    <div>
+      <h1>@Model.Edition.Title</h1>
+      <p>@(count == 1 ? "1 photo" : $"{count} photos")</p>
+    </div>
+  </div>
+  @if (Model.Edition.Introduction.Length > 0)
+  {
+    <p class="introduction">@Model.Edition.Introduction</p>
+  }
+  <ul class="wall">
+    @foreach (var (place, picture) in Model.Edition.Pictures.Index())
+    {
+      var path = $"{Model.Address}/{picture.Id}";
+      <li class="@(picture.Height > picture.Width ? "tall" : null)"><a id="@picture.Id" href="@path"><img src="@path/small.jpg" alt="Photo @(place + 1) of @count" width="@picture.Width" height="@picture.Height" loading="@(place < 6 ? null : "lazy")"></a></li>
+    }
+  </ul>
+</main>
+<footer><p>Shared with <a href="/">Folium</a>. You see only the photos that were chosen for this album.</p></footer>

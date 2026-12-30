@@ -21,3 +21,5 @@ __pycache__/
 /web/**/obj/
 /web/out/
 /web/pictures/
+/web/store/
+/web/*.key
