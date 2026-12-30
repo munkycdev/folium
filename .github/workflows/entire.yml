@@ -1,0 +1,69 @@
+name: entire
+# Copies main and the branches of open pull requests to Entire (ADR 032). It only adds there. GitHub still decides and deploys.
+on:
+  push:
+    branches: [main]
+  # For the branches of pull requests. Entire lets only this file on main sign in, so their own runs can't copy them.
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: entire
+  cancel-in-progress: false
+
+jobs:
+  copy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write # GitHub vouches for this job, so that no secret is stored
+    env:
+      TO: entire://aws-us-east-2.entire.io/et/munkyc/folium
+      SIGN_IN: https://us.auth.entire.io
+      ACCOUNT: svc_01MB2JVE6W2X82JS12RYZP516D # `github-copy`. Not a secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the program with which Git speaks to Entire
+        env:
+          VERSION: v0.14.1
+          SUM: d6899b38b1bf1f67f45fc601b8b19437106ba47f147542a8e2b9838dd4c4b9fa
+        run: |
+          mkdir "$RUNNER_TEMP/entire" && cd "$RUNNER_TEMP/entire"
+          curl -fsS --retry 3 -o helper.tar.gz "https://install.entire.com/$VERSION/git-remote-entire-linux-amd64.tar.gz"
+          echo "$SUM  helper.tar.gz" | sha256sum --check
+          tar -xzf helper.tar.gz git-remote-entire
+          echo "$PWD" >> "$GITHUB_PATH"
+      - name: Copy and compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" \
+            --jq '.[] | select(.head.repo.full_name == .base.repo.full_name) | .head.ref' > "$RUNNER_TEMP/branches"
+          mapfile -t branches < "$RUNNER_TEMP/branches"
+          proof=$(curl -fsS --retry 3 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$SIGN_IN/api/authz/sts" | jq -er .value)
+          echo "::add-mask::$proof"
+          answer=$(curl -sS --retry 3 -u entire-cli: "$SIGN_IN/oauth/token" \
+            --data-urlencode grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+            --data-urlencode subject_token_type=urn:ietf:params:oauth:token-type:jwt \
+            --data-urlencode "subject_token=$proof" \
+            --data-urlencode "audience=$SIGN_IN" \
+            --data-urlencode "resource=$ACCOUNT")
+          ENTIRE_TOKEN=$(jq -r '.access_token // empty' <<< "$answer")
+          if [ -z "$ENTIRE_TOKEN" ]; then
+            echo "Entire refused the sign-in: $(jq -r '.error_description // .error // "no reason given"' <<< "$answer")"
+            exit 1
+          fi
+          echo "::add-mask::$ENTIRE_TOKEN"
+          export ENTIRE_TOKEN
+          python3 -B tools/copy_out.py --to "$TO" main "${branches[@]}"

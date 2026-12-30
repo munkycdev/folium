@@ -316,6 +316,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   window checks (`docs/acceptance/soft.json`), seven tests with the program that develops, one review and one look at the repairs.
   **NOT VERIFIED:** a RAW file of a real camera in this view, and whether its colours please.
 - The full run of main f2b37a2, built as for real photos, passed on 29 December: 509 window checks and the rehearsal of the installed app.
+- **Another home for the code** (ADR 032), begun on 29 December at Dave's word: a trial of Entire, Buildkite and Octopus Deploy. In the end GitHub only
+  runs the checks on a Mac. Phase 1 copies `main` and the branches of open pull requests to Entire with `.github/workflows/entire.yml`. It only adds there,
+  and its self-test fails if somebody lets it force. GitHub still decides and deploys. **NOT VERIFIED** until it has run on `main`: the sign-in and the copy.
+  Next in this trial: compare both sides after a day of merges, then Buildkite beside GitHub.
 - **Next.** Dave takes the lock off the key for MapTiler and enters it again. Then what Dave finds, and the next feature that Dave chooses:
   offered were Lightroom's stars and keywords, suggested tags, and the real archive drive.
 

@@ -1,0 +1,44 @@
+# ADR 032 · Trying Entire, Buildkite and Octopus Deploy
+
+**29 December 2026** · Under ADR 011 and 029
+**Status** · Dave asked for "a new repo/build/deployment setup with Folium as a test", and approved the first phase on 29 December 2026, 8:15 PM Pacific: "Let's go with A, but can we have GitHub ONLY do the Mac tests?" Phase 4 needs a yes of its own. Everything else below is a default.
+
+The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. This is about code, checks and the site. No photo, catalog or drive is involved, and what the guard allows does not change.
+
+## Where it goes
+
+| Job | Today | At the end |
+| --- | --- | --- |
+| Code, reviews and merges | GitHub | Entire |
+| Linux checks, checks of the site, its image | GitHub | Buildkite |
+| Putting the site live, and back | GitHub | Octopus Deploy |
+| Checks on a Mac | GitHub | GitHub, and nothing else there |
+
+GitHub's repository stays public. Its Macs are free only then, and Folium used about 13,400 minutes of them from 25 to 30 December. The site also links to the source there.
+
+## Phases
+
+1. **Copy.** GitHub copies `main` and the branches of open pull requests to Entire. GitHub still decides and deploys.
+2. **Buildkite beside GitHub.** Both check the same changes until their verdicts have agreed for 20 changes and 7 nights.
+3. **Octopus Deploy.** First to a staging site, then to the live one.
+4. **Entire decides.** Dave says yes to this one separately. Then the copy turns around, and GitHub loses everything but the Macs.
+5. **Dave chooses** what stays.
+
+A job of GitHub stops when its replacement is proven, not before. No check gets weaker on the way.
+
+## The copy
+
+`.github/workflows/entire.yml` runs after each merge and every three hours, with `tools/copy_out.py`.
+
+- **It only adds.** It never forces and never deletes. A branch that was rewritten on GitHub stays on Entire as it was, and the run says so. If `main` differs afterwards, the run fails.
+- **No secret is stored.** GitHub vouches for the job, and Entire answers with a token that ends after 45 minutes. The service account `github-copy` may write to `folium` alone, and only this file on `main` can sign in as it.
+- **The program that speaks to Entire is pinned** by version and checksum. Entire's own action would do the same, but it would run other people's code in a job that can sign in.
+- **Branches are up to three hours behind**, because their own runs can't sign in. That is enough for this phase.
+- Entire can also keep transcripts of Claude's work in the repository. That stays off while the code goes to a public copy.
+
+## Not proven
+
+- Whether Claude's cloud sessions can push to Entire. Entire has no sign-in without a secret for them, so they would need a stored one.
+- The guard's closed sandbox on Buildkite's Linux machines, and Buildkite's link to Entire, which is a preview.
+
+**The way back** from phase 1 is to remove the workflow and the service account. Nothing depends on the copy.
