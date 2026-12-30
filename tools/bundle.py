@@ -175,6 +175,14 @@ def may(process, what, path=None):
     return system.sandbox_check(process, what.encode(), kind, *more) == 0
 
 
+def is_closed_off(process):
+    """Whether macOS has put a running program into a sandbox. It does so before the program itself does anything, but some
+    moments after it is in the list of what runs, and until then `may` says yes to everything."""
+    system = ctypes.CDLL("/usr/lib/libSystem.dylib")
+    system.sandbox_check.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+    return system.sandbox_check(process, None, 0) != 0
+
+
 def running(app, program="/Contents/MacOS/Folium"):
     """The number of a program of this app that runs, by the file that macOS started. `pgrep` misses the one of a service."""
     system = ctypes.CDLL("/usr/lib/libproc.dylib")
@@ -205,6 +213,10 @@ def powers(app, folder, with_map=False, with_shares=False):
     missing = [name for name, number in numbers.items() if number is None]
     if missing:
         return "NOT ASKED, because this never ran: " + ", ".join(missing)
+    # Whoever asks tries again after this answer, and if it stays, the rehearsal has failed.
+    beginning = [name for name, number in numbers.items() if not is_closed_off(number)]
+    if beginning:
+        return "NOT ASKED, because these are in no sandbox: " + ", ".join(beginning)
     photo, wrong = os.path.join(folder, "DSCF0001.JPG"), []
     for name, number in numbers.items():
         for path in (folder, photo, os.path.join(folder, "Trip"), os.path.join(os.path.expanduser("~"), "Desktop")):
@@ -213,7 +225,7 @@ def powers(app, folder, with_map=False, with_shares=False):
             wrong.append(name + (": cannot read the folder" if name == "Folium" else ": reads the folder"))
     # The question itself has to work: for this program, which is in no sandbox, and for Folium in its own place.
     own = os.path.join(os.path.expanduser("~"), "Library", "Containers", about_bundle(app)["CFBundleIdentifier"], "Data")
-    if not may(os.getpid(), CHANGES[0], photo) or not may(numbers["Folium"], CHANGES[0], own):
+    if is_closed_off(os.getpid()) or not may(os.getpid(), CHANGES[0], photo) or not may(numbers["Folium"], CHANGES[0], own):
         wrong.append("macOS does not answer what a program may do")
     return wrong
 
