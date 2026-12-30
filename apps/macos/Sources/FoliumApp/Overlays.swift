@@ -415,7 +415,7 @@ struct LargePicture: View {
             guard isZoomed, let capture else { return actual = nil }
             // Of a video there is only a still.
             guard !isVideo else { return actual = (capture, .init(remark: "This is a still. A video has no actual size here.")) }
-            if let whole, whole.capture == capture { return actual = whole }
+            if let whole, whole.capture == capture, await edit.showsOriginal(capture) { return actual = whole }
             // Whoever holds an arrow key passes photos without reading each of them.
             await Parts.whileUnderway {
                 try? await Task.sleep(for: .milliseconds(120))

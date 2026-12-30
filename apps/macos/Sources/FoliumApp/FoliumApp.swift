@@ -321,7 +321,11 @@ enum Showcase: String {
         if self == .softRaw { library.folium.simulateSoftRaw() }
         if self == .moving { library.folium.simulateLivePhoto() }
         await readDrive(models)
-        if self == .softRaw { try? library.folium.simulateOnlyInside() }
+        if self == .softRaw {
+            try? library.folium.simulateOnlyInside()
+            // So slow that the developing can be seen.
+            library.folium.simulateSlowDriveReads(milliseconds: 700)
+        }
         repeat {
             await library.makeThumbnails()
             try? await Task.sleep(for: .milliseconds(20))
