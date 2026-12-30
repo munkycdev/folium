@@ -49,7 +49,7 @@ class Site:
                     "Kestrel__Endpoints__Site__Certificate__KeyPath": os.path.join(self.folder, "leaf.key"), **({"Publisher__Keys__0__Key": key} if key else {})}
         self.running = subprocess.Popen(["sudo", "env", *("%s=%s" % each for each in settings.items()), shutil.which("dotnet"), "Folium.Web.dll"], cwd=self.program,
                                         stdin=subprocess.DEVNULL, stdout=open(os.path.join(self.folder, "site.log"), "a"), stderr=subprocess.STDOUT)
-        guest = Guest(self.folder)
+        guest = Guest()
         for _ in range(150):
             status, why, _ = guest.asks("/health")
             if status == 200:
