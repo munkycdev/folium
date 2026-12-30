@@ -1,0 +1,27 @@
+name: try
+on: push
+jobs:
+  curl:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: |
+          curl --version | head -1; type -a curl; ls -l /dev/null; sysctl fs.protected_regular; env | grep -i curl; cat ~/.curlrc 2>/dev/null
+          cat > s.py <<'P'
+          import http.server
+          class H(http.server.BaseHTTPRequestHandler):
+              protocol_version = "HTTP/1.1"
+              def do_POST(self):
+                  self.rfile.read(int(self.headers["Content-Length"]))
+                  self.send_response(303); self.send_header("Content-Length", "0"); self.send_header("Location", "/a/x")
+                  self.send_header("Set-Cookie", "__Host-x=abc; max-age=99; path=/; secure; samesite=lax; httponly"); self.end_headers()
+          http.server.HTTPServer(("localhost", 5099), H).serve_forever()
+          P
+          python3 s.py & sleep 2
+          U="--data-urlencode code=X http://localhost:5099/open"
+          set +e
+          curl -sS -o /dev/null -w '%{http_code}' $U; echo " a $?"
+          curl -v -o /dev/null $U; echo " b $?"
+          curl -sS -w '%{http_code}' $U; echo " c $?"
+          curl -sS -D - $U; echo " d $?"
+          curl -sS -D - -o /dev/null $U; echo " e $?"
+          curl -sS -o /tmp/zz -w '%{http_code}' $U; echo " f $?"
