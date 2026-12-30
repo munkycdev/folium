@@ -188,6 +188,8 @@ struct Acceptance {
                     try? await Task.sleep(for: .milliseconds(50))
                 }
                 for character in words[0] { await press(String(character), nil) }
+                let seen = Self.menu.map { "\(words) open, on it: \($0.highlightedItem?.title ?? "nothing")" } ?? "\(words) no menu"
+                if let to = fopen("/tmp/notes.txt", "a") { fputs(seen + "\n", to); fclose(to) }
             case "drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]))
             case "drag-across": await drag(words[0], (numbers[0], 0.5), (numbers[1], 0.5))
             case "drag-hold": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]), letsGo: false)
