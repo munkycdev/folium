@@ -1,0 +1,972 @@
+use super::*;
+use crate::tests::new_file;
+use folium_testkit::guests::{PretendSite, picture, sealed};
+use std::time::{SystemTime, UNIX_EPOCH};
+use tempfile::TempDir;
+
+/// What happens to a request on its way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Way {
+    Good,
+    /// It never arrives.
+    LostBefore,
+    /// It arrives, and its answer does not.
+    LostAfter,
+    /// It arrives after everything else that is asked in the same run. Its answer does not.
+    Late,
+}
+
+/// A Mac with its shared albums, and a site that plays along.
+struct Desk {
+    folder: TempDir,
+    shared: SharedAlbums,
+    site: PretendSite,
+    late: Option<SiteRequest>,
+    codes: u8,
+}
+
+fn now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64
+}
+
+/// Long enough after everything for the site to have noticed.
+fn later() -> i64 {
+    now() + 60
+}
+
+fn chance(number: u8) -> [u8; InviteCode::CHANCE] {
+    std::array::from_fn(|at| {
+        ContentDigest::of(&[number, at as u8]).to_string().as_bytes()[0] ^ at as u8
+    })
+}
+
+impl Desk {
+    fn new() -> Self {
+        let folder = TempDir::new().unwrap();
+        let shared = SharedAlbums::open(folder.path()).unwrap();
+        Self { folder, shared, site: PretendSite::default(), late: None, codes: 0 }
+    }
+
+    /// As after a crash: nothing that was only in memory is left.
+    fn restart(&mut self) {
+        self.shared = SharedAlbums::in_memory().unwrap();
+        self.shared = SharedAlbums::open(self.folder.path()).unwrap();
+    }
+
+    /// Goes on in another folder, with everything as it is here and one file changed.
+    fn move_with(&mut self, name: &str, change: impl Fn(&mut Vec<u8>)) {
+        // The last one to close a file puts everything into it.
+        self.shared = SharedAlbums::in_memory().unwrap();
+        let new = TempDir::new().unwrap();
+        for entry in std::fs::read_dir(self.folder.path()).unwrap() {
+            let entry = entry.unwrap();
+            if entry.path().is_file() {
+                let mut bytes = std::fs::read(entry.path()).unwrap();
+                if entry.file_name() == name {
+                    change(&mut bytes);
+                }
+                new_file(&new.path().join(entry.file_name()), &bytes);
+            }
+        }
+        self.pictures_go_to(new.path(), |file, bytes| {
+            if file == name {
+                change(bytes);
+            }
+        });
+        self.folder = new;
+    }
+
+    fn pictures_go_to(&self, folder: &Path, change: impl Fn(&str, &mut Vec<u8>)) {
+        let to = Store::called(PICTURES, Some(&folder.join("shared.sqlite")));
+        let mut changed = vec![];
+        for entry in std::fs::read_dir(self.folder.path().join(PICTURES)).unwrap() {
+            let entry = entry.unwrap();
+            let name = entry.file_name().into_string().unwrap();
+            let bytes = std::fs::read(entry.path()).unwrap();
+            let mut other = bytes.clone();
+            change(&name, &mut other);
+            if other == bytes {
+                drop(to.keep(&bytes).unwrap())
+            } else {
+                changed.push((name, other))
+            }
+        }
+        changed.iter().for_each(|(name, bytes)| new_file(&folder.join(PICTURES).join(name), bytes));
+    }
+
+    fn copies(&mut self, look: u8) -> GuestCopies {
+        let source = ContentDigest::of(&[look]);
+        let made = self.shared.copies_of(source).unwrap();
+        made.unwrap_or_else(|| {
+            self.shared
+                .keep_copies(source, &picture(1024, 683, look), &picture(2048, 1365, look))
+                .unwrap()
+        })
+    }
+
+    fn draft(&mut self, title: &str, looks: &[u8]) -> Draft {
+        let photo = |look: &u8| DraftPhoto {
+            original: ContentDigest::of(&[*look, 1]),
+            copies: self.copies(*look).id,
+        };
+        let photos = looks.iter().map(photo).collect();
+        Draft { title: title.into(), introduction: String::new(), photos, cover: 0 }
+    }
+
+    fn approve(&mut self, album: Option<i64>, title: &str, looks: &[u8]) -> i64 {
+        let draft = self.draft(title, looks);
+        self.shared.approve(album, &draft, "the catalog").unwrap()
+    }
+
+    fn invite(&mut self, album: i64) -> InviteCode {
+        self.codes += 1;
+        self.shared.invite(album, &chance(self.codes)).unwrap()
+    }
+
+    fn deliver(&mut self, request: &SiteRequest) -> SiteAnswer {
+        let (status, body) = match request {
+            SiteRequest::Look => self.site.look(),
+            SiteRequest::Read(number) => self.site.read(*number),
+            SiteRequest::AddEntry(number, text) => self.site.add_entry(*number, text),
+            SiteRequest::GetPicture(picture) => self.site.picture(&picture.to_string()),
+            SiteRequest::AddPicture(picture, bytes) => {
+                self.site.add_picture(&picture.to_string(), bytes)
+            }
+        };
+        SiteAnswer { status, body }
+    }
+
+    /// One request and its answer. Nothing if there is nothing to ask.
+    fn step(&mut self, way: Way) -> Option<Then> {
+        let request = self.shared.next_request().unwrap()?;
+        let answer = match way {
+            Way::Good => Some(self.deliver(&request)),
+            Way::LostBefore => None,
+            Way::LostAfter => {
+                self.deliver(&request);
+                None
+            }
+            Way::Late => {
+                self.late = Some(request);
+                None
+            }
+        };
+        Some(self.shared.answered(answer).unwrap())
+    }
+
+    /// Everything that can be done now. It must come to an end.
+    fn run(&mut self) {
+        for _ in 0..500 {
+            match self.step(Way::Good) {
+                Some(Then::GoOn) => {}
+                Some(Then::Wait) => panic!("it waits: {:?}", self.shared.trouble()),
+                None => return,
+            }
+        }
+        panic!("it goes on for ever: {:?}", &self.site.asked[self.site.asked.len() - 9..]);
+    }
+
+    fn album(&self, id: i64, now: i64) -> SharedAlbum {
+        self.shared.albums(now).unwrap().into_iter().find(|album| album.id == id).unwrap()
+    }
+
+    fn state(&self, id: i64) -> AlbumState {
+        self.album(id, later()).state
+    }
+
+    fn kinds(&self) -> Vec<&str> {
+        let kinds = ["live", "closed", "invited", "revoked"];
+        let kind = |text: &String| {
+            *kinds.iter().find(|kind| text.contains(&format!("\"kind\":\"{kind}\""))).unwrap()
+        };
+        self.site.journal.iter().map(kind).collect()
+    }
+}
+
+#[test]
+fn an_approved_album_goes_to_the_site_and_its_code_opens_it() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, " The \n coast ", &[1, 2]);
+    let code = desk.invite(album);
+    let waiting = desk.album(album, now());
+    assert_eq!((waiting.state, waiting.to_send), (AlbumState::Waiting, Some((4, 4))));
+    assert_eq!(waiting.invitations[0].state, InvitationState::Waiting);
+    desk.run();
+    let asked = "look picture picture picture picture live 1 invited 2";
+    assert_eq!(desk.site.asked.join(" "), asked);
+    assert_eq!(desk.site.sees(&code).as_deref(), Some("The coast"));
+    let live = desk.album(album, now());
+    assert_eq!((live.state, live.to_send), (AlbumState::Live, None));
+    assert_eq!(live.invitations[0].code.as_ref(), Some(&code));
+    assert_eq!(live.invitations[0].state, InvitationState::Good);
+    // What the preview shows is what the site has, byte by byte, and nothing says where it came from.
+    for shown in &live.pictures {
+        assert!(shown.original.is_some());
+        for picture in [shown.small, shown.large] {
+            let bytes = desk.shared.guest_picture(picture).unwrap().unwrap();
+            assert_eq!(desk.site.pictures[&picture.to_string()], bytes);
+            assert!(!bytes.windows(4).any(|part| part == b"Exif"));
+        }
+        let all = desk.site.journal.join("");
+        assert!(!all.contains(&shown.original.unwrap().to_string()));
+        assert!(!all.contains("the catalog") && !all.contains(code.as_str()));
+    }
+    // There is nothing left to do, and nobody is asked again.
+    assert_eq!(desk.step(Way::Good), None);
+}
+
+#[test]
+fn a_folium_that_never_shared_anything_never_asks_the_site() {
+    let mut desk = Desk::new();
+    desk.copies(1);
+    desk.restart();
+    assert_eq!(desk.shared.next_request().unwrap(), None);
+    // And once there was something, it looks when it starts, because this file may be an old copy.
+    desk.approve(None, "The coast", &[1]);
+    desk.run();
+    desk.site.asked.clear();
+    desk.restart();
+    desk.run();
+    assert_eq!(desk.site.asked, ["look"]);
+}
+
+#[test]
+fn it_can_break_off_anywhere_and_guests_never_see_a_mixture() {
+    let publish = |desk: &mut Desk| {
+        let album = desk.approve(None, "Old", &[1, 2]);
+        let code = desk.invite(album);
+        desk.run();
+        desk.approve(Some(album), "New", &[2, 3, 4]);
+        let second = desk.invite(album);
+        desk.shared.revoke(1).unwrap();
+        (code, second)
+    };
+    let mut whole = Desk::new();
+    publish(&mut whole);
+    whole.site.asked.clear();
+    whole.run();
+    let steps = whole.site.asked.len();
+    assert_eq!(steps, 7);
+    for way in [Way::LostBefore, Way::LostAfter] {
+        for is_restarted in [false, true] {
+            for step in 0..steps {
+                let mut desk = Desk::new();
+                let (first, second) = publish(&mut desk);
+                for _ in 0..step {
+                    desk.step(Way::Good);
+                }
+                assert_eq!(desk.step(way), Some(Then::Wait));
+                if is_restarted {
+                    desk.restart();
+                }
+                assert!(
+                    matches!(desk.site.live()[..], [ref title] if title == "Old" || title == "New")
+                );
+                desk.run();
+                let what = format!("{way:?} at step {step}, restarted: {is_restarted}");
+                assert_eq!(desk.site.sees(&first), None, "{what}");
+                assert_eq!(desk.site.sees(&second).as_deref(), Some("New"), "{what}");
+                assert_eq!(
+                    desk.kinds(),
+                    ["live", "invited", "revoked", "live", "invited"],
+                    "{what}"
+                );
+                assert_eq!(desk.state(1), AlbumState::Live, "{what}");
+            }
+        }
+    }
+}
+
+#[test]
+fn stop_holds_an_album_back_as_long_as_it_is_not_live() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "The coast", &[1, 2]);
+    desk.invite(album);
+    for _ in 0..4 {
+        desk.step(Way::Good);
+    }
+    assert_eq!(desk.album(album, now()).to_send, Some((1, 4)));
+    assert!(desk.shared.stop(album).unwrap());
+    desk.run();
+    assert_eq!(desk.site.journal, Vec::<String>::new());
+    assert_eq!(desk.state(album), AlbumState::Stopped);
+    assert_eq!(desk.album(album, now()).invitations[0].state, InvitationState::TakenBack);
+    assert_eq!(desk.shared.invite(album, &chance(9)), Err(ShareError::NotShared));
+    // Approved again, it sends only what the site does not have.
+    desk.approve(Some(album), "The coast", &[1, 2]);
+    assert_eq!(desk.album(album, now()).to_send, Some((1, 4)));
+    desk.run();
+    assert_eq!(desk.state(album), AlbumState::Live);
+    assert!(!desk.shared.stop(album).unwrap());
+    assert_eq!(desk.state(album), AlbumState::Live);
+}
+
+#[test]
+fn stop_says_when_nobody_knows_whether_it_was_in_time() {
+    for (way, state) in [(Way::LostAfter, AlbumState::Live), (Way::LostBefore, AlbumState::Stopped)]
+    {
+        let mut desk = Desk::new();
+        let album = desk.approve(None, "The coast", &[1]);
+        let code = desk.invite(album);
+        for _ in 0..3 {
+            desk.step(Way::Good);
+        }
+        desk.step(way);
+        desk.shared.stop(album).unwrap();
+        assert_eq!(desk.state(album), AlbumState::Stopping);
+        desk.restart();
+        assert_eq!(desk.state(album), AlbumState::Stopping);
+        desk.run();
+        assert_eq!(desk.state(album), state);
+        // It may be live, but its invitation was stopped with it.
+        assert_eq!(desk.site.sees(&code), None);
+    }
+}
+
+#[test]
+fn taking_back_goes_before_everything_else() {
+    let mut desk = Desk::new();
+    let old = desk.approve(None, "Old", &[1]);
+    let code = desk.invite(old);
+    desk.run();
+    desk.approve(None, "Another", &[2, 3, 4]);
+    desk.step(Way::Good);
+    desk.shared.close(old).unwrap();
+    assert_eq!(desk.site.sees(&code).as_deref(), Some("Old"));
+    let closing = desk.album(old, later());
+    assert_eq!(closing.state, AlbumState::Closing);
+    assert_eq!(closing.invitations[0].state, InvitationState::TakingBack);
+    assert!(desk.shared.can_still_get_in(later()).unwrap());
+    desk.step(Way::Good);
+    assert_eq!(desk.site.sees(&code), None);
+    // The site needs a moment to notice.
+    assert_eq!(desk.album(old, now()).state, AlbumState::Closing);
+    assert_eq!(desk.album(old, now()).invitations[0].state, InvitationState::TakingBack);
+    assert!(desk.shared.can_still_get_in(now()).unwrap());
+    let closed = desk.album(old, now() + 12);
+    assert_eq!(closed.state, AlbumState::Closed);
+    assert_eq!(closed.invitations[0].state, InvitationState::TakenBack);
+    assert!(!desk.shared.can_still_get_in(now() + 12).unwrap());
+    desk.run();
+    assert_eq!(desk.site.live(), ["Another"]);
+    // Shared again, it needs a new code.
+    desk.approve(Some(old), "Old again", &[1]);
+    let new = desk.invite(old);
+    desk.run();
+    assert_eq!(desk.site.sees(&code), None);
+    assert_eq!(desk.site.sees(&new).as_deref(), Some("Old again"));
+    let states: Vec<_> = desk.album(old, later()).invitations.iter().map(|i| i.state).collect();
+    assert_eq!(states, [InvitationState::Good, InvitationState::TakenBack]);
+}
+
+#[test]
+fn closing_takes_with_it_what_waits() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "The coast", &[1, 2]);
+    desk.invite(album);
+    desk.step(Way::Good);
+    desk.step(Way::Good);
+    desk.shared.close(album).unwrap();
+    assert_eq!(desk.state(album), AlbumState::Closed);
+    assert!(!desk.shared.can_still_get_in(now()).unwrap());
+    desk.run();
+    assert_eq!(desk.site.journal, Vec::<String>::new());
+    // A second time changes nothing.
+    desk.shared.close(album).unwrap();
+    desk.run();
+    assert_eq!(desk.site.journal, Vec::<String>::new());
+    assert_eq!(desk.shared.close(77), Err(ShareError::NotShared));
+}
+
+#[test]
+fn an_album_that_arrived_after_all_is_closed_all_the_same() {
+    for (way, kinds) in [
+        (Way::LostAfter, &["live", "closed"][..]),
+        (Way::LostBefore, &[]),
+        // The site gets it only after it said that it does not have it.
+        (Way::Late, &["live", "closed"]),
+    ] {
+        for is_restarted in [false, true] {
+            let mut desk = Desk::new();
+            let album = desk.approve(None, "The coast", &[1]);
+            for _ in 0..3 {
+                desk.step(Way::Good);
+            }
+            desk.step(way);
+            desk.shared.close(album).unwrap();
+            assert_eq!(desk.state(album), AlbumState::Closing);
+            assert!(desk.shared.can_still_get_in(later()).unwrap());
+            if is_restarted {
+                desk.restart();
+            }
+            desk.run();
+            if let Some(late) = desk.late.take() {
+                desk.deliver(&late);
+                desk.shared.look_again();
+                desk.run();
+            }
+            assert_eq!(desk.kinds(), kinds, "{way:?}");
+            assert_eq!(desk.site.live(), Vec::<String>::new());
+            assert_eq!(desk.state(album), AlbumState::Closed);
+        }
+    }
+}
+
+#[test]
+fn one_code_can_be_taken_back_and_the_others_stay_good() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "The coast", &[1]);
+    let codes = [desk.invite(album), desk.invite(album), desk.invite(album)];
+    // One that was not sent yet never is.
+    desk.shared.revoke(3).unwrap();
+    desk.run();
+    assert_eq!(desk.kinds(), ["live", "invited", "invited"]);
+    desk.shared.revoke(1).unwrap();
+    let states = |desk: &Desk, now| -> Vec<_> {
+        desk.album(album, now).invitations.iter().map(|i| i.state).collect()
+    };
+    use InvitationState::*;
+    assert_eq!(states(&desk, later()), [TakenBack, Good, TakingBack]);
+    desk.run();
+    assert_eq!(states(&desk, now()), [TakenBack, Good, TakingBack]);
+    assert_eq!(states(&desk, later()), [TakenBack, Good, TakenBack]);
+    let seen = codes.map(|code| desk.site.sees(&code).is_some());
+    assert_eq!(seen, [false, true, false]);
+    assert_eq!(desk.state(album), AlbumState::Live);
+    assert_eq!(desk.shared.revoke(99), Err(ShareError::NotShared));
+}
+
+#[test]
+fn a_newer_edition_takes_the_place_of_one_that_waits() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "First", &[1, 2]);
+    let code = desk.invite(album);
+    desk.step(Way::Good);
+    desk.step(Way::Good);
+    desk.approve(Some(album), "Second", &[2, 3]);
+    desk.run();
+    assert_eq!(desk.kinds(), ["live", "invited"]);
+    assert_eq!(desk.site.sees(&code).as_deref(), Some("Second"));
+    // A photo keeps its address in the next edition, and has another one in another album.
+    desk.approve(Some(album), "Third", &[3, 2]);
+    desk.approve(None, "Another", &[2]);
+    desk.run();
+    let editions: Vec<Edition> =
+        [2, 3, 4].map(|edition| desk.shared.edition(edition).unwrap()).into();
+    assert_eq!(editions[0].photos[0], editions[1].photos[1]);
+    assert_ne!(editions[0].photos[0].address, editions[2].photos[0].address);
+    assert_eq!(desk.site.sees(&code).as_deref(), Some("Third"));
+    assert_eq!(desk.album(album, now()).title, "Third");
+}
+
+#[test]
+fn after_a_restore_what_waits_needs_a_new_yes_and_what_was_taken_back_is_sent() {
+    let mut desk = Desk::new();
+    let closed = desk.approve(None, "Closed", &[1]);
+    let code = desk.invite(closed);
+    let live = desk.approve(None, "Live later", &[2]);
+    desk.run();
+    desk.approve(Some(live), "Live later, new", &[2, 5]);
+    let waits = desk.approve(None, "Waits", &[3]);
+    desk.shared.close(closed).unwrap();
+    let place = desk.folder.path().to_owned();
+    let point = desk.shared.save_recovery_point_if_due(&place, None).unwrap().unwrap();
+    // One of them goes on before the file is lost.
+    desk.shared.stop(waits).unwrap();
+    desk.step(Way::LostBefore);
+    let changed = desk.shared.stop(live).unwrap();
+    assert!(changed);
+    drop(std::mem::replace(&mut desk.shared, SharedAlbums::in_memory().unwrap()));
+    desk.shared = SharedAlbums::restore(&point, &place).unwrap();
+    assert_eq!(desk.state(waits), AlbumState::NeedsApproval);
+    assert_eq!(desk.site.sees(&code).as_deref(), Some("Closed"));
+    desk.run();
+    assert_eq!(desk.site.sees(&code), None);
+    assert_eq!(desk.site.live(), ["Live later"]);
+    assert_eq!(desk.state(waits), AlbumState::NeedsApproval);
+    assert_eq!(desk.state(live), AlbumState::Live);
+    // Both files are there, and the newer one is in use.
+    assert!(place.join("shared.sqlite").exists());
+    assert_eq!(SharedAlbums::file_in(&place).0, Some(place.join("shared-2.sqlite")));
+    desk.restart();
+    assert_eq!(desk.state(waits), AlbumState::NeedsApproval);
+    desk.approve(Some(waits), "Waits", &[3]);
+    desk.run();
+    assert_eq!(desk.state(waits), AlbumState::Live);
+}
+
+#[test]
+fn an_older_copy_of_the_file_does_not_publish_what_nobody_wants_any_more() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "Regretted", &[1]);
+    // As a backup would bring it back, together with the pictures.
+    let older = TempDir::new().unwrap();
+    let point = recovery::save_as(&desk.shared.db, desk.folder.path(), &KIND).unwrap();
+    recovery::restore_file(&point, &older.path().join("shared.sqlite"), &KIND).unwrap();
+    desk.pictures_go_to(older.path(), |_, _| ());
+    desk.shared.stop(album).unwrap();
+    desk.approve(None, "Wanted", &[2]);
+    desk.run();
+    let mut old = Desk { folder: older, ..desk };
+    old.restart();
+    old.run();
+    assert_eq!(old.site.live(), ["Wanted"]);
+    assert_eq!(old.state(album), AlbumState::NeedsApproval);
+}
+
+#[test]
+fn a_new_mac_learns_from_the_site_and_can_take_back() {
+    let mut desk = Desk::new();
+    let coast = desk.approve(None, "The coast", &[1, 2]);
+    let code = desk.invite(coast);
+    let gone = desk.invite(coast);
+    desk.run();
+    desk.shared.revoke(2).unwrap();
+    let shut = desk.approve(None, "Shut", &[3]);
+    desk.run();
+    desk.shared.close(shut).unwrap();
+    desk.run();
+    let new = TempDir::new().unwrap();
+    let shared = SharedAlbums::begin_anew(new.path()).unwrap();
+    let mut new = Desk { folder: new, shared, ..desk };
+    new.site.asked.clear();
+    new.run();
+    // It fetches only the pictures that guests can see now.
+    assert_eq!(new.site.asked.iter().filter(|asked| *asked == "get picture").count(), 4);
+    let albums = new.shared.albums(later()).unwrap();
+    let said: Vec<_> = albums.iter().map(|a| (a.title.as_str(), a.state)).collect();
+    assert_eq!(said, [("Shut", AlbumState::Closed), ("The coast", AlbumState::Live)]);
+    let coast = &albums[1];
+    for shown in &coast.pictures {
+        assert_eq!(shown.original, None);
+        assert!(new.shared.guest_picture(shown.large).unwrap().is_some());
+    }
+    let states: Vec<_> = coast.invitations.iter().map(|i| (i.code.is_some(), i.state)).collect();
+    assert_eq!(states, [(false, InvitationState::TakenBack), (false, InvitationState::Good)]);
+    assert_eq!((new.site.sees(&gone), new.site.sees(&code).is_some()), (None, true));
+    new.shared.close(coast.id).unwrap();
+    new.run();
+    assert_eq!(new.site.sees(&code), None);
+}
+
+#[test]
+fn a_recovery_point_holds_no_code() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "The coast", &[1]);
+    let code = desk.invite(album);
+    desk.run();
+    let place = desk.folder.path().to_owned();
+    let point = desk.shared.save_recovery_point_if_due(&place, None).unwrap().unwrap();
+    assert_eq!(desk.shared.save_recovery_point_if_due(&place, None).unwrap(), None);
+    let bytes = std::fs::read(&point).unwrap();
+    let has = |text: &str| bytes.windows(text.len()).any(|part| part == text.as_bytes());
+    assert!(has("The coast"));
+    assert!(!has(code.as_str()) && !has(&code.hash().to_string()));
+}
+
+#[test]
+fn without_the_file_of_the_codes_everything_else_goes_on() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "The coast", &[1]);
+    let old = desk.invite(album);
+    desk.run();
+    let waits = desk.invite(album);
+    // It is damaged, and stays as it is.
+    desk.move_with("codes.sqlite", |bytes| bytes[..100].fill(b'x'));
+    let codes = desk.folder.path().join("codes.sqlite");
+    let before = std::fs::read(&codes).unwrap();
+    desk.restart();
+    desk.run();
+    assert_eq!(std::fs::read(&codes).unwrap(), before);
+    assert_eq!(desk.site.sees(&old).as_deref(), Some("The coast"));
+    assert_eq!(desk.site.sees(&waits), None);
+    let new = desk.invite(album);
+    desk.restart();
+    desk.run();
+    assert!(desk.site.sees(&new).is_some());
+    let shown: Vec<_> =
+        desk.album(album, now()).invitations.into_iter().map(|i| (i.code, i.state)).collect();
+    use InvitationState::*;
+    assert_eq!(shown, [(Some(new), Good), (None, TakenBack), (None, Good)]);
+}
+
+#[test]
+fn a_damaged_file_is_said_and_stays() {
+    let mut desk = Desk::new();
+    desk.approve(None, "The coast", &[1]);
+    desk.run();
+    let place = desk.folder.path().to_owned();
+    let point = desk.shared.save_recovery_point_if_due(&place, None).unwrap().unwrap();
+    desk.move_with("shared.sqlite", |bytes| bytes[..3000].fill(b'x'));
+    let place = desk.folder.path().to_owned();
+    let point = place.join(point.file_name().unwrap());
+    let file = place.join("shared.sqlite");
+    let error = SharedAlbums::open(&place).err().unwrap();
+    assert!(crate::is_damage(&error), "{error:?}");
+    desk.shared = SharedAlbums::restore(&point, &place).unwrap();
+    assert_eq!(desk.state(1), AlbumState::Live);
+    assert!(std::fs::read(&file).unwrap().starts_with(b"xxx"));
+    // A copy that was changed is no recovery point.
+    let mut bytes = std::fs::read(&point).unwrap();
+    let title = bytes.windows(9).position(|part| part == b"The coast").unwrap();
+    bytes[title] = b'A';
+    let changed = place.join("changed.foliumshared");
+    new_file(&changed, &bytes);
+    assert!(SharedAlbums::restore(&changed, &place).is_err());
+}
+
+#[test]
+fn nothing_that_was_written_down_can_be_changed_or_removed() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "The coast", &[1]);
+    desk.invite(album);
+    desk.run();
+    desk.approve(Some(album), "Stopped", &[1]);
+    desk.shared.stop(album).unwrap();
+    let db = &desk.shared.db;
+    let tables: Vec<String> = db
+        .prepare(
+            "SELECT name FROM main.sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+        )
+        .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+        .unwrap();
+    assert_eq!(tables.len(), 13);
+    for table in tables {
+        let rows: i64 =
+            db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap();
+        assert!(rows > 0, "the example has nothing in {table}");
+        let column: String = db
+            .query_row("SELECT name FROM pragma_table_info(?1) LIMIT 1", [&table], |r| r.get(0))
+            .unwrap();
+        for change in [
+            format!("{} FROM {table}", "DELETE"),
+            format!("UPDATE {table} SET {column} = {column}"),
+        ] {
+            let error = db.execute(&change, []).unwrap_err().to_string();
+            assert!(error.contains("history"), "{change}: {error}");
+        }
+    }
+}
+
+#[test]
+fn a_picture_that_the_site_lost_is_sent_again_once() {
+    let mut desk = Desk::new();
+    desk.approve(None, "The coast", &[1]);
+    for _ in 0..3 {
+        desk.step(Way::Good);
+    }
+    let lost = desk.site.pictures.keys().next().unwrap().clone();
+    desk.site.pictures.remove(&lost);
+    desk.run();
+    assert_eq!(desk.site.live(), ["The coast"]);
+    assert_eq!(desk.site.asked.join(" "), "look picture picture live 1 look picture live 1");
+}
+
+#[test]
+fn a_site_that_loses_a_picture_every_time_is_not_sent_it_for_ever() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "The coast", &[1]);
+    for _ in 0..30 {
+        if desk.step(Way::Good).is_none() {
+            break;
+        }
+        let lost = desk.site.pictures.keys().next().cloned();
+        lost.map(|lost| desk.site.pictures.remove(&lost));
+    }
+    assert_eq!(desk.site.asked.iter().filter(|asked| asked.starts_with("live")).count(), 2);
+    assert!(desk.album(album, now()).refused.unwrap().ends_with("is not there"));
+}
+
+#[test]
+fn what_the_site_refuses_is_said_and_holds_nothing_else_up() {
+    let mut desk = Desk::new();
+    let bad = desk.approve(None, "Refused", &[1]);
+    desk.invite(bad);
+    let good = desk.approve(None, "Good", &[2]);
+    for _ in 0..3 {
+        desk.step(Way::Good);
+    }
+    assert!(matches!(desk.shared.next_request().unwrap(), Some(SiteRequest::AddEntry(1, _))));
+    let body = br#"{"refused":"the title is not a proper one","next":1}"#.to_vec();
+    let then = desk.shared.answered(Some(SiteAnswer { status: 400, body })).unwrap();
+    assert_eq!(then, Then::GoOn);
+    desk.run();
+    assert_eq!(desk.site.live(), ["Good"]);
+    let said = desk.album(bad, now()).refused;
+    assert_eq!(said.as_deref(), Some("the title is not a proper one"));
+    assert_eq!(desk.album(good, now()).refused, None);
+    assert_eq!(desk.album(bad, now()).invitations[0].state, InvitationState::Waiting);
+    assert!(!desk.site.asked.iter().any(|asked| asked.starts_with("invited")));
+    // The next session tries it again.
+    desk.restart();
+    desk.run();
+    assert_eq!(desk.state(bad), AlbumState::Live);
+}
+
+#[test]
+fn a_site_in_trouble_gets_nothing_until_it_is_well() {
+    let mut desk = Desk::new();
+    desk.approve(None, "The coast", &[1]);
+    let answer = |status, body: &str| Some(SiteAnswer { status, body: body.into() });
+    for (said, trouble) in [
+        (None, Trouble::NoAnswer),
+        (answer(503, ""), Trouble::SiteFails(503)),
+        (answer(302, "sign in"), Trouble::SiteFails(302)),
+        (answer(200, "<html>Welcome to the hotel</html>"), Trouble::SiteFails(200)),
+        (answer(200, r#"{"next":0}"#), Trouble::SiteFails(200)),
+        (answer(401, r#"{"refused":"unknown key"}"#), Trouble::NotAllowed("unknown key".into())),
+    ] {
+        assert_eq!(desk.shared.next_request().unwrap(), Some(SiteRequest::Look));
+        assert_eq!(desk.shared.answered(said).unwrap(), Then::Wait);
+        assert_eq!(desk.shared.trouble(), Some(&trouble));
+    }
+    desk.run();
+    assert_eq!(desk.shared.trouble(), None);
+    // A site that knows less than before is not told anything, whatever waits.
+    let journal = std::mem::take(&mut desk.site.journal);
+    desk.approve(None, "Another", &[2]);
+    desk.restart();
+    desk.step(Way::Good);
+    assert_eq!(desk.shared.next_request().unwrap(), None);
+    assert_eq!(desk.shared.trouble(), Some(&Trouble::SiteForgot));
+    desk.site.journal = journal;
+    desk.shared.look_again();
+    desk.run();
+    assert_eq!(desk.site.live().len(), 2);
+}
+
+#[test]
+fn a_site_that_contradicts_itself_is_not_asked_without_a_pause() {
+    let mut desk = Desk::new();
+    desk.approve(None, "The coast", &[1]);
+    // It says that number 1 is next, and that it is taken.
+    let mut then = vec![];
+    while then.len() < 3 {
+        let request = desk.shared.next_request().unwrap().unwrap();
+        let answer = match request {
+            SiteRequest::AddEntry(..) => SiteAnswer { status: 409, body: vec![] },
+            _ => desk.deliver(&request),
+        };
+        let after = desk.shared.answered(Some(answer)).unwrap();
+        if matches!(request, SiteRequest::AddEntry(..)) {
+            then.push(after);
+        }
+    }
+    assert_eq!(then, [Then::GoOn, Then::Wait, Then::Wait]);
+    desk.run();
+    assert_eq!(desk.site.live(), ["The coast"]);
+}
+
+#[test]
+fn a_picture_that_was_damaged_on_the_mac_is_not_sent() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "The coast", &[1]);
+    let large = desk.album(album, now()).pictures[0].large;
+    let name = format!("{large}.jpg");
+    // It is still a picture, but not the one that was approved.
+    desk.move_with(&name, |bytes| *bytes.iter_mut().rev().nth(4).unwrap() = 9);
+    let file = desk.folder.path().join(PICTURES).join(name);
+    let bytes = std::fs::read(&file).unwrap();
+    desk.restart();
+    desk.run();
+    assert_eq!(desk.site.live(), Vec::<String>::new());
+    assert!(desk.album(album, now()).refused.unwrap().contains("damaged"));
+    // Made again, it gets another file, and what was damaged stays.
+    let source = ContentDigest::of(&[1]);
+    desk.shared.keep_copies(source, &picture(1024, 683, 1), &picture(2048, 1365, 1)).unwrap();
+    desk.approve(Some(album), "The coast", &[1]);
+    desk.run();
+    assert_eq!(desk.site.live(), ["The coast"]);
+    assert_eq!(std::fs::read(&file).unwrap(), bytes);
+}
+
+#[test]
+fn an_entry_that_this_folium_does_not_know_shuts_its_album_as_on_the_site() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "The coast", &[1]);
+    desk.run();
+    let address = desk.album(album, now()).address;
+    for (said, state) in [
+        ("no JSON at all".to_owned(), AlbumState::Live),
+        (
+            format!(r#"{{"form":1,"number":9,"album":"{address}","kind":"closed"}}"#),
+            AlbumState::Live,
+        ),
+        (
+            format!(r#"{{"form":1,"number":4,"album":"{address}","kind":"until"}}"#),
+            AlbumState::Closed,
+        ),
+    ] {
+        desk.site.journal.push(said);
+        desk.shared.look_again();
+        // The pretend site reads only JSON, and here only its journal is asked for.
+        desk.run();
+        assert_eq!(desk.state(album), state);
+    }
+    let seal = sealed(&format!(
+        r#"{{"form":1,"number":6,"album":"{address}","kind":"closed","but":"only half"}}"#
+    ));
+    let text = folium_domain::unsealed(&seal).unwrap();
+    assert_eq!(desk.shared.read_entry(&text, 6).unwrap(), Some((address, None)));
+}
+
+#[test]
+fn pictures_that_are_not_for_guests_are_refused_and_good_ones_are_made_once() {
+    let mut desk = Desk::new();
+    let source = ContentDigest::of(b"a photo");
+    let small = picture(1024, 683, 1);
+    let mut keep = |small: &[u8], large: &[u8]| desk.shared.keep_copies(source, small, large);
+    let refused = |why| Err(ShareError::Picture(why));
+    assert_eq!(keep(&small, &picture(1365, 2048, 1)), refused(NotForGuests::OtherShape));
+    assert_eq!(keep(&small, &picture(3000, 2000, 1)), refused(NotForGuests::TooLarge));
+    assert_eq!(keep(b"nothing", &picture(2048, 1365, 1)), refused(NotForGuests::NotAJpeg));
+    assert_eq!(desk.shared.copies_of(source).unwrap(), None);
+    let made = desk.shared.keep_copies(source, &small, &picture(2048, 1365, 1)).unwrap();
+    assert_eq!(desk.shared.copies_of(source).unwrap(), Some(made.clone()));
+    let photo = DraftPhoto { original: source, copies: made.id };
+    let mut draft =
+        Draft { title: " ".into(), introduction: String::new(), photos: vec![photo], cover: 0 };
+    let mut approve = |draft: &Draft| desk.shared.approve(None, draft, "").map(drop);
+    assert_eq!(approve(&draft), Err(ShareError::Unfit(Unfit::NoTitle)));
+    draft.title = "Good".into();
+    draft.cover = 1;
+    assert_eq!(approve(&draft), Err(ShareError::Unfit(Unfit::Mixed)));
+    draft.photos.push(photo);
+    assert_eq!(approve(&draft), Err(ShareError::Unfit(Unfit::Mixed)));
+    draft.photos[1].copies = 77;
+    assert_eq!(approve(&draft), Err(ShareError::PictureGone));
+    // Nothing of all this is left behind.
+    assert_eq!(desk.shared.albums(now()).unwrap(), []);
+    assert_eq!(desk.shared.next_request().unwrap(), None);
+}
+
+/// What somebody wants of an album, whatever happens on the way.
+#[derive(Default)]
+struct Wish {
+    approved: Vec<String>,
+    is_closed: bool,
+    /// The last edition was stopped, so an earlier one may show, or this one if it was too late.
+    is_stopped: bool,
+    codes: Vec<(i64, InviteCode, bool)>,
+}
+
+#[test]
+fn whatever_happens_guests_see_only_what_somebody_wants() {
+    let mut seen = [0; 4];
+    for seed in 0..80_u64 {
+        let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut dice = |sides: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % sides
+        };
+        let mut desk = Desk::new();
+        let mut wishes: Vec<Wish> = vec![];
+        let mut late = vec![];
+        for turn in 0..40 {
+            let album = dice(3) as usize;
+            let what = dice(20);
+            match (what, wishes.get_mut(album)) {
+                (0..=2, wish) => {
+                    let title = format!("Edition {turn}");
+                    let looks = [dice(4) as u8, 4 + dice(4) as u8];
+                    let id = wish.is_some().then_some(album as i64 + 1);
+                    let id = desk.approve(id, &title, &looks[..1 + dice(2) as usize]) as usize;
+                    if id > wishes.len() {
+                        wishes.push(Wish::default());
+                    }
+                    let wish = &mut wishes[id - 1];
+                    wish.approved.push(title);
+                    (wish.is_closed, wish.is_stopped) = (false, false);
+                }
+                (3 | 4, Some(wish)) => {
+                    desk.codes += 1;
+                    let made = desk.shared.invite(album as i64 + 1, &chance(desk.codes));
+                    if let Ok(code) = made {
+                        let id = desk.album(album as i64 + 1, 0).invitations[0].id;
+                        wish.codes.push((id, code, true));
+                    }
+                }
+                (5, Some(wish)) => {
+                    desk.shared.close(album as i64 + 1).unwrap();
+                    wish.is_closed = true;
+                    wish.codes.iter_mut().for_each(|code| code.2 = false);
+                }
+                (6, Some(wish)) if !wish.codes.is_empty() => {
+                    let code = dice(wish.codes.len() as u64) as usize;
+                    desk.shared.revoke(wish.codes[code].0).unwrap();
+                    wish.codes[code].2 = false;
+                }
+                (7, Some(wish)) => {
+                    let was_live = desk.state(album as i64 + 1) == AlbumState::Live;
+                    if desk.shared.stop(album as i64 + 1).unwrap() {
+                        wish.is_stopped = true;
+                        if !was_live {
+                            wish.codes.iter_mut().for_each(|code| code.2 = false);
+                        }
+                    }
+                }
+                (8, _) => desk.restart(),
+                (9, _) => drop(desk.step(Way::LostBefore)),
+                (10, _) => drop(desk.step(Way::LostAfter)),
+                (11, _) if seed % 2 == 1 => {
+                    desk.step(Way::Late);
+                    late.extend(desk.late.take());
+                }
+                (12, _) if !late.is_empty() => {
+                    let request = late.swap_remove(dice(late.len() as u64) as usize);
+                    desk.deliver(&request);
+                }
+                _ => drop(desk.step(Way::Good)),
+            }
+            // At no moment does anybody see what was not approved for this album.
+            for wish in &wishes {
+                for (_, code, _) in &wish.codes {
+                    let title = desk.site.sees(code);
+                    assert!(title.is_none_or(|t| wish.approved.contains(&t)), "seed {seed}");
+                }
+            }
+            // Folium never says that something is shut while it is open. Of a request that is still on
+            // its way it can't know.
+            if seed % 2 == 0 {
+                for (number, wish) in wishes.iter().enumerate() {
+                    let album = desk.album(number as i64 + 1, later());
+                    for invitation in &album.invitations {
+                        let code = &wish.codes.iter().find(|c| c.0 == invitation.id).unwrap().1;
+                        let is_open = desk.site.sees(code).is_some();
+                        assert!(
+                            !is_open || invitation.state != InvitationState::TakenBack,
+                            "seed {seed}, turn {turn}: {album:?}"
+                        );
+                    }
+                }
+            }
+        }
+        for request in late {
+            desk.deliver(&request);
+        }
+        desk.shared.look_again();
+        desk.run();
+        let live = desk.site.live();
+        for (number, wish) in wishes.iter().enumerate() {
+            let album = desk.album(number as i64 + 1, later());
+            let what = format!("seed {seed}: {album:?}\n{:#?}", desk.site.journal);
+            let shows = live.iter().find(|title| wish.approved.contains(title));
+            if wish.is_closed {
+                assert_eq!(shows, None, "{what}");
+                assert_eq!(album.state, AlbumState::Closed, "{what}");
+                seen[0] += 1;
+            } else if !wish.is_stopped {
+                assert_eq!(shows, wish.approved.last(), "{what}");
+                assert_eq!(album.state, AlbumState::Live, "{what}");
+                seen[1] += 1;
+            }
+            for (_, code, is_wanted) in &wish.codes {
+                assert_eq!(desk.site.sees(code).is_some(), *is_wanted, "{what}");
+                seen[2 + usize::from(*is_wanted)] += 1;
+            }
+        }
+    }
+    assert!(seen.iter().all(|count| *count > 20), "the walk met too little: {seen:?}");
+}

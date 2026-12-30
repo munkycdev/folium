@@ -218,10 +218,10 @@ fn a_word_finds_places_regions_and_countries_and_stays_a_rule() {
     assert_eq!(search("BEACH washington"), [beach]);
     assert_eq!(search("united"), [beach]);
     assert_eq!(search("france"), [paris]);
-    assert_eq!(search("atlantis"), []);
+    assert_eq!(search("atlantis"), Vec::<i64>::new());
     // A word may be unfinished, and it begins where a word does.
     assert_eq!(search("fran"), [paris]);
-    assert_eq!(search("ranc"), []);
+    assert_eq!(search("ranc"), Vec::<i64>::new());
     assert_eq!(search("ILE-DE"), [paris], "the region is Île-de-France");
     let whole = |text: &str| found(&catalog, asked(Criterion::PlaceNamed(text.into()), false));
     assert_eq!(

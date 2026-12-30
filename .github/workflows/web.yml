@@ -3,10 +3,10 @@ name: web
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
-    paths: ["web/**", ".github/workflows/web.yml"]
+    paths: ["web/**", "crates/folium-domain/src/fixtures/guests/**", ".github/workflows/web.yml"]
   push:
     branches: [main]
-    paths: ["web/**", ".github/workflows/web.yml"]
+    paths: ["web/**", "crates/folium-domain/src/fixtures/guests/**", ".github/workflows/web.yml"]
   workflow_dispatch:
 
 permissions:

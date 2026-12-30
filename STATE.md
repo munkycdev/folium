@@ -293,7 +293,13 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   worst were a wall of upright photos that shrank to strips, and shutting guests out after a rollout that did not start. It is live since 29 December, 4 PM Pacific (PR 40), and the questions after the rollout passed. **Nothing is published.** The storage is an
   account of its own, at Dave's word, made by `setup.ps1 -Albums` and checked in Azure: the site may read and add there, and nothing else.
   **NOT VERIFIED:** what the real storage answers to a second file of the same name, and the way back to the version before after a bad rollout. **Known gap:** the questions after a rollout can't notice a version that shows every album, until the live site has an album for that (step 4, before the first real one). Open with Dave: how the site knows the Mac. Dave's own photos wait for a
-  new yes before the first one. Next: step 2, the engine.
+  new yes before the first one.
+  Step 2, the engine, is on `claude/project-thread-thamb2`: shared albums, codes and the pictures for guests are kept beside the catalogs, and it says
+  what to send, what to stop and what to take back. It never goes online, and nothing of the app uses it yet. 26 checks play the site,
+  with an answer lost at every step, a restart, a restore, an older copy of the file, a new Mac and requests that arrive late. One of them walks through
+  random histories, 3,000 of them once. It also published, changed and closed an album at the real site's program on this computer. With 19 safeguards taken
+  out one at a time, the checks missed four at first. They notice all of them now.
+  **UI NOT VERIFIED**, because there is none yet. Next: step 3, the page *Shared*.
 - **Next.** Dave installs the app and picks a folder. What Dave finds comes first. To do without a question: a large picture
   of their own for RAW files that hold only a small one.
 

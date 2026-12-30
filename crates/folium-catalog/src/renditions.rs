@@ -12,8 +12,8 @@ use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// The folder beside the catalog.
-const FOLDER: &str = "Finished edits";
+/// The folder for them beside the catalog.
+const FINISHED: &str = "Finished edits";
 
 /// Where the pictures are. A copy of it can read and write them without the catalog, so that
 /// nobody waits for the catalog while many megabytes are on their way.
@@ -29,9 +29,9 @@ enum Place {
 
 /// A picture that is in the folder, and not in the catalog yet.
 pub struct Kept {
-    file: String,
-    digest: ContentDigest,
-    size: usize,
+    pub(crate) file: String,
+    pub(crate) digest: ContentDigest,
+    pub(crate) size: usize,
 }
 
 /// Where the finished pictures of one state are, the latest first.
@@ -54,13 +54,18 @@ impl Finished {
 
 impl Store {
     pub(crate) fn beside(catalog: Option<&Path>) -> Self {
-        Self(catalog.and_then(Path::parent).map_or_else(
+        Self::called(FINISHED, catalog)
+    }
+
+    /// The folder of this name beside a file.
+    pub(crate) fn called(name: &str, file: Option<&Path>) -> Self {
+        Self(file.and_then(Path::parent).map_or_else(
             || Place::Memory(Arc::default()),
-            |folder| Place::Folder(folder.join(FOLDER)),
+            |folder| Place::Folder(folder.join(name)),
         ))
     }
 
-    fn read(&self, name: &str) -> Option<Vec<u8>> {
+    pub(crate) fn read(&self, name: &str) -> Option<Vec<u8>> {
         match &self.0 {
             Place::Folder(folder) => fs::read(folder.join(name)).ok(),
             Place::Memory(files) => {
@@ -69,7 +74,7 @@ impl Store {
         }
     }
 
-    fn size(&self, name: &str) -> Option<u64> {
+    pub(crate) fn size(&self, name: &str) -> Option<u64> {
         match &self.0 {
             Place::Folder(folder) => fs::metadata(folder.join(name)).ok().map(|file| file.len()),
             Place::Memory(_) => self.read(name).map(|file| file.len() as u64),

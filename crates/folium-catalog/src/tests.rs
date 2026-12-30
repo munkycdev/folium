@@ -3,6 +3,12 @@ use folium_domain::{Criterion, MediaKind, Rule};
 use folium_engine::feeds::*;
 use folium_engine::inventory::{Content, DriveEntry, DriveStore, Finding};
 
+/// Makes a file that was not there.
+pub(crate) fn new_file(path: &Path, bytes: &[u8]) {
+    let mut new = std::fs::File::create_new(path).unwrap();
+    std::io::Write::write_all(&mut new, bytes).unwrap();
+}
+
 fn volume() -> VolumeId {
     VolumeId::new("field")
 }
@@ -649,8 +655,7 @@ mod browse {
         let place = tempfile::tempdir().unwrap();
         let known = std::fs::read(&file).unwrap();
         for (name, bytes) in [("catalog.db", known), ("catalog.thumbnails", older)] {
-            let mut copy = std::fs::File::create_new(place.path().join(name)).unwrap();
-            std::io::Write::write_all(&mut copy, &bytes).unwrap();
+            new_file(&place.path().join(name), &bytes);
         }
         let mut catalog = SqliteCatalog::open(&place.path().join("catalog.db")).unwrap();
         let mut again = vec![];
