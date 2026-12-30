@@ -401,7 +401,7 @@ def rehearse(kind, keep=None, with_map=False):
                 os.utime(os.path.join(base, name), (1_790_000_000, 1_790_000_000))
         before = checksums(folder)
         strangers = Strangers() if with_map else None
-        app = make(work, kind, identifier, strangers.page if with_map else "")
+        app = make(work, kind, identifier, strangers.page + OWN_PICTURE if with_map else "")
         find = [["click", "search"], ["type", "DSCF0004"], ["key", "return"], ["wait"], ["click", "cell-0"], ["wait"]]
         places = [["click", "rail-explore"], ["wait"], ["click", "explore-places"], ["wait"]]
 
@@ -471,6 +471,27 @@ WAYS_OUT = """
   for (const way of ways) { try { way()?.catch?.(() => {}); } catch {} }
   setTimeout(() => fetch('data/squares/%s'), 1500); }
 """
+# And what it says about its own picture, each time the map has come to rest: the turn and the tilt, where the ring is with its
+# height in tenths of a point, and the thousandths of each colour. It can only say that in the name of a set of squares.
+SEEN = re.compile(r"/tiles/seen-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)/tiles\.json\?.*")
+OWN_PICTURE = """
+{ const colours = %s, near = (data, i, [r, g, b], shade) => Math.abs(data[i] - r) <= shade && Math.abs(data[i + 1] - g) <= shade && Math.abs(data[i + 2] - b) <= shade;
+  let last = '';
+  const look = () => {
+    const canvas = map.getCanvas(), gl = canvas.getContext('webgl2'), { width, height } = canvas, data = new Uint8Array(width * height * 4), scale = width / canvas.clientWidth;
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+    let box = [1e9, 1e9, 0, 0], counts = colours.slice(1).map(() => 0);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      if (near(data, i, colours[0], 40)) box = [Math.min(box[0], x), Math.min(box[1], height - 1 - y), Math.max(box[2], x), Math.max(box[3], height - 1 - y)];
+      else for (let c = 0; c < counts.length; c++) if (near(data, i, colours[c + 1], 20)) counts[c]++;
+    }
+    const tenths = value => Math.round(Math.max(value, 0) / scale * 10), turn = Math.round(map.getBearing() + 360) %% 360;
+    const name = ['seen', turn, Math.round(map.getPitch()), tenths((box[0] + box[2]) / 2), tenths((box[1] + box[3]) / 2), tenths(box[3] - box[1]), ...counts.map(count => Math.round(count / width / height * 1000))].join('-');
+    if (name !== last) fetch('data/squares/' + (last = name));
+  };
+  const timer = setInterval(() => { if (map) { clearInterval(timer); map.on('idle', look); } }, 50); }
+""" % json.dumps([made_up_map.RING, *made_up_map.COLOURS])
 
 
 class Strangers:
@@ -548,19 +569,24 @@ def try_map(expect, reports, drawn, asked, identifier, strangers):
     expect("a drag with the right button turns and tilts it: %s, %s" % (turned.get("map-turn"), turned.get("map-tilt-now")), abs(turned.get("map-turn", 0)) > 20 and turned.get("map-tilt-now", 0) > 45)
     expect("the button leads straight above: %s" % flat.get("map-tilt-now"), flat.get("map-tilt-now") == 0)
     expect("three quick clicks on + count each: %s, then %s" % (flat.get("map-zoom"), closer.get("map-zoom")), abs(closer.get("map-zoom", 0) - flat.get("map-zoom", 0) - 3) < 0.2)
-    for name, picture, report in zip(("at first", "turned and tilted", "from above"), drawn[1:], (online, turned, flat)):
-        seen = ring(picture, report)
-        pins = [(x + wide / 2, y + high / 2) for part, (x, y, wide, high) in report["parts"].items() if re.fullmatch(r"pin-\d+", part)]
-        stands = min(pins, key=lambda pin: math.dist(pin, seen[:2]), default=None) if seen else None
-        expect("the pin stands on the top of the mountain, %s: the ring %s, the pin %s" % (name, seen, stands),
-               bool(seen and stands) and seen[2] > 170 and abs(seen[0] - stands[0]) < 4 and abs(seen[1] - stands[1]) < 6)
     all_asked = asked()
+    said = [[int(part) for part in match.groups()] for match in map(SEEN.fullmatch, (each["path"] for each in all_asked)) if match]
+    print("  the page says of its own picture: %s" % said, flush=True)
+    for name, picture, report in zip(("at first", "turned and tilted", "from above"), drawn[1:], (online, turned, flat)):
+        own = next((each for each in reversed(said) if [each[0] % 360, each[1]] == [report["map-turn"] % 360, report["map-tilt-now"]]), None)
+        expect("the page draws land, water, contours and names, %s: %s" % (name, own), own and own[5] > 100 and own[6] > 100 and min(own[7:]) > 0)
+        left, top = report["parts"]["map"][:2]
+        for where, seen in (("in the page", own and (left + own[2] / 10, top + own[3] / 10, own[4] / 10)), ("on the screen", ring(picture, report))):
+            pins = [(x + wide / 2, y + high / 2) for part, (x, y, wide, high) in report["parts"].items() if re.fullmatch(r"pin-\d+", part)]
+            stands = min(pins, key=lambda pin: math.dist(pin, seen[:2]), default=None) if seen else None
+            expect("the pin stands on the top of the mountain, %s, %s: the ring %s, the pin %s" % (name, where, seen, stands),
+                   bool(seen and stands) and seen[2] > 170 and abs(seen[0] - stands[0]) < 4 and abs(seen[1] - stands[1]) < 6)
     found = [made_up_map.ASKED.fullmatch(each["path"]) for each in all_asked]
     expect("everything was asked for with a key", all(found) and len(found) > 10)
     found = [match for match in found if match]
     keys, good = [match.group(2) for match in found], [each["path"] for each in all_asked[1:]]
-    tried = [path for path in good if TRIED in path]
-    expect("MapTiler was asked %d times, for nothing that the style does not name" % len(all_asked), {each["status"] for each in all_asked[1:] if TRIED not in each["path"]} == {200})
+    tried, own = [path for path in good if TRIED in path], [path for path in good if SEEN.fullmatch(path)]
+    expect("MapTiler was asked %d times, for nothing that the style does not name" % len(all_asked), {each["status"] for each in all_asked[1:] if each["path"] not in tried + own} == {200})
     expect("with the right key everything was asked for once, the style first: %s" % [path for path in set(good) if good.count(path) > 1], len(set(good)) == len(good) and good[0].startswith(made_up_map.MAP))
     expect("the refused key was sent once, and nothing before it", keys[:1] == ["not-this-key"] and set(keys[1:]) == {made_up_map.KEY})
     expect("the page has tried every way out that it knows, and none led anywhere: %s" % strangers.heard, strangers.works and len(tried) == 1 and not strangers.heard)
