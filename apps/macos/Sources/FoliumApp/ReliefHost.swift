@@ -100,6 +100,8 @@ final class ReliefHost: NSObject, EXHostViewControllerDelegate {
         connection.remoteObjectInterface = NSXPCInterface(with: ReliefPage.self)
         (self.connection, self.desk) = (connection, desk)
         connection.resume()
+        // macOS brings the two together with the first word that is said, and the page begins only then. It has nothing to do yet.
+        (connection.remoteObjectProxy as? any ReliefPage)?.order("{}")
     }
 
     /// macOS calls this up to twice for one end.
