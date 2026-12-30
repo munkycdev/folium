@@ -311,8 +311,13 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   locked to a website, which shuts every app out. Folium now tells a locked key from an unknown one by MapTiler's own header, says what to
   change, and no longer asks for a "browser key" (ADR 025). What the guard allows has not changed, only the checksums of the two
   files it knows. **NOT VERIFIED:** what is wrong with Dave's key, and the map with a real one.
-- **Next.** Dave takes the lock off the key and enters it again. Meanwhile: a large picture of their own for RAW files that hold only
-  a small one, which Dave chose on 29 December.
+- **Sharp pictures of RAW files**, on `claude/large-raw-pictures` (ADR 031), which Dave chose on 29 December. Some RAW files hold only a small
+  picture. Folium develops its own when somebody looks at such a photo large, keeps it, and shows every pixel at actual size. Eight new
+  window checks (`docs/acceptance/soft.json`), seven tests with the program that develops, one review and one look at the repairs.
+  **NOT VERIFIED:** a RAW file of a real camera in this view, and whether its colours please.
+- The full run of main f2b37a2, built as for real photos, passed on 29 December: 509 window checks and the rehearsal of the installed app.
+- **Next.** Dave takes the lock off the key for MapTiler and enters it again. Then what Dave finds, and the next feature that Dave chooses:
+  offered were Lightroom's stars and keywords, suggested tags, and the real archive drive.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,
