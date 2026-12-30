@@ -335,7 +335,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   works there in a container of its own, because Buildkite's refuses `pivot_root`. The guard is unchanged. Both jobs passed there, and a webhook starts them for each change.
   **NOT VERIFIED:** that both agree for 20 changes and 7 nights, and that a fault made on purpose fails on both.
   Dave moved the switch forward ("switch now", 29 December, 10:36 PM Pacific): changes merge on Entire now, and `entire.yml` brings `main` back to GitHub,
-  whose checks a change needs as before (ADR 032, *Where changes merge*). **NOT VERIFIED:** a merge that changes a file in `.github/workflows`.
+  whose checks a change needs as before (ADR 032, *Where changes merge*). The change of the switch merged on GitHub, because it changes a workflow, and Entire
+  followed to the same commit. This text is the first change that merges on Entire. A trial before it went into `main` there too early, see step 4 of the ADR.
   Next in this trial: Buildkite's own link to Entire, so that Entire refuses a merge without passed checks.
 - **Next.** Dave enters the key again with this version, which shows whether the map works with a real one. Then what Dave finds: roads, hills and
   names on the map, or the next feature. Offered were Lightroom's stars and keywords, suggested tags, and the real archive drive.

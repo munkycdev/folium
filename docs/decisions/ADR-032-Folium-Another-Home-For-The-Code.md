@@ -31,9 +31,9 @@ A job of GitHub stops when its replacement is proven, not before. No check gets 
 On Entire, since the switch. No check was dropped for it: until phase 2 is proven, a change needs what it needed before, GitHub's checks, and Buildkite runs beside them.
 
 1. Push the branch to GitHub and open a pull request there. It starts GitHub's checks and Buildkite, and within a minute the branch is on Entire too. Claude's cloud sessions can't push to Entire themselves. Never rewrite a pushed branch: Entire would keep the old commits. Take a new name instead.
-2. Wait until the checks of its last commit have passed and its reviews are settled.
+2. If `main` has moved since, merge it into the branch and push that. Then wait until the checks of the last commit have passed and its reviews are settled. So `main` on Entire moves forward to exactly the commit that was checked, and Entire writes no commit of its own.
 3. **Does it change a file in `.github/workflows`? Then merge it on GitHub**, as before, and start `entire.yml`. GitHub gives the job no right to such files, so a merge on Entire could get stuck there. Look before you merge anywhere: `git diff --name-only origin/main...BRANCH -- .github/workflows`.
-4. Everything else merges on Entire. Open the branch as a change (`trail_create` with `repo` and `branch`), and merge it with the number of that last commit (`change_merge` with `head_sha`, and `delete_branch` false).
+4. Everything else merges on Entire. Open the branch as a change (`trail_create` with `repo` and `branch`), and merge it with the number of that last commit (`change_merge` with `head_sha`, and `delete_branch` false). **Open it onto `main` only, never onto the branch of another open change.** Entire takes such a pair for a stack and merges both into `main`. That happened in a trial on 29 December: it was meant for a throwaway branch, and `main` on Entire held the change of the switch about 25 minutes before its last checks had passed. They passed, and GitHub's `main` had not moved.
 5. Start `entire.yml` on `main` by hand and wait for it: `gh api -X POST repos/munkycdev/folium/actions/workflows/entire.yml/dispatches -f ref=main`. It brings `main` to GitHub and starts the checks after a merge, and the rollout if the site changed. Read their results, because GitHub tells nobody when they fail. Without that start it happens within half an hour or so.
 
 Never merge on both sides at the same time. If `main` has moved on both, nothing is copied and the run fails until somebody has merged the two.
@@ -62,6 +62,7 @@ Never merge on both sides at the same time. If `main` has moved on both, nothing
 ## Not proven
 
 - Whether Claude's cloud sessions can push to Entire. Entire has no sign-in without a secret for them, so they would need a stored one, for at most a year. Their machines reach Entire's server. The way over GitHub works without it.
+- What Entire writes when `main` can't simply move forward: which kind of commit, and under which address. Step 2 avoids it.
 - Buildkite's link to Entire, which is a preview.
 - That both say the same for 20 changes and 7 nights, and that a fault made on purpose fails on both.
 
