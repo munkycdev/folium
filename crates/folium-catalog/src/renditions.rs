@@ -50,6 +50,12 @@ impl Finished {
             self.store.read(file).filter(|p| ContentDigest::of(p).to_string() == *digest)
         })
     }
+
+    /// The checksum of the latest one.
+    #[must_use]
+    pub fn digest(&self) -> Option<ContentDigest> {
+        self.files.first().and_then(|(_, digest)| digest.parse().ok())
+    }
 }
 
 impl Store {

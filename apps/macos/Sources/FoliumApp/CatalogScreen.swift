@@ -627,7 +627,7 @@ struct LightboxBar: View {
             if library.total > 0 {
                 Button { withAll { asking = .album(.new) } } label: { Signed("Save as album", .album) }
                     .part("lightbox-save")
-                Button { withAll { models.navigator.open(.shared) } } label: { Signed("Share…", .share) }
+                Button { withAll { models.share { asking = $0 } } } label: { Signed("Share…", .share) }
             }
         }
         .buttonStyle(FoliumButtonStyle(size: 12))
@@ -859,7 +859,7 @@ struct PhotoMenu: View {
             navigator.showsInspector = true
             navigator.tab = .files
         }
-        entry("Share selection…") { navigator.open(.shared) }
+        entry("Share selection…") { models.share(onlySelection: true) { asking = $0 } }
     }
 
     /// The keys work without the menu, so it only names them.

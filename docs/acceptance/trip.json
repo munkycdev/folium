@@ -3,7 +3,7 @@
   "window": [1400, 860],
   "parts": {"header": [0, 0, 1400, 60], "rail": [0, 60, 55, 800], "sidebar": [55, 60, 216, 800], "drive": [55, 769, 215, 91], "import-page": [271, 60, 1129, 800]},
   "text": [],
-  "colours": {"canvas": [1000, 600, "#181A19"], "share, not ready yet": [1300, 30, "#202421"]},
+  "colours": {"canvas": [1000, 600, "#181A19"], "share": [1300, 30, "#8FB49A"]},
   "checks": [
     {"id": "read", "says": "Without the drive, the photos of an approved card can be seen, and Folium says that none is archived and which card to keep", "do": [], "expect": {"title": "Import", "import": "waiting", "imported": 0, "text:Not archived yet: 12 photos and videos. Keep X-T5 card C.": true, "text:0 of 22 files verified": true, "part:import-review": true, "part:import-stop": true, "text:archive drive": true, "text:pictures": false}},
     {"id": "review", "says": "Review shoot shows them all with their pictures, and a rating holds", "do": [["click", "import-review"], ["wait"], ["expect", {"title": "Import from X-T5 card C", "total": 12, "part:cell-11": true}], ["click", "cell-0"], ["key", "4"], ["wait"]], "expect": {"lead-rating": 4, "total": 12}},
