@@ -1,0 +1,4 @@
+html, body, #map { height: 100%; margin: 0; overflow: hidden; background: transparent; }
+.maplibregl-map { position: relative; overflow: hidden; }
+.maplibregl-canvas { position: absolute; left: 0; top: 0; outline: none; }
+.maplibregl-control-container { display: none; }

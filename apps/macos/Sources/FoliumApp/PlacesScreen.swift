@@ -12,7 +12,7 @@ struct PlacesPage: View {
     private var library: LibraryModel { models.library }
     private var places: PlacesModel { models.places }
     private var filters: GridFilters { library.view.filters }
-    private var online: MapTilerMap { models.map }
+    private var online: OnlineMap { models.map }
 
     /// What went wrong with the map of MapTiler. While that map works, only what is wrong with the key.
     private var problem: String? {
@@ -79,11 +79,11 @@ struct PlacesPage: View {
 
     private var foot: some View {
         HStack(spacing: 6) {
-            Text(online.isOn ? "MapTiler · Folium · Names from GeoNames" : "Offline map · Names from GeoNames")
+            Text(online.isDrawn ? "MapTiler · Folium · Names from GeoNames" : "Offline map · Names from GeoNames")
                 .font(.ui(12)).foregroundStyle(Palette.quiet)
                 .frame(height: 16.8)
                 .help("Names of places from GeoNames (geonames.org), CC BY 4.0. Coasts, lakes and borders from Natural Earth. "
-                      + (online.isOn ? "MapTiler learns the area that the map shows, and no photo, name or tag." : "Nothing is sent or asked for."))
+                      + (online.isDrawn ? "MapTiler learns the area that the map shows, and no photo, name or tag." : "Nothing is sent or asked for."))
                 .part("map-credit")
             if places.unknown > 0 {
                 Text("· Not known for \(counted(places.unknown, "photo"))")
@@ -208,9 +208,10 @@ private struct DayColumn: View {
 // MARK: The map
 
 /// The map with a label for each place. It can be dragged, and it comes closer with a pinch, a double click or the buttons.
+/// With relief another program draws the ground, and the pins stand on it all the same (ADR 033).
 private struct WorldMap: View {
     let places: PlacesModel
-    let online: MapTilerMap
+    let online: OnlineMap
     let library: LibraryModel
     let chosen: Int64?
     let choose: (MapPin) -> Void
@@ -222,10 +223,17 @@ private struct WorldMap: View {
     var body: some View {
         let labels = places.labels(chosen: chosen)
         ZStack(alignment: .topLeading) {
-            MapGround(frame: places.frame ?? .world, labels: labels, pictures: online.isOn ? online.layers : [])
-                .contentShape(.rect)
-                .gesture(drag.simultaneously(with: pinch))
-                .onTapGesture(count: 2, coordinateSpace: .local) { place in places.zoom(by: 1, at: place) }
+            if online.isOn { relief.id(online.run).accessibilityHidden(true).allowsHitTesting(false) }
+            if online.isDrawn {
+                MapLeads(labels: labels)
+                ReliefHand(places: places).accessibilityHidden(true)
+            } else {
+                // It lies over the other one until that is complete.
+                MapGround(frame: places.shown ?? .everything, labels: labels)
+                    .contentShape(.rect)
+                    .gesture(drag.simultaneously(with: pinch))
+                    .onTapGesture(count: 2, coordinateSpace: .local) { place in places.zoom(by: 1, at: place) }
+            }
             ForEach(labels) { label in
                 PinLabel(label: label, chosen: chosen, library: library, choose: choose,
                          open: label.pins.count > 1 && places.canOpen(label, chosen: chosen) ? { places.open(label) } : nil)
@@ -239,22 +247,20 @@ private struct WorldMap: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .part("map-empty")
             }
-            if online.isOn { MapCredits().frame(maxHeight: .infinity, alignment: .bottom) }
-            buttons.frame(maxWidth: .infinity, alignment: .trailing).padding(10).padding(.top, online.isOn ? 40 : 0)
-            choice.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: online.isOn ? .topTrailing : .bottomTrailing).padding(10)
+            if online.isDrawn { MapCredits().frame(maxHeight: .infinity, alignment: .bottom) }
+            buttons.frame(maxWidth: .infinity, alignment: .trailing).padding(10).padding(.top, online.isDrawn ? 40 : 0)
+            choice.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: online.isDrawn ? .topTrailing : .bottomTrailing).padding(10)
         }
         .clipShape(.rect(cornerRadius: 11))
         .onGeometryChange(for: CGSize.self) { $0.size } action: {
             size = $0
             places.place(in: $0)
         }
-        .task(id: Area(frame: shown, size: size)) {
-            // Only what is looked at for a moment is asked for.
-            guard let frame = shown, size.width > 0 else { return }
-            await Parts.whileUnderway {
-                guard (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
-                await online.show(frame, in: size)
-            }
+        // The offline map can go in the middle of a drag.
+        .onChange(of: online.isDrawn) { start = nil }
+        .task(id: Area(frame: places.shown, size: size)) {
+            guard places.shown != nil, size.width > 0 else { return }
+            await online.look()
         }
         .onDisappear { online.hide() }
         .accessibilityElement(children: .contain)
@@ -262,12 +268,13 @@ private struct WorldMap: View {
         .part("map")
     }
 
-    /// Without any place this is the world.
-    private var shown: MapFrame? { places.frame ?? (places.hasAnswer && places.pins.isEmpty ? .world : nil) }
-
     private struct Area: Equatable {
         let frame: MapFrame?
         let size: CGSize
+    }
+
+    @ViewBuilder private var relief: some View {
+        if PaintedRelief.isWanted { PaintedGround(places: places, online: online) } else { ReliefGround(places: places, online: online) }
     }
 
     /// Leads to the choice between the two maps.
@@ -275,7 +282,7 @@ private struct WorldMap: View {
         Button(action: settings) {
             HStack(spacing: 7) {
                 Icon(.map, 14)
-                Text(!online.isOn && online.problem != nil ? "Retry Folium" : "Folium · MapTiler").font(.ui(12)).fixedSize()
+                Text(online.isOn && !online.isDrawn ? "Loading Folium…" : !online.isOn && online.problem != nil ? "Retry Folium" : "Folium · MapTiler").font(.ui(12)).fixedSize()
                 Icon(.open, 12)
             }
             .foregroundStyle(Palette.ivory)
@@ -310,34 +317,42 @@ private struct WorldMap: View {
             .onEnded { _ in start = nil }
     }
 
+    private static let howToTurn = "To turn and tilt the map, drag with the right button or with Control held."
+
     private var buttons: some View {
         VStack(spacing: 0) {
             button("Come closer", .plus, "map-closer", isOff: !places.canComeCloser) { places.zoom(by: 1) }
             button("Go further away", .minus, "map-farther", isOff: !places.canGoAway) { places.zoom(by: -1) }
             button("Show all places", .world, "map-all", isOff: places.pins.isEmpty) { places.showAll() }
+            if let view = places.relief {
+                button("Put north up", .north, "map-north", isOff: false, turned: -view.turn, help: Self.howToTurn) { places.order(.north) }
+                Button { places.order(.tilt(to: places.otherTilt)) } label: {
+                    Text(places.otherTilt > 0 ? "3D" : "2D").font(.ui(12, .medium)).foregroundStyle(Palette.ivory).frame(width: 30, height: 30).contentShape(.rect)
+                }
+                .buttonStyle(Undimmed())
+                .help(places.otherTilt > 0 ? "Look from the side. " + Self.howToTurn : "Look straight down")
+                .accessibilityLabel(places.otherTilt > 0 ? "Look from the side" : "Look straight down")
+                .part("map-tilt")
+            }
         }
         .background(Color(0x171C19).opacity(0.93), in: .rect(cornerRadius: 14))
         .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.196)) }
     }
 
-    private func button(_ name: String, _ sign: Glyph, _ part: String, isOff: Bool, _ action: @escaping () -> Void) -> some View {
+    private func button(_ name: String, _ sign: Glyph, _ part: String, isOff: Bool, turned: Double = 0, help: String = "", _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Icon(sign, 14)
+                .rotationEffect(.degrees(turned))
                 .foregroundStyle(isOff ? Palette.faint : Palette.ivory)
                 .frame(width: 30, height: 30)
                 .contentShape(.rect)
         }
         .buttonStyle(Undimmed())
         .disabled(isOff)
-        .help(name)
+        .help(help.isEmpty ? name : name + ". " + help)
         .accessibilityLabel(name)
         .part(part)
     }
-}
-
-extension MapFrame {
-    /// What a map without any place shows.
-    fileprivate static let world = MapFrame(middle: Spot(25, 0), zoom: 1.6)
 }
 
 /// A photo and the name of the place, over that place.
@@ -419,8 +434,6 @@ private struct PinLabel: View {
 struct MapGround: View {
     let frame: MapFrame
     var labels: [MapLabel] = []
-    /// Pictures of another map that lie over the drawn one, the lowest first.
-    var pictures: [(tile: MapTile, picture: CGImage)] = []
     var hasNames = true
     @State private var towns: [MapTown] = []
 
@@ -441,11 +454,7 @@ struct MapGround: View {
                 for town in MapTowns.arrange(towns, on: frame, in: size, around: labels) {
                     context.draw(Text(town.name).font(.display(14)).kerning(0.8).foregroundStyle(Color(0xB9C5B5)), at: town.at)
                 }
-                // They have names of their own.
-                for (tile, picture) in pictures {
-                    for place in frame.places(of: tile, in: size) { context.draw(Image(decorative: picture, scale: 2), in: place) }
-                }
-                for label in labels where label.isAway { Self.lead(label, &context) }
+                MapLeads.draw(labels, &context)
             }
             .task(id: Area(frame: frame, size: size, dropped: ink.dropped)) {
                 guard size.width > 0 else { return }
@@ -462,14 +471,24 @@ struct MapGround: View {
         }
         .accessibilityHidden(true)
     }
+}
 
-    /// From a place to a label that had to stand beside it.
-    private static func lead(_ label: MapLabel, _ context: inout GraphicsContext) {
-        var line = Path()
-        line.move(to: label.spot)
-        line.addLine(to: label.middle)
-        context.stroke(line, with: .color(Color(0xE9E9DB).opacity(0.7)), lineWidth: 1)
-        context.fill(Path(ellipseIn: CGRect(x: label.spot.x - 3, y: label.spot.y - 3, width: 6, height: 6)), with: .color(Color(0xE9E9DB)))
+/// From a place to a label that had to stand beside it.
+private struct MapLeads: View {
+    let labels: [MapLabel]
+
+    var body: some View {
+        Canvas { context, _ in Self.draw(labels, &context) }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    static func draw(_ labels: [MapLabel], _ context: inout GraphicsContext) {
+        for label in labels where label.isAway {
+            var line = Path()
+            line.move(to: label.spot)
+            line.addLine(to: label.middle)
+            context.stroke(line, with: .color(Color(0xE9E9DB).opacity(0.7)), lineWidth: 1)
+            context.fill(Path(ellipseIn: CGRect(x: label.spot.x - 3, y: label.spot.y - 3, width: 6, height: 6)), with: .color(Color(0xE9E9DB)))
+        }
     }
 }
 

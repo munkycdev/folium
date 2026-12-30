@@ -30,24 +30,37 @@ public struct MapFrame: Equatable, Sendable {
     private(set) var x: Double
     private(set) var y: Double
 
+    /// What a map without any place shows.
+    public static let everything = MapFrame(middle: Spot(25, 0), zoom: 1.6)
+
     public init(middle: Spot, zoom: Double) {
         (x, y) = Self.share(middle)
         self.zoom = min(max(zoom, Self.zooms.lowerBound), Self.zooms.upperBound)
     }
 
-    /// The closest map of this size that has all of these spots on it. The way over the date line
-    /// is taken if that is shorter.
-    public init?(around spots: [Spot], in size: CGSize, closest: Double = 12) {
-        let shares = spots.map(Self.share)
-        guard let top = shares.map(\.y).min(), let bottom = shares.map(\.y).max(), size.width > 0, size.height > 0 else {
-            return nil
-        }
+    /// A part of the world in degrees. The east is above 180 if the date line lies in between.
+    public struct Corners: Equatable, Sendable { public let west, south, east, north: Double }
+
+    /// The part that has all of these spots on it, in shares of the world. The way over the date line is taken if that is shorter.
+    private static func reach(of spots: [Spot]) -> (start: Double, width: Double, top: Double, bottom: Double)? {
+        let shares = spots.map(share)
+        guard let top = shares.map(\.y).min(), let bottom = shares.map(\.y).max() else { return nil }
         let across = shares.map(\.x).sorted()
         // Everything lies on the way around the earth that leaves the widest gap out.
         var (start, width) = (across[0], across[across.count - 1] - across[0])
         for (last, next) in zip(across, across.dropFirst()) where 1 - (next - last) < width {
             (start, width) = (next, 1 - (next - last))
         }
+        return (start, width, top, bottom)
+    }
+
+    static func corners(of spots: [Spot]) -> Corners? {
+        reach(of: spots).map { Corners(west: $0.start * 360 - 180, south: spot(0, $0.bottom).latitude, east: ($0.start + $0.width) * 360 - 180, north: spot(0, $0.top).latitude) }
+    }
+
+    /// The closest map of this size that has all of these spots on it.
+    public init?(around spots: [Spot], in size: CGSize, closest: Double = 12) {
+        guard let (start, width, top, bottom) = Self.reach(of: spots), size.width > 0, size.height > 0 else { return nil }
         func zoom(_ room: Double, _ share: Double) -> Double { share > 0 ? log2(max(1, room) / 256 / share) : .infinity }
         let fits = min(zoom(size.width - 2 * Self.margin.width, width), zoom(size.height - 2 * Self.margin.height, bottom - top))
         self.init(middle: Spot(0, 0), zoom: min(fits, closest))

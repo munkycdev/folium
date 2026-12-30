@@ -164,7 +164,7 @@ def rehearse(kind, program, keep=None):
             seen = use("an album is approved in the installed app", [
                 ["wait-for-drive"], ["wait"], ["click", "search"], ["type", "DSCF0001"], ["key", "return"], ["wait"], ["click", "cell-0"], ["wait"],
                 ["click", "share"], ["wait"], ["type", TITLE], ["wait"], ["click", "dialog-done"], ["wait"], ["click", "dialog-done"], ["wait"],
-                ["wait-for", "copy-key"], ["wait"], ["report"], ["picture"], ["stay", 3]], picks=True)[0]
+                ["wait-for", "copy-key"], ["wait"], ["report"], ["look"], ["stay", 3]], picks=True)[0]
             key, code = seen.get("key-to-copy"), seen.get("code")
             expect("the site does not know this Mac, and the page shows its key: %s" % key, bool(re.fullmatch(r"[A-Za-z0-9+/]{122}==", key or "")))
             expect("the album waits: %s" % seen.get("shared"), seen.get("shared") == [TITLE + ": On its way"])
@@ -176,7 +176,7 @@ def rehearse(kind, program, keep=None):
 
             # MARK: The site knows it
             site.start(key)
-            seen = use("the second start sends it by itself", [*to_shares, ["wait-for", "close-shared"], ["wait"], ["stay", 6], ["report"], ["picture"]])[0]
+            seen = use("the second start sends it by itself", [*to_shares, ["wait-for", "close-shared"], ["wait"], ["stay", 6], ["report"], ["look"]])[0]
             expect("with the key at the site it is live: %s" % seen.get("shared"), seen.get("shared") == [TITLE + ": Live"] and seen.get("code") == code)
             status, page, address = guest.asks("/open", code=code)
             expect("the code opens the album in a browser: %s %s" % (status, address), status == 200 and TITLE in page.decode() and "/a/" in address)
@@ -217,7 +217,7 @@ def rehearse(kind, program, keep=None):
                 "host", "user-agent", "accept", "accept-language", "accept-encoding", "connection", "priority", "folium-key", "folium-time", "folium-signature"}
                 and told.get("user-agent") == "Folium" and told.get("accept-language") == "en")
             site.start(key)
-            seen = use("the next start closes it", [*to_shares, ["wait-for", "share-again"], ["wait"], ["report"], ["picture"]])[0]
+            seen = use("the next start closes it", [*to_shares, ["wait-for", "share-again"], ["wait"], ["report"], ["look"]])[0]
             expect("the album is closed: %s" % seen.get("shared"), seen.get("shared") == [TITLE + ": Closed"])
             expect("and nobody gets in", Guest().asks("/open", code=seen.get("code") or "-")[0] == 422)
         finally:
