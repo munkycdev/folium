@@ -49,7 +49,7 @@ final class PaintedRelief: NSView {
     /// A mountain of 3,000 metres under one of the places of the made up library, so that its pin has to stand high.
     private static let marks = [(48.0, -124.45), (47.88, -123.6), (47.96, -124.02)]
     private static func height(_ x: Double, _ y: Double) -> Double {
-        let top = share(47.933, -123.41)
+        let top = share(47.933136, -123.4096375)
         return 3000 * exp(-(pow(x - top.x, 2) + pow(y - top.y, 2)) / (2 * pow(0.0002, 2)))
     }
 

@@ -27,8 +27,8 @@ import zlib
 HOST, KEY = "api.maptiler.com", "made-up-key_1"
 MAP = "/maps/01a2ab11-449a-746f-833a-e27dcfb4ff0a/style.json"
 ASKED = re.compile(r"(/[^?]*)\?key=([\w-]+)")
-# Lake Crescent, where most of the made up photos were taken, lies on top of a mountain here.
-TOP, HIGH, WIDE = (48.0589752, -123.8149261), 1800, 0.00005
+# Uluru National Park, where the map of the made up photos opens, lies on top of a mountain here.
+TOP, HIGH, WIDE = (-25.3457336, 131.0366669), 1800, 0.00005
 
 HOSTS = "/etc/hosts"
 # macOS reads the rules of every anchor below this name, so its own rules stay as they are.
