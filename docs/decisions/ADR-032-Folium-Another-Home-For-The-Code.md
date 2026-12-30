@@ -38,7 +38,7 @@ A job of GitHub stops when its replacement is proven, not before. No check gets 
 
 ## Not proven
 
-- Whether Claude's cloud sessions can push to Entire. Entire has no sign-in without a secret for them, so they would need a stored one.
+- Whether Claude's cloud sessions can push to Entire. Entire has no sign-in without a secret for them, so they would need a stored one, for at most a year. Their machines reach Entire's server. Nobody needs this before phase 4.
 - The guard's closed sandbox on Buildkite's Linux machines, and Buildkite's link to Entire, which is a preview.
 
 **The way back** from phase 1 is to remove the workflow and the service account. Nothing depends on the copy.
