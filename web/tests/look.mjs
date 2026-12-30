@@ -233,6 +233,7 @@ for (const [name, width, height] of [["large", 2560, 1300], ["desktop", 1440, 90
   await page.getByLabel("Invite code").fill("birch-0000-0000-0000");
   await page.getByRole("button", { name: "Open album" }).click();
   await page.getByRole("alert").waitFor();
+  await page.waitForLoadState(); // over a real network the script comes later than the words
   check(await page.locator("#code:focus").inputValue().catch(() => "") === "birch-0000-0000-0000", says("a wrong code cannot be corrected at once"));
   await look("wrong-code");
   await page.keyboard.type("maple");
