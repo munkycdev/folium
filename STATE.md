@@ -340,7 +340,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   **NOT VERIFIED:** that both agree for 20 changes and 7 nights, and that a fault made on purpose fails on both.
   Dave moved the switch forward ("switch now", 29 December, 10:36 PM Pacific): changes merge on Entire now, and `entire.yml` brings `main` back to GitHub,
   whose checks a change needs as before (ADR 032, *Where changes merge*). The change of the switch merged on GitHub, because it changes a workflow, and Entire
-  followed to the same commit. This text is the first change that merges on Entire. A trial before it went into `main` there too early, see step 4 of the ADR.
+  followed to the same commit. A trial went into `main` there before its last checks had passed. They passed later, and GitHub's `main` had not moved.
   Next in this trial: Buildkite's own link to Entire, so that Entire refuses a merge without passed checks.
 - **Next.** Dave sees the map with relief with the real key.
 
