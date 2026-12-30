@@ -40,12 +40,12 @@ Never merge on both sides at the same time. If `main` has moved on both, nothing
 
 ## The copy
 
-`.github/workflows/entire.yml` runs after each push to `main`, each half hour and when somebody asks, with `tools/copy_out.py`. It should have run for each pull request too, with `pull_request_target`. GitHub blocks that event in public repositories since 2 December 2026, so those runs fail at the start and it goes away with the next change of the workflow. Allowing it again would be a weaker setting for a minute's gain.
+`.github/workflows/entire.yml` runs after each push to `main`, each half hour and when somebody asks, with `tools/copy_out.py`. Not for each pull request: only `pull_request_target` could do that with these rights, and GitHub blocks it in public repositories since 2 December 2026. Allowing it again would be a weaker setting for a few minutes' gain.
 
 - **It only adds,** on both sides. The tool never forces and never deletes. Only the tool holds to that. Entire's rule "Block force pushes" would do it there too, and Dave chose "Not now" (card, 29 December 2026, 8:31 PM Pacific). A branch that was rewritten on GitHub stays on Entire as it was, and the run says so.
 - **No secret is stored.** GitHub vouches for the job, and Entire answers with a token that ends after 45 minutes. The service account `github-copy` may write to `folium` alone, and only this file on `main` can sign in as it. Its binding names `repository=munkycdev/folium` and `workflow_ref=munkycdev/folium/.github/workflows/entire.yml@refs/heads/main`, read back from Entire on 29 December.
 - **The program that speaks to Entire is pinned** by version and checksum. Entire's own action would do the same, but it would run other people's code in a job that can sign in.
-- **It may write to `main` on GitHub**, with the token that GitHub gives this one job. The event for pull requests runs the file on `main` and nothing of the branch, and branches of other people's copies are left out.
+- **It may write to `main` on GitHub**, with the token that GitHub gives this one job. Only the file on `main` runs, nothing of a branch, and branches of other people's copies are left out.
 - Entire can also keep transcripts of Claude's work in the repository. That stays off while the code goes to a public copy.
 
 ## Buildkite beside GitHub
