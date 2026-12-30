@@ -15,6 +15,7 @@ pub use line::{SiteAnswer, SiteRequest, Then, Trouble};
 pub use view::{AlbumState, InvitationState, SharedAlbum, SharedInvitation, SharedPicture};
 
 use crate::recovery::{self, Kind, PossiblePoint};
+use crate::renditions::Finished;
 use crate::{
     Condition, Result, SqliteCatalog, Store, bring_up_to_date, failed, set_up, version_of,
 };
@@ -54,6 +55,8 @@ pub enum ShareError {
     NotShared,
     /// The site says something about the album that this Folium does not know.
     TooNew,
+    /// Guests may see the album, or it waits for them.
+    StillShared,
     /// A picture that was made for guests is not in its folder any more.
     PictureGone,
     /// The file or the folder beside it could not be used.
@@ -71,6 +74,7 @@ impl fmt::Display for ShareError {
             Self::TooNew => f.write_str(
                 "A newer Folium has changed this album. Update Folium to share it again. You can close it.",
             ),
+            Self::StillShared => f.write_str("Close this album first. Then its words can be erased."),
             Self::PictureGone => {
                 f.write_str("A picture for guests is missing on this Mac. Open the preview again.")
             }
@@ -128,6 +132,66 @@ pub struct Draft {
     pub collection: Option<i64>,
 }
 
+/// A photo as the Catalog shows it now.
+pub struct ToShare {
+    /// The file that stands for it.
+    pub original: ContentDigest,
+    /// What its picture is made from.
+    pub from: ShareFrom,
+}
+
+/// What the picture of a photo for guests is made from.
+pub enum ShareFrom {
+    /// The file itself.
+    Original,
+    /// The finished picture of the version that was chosen, and what that picture is.
+    Version(Finished, ContentDigest),
+    /// The version that was chosen has no picture now. The original would show guests what somebody has edited away.
+    Unfinished,
+}
+
+impl SqliteCatalog {
+    /// Those of these photos that have a picture that stands still, in the same order.
+    pub fn stills(&self, photos: &[i64]) -> Result<Vec<i64>> {
+        let mut found = Vec::with_capacity(photos.len());
+        let mut look = self
+            .db
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM assets WHERE photo_id = ?1 AND kind IN (1, 2))",
+            )
+            .map_err(failed)?;
+        for photo in photos {
+            if look.query_row([photo], |r| r.get(0)).map_err(failed)? {
+                found.push(*photo);
+            }
+        }
+        Ok(found)
+    }
+
+    /// What guests would get of a photo. Nothing if it has no picture that stands still, such as a video.
+    pub fn to_share(&self, photo: i64) -> Result<Option<ToShare>> {
+        let read = |sql: &str, id: i64| -> Result<Option<ContentDigest>> {
+            self.db
+                .prepare_cached(sql)
+                .and_then(|mut s| s.query_row([id], |r| digest(r, 0)).optional())
+                .map_err(failed)
+        };
+        if let Some(chosen) = self.preferred(photo)? {
+            let original = read("SELECT sha256 FROM assets WHERE id = ?1", chosen.asset)?;
+            let finished = self.finished(chosen.id)?;
+            let from =
+                match finished.digest().filter(|_| self.is_finished(chosen.id).unwrap_or(false)) {
+                    Some(picture) => ShareFrom::Version(finished, picture),
+                    None => ShareFrom::Unfinished,
+                };
+            return Ok(original.map(|original| ToShare { original, from }));
+        }
+        let original = "SELECT sha256 FROM assets WHERE photo_id = ?1 AND kind IN (1, 2)
+             ORDER BY kind DESC, id LIMIT 1";
+        Ok(read(original, photo)?.map(|original| ToShare { original, from: ShareFrom::Original }))
+    }
+}
+
 /// All shared albums. Only one program may have them open.
 pub struct SharedAlbums {
     db: Connection,
@@ -179,6 +243,8 @@ impl SharedAlbums {
         let mut db =
             file.map_or_else(Connection::open_in_memory, Connection::open).map_err(failed)?;
         set_up(&db)?;
+        // What is erased is overwritten in the file as well.
+        db.execute_batch("PRAGMA secure_delete = ON").map_err(failed)?;
         let version = version_of(&db, MIGRATIONS.len())?;
         if let Some(folder) = folder
             && (1..MIGRATIONS.len()).contains(&version)
@@ -373,14 +439,50 @@ impl SharedAlbums {
             cover: photos.get(draft.cover).map_or(String::new(), |photo| photo.address.clone()),
             photos,
         };
-        edition.check().map_err(ShareError::Unfit)?;
         let from = (Some(draft.catalog.as_str()), draft.collection);
-        let edition = self.add_edition(album, &edition, from)?;
-        self.end(&format!("l.album_id = ?1 AND l.kind = 'live' AND {WAITS}"), [album], "replaced")?;
-        self.add_line(album, "live", Some(edition), None)?;
+        self.approve_edition(album, &edition, from)?;
         tx.commit().map_err(failed)?;
         self.session.was_asked();
         Ok(album)
+    }
+
+    /// Approves once more exactly what was approved last, such as after the album was closed. It needs new codes.
+    pub fn approve_again(&mut self, album: i64) -> Shared<()> {
+        let tx = self.db.unchecked_transaction().map_err(failed)?;
+        let last = "SELECT max(id) FROM editions WHERE album_id = ?1 HAVING max(id) IS NOT NULL";
+        let Some(last) = self.maybe(last, [album])? else { return Err(ShareError::NotShared) };
+        if self.is_puzzling(album)? {
+            return Err(ShareError::TooNew);
+        }
+        let edition = self.edition(last)?;
+        for photo in &edition.photos {
+            if !self.is_kept(photo.small)? || !self.is_kept(photo.large)? {
+                return Err(ShareError::PictureGone);
+            }
+        }
+        let from: Option<(Option<String>, Option<i64>)> = self.maybe_row(
+            "SELECT catalog, collection FROM editions WHERE id = ?1",
+            [last],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let (catalog, collection) = from.unwrap_or_default();
+        self.approve_edition(album, &edition, (catalog.as_deref(), collection))?;
+        tx.commit().map_err(failed)?;
+        self.session.was_asked();
+        Ok(())
+    }
+
+    fn approve_edition(
+        &self,
+        album: i64,
+        edition: &Edition,
+        from: (Option<&str>, Option<i64>),
+    ) -> Shared<()> {
+        edition.check().map_err(ShareError::Unfit)?;
+        let edition = self.add_edition(album, edition, from)?;
+        self.end(&format!("l.album_id = ?1 AND l.kind = 'live' AND {WAITS}"), [album], "replaced")?;
+        self.add_line(album, "live", Some(edition), None)?;
+        Ok(())
     }
 
     /// Lets everybody with a new code see the album. `chance` is what makes the code, and nobody may foresee it.
@@ -443,6 +545,31 @@ impl SharedAlbums {
         }
         tx.commit().map_err(failed)?;
         self.session.was_asked();
+        Ok(())
+    }
+
+    /// Erases every title and introduction of an album that nobody can see any more, from this file. The photos, the pictures
+    /// and everything else stay. Older recovery points and the site keep the words. `now` is in seconds since 1970.
+    pub fn erase_words(&mut self, album: i64, now: i64) -> Shared<()> {
+        if !self.exists("SELECT 1 FROM albums WHERE id = ?1", [album])? {
+            return Err(ShareError::NotShared);
+        }
+        if !matches!(
+            self.album_state(album, now)?,
+            view::AlbumState::Closed | view::AlbumState::Stopped
+        ) {
+            return Err(ShareError::StillShared);
+        }
+        self.run(
+            "UPDATE words SET title = '', introduction = '', erased_at = unixepoch()
+             WHERE erased_at IS NULL
+             AND edition_id IN (SELECT id FROM editions WHERE album_id = ?1)",
+            [album],
+        )?;
+        // The file beside this one, in which changes wait, holds them too until it is emptied.
+        self.db
+            .query_row("PRAGMA main.wal_checkpoint(TRUNCATE)", [], |r| r.get::<_, i64>(0))
+            .map_err(failed)?;
         Ok(())
     }
 
@@ -525,12 +652,15 @@ impl SharedAlbums {
         from: (Option<&str>, Option<i64>),
     ) -> Result<i64> {
         self.run(
-            "INSERT INTO editions (album_id, title, introduction, cover_id, catalog, collection)
-             VALUES (?1, ?2, ?3,
-                 (SELECT id FROM photos WHERE album_id = ?1 AND address = ?4), ?5, ?6)",
-            params![album, edition.title, edition.introduction, edition.cover, from.0, from.1],
+            "INSERT INTO editions (album_id, cover_id, catalog, collection)
+             VALUES (?1, (SELECT id FROM photos WHERE album_id = ?1 AND address = ?2), ?3, ?4)",
+            params![album, edition.cover, from.0, from.1],
         )?;
         let id = self.db.last_insert_rowid();
+        self.run(
+            "INSERT INTO words (edition_id, title, introduction) VALUES (?1, ?2, ?3)",
+            params![id, edition.title, edition.introduction],
+        )?;
         for (place, photo) in edition.photos.iter().enumerate() {
             self.run(
                 "INSERT INTO edition_photos
@@ -568,7 +698,8 @@ impl SharedAlbums {
         )?;
         self.db
             .prepare_cached(
-                "SELECT e.title, e.introduction, p.address FROM editions e
+                "SELECT w.title, w.introduction, p.address FROM editions e
+                 JOIN words w ON w.edition_id = e.id
                  JOIN photos p ON p.id = e.cover_id WHERE e.id = ?1",
             )
             .and_then(|mut s| {

@@ -43,10 +43,11 @@ struct FoliumApp: App {
                                     : { DayOfYear(month: 7, day: 19) }, changes: library.changes)
         let edit = EditModel(folium: folium, helper: .ofThisApp, changes: library.changes) { finished($0) }
         let export = ExportModel(folium: folium, edit: edit)
-        (AppDelegate.edit, AppDelegate.export) = (edit, export)
+        let shares = SharesModel(folium: folium, edit: edit, draw: drawnForGuests)
+        (AppDelegate.edit, AppDelegate.export, AppDelegate.shares) = (edit, export, shares)
         return Models(navigator: Navigator(library: library), importer: importer, sources: SourcesModel(folium: folium), albums: albums,
                       lastChange: LastChange(library: library, albums: albums), moves: MovesModel(importer: importer, changes: library.changes),
-                      edit: edit, export: export, places: PlacesModel(folium: folium),
+                      edit: edit, export: export, shares: shares, places: PlacesModel(folium: folium),
                       map: .forThisStart(isFirstLook: Home(folium).isFolder && own == nil), player: MoviePlayer(library: library), own: own)
     }
 
@@ -65,6 +66,12 @@ struct FoliumApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: Snapshot.size.width, height: Snapshot.size.height)
         .commands { if let models, !models.home.isFolder { ImportCommands(model: models.importer) } }
+        // An app with a single window gets no Close from SwiftUI, and Command-W would do nothing.
+        .commands {
+            CommandGroup(replacing: .saveItem) {
+                Button("Close") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w")
+            }
+        }
     }
 
     private func start() async {
@@ -115,9 +122,12 @@ struct FoliumApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor static var edit: EditModel?
     @MainActor static var export: ExportModel?
+    @MainActor static var shares: SharesModel?
 
     /// The last change to a photo is stored first, and a file that is being exported is written to its end.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Whoever was shut out may still be able to get in. That is said in the window first.
+        if Self.shares?.mayQuit() == false { return .terminateCancel }
         let (edit, export) = (Self.edit, Self.export)
         guard edit?.hasToStore == true || export?.isWriting == true else { return .terminateNow }
         Task {
@@ -171,7 +181,7 @@ struct ImportCommands: Commands {
 enum Showcase: String {
     case library, files, list, adaptive, paired, search, gap, empty
     case asking, importing, picker, finished, resume, problem
-    case sources, explore, gear, places, edit, shared
+    case sources, explore, gear, places, edit, shared, sharing
     /// A RAW file that can really be developed, opened in Edit.
     case editRaw = "edit-raw"
     /// Such a file with a JPEG of the same photo.
@@ -273,7 +283,8 @@ enum Showcase: String {
     @MainActor
     private func prepareLargePictures(_ models: Models) async {
         await models.albums.explore()
-        await models.library.look(at: 0..<8)
+        // Guests get more than that, and their pictures are made while the drive is away.
+        await models.library.look(at: 0..<(self == .sharing ? 14 : 8))
         for photo in Set(models.albums.firstCovers.values).union(models.library.visibleCaptures) {
             _ = await models.library.largePicture(photo)
         }
@@ -365,6 +376,7 @@ enum Showcase: String {
         case .gear: models.navigator.open(ExplorePage.gear)
         case .places: models.navigator.open(ExplorePage.places)
         case .shared: models.navigator.open(Module.shared)
+        case .sharing: await shareAlbums(models)
         case .list: models.navigator.layout = .list
         case .adaptive: models.navigator.layout = .adaptive
         case .smartAlbum: await makeAlbums(models)
@@ -411,6 +423,34 @@ enum Showcase: String {
         guard let id = await albums.saveDraft(), let album = albums.album(id) else { return }
         await albums.choose(.include, for: Array(some.prefix(1)), in: album)
         await models.navigator.show(.album(id))
+    }
+
+    /// Two shared albums as in the mockup, the second one made from an album of the library.
+    @MainActor
+    private func shareAlbums(_ models: Models) async {
+        let (shares, library) = (models.shares, models.library)
+        await library.look(at: 0..<min(library.total, 100))
+        let photos = (0..<library.total).compactMap { library.item(at: $0) }.filter { !$0.isVideo && $0.hasImage }.map(\.capture)
+        func share(_ some: [Int64], _ title: String) async {
+            library.select(capture: some[0])
+            for photo in some.dropFirst() {
+                if let index = (0..<library.total).first(where: { library.item(at: $0)?.capture == photo }) { library.toggle(index) }
+            }
+            guard await shares.begin(from: library, named: title) else { return }
+            let making = Task { await shares.makePictures() }
+            for _ in 0..<600 where shares.draft?.obstacle != nil { try? await Task.sleep(for: .milliseconds(50)) }
+            making.cancel()
+            await shares.publish()
+        }
+        await share(Array(photos[8..<10]), "A walk in the woods")
+        await models.albums.createAlbum("Golden hour", with: Array(photos[0..<6]))
+        await models.albums.refresh()
+        if let album = models.albums.albums.first(where: { $0.name == "Golden hour" }) {
+            await library.show(.album(album.id))
+            await share([photos[0]], "Evenings on the coast")
+            await library.show(.section(.all))
+        }
+        models.navigator.open(Module.shared)
     }
 
     @MainActor
@@ -526,6 +566,31 @@ private func drawn(_ image: Data, to pixels: Int) -> CGImage? {
 /// The same of the picture that the camera has put inside a RAW file. In its own size it is at most 65535 pixels long.
 func drawnInside(_ raw: Data, to pixels: Int = 65535) -> CGImage? {
     pictureInside(content: raw).flatMap { drawn($0, to: pixels) }
+}
+
+/// The two pictures that guests get of a photo: upright, in sRGB, and no larger than the photo is.
+@Sendable func drawnForGuests(_ image: Data, isInside: Bool) -> GuestDrawing? {
+    let own = drawn(image, to: 2048)
+    let inside = own.map { $0.longest < 2048 } ?? true ? drawnInside(image, to: 2048) : nil
+    guard let best = [own, inside].compactMap({ $0 }).max(by: { $0.longest < $1.longest }),
+          let large = inPlainColours(best, to: 2048).flatMap({ jpeg($0, quality: 0.85) }),
+          let small = inPlainColours(best, to: 1024).flatMap({ jpeg($0, quality: 0.85) }) else { return nil }
+    return GuestDrawing(small: small, large: large)
+}
+
+/// Not every guest has a screen with the colours of Apple's, so the picture is drawn once more in sRGB.
+private func inPlainColours(_ picture: CGImage, to pixels: Int) -> CGImage? {
+    let scale = min(1, Double(pixels) / Double(picture.longest))
+    let (width, height) = (max(1, Int((Double(picture.width) * scale).rounded())), max(1, Int((Double(picture.height) * scale).rounded())))
+    guard let plain = CGColorSpace(name: CGColorSpace.sRGB),
+          let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: plain,
+                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+    let all = CGRect(x: 0, y: 0, width: width, height: height)
+    context.setFillColor(CGColor(gray: 1, alpha: 1))
+    context.fill(all)
+    context.interpolationQuality = .high
+    context.draw(picture, in: all)
+    return context.makeImage()
 }
 
 extension CGImage {

@@ -37,6 +37,9 @@ TABLE = {
     APP + "Playing.swift": ("movies", "FoliumApp MainWindow Overlays", "moving"),
     APP + "MonthPicker.swift": ("catalog", "Dialogs", ""),
     APP + "BesideView.swift": ("beside", "Inspector Overlays", "raw-pair beside"),
+    APP + "SharedScreen.swift": ("shared", "Acceptance Dialogs GuestView MainWindow ShareDialogs Sidebar", "shared sharing rail-shared"),
+    APP + "ShareDialogs.swift": ("shared", "Dialogs", "share"),
+    APP + "GuestView.swift": ("shared", "MainWindow ShareDialogs SharedScreen", "guest-preview"),
     APP + "FolderPages.swift": ("own own-start", "Dialogs FoliumApp Sidebar", "own own-start folder-card"),
 }
 # What a part of the engine or a model is about, and the screens that show it. A path can be in several.
@@ -54,6 +57,7 @@ AREAS = [
     (r"library|Library|browse|marks|pairing|previews|thumbnails|Catalog|Inspector|Overlays|Timeline|Navigator|Sidebar|"
      r"Comparison|Zoom|Arrangement|PhotoDrag|Poster|Videos|(catalog|ffi)/src/lib\.rs|media\.rs|text\.rs|words\.rs|/Wording|Notice|Toast|MainWindow|Dialogs\.swift|Folders", "catalog"),
     (r"Poster|Overlays|previews|card_pictures|ffi/src/library\.rs", "movies"),
+    (r"Shares|src/shared|guest_picture|domain/src/(entry|invite)", "shared"),
     (r"Explore|Facet", "explore"),
     (r"first_look|FirstLook|folium-reader|/drive\.rs", "first-look"),
     (r"/own\.rs|catalog/src/folder\.rs|[Oo]wnFolder|OwnShowcase|FolderAccess|PretendFolders|folium-reader/src/folder|/Home\.swift|FoliumApp\.swift", "own own-start"),
@@ -62,10 +66,8 @@ AREAS = [
     (r"Worker|FoliumLink|FoliumDevelop", "edit"),
 ]
 # What belongs to no screen more than to another: opening each of them once shows it.
-EVERYWHERE = """Acceptance.swift FoliumApp.swift Icons.swift Look.swift PanelEdge.swift SharedScreen.swift Glyph.swift
-    folium-domain/src/lib.rs folium-catalog/src/synthetic.rs folium-domain/src/entry.rs folium-domain/src/invite.rs
-    folium-domain/src/guest_picture.rs folium-catalog/src/shared.rs folium-catalog/src/shared/line.rs
-    folium-catalog/src/shared/view.rs""".split()
+EVERYWHERE = """Acceptance.swift FoliumApp.swift Icons.swift Look.swift PanelEdge.swift Glyph.swift
+    folium-domain/src/lib.rs folium-catalog/src/synthetic.rs""".split()
 # On GitHub so many Macs share the checks. Its limit is five at once, and two do something else.
 MOST, EACH = 3, 60
 

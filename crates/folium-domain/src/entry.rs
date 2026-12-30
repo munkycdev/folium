@@ -61,8 +61,15 @@ impl fmt::Display for Unfit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoTitle => f.write_str("Give the album a title."),
-            Self::LongTitle => f.write_str("This title is too long."),
-            Self::LongIntroduction => f.write_str("This introduction is too long."),
+            Self::LongTitle => {
+                write!(f, "This title is too long. It can have {LONGEST_TITLE} characters.")
+            }
+            Self::LongIntroduction => {
+                write!(
+                    f,
+                    "This introduction is too long. It can have {LONGEST_INTRODUCTION} characters."
+                )
+            }
             Self::NoPhotos => f.write_str("Choose at least one photo."),
             Self::ManyPhotos => write!(f, "A shared album has at most {MOST_PHOTOS} photos."),
             Self::Twice => f.write_str("A photo is in this album twice."),
@@ -89,20 +96,28 @@ pub fn tidy_introduction(text: &str) -> String {
     seen.trim().into()
 }
 
+/// Whether an album can have these words. They are measured as they are, so tidy them first.
+pub fn check_words(title: &str, introduction: &str) -> Result<(), Unfit> {
+    let length = |text: &str| text.encode_utf16().count();
+    Err(if title.trim().is_empty() {
+        Unfit::NoTitle
+    } else if length(title) > LONGEST_TITLE {
+        Unfit::LongTitle
+    } else if length(introduction) > LONGEST_INTRODUCTION {
+        Unfit::LongIntroduction
+    } else {
+        return Ok(());
+    })
+}
+
 impl Edition {
     /// What the site would refuse, before anything is sent.
     pub fn check(&self) -> Result<(), Unfit> {
-        let length = |text: &str| text.encode_utf16().count();
+        check_words(&self.title, &self.introduction)?;
         let mut addresses: Vec<&str> = self.photos.iter().map(|p| p.address.as_str()).collect();
         addresses.sort_unstable();
         addresses.dedup();
-        Err(if self.title.trim().is_empty() {
-            Unfit::NoTitle
-        } else if length(&self.title) > LONGEST_TITLE {
-            Unfit::LongTitle
-        } else if length(&self.introduction) > LONGEST_INTRODUCTION {
-            Unfit::LongIntroduction
-        } else if self.photos.is_empty() {
+        Err(if self.photos.is_empty() {
             Unfit::NoPhotos
         } else if self.photos.len() > MOST_PHOTOS {
             Unfit::ManyPhotos

@@ -110,11 +110,7 @@ def self_test():
         # A server that refuses for a reason of its own, and a name that sounds like another reason.
         odd = "claude/repair-non-fast-forward"
         commit(odd, "odd", second)
-        hook = os.path.join(there, "hooks", "pre-receive")
-        os.makedirs(os.path.dirname(hook), exist_ok=True)
-        with open(hook, "w") as f:
-            f.write("#!/bin/sh\nexit 1\n")
-        os.chmod(hook, 0o755)
+        do("config", "receive.hideRefs", "refs/heads/" + odd, cwd=there)  # a hook would need a disk that runs programs
         expect("a refusal", [line.split(":")[0] for line in copy(there, [odd], desk)], [odd, odd])
         expect("no main", copy(there, ["main"], work) != [], True)
         expect("no server", copy(os.path.join(work, "nowhere.git"), ["main"], desk), ["The other server doesn't answer."])

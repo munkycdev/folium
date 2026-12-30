@@ -71,7 +71,7 @@
     "rail": [27, 600, "#1C221F"],
     "sidebar": [160, 760, "#1E2420"],
     "search": [800, 20, "#272C29"],
-    "share, not ready yet": [1300, 30, "#202421"],
+    "share": [1300, 30, "#8FB49A"],
     "active module": [12, 179, "#2F2D24"],
     "active module's bar": [1, 192, "#D18B54"],
     "chosen place": [180, 220, "#303733"],
