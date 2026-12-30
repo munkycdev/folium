@@ -19,12 +19,10 @@ expect 403 "a photo page without a code" "$site/a/$photo"
 expect 404 "a picture without a code" "$site/a/$photo/large.jpg"
 expect 422 "a code that nobody has" --data-urlencode "code=PROBE-0000-0000-0000" "$site/open"
 if [ -n "${3:-}" ]; then
-  told=$(mktemp)
-  trap 'rm -f "$told"' EXIT
   expect 422 "a code that was taken back" --data-urlencode "code=$4" "$site/open"
-  # The head of the answer and no cookie jar, because curl ended there without a word on GitHub's Linux (30 December 2026).
-  expect 303 "a good code" -D "$told" --data-urlencode "code=$3" "$site/open"
-  cookies=$(sed -nE 's/^[Ss]et-[Cc]ookie: ([^;]+).*/\1/p' "$told" | paste -sd ';')
+  expect 303 "a good code" --data-urlencode "code=$3" "$site/open"
+  # Once more for its cookies. They go through no file, because the curl of GitHub's Linux can't write one everywhere.
+  cookies=$(curl -sS -o /dev/null -D - --max-time 20 --data-urlencode "code=$3" "$site/open" | sed -nE 's/^[Ss]et-[Cc]ookie: ([^;]+).*/\1/p' | paste -sd ';' -)
   expect 200 "the album with its code" -H "Cookie: $cookies" "$site/a/${photo%/*}"
   expect 200 "a picture with the code" -H "Cookie: $cookies" "$site/a/$photo/large.jpg"
 fi
