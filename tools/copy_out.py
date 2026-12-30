@@ -47,7 +47,7 @@ def copy(to, branches, cwd=None):
         code, out, error = git("push", "--porcelain", "--no-follow-tags", "--end-of-options", to, "%s:refs/heads/%s" % (source, name), cwd=cwd)
         if code == 0:
             print("%s: copied, %s" % (name, wanted[name][:12]), flush=True)
-        elif "non-fast-forward" in out or "fetch first" in out:
+        elif any(line.startswith("!") and line.endswith(("\t[rejected] (non-fast-forward)", "\t[rejected] (fetch first)")) for line in out.splitlines()):
             print("%s: was rewritten here. The other server keeps what it had." % name, flush=True)
             if name != "main":
                 del wanted[name]
@@ -97,14 +97,25 @@ def self_test():
         expect("what is there", heads(there), {"main": first, "claude/feature": feature})
         second = commit("main", "two", first)
         do("push", there, first + ":refs/heads/only-there")
-        expect("a merge", copy(there, ["main", "gone"], desk), [])
-        expect("a branch that nobody named stays", heads(there), {"main": second, "claude/feature": feature, "only-there": first})
+        expect("a merge", copy(there, ["main", "gone", "only-there"], desk), [])
+        expect("a branch that is only there stays", heads(there), {"main": second, "claude/feature": feature, "only-there": first})
         commit("claude/feature", "written anew", second)
         expect("a rewritten branch", copy(there, ["main", "claude/feature"], desk), [])
         expect("keeps what it had", heads(there)["claude/feature"], feature)
         commit("main", "another beginning")
         expect("a rewritten main fails", [line.split(":")[0] for line in copy(there, ["main"], desk)], ["main"])
         expect("and is kept", heads(there)["main"], second)
+        code = subprocess.run([sys.executable, "-B", os.path.abspath(__file__), "--to", there, "main"], cwd=desk, stdout=subprocess.DEVNULL).returncode
+        expect("and the program says so", code, 1)
+        # A server that refuses for a reason of its own, and a name that sounds like another reason.
+        odd = "claude/repair-non-fast-forward"
+        commit(odd, "odd", second)
+        hook = os.path.join(there, "hooks", "pre-receive")
+        os.makedirs(os.path.dirname(hook), exist_ok=True)
+        with open(hook, "w") as f:
+            f.write("#!/bin/sh\nexit 1\n")
+        os.chmod(hook, 0o755)
+        expect("a refusal", [line.split(":")[0] for line in copy(there, [odd], desk)], [odd, odd])
         expect("no main", copy(there, ["main"], work) != [], True)
         expect("no server", copy(os.path.join(work, "nowhere.git"), ["main"], desk), ["The other server doesn't answer."])
     print("\n".join(wrong) or "Copying out adds and never takes away.")

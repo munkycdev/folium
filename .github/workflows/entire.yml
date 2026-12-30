@@ -66,4 +66,6 @@ jobs:
           fi
           echo "::add-mask::$ENTIRE_TOKEN"
           export ENTIRE_TOKEN
+          # The newest of everything, also when somebody runs an old run again.
+          git fetch --quiet origin '+refs/heads/*:refs/remotes/origin/*'
           python3 -B tools/copy_out.py --to "$TO" main "${branches[@]}"
