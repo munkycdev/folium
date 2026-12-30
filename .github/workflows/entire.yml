@@ -4,9 +4,6 @@ name: entire
 on:
   push:
     branches: [main]
-  # This event runs the file on main, never the one of the branch, and Entire lets only that one sign in. Nothing of the branch runs here.
-  pull_request_target:
-    types: [opened, reopened, synchronize]
   schedule:
     - cron: "13,43 * * * *"
   workflow_dispatch:
@@ -16,8 +13,8 @@ permissions:
 
 jobs:
   copy:
-    if: github.ref == 'refs/heads/main' && (github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository)
-    concurrency: # of the job, so that a pull request from elsewhere, which skips it, can't push a waiting copy aside
+    if: github.ref == 'refs/heads/main' # Entire lets only the file on main sign in
+    concurrency:
       group: entire
       cancel-in-progress: false
     runs-on: ubuntu-24.04
