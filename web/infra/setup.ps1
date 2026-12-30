@@ -53,6 +53,7 @@ param(
     # Only when another Mac takes over: the number of the last entry that the Mac before has published. What it signed until
     # then stays good, and it can publish nothing more. If the number is too low, the albums that it said more about stay shut.
     # Folium on the new Mac can neither show nor close what the one before has shared (ADR 030), so close those albums first.
+    # A number that was wrong can be given again with the same key.
     [ValidateRange(0, [long]::MaxValue)]
     [long] $Until,
 
@@ -257,6 +258,10 @@ if ($Publisher) {
         if (-not $PSBoundParameters.ContainsKey('Until')) { throw 'Another Mac may publish. To let this one take over, say with -Until which entry was its last.' }
         # In one step, so that there is no moment with two Macs or none.
         Set-SiteSetting "Publisher__Keys__$($macs.Count - 1)__Until=$Until", "Publisher__Keys__$($macs.Count)__Key=$Publisher"
+    }
+    elseif ($macs.Count -gt 1 -and $PSBoundParameters.ContainsKey('Until') -and $settings["Publisher__Keys__$($macs.Count - 2)__Until"] -ne "$Until") {
+        # Such as after a number that was too low.
+        Set-SiteSetting "Publisher__Keys__$($macs.Count - 2)__Until=$Until"
     }
     Write-Host '  this Mac may publish, and no other'
 }

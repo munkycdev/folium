@@ -191,7 +191,10 @@ public final class SharesModel {
         guard let system, !canShare, !isBusy else { return }
         isBusy = true
         let folium = folium
-        kept = await Task.detached { run(system, folium) }.value
+        let (found, known) = await Task.detached { (run(system, folium), system.known(folium)) }.value
+        // First, so that the page never says that nothing is shared before that is known.
+        isUnsure = known.isUnsure
+        kept = found
         canShare = kept == .open
         await refresh()
         // What there is may have to be asked from the site first.
@@ -390,6 +393,8 @@ public final class SharesModel {
     /// What was taken back does not wait for a picture that is on its way. That has its turn again after it.
     private func hurry() {
         guard let picture, let line = system?.line else { return }
+        // It may have been taken up a moment ago. Then nobody waits after it as if the site had not answered.
+        asked += 1
         Task {
             // It may still be on its way to the part that sends, or be signed there, and then there is nothing to drop yet.
             while self.picture == picture {

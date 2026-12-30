@@ -10,7 +10,7 @@ public struct SharesSystem: Sendable {
     var open: @Sendable (Folium) -> SharesKept
     var restore: @Sendable (Folium) -> SharesKept
     var beginAnew: @Sendable (Folium) -> SharesKept
-    var known: @Sendable (Folium) -> SharesKnown = { (try? $0.sharesKnown()) ?? .init(needsReview: false, isUnsure: false, hasOthers: false) }
+    var known: @Sendable (Folium) -> SharesKnown = { (try? $0.sharesKnown()) ?? .init(needsReview: false, isUnsure: true, hasOthers: false) }
     var reviewed: @Sendable (Folium) throws -> Void = { try $0.sharesWereReviewed() }
     let line: any SiteLine
 

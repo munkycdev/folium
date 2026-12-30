@@ -10,7 +10,7 @@ wrong=0
 expect() { # STATUS, WHAT, and what curl needs
   local status=$1 what=$2 got
   shift 2
-  got=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 --retry 3 --retry-connrefused "$@")
+  got=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 --retry 3 --retry-connrefused "$@") || got="$got, curl ended with $?"
   if [ "$got" = "$status" ]; then echo "ok: $what ($got)"; else echo "::error::$what: $got instead of $status"; wrong=1; fi
 }
 expect 200 "the first page" "$site/"
@@ -19,12 +19,14 @@ expect 403 "a photo page without a code" "$site/a/$photo"
 expect 404 "a picture without a code" "$site/a/$photo/large.jpg"
 expect 422 "a code that nobody has" --data-urlencode "code=PROBE-0000-0000-0000" "$site/open"
 if [ -n "${3:-}" ]; then
-  jar=$(mktemp)
-  trap 'rm -f "$jar"' EXIT
+  told=$(mktemp)
+  trap 'rm -f "$told"' EXIT
   expect 422 "a code that was taken back" --data-urlencode "code=$4" "$site/open"
-  expect 303 "a good code" -c "$jar" --data-urlencode "code=$3" "$site/open"
-  expect 200 "the album with its code" -b "$jar" "$site/a/${photo%/*}"
-  expect 200 "a picture with the code" -b "$jar" "$site/a/$photo/large.jpg"
+  # The head of the answer and no cookie jar, because curl ended there without a word on GitHub's Linux (30 December 2026).
+  expect 303 "a good code" -D "$told" --data-urlencode "code=$3" "$site/open"
+  cookies=$(sed -nE 's/^[Ss]et-[Cc]ookie: ([^;]+).*/\1/p' "$told" | paste -sd ';')
+  expect 200 "the album with its code" -H "Cookie: $cookies" "$site/a/${photo%/*}"
+  expect 200 "a picture with the code" -H "Cookie: $cookies" "$site/a/$photo/large.jpg"
 fi
 expect 401 "reading the journal without a signature" "$site/publish/journal"
 expect 401 "publishing without a signature" -X PUT --data-binary "probe" "$site/publish/journal/1"
