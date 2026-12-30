@@ -106,9 +106,11 @@ struct OwnSharesTests {
             try await approve(shares, "Woods", "b")
             try await wait("a picture is on its way") { site.state.withLock { $0.held != nil } }
             await shares.close(id)
-            try await wait("it is closed") { site.kinds.last == "closed" }
+            // On a slow Mac the other album is there as well before anybody looks.
+            try await wait("it is closed") { site.kinds.contains("closed") }
             #expect(site.state.withLock { $0.dropped } >= 2, "the first one came too early")
             try await wait("the other goes on") { shares.album(shares.chosen)?.standing == "Live" }
+            #expect(site.kinds == ["live", "invited", "closed", "live", "invited"], "what is taken back goes first")
         }
     }
 
