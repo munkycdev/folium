@@ -42,6 +42,8 @@ Each of these is a change of its own. The store keeps data, so it gets a challen
 - The mockup's codes, a word and three digits, are too short for real albums: about a million tries find one.
 - Restarting the site signs guests out until the key of the cookies lies in the store.
 
+Since 29 December [ADR 030](ADR-030-Folium-Publishing-Albums.md) says how steps 2 to 5 are done, and in which order.
+
 **Dave decides before step 3:** how the site knows that it is Dave's Mac that publishes, and that real photos may leave the Mac at all.
 
 ## Defaults that Dave did not specify

@@ -3,10 +3,10 @@ name: web
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
-    paths: ["web/**", ".github/workflows/web.yml"]
+    paths: ["web/**", "crates/folium-domain/src/fixtures/guests/**", ".github/workflows/web.yml"]
   push:
     branches: [main]
-    paths: ["web/**", ".github/workflows/web.yml"]
+    paths: ["web/**", "crates/folium-domain/src/fixtures/guests/**", ".github/workflows/web.yml"]
   workflow_dispatch:
 
 permissions:
@@ -29,6 +29,10 @@ jobs:
     permissions:
       contents: read
       packages: write # used on main only
+    services:
+      azurite: # stands in for the storage in Azure
+        image: mcr.microsoft.com/azure-storage/azurite:3.38.0
+        ports: ["10000:10000"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,6 +45,8 @@ jobs:
         run: dotnet format Folium.Web.slnx --verify-no-changes
       - name: What the page says and loads
         working-directory: web
+        env:
+          AZURITE: http://127.0.0.1:10000
         run: dotnet test --solution Folium.Web.slnx
       - name: The setup script can be read
         shell: pwsh
@@ -51,15 +57,20 @@ jobs:
       - name: Build the image and start it
         run: |
           docker build -t folium-web --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" web
-          docker run -d --name site --read-only --tmpfs /tmp -p 5088:8080 folium-web
+          docker run -d --name site --read-only --tmpfs /tmp -p 5088:8080 -e Store__Folder=/tmp/store \
+            -e "Publisher__Keys__0__Key=$(node web/tests/mac.mjs "$RUNNER_TEMP/mac.key")" folium-web
           curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://localhost:5088/health
+          bash web/infra/probe.sh http://localhost:5088
       - name: Use it in a browser
         env:
           CHROME: chrome
+          KEY: ${{ runner.temp }}/mac.key
         run: |
           npm install --silent --no-save --prefix "$RUNNER_TEMP/browser" playwright-core@1.63.0
           mkdir shots
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node web/tests/look.mjs http://localhost:5088 shots || { docker logs site; exit 1; }
+          # A real album this time, which the checks above have just published and visited.
+          bash web/infra/probe.sh http://localhost:5088 drawnhills22/drawnphoto122
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -110,30 +121,43 @@ jobs:
   # workflow on main does the same. web/infra/setup.ps1 makes the place for it and sets these variables.
   live:
     needs: site
+    env:
+      APP: ${{ vars.AZURE_CONTAINER_APP }}
+      GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AZURE_CONTAINER_APP != ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20 # enough to wait for a version that does not start, and to go back
     permissions:
+      contents: read
       id-token: write # signs in to Azure without a secret
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Roll out, and wait until the new version answers
-        env:
-          APP: ${{ vars.AZURE_CONTAINER_APP }}
-          GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+        id: rollout
         run: |
-          az containerapp update -n "$APP" -g "$GROUP" --image "$IMAGE:$GITHUB_SHA" -o none
-          for _ in $(seq 36); do
-            read -r latest ready <<< "$(az containerapp show -n "$APP" -g "$GROUP" \
-              --query '[properties.latestRevisionName, properties.latestReadyRevisionName]' -o tsv | tr '\n' ' ')"
-            [ "$latest" = "$ready" ] && exit 0
-            sleep 5
-          done
-          echo "::error::$latest did not start, so $ready still answers. See: az containerapp logs show -n $APP -g $GROUP --revision $latest"
-          exit 1
-      - name: The site answers at its own address
-        run: curl -fsS --retry 5 --retry-delay 3 --retry-all-errors https://folium.munkyc.dev/health
+          # What answers now, which is not what was asked for last if that did not start.
+          ready=$(az containerapp show -n "$APP" -g "$GROUP" --query properties.latestReadyRevisionName -o tsv)
+          before=$(az containerapp revision show -n "$APP" -g "$GROUP" --revision "$ready" --query 'properties.template.containers[0].image' -o tsv)
+          [ -n "$before" ] || { echo "::error::Nobody knows what answers now, so there would be no way back."; exit 1; }
+          echo "before=$before" >> "$GITHUB_OUTPUT"
+          bash web/infra/rollout.sh "$IMAGE:$GITHUB_SHA"
+      - name: The site answers at its own address, and shows nothing without a code
+        run: |
+          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors https://folium.munkyc.dev/health
+          bash web/infra/probe.sh https://folium.munkyc.dev
+      # The settings stay, so guests who were shut out stay out.
+      - name: Go back to the version before
+        if: failure() && steps.rollout.outputs.before != ''
+        env:
+          BEFORE: ${{ steps.rollout.outputs.before }}
+        run: |
+          bash web/infra/rollout.sh "$BEFORE"
+          bash web/infra/probe.sh https://folium.munkyc.dev
+          echo "::error::The new version did not start, did not answer or did not keep its doors shut. $BEFORE is back, and was asked the same questions."

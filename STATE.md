@@ -58,7 +58,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Skipped.** Input by a person: clicks, keys, right clicks, scrolling and VoiceOver on a real Mac. The
   checks create their events inside the app, which cannot show that macOS delivers them.
 - **Owner decisions.** Dave adopted the rules for finished work in ADR 011 on 25 December 2026. Dave allowed pushing branches, and
-  on 26 December merging finished pull requests. Deploying is not allowed, except for the site that Dave asked for on 28 December: Dave runs its setup, and later versions wait for a start by hand. Exact RAW and JPEG pairs join without asking. The app must match the
+  on 26 December merging finished pull requests. Deploying is not allowed, except for the site that Dave asked for on 28 December: Dave runs its setup, and since 29 December each merge that changes it goes live by itself. Exact RAW and JPEG pairs join without asking. The app must match the
   mockups. `design/` stays out of Git while the repository is public.
 - **Waiting for Dave.** ADR 012 items 1 and 2: where interrupted files live, and
   the folder layout.
@@ -283,16 +283,38 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   try, the basic checks on a Mac, which had stopped responding once more without a log. GitHub had no Mac for `open` that night. Such a
   job never begins, and the night no longer counts as failed for that alone. The same try had passed on the same code before the merge. On Dave's Mac the dialog opens within seconds. **NOT VERIFIED:** an external disk, what macOS asks for Documents and
   Desktop, and the double click in Finder.
-- **The online map in the installed app**, on `claude/map-in-the-app` (ADR 028, *The online map*). Dave said yes on 29 December. The app
+- **The online map in the installed app** (PR 39, ADR 028, *The online map*). Dave said yes on 29 December. The app
   that reads the photos stays offline. A second service in the bundle goes online, only to MapTiler, sees no file and keeps the key. A challenge
   before the code found 12 weak points and a review after it 9, all repaired. The rehearsal now tries the real
   bundle with a made up MapTiler, and no longer trusts `sandbox_check` about the network, which always says no. **NOT VERIFIED:** the map
   with a real key, and what macOS asks when the service has changed.
 - **The site** (ADR 029). Dave asked on 28 December for a landing page at folium.munkyc.dev that also begins shared albums, and chose
-  the page only for its launch. `web/` has it, with 11 checks of the server and 91 in a browser. The door for guests is built and
-  reviewed, and waits in the history. The page is live since 29 December, and all 91 checks pass at its own address. Dave decided that each merge that changes the site goes live by itself. **NOT VERIFIED:** Safari and VoiceOver.
-- **Next.** Dave updates the app and types the key for MapTiler. What Dave finds comes first. To do without a question: a large picture
-  of their own for RAW files that hold only a small one.
+  the page only for its launch. It is live since 29 December, and all its checks passed at its own address. Dave decided that each merge
+  that changes the site goes live by itself. **NOT VERIFIED:** Safari and VoiceOver.
+- **Shared albums** (ADR 030), begun on 29 December at Dave's word. Step 1, the site, is in `web/`: a store that only grows, a journal
+  signed by the Mac, the door for publishing and the door for guests, with taking back and closing. 120 checks of the server, three of
+  them on Azurite, and 777 in a browser at seven sizes, with drawn albums that a pretend Mac publishes. With 26 safeguards taken
+  out one at a time, the checks noticed each. Two reviewers found no way in without a code and about 20 faults, which are repaired: the
+  worst were a wall of upright photos that shrank to strips, and shutting guests out after a rollout that did not start. It is live since 29 December, 4 PM Pacific (PR 40), and the questions after the rollout passed. **Nothing is published.** The storage is an
+  account of its own, at Dave's word, made by `setup.ps1 -Albums` and checked in Azure: the site may read and add there, and nothing else.
+  **NOT VERIFIED:** what the real storage answers to a second file of the same name, and the way back to the version before after a bad rollout. **Known gap:** the questions after a rollout can't notice a version that shows every album, until the live site has an album for that (step 4, before the first real one). Open with Dave: how the site knows the Mac. Dave's own photos wait for a
+  new yes before the first one.
+  Step 2, the engine, is on `claude/project-thread-thamb2`: shared albums, codes and the pictures for guests are kept beside the catalogs, and it says
+  what to send, what to stop and what to take back. It never goes online, and nothing of the app uses it yet. 47 checks play the site,
+  with an answer lost at every step, a restart, a restore, an older copy of the file, a new Mac and requests that arrive late. One of them walks through
+  random histories, 3,000 of them once. It also published, changed and closed an album at the real site's program on this computer. Two reviewers found
+  no way to lose a photo and about 20 faults, which are repaired: the worst was that a restored or copied file published an album that somebody had stopped. A look at the repairs found ten more, three of them serious, which are repaired too: after a restore
+  without a network it said that an album was closed while guests could still get in.
+  With 49 safeguards taken out one at a time, the checks missed seven at first. They notice six of them now, and the seventh is there twice.
+  **UI NOT VERIFIED**, because there is none yet. Next: step 3, the page *Shared*.
+- **A key that MapTiler refuses** (30 December): Dave's key was refused in the installed app. It is a good key without a lock. Folium asked
+  for finished pictures of the custom map, which MapTiler's free plan does not have, and nobody had tried that with a real key. Folium now
+  tells a locked key from an unknown one by MapTiler's own header, and no longer asks for a "browser key" (ADR 025).
+- **The bare map** (30 December), on `claude/drawn-map`: Dave chose that Folium draws the custom map itself from MapTiler's data, and
+  that the first version has no roads, hills or names. The service takes the colours of land and water from Dave's style, reads the squares of
+  map data and draws them into the same pictures as before (ADR 025, *The bare map*). It still goes online only to MapTiler. The guard's
+  checksums of the two files it knows have changed, and what it allows has not. **NOT VERIFIED:** the map in the app with a real key.
+- **Next.** The large picture of its own for RAW files that hold only a small one (PR 44), which Dave chose on 29 December.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

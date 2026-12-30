@@ -24,10 +24,13 @@ public enum OnlineMapProblem: Equatable, Sendable {
         case .notRead: "macOS did not let Folium read the key in the Keychain."
         case .notKept: "macOS did not keep this key in the Keychain, so Folium does not know it after a restart."
         case .notForgotten: "macOS did not remove the key from the Keychain. Search there for “MapTiler”."
-        case .service(.refused): "MapTiler did not accept this key. It may be wrong, or limited to other apps and websites."
+        case .service(.refused): "MapTiler did not accept this key. Copy the whole key again from “MapTiler keys”, and see there that it is not locked."
+        case .service(.limited): "MapTiler knows this key, but it is locked to certain websites or apps. Edit it in “MapTiler keys” and empty the allowed origins and the User-Agent."
         case .service(.tooMany): "MapTiler gives no more pictures for this key at the moment. Its free plan has a limit for each month."
         case .service(.nothingThere): "MapTiler did not find your Folium map."
         case .service(.away): "MapTiler cannot be reached, so this is the offline map."
+        case .service(.unreadable): "Folium cannot read what MapTiler sent for your map, so this is the offline map."
+        case .service(.notAllowed): "MapTiler knows this key, but your plan does not include what Folium needs for this map."
         }
     }
 }
@@ -78,6 +81,8 @@ public final class OnlineMap<Picture: Sendable> {
     private var wanted: [MapTile] = []
     /// Squares that MapTiler does not have, and those that did not arrive.
     @ObservationIgnored private var absent: Set<MapTile> = []
+    /// Those that arrived and could not be read. They are not asked for again either.
+    @ObservationIgnored private var unreadable: Set<MapTile> = []
     @ObservationIgnored private var failed: Set<MapTile> = []
     @ObservationIgnored private var loading: Set<MapTile> = []
     @ObservationIgnored private var stored: [MapTile: Data] = [:]
@@ -224,7 +229,7 @@ public final class OnlineMap<Picture: Sendable> {
     private func leave() {
         service?.close()
         service = nil
-        (loading, absent, failed) = ([], [], [])
+        (loading, absent, unreadable, failed) = ([], [], [], [])
     }
 
     private nonisolated static func ask(_ service: any MapPictures, _ tile: MapTile) async -> Result<Data, MapTilerProblem> {
@@ -269,7 +274,7 @@ public final class OnlineMap<Picture: Sendable> {
     private func fill() {
         // What was asked for and has left the screen may still arrive. It counts at MapTiler either way.
         for tile in wanted where loading.count < Self.most.atOnce {
-            guard pictures[tile] == nil, !loading.contains(tile), !absent.contains(tile), !failed.contains(tile) else { continue }
+            guard pictures[tile] == nil, !loading.contains(tile), !absent.contains(tile), !unreadable.contains(tile), !failed.contains(tile) else { continue }
             loading.insert(tile)
             Task { [run] in await load(tile, run) }
         }
@@ -279,7 +284,9 @@ public final class OnlineMap<Picture: Sendable> {
             pictures = pictures.filter { onScreen.contains($0.key) }
         }
         // One lost picture is no reason to leave. That none is there is one.
-        if loading.isEmpty, !failed.isEmpty, !wanted.isEmpty, !wanted.contains(where: { pictures[$0] != nil }) { stop(.service(.away)) }
+        if loading.isEmpty, !wanted.isEmpty, !wanted.contains(where: { pictures[$0] != nil }) {
+            if !failed.isEmpty { stop(.service(.away)) } else if wanted.contains(where: unreadable.contains) { stop(.service(.unreadable)) }
+        }
     }
 
     private func load(_ tile: MapTile, _ mine: Int) async {
@@ -296,7 +303,10 @@ public final class OnlineMap<Picture: Sendable> {
             store(data, of: tile)
             if wanted.contains(tile) { pictures[tile] = picture }
         case (.failure(.nothingThere), _): absent.insert(tile)
+        case (.failure(.unreadable), _): unreadable.insert(tile)
+        case (.failure(.notAllowed), _): return stop(.service(.notAllowed))
         case (.failure(.refused), _): return stop(.service(.refused))
+        case (.failure(.limited), _): return stop(.service(.limited))
         case (.failure(.tooMany), _): return stop(.service(.tooMany))
         default: failed.insert(tile)
         }

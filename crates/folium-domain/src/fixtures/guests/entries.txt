@@ -1,0 +1,4 @@
+{"form":1,"number":1,"album":"album1111111","kind":"live","edition":{"title":"Rialto \"Beach\" \\ für Zoë 🌊","introduction":"First line\u000aand a second one.\u0085<b>&amp;</b>","cover":"photo2222222","pictures":[{"id":"photo1111111","width":2048,"height":1365,"small":"03b8d708c2e8bdcc5106bb5f85277a43ef1c3e37d7175291b46791de4625e0ce","large":"43a8579d4f8607b3bc9c1ca2cce27233139902f580fe0993c85270d566cc6a83"},{"id":"photo2222222","width":1365,"height":2048,"small":"7c9d1cb4424d936a569ef547b24c8252c3c4edb91179b4b2a338d5ffeecfaf8d","large":"0de6b24ec60705e4e228aa86e7e356755146cc033677775a7ccf9847ae413cd4"}]}}
+{"form":1,"number":2,"album":"album1111111","kind":"invited","invitation":{"id":"invitation11","codeHash":"cfd36ba39e527431a4e9d361f181cb0b61eb563e25cccd0c3083758165d35541"}}
+{"form":1,"number":3,"album":"album1111111","kind":"revoked","invitation":{"id":"invitation11"}}
+{"form":1,"number":4,"album":"album1111111","kind":"closed"}

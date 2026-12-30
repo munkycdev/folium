@@ -105,6 +105,17 @@ pub fn rendering_inside<E>(
 
 /// The JPEG of a [`Rendering`] that says itself how it has to be turned.
 pub fn say_orientation(jpeg: &mut Vec<u8>, orientation: u8) {
+    if orientation_in(jpeg).is_none() && orientation != 1 && jpeg.starts_with(&[0xFF, 0xD8]) {
+        // An Exif block with this one entry, before all others.
+        let mut block =
+            b"\xFF\xE1\0\x22Exif\0\0MM\0\x2A\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0".to_vec();
+        block.extend([orientation, 0, 0, 0, 0, 0, 0]);
+        jpeg.splice(2..2, block);
+    }
+}
+
+/// How a whole JPEG says that it has to be turned.
+pub(crate) fn orientation_in(jpeg: &[u8]) -> Option<u32> {
     let read = |offset: u64, buffer: &mut [u8]| {
         let rest =
             usize::try_from(offset).ok().and_then(|offset| jpeg.get(offset..)).unwrap_or(&[]);
@@ -113,13 +124,7 @@ pub fn say_orientation(jpeg: &mut Vec<u8>, orientation: u8) {
         Ok::<_, Infallible>(count)
     };
     let Ok(own) = reading(jpeg.len() as u64, read, own_orientation);
-    if own.is_none() && orientation != 1 && jpeg.starts_with(&[0xFF, 0xD8]) {
-        // An Exif block with this one entry, before all others.
-        let mut block =
-            b"\xFF\xE1\0\x22Exif\0\0MM\0\x2A\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0".to_vec();
-        block.extend([orientation, 0, 0, 0, 0, 0, 0]);
-        jpeg.splice(2..2, block);
-    }
+    own
 }
 
 /// How a JPEG says that it has to be turned.

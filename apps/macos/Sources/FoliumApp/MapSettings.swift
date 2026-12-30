@@ -40,7 +40,7 @@ struct MapSettingsDialog: View {
 
     var body: some View {
         DialogHead(eyebrow: "Explore · Places", title: "Folium · MapTiler", close: close)
-        Words("Use your custom Folium map with your pins, or keep browsing the offline map.").padding(.top, 11)
+        Words("Use your custom Folium map with your pins, or keep browsing the offline map. So far your map shows only land and water, in the colors of your style.").padding(.top, 11)
         Words("The live map sends your key and the area you look at to MapTiler. Your photos, filenames and tags stay here. The key is kept in the Keychain of this Mac.")
             .padding(.top, 15)
         Words("The map opens where most of your photos were taken, so MapTiler learns roughly where that is.").padding(.top, 8)
@@ -50,6 +50,7 @@ struct MapSettingsDialog: View {
             link("MapTiler keys", .keys, "map-link-keys")
         }
         .padding(.top, 15)
+        Words("A key that is locked to a website does not work in Folium.").padding(.top, 8)
         if let problem = map.problem {
             Text(problem.explanation)
                 .foregroundStyle(Palette.copper)
@@ -61,7 +62,7 @@ struct MapSettingsDialog: View {
                 .padding(.top, 15)
         }
         Field(name: "MapTiler API key",
-              prompt: !map.hasKey ? "Paste a browser key" : map.isOn ? "Enter a replacement key" : "Leave this empty to use the kept key",
+              prompt: !map.hasKey ? "Paste your API key" : map.isOn ? "Enter a replacement key" : "Leave this empty to use the kept key",
               text: $key, isSecret: true, done: use)
             .padding(.top, 15)
         HStack(spacing: 8) {
@@ -165,6 +166,7 @@ final class PaintedMap: MapPictures {
         guard MapTiler.isKey(key) else { return nil }
         switch key {
         case "refusedkey": trouble = .refused
+        case "limitedkey": trouble = .limited
         case "usedupkey": trouble = .tooMany
         case "unreachable":
             // The second try works.
@@ -193,20 +195,30 @@ final class PaintedMap: MapPictures {
     }
 
     private static func paint(_ tile: MapTile) -> Data? {
-        let side = 512.0
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: Int(side), height: Int(side), bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
-        context.setFillColor(CGColor(srgbRed: 0x51 / 255, green: 0x74 / 255, blue: 0x8C / 255, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: side, height: side))
-        context.setFillColor(CGColor(srgbRed: 0xC2 / 255, green: 0x36 / 255, blue: 0x2B / 255, alpha: 1))
-        for (latitude, longitude) in marks {
-            // The formula of the tiles, on its own, so that it proves the one of the map.
+        let side = Double(MapDrawing.side)
+        /// The formula of the tiles, on its own, so that it proves the one of the map.
+        func place(_ latitude: Double, _ longitude: Double) -> MapDrawing.Point {
             let angle = latitude * .pi / 180
             let across = (longitude + 180) / 360 * pow(2, Double(tile.zoom)) - Double(tile.column)
             let down = (1 - log(tan(angle) + 1 / cos(angle)) / .pi) / 2 * pow(2, Double(tile.zoom)) - Double(tile.row)
+            return .init(across * side, down * side)
+        }
+        // A sea with an island and a lake on it, drawn by the same code as the real map.
+        let sea = [MapDrawing.Point(0, 0), .init(side, 0), .init(side, side), .init(0, side)]
+        let island = [place(48.04, -123.68), place(47.92, -123.68), place(47.92, -123.52), place(48.04, -123.52)]
+        let lake = [place(48, -123.62), place(48, -123.58), place(47.97, -123.58), place(47.97, -123.62)]
+        let drawing = MapDrawing(land: .init(red: 0x8A / 255, green: 0x9A / 255, blue: 0x5B / 255),
+                                 water: .init(red: 0x51 / 255, green: 0x74 / 255, blue: 0x8C / 255), shores: [sea, island, lake])
+        guard let ground = drawing.png().flatMap({ CGImageSourceCreateWithData($0 as CFData, nil) }).flatMap({ CGImageSourceCreateImageAtIndex($0, 0, nil) }),
+              let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: Int(side), height: Int(side), bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        context.draw(ground, in: CGRect(x: 0, y: 0, width: side, height: side))
+        context.setFillColor(CGColor(srgbRed: 0xC2 / 255, green: 0x36 / 255, blue: 0x2B / 255, alpha: 1))
+        for (latitude, longitude) in marks {
+            let middle = place(latitude, longitude)
             // Pictures count from the lower left corner here.
-            context.fillEllipse(in: CGRect(x: across * side - 14, y: (1 - down) * side - 14, width: 28, height: 28))
+            context.fillEllipse(in: CGRect(x: middle.x - 14, y: side - middle.y - 14, width: 28, height: 28))
         }
         let png = NSMutableData()
         guard let image = context.makeImage(),
