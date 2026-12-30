@@ -606,6 +606,8 @@ struct Acceptance {
         state["guest-sees"] = models.shares.shown?.mainCode?.code.flatMap { library.folium.simulatedGuestSees(code: $0) } ?? "nothing"
         state["copied"] = Clipboard.last.isEmpty ? "nothing" : Clipboard.last == models.shares.shown?.mainCode?.link ? "link"
             : Clipboard.last == models.shares.shown?.mainCode?.code ? "code" : Clipboard.last == models.shares.keyToCopy ? "key" : "something else"
+        state["key-to-copy"] = models.shares.keyToCopy
+        state["code"] = models.shares.shown?.mainCode?.code
         state["share-title"] = models.shares.draft?.title ?? ""
         state["share-introduction"] = models.shares.draft?.introduction ?? ""
         state["share-cover"] = models.shares.draft?.guestAlbum.cover ?? -1

@@ -3,7 +3,7 @@
   python3 -B tools/app.py --install      build it and put it into ~/Applications
   python3 -B tools/bundle.py --try       build it under another name and use it with made up photos (macOS)
 
-macOS lets the app read the one folder that somebody picks, and only the part for the map go online. It is signed for this Mac only.
+macOS lets the app read the one folder that somebody picks, and only the part for the map and the one for shared albums go online. It is signed for this Mac only.
 """
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ def about(name):
 
 
 def make(folder, kind, identifier=NAME):
-    """The whole app in this folder: Folium, its two services, the program that develops photos in one of them, and the icon."""
+    """The whole app in this folder: Folium, its three services, the program that develops photos in one of them, and the icon."""
     app = os.path.join(folder, "Folium.app")
     contents = os.path.join(app, "Contents")
     built = os.path.join(builder.PACKAGE, ".build", kind)
@@ -67,7 +67,7 @@ def make(folder, kind, identifier=NAME):
         with open(os.path.join(place, "Info.plist"), "xb") as f:
             plistlib.dump(dict(about(name), **own), f)
 
-    for name, last in (("FoliumDevelop", ".develop"), ("FoliumMap", ".map")):
+    for name, last in (("FoliumDevelop", ".develop"), ("FoliumMap", ".map"), ("FoliumSend", ".send")):
         service = os.path.join(contents, "XPCServices", identifier + last + ".xpc")
         inside = os.path.join(service, "Contents")
         put(name, inside)
@@ -163,11 +163,16 @@ def running(app, program="/Contents/MacOS/Folium"):
 CHANGES = ("file-write-data", "file-write-create", "file-write-unlink", "file-write-mode", "file-write-times", "file-write-xattr", "file-write-flags")
 
 
-def powers(app, folder, with_map=False):
+def powers(app, folder, with_map=False, with_shares=False):
     """What the programs can do that they must not, asked while all of them run. If one is not there, its name."""
     names = {"Folium": "/Contents/MacOS/Folium", "the service": "/MacOS/FoliumDevelop", "the developer": "/Helpers/folium-develop", "the map": "/MacOS/FoliumMap"}
     numbers = {name: running(app, path) for name, path in names.items()}
-    if not with_map and numbers.pop("the map"):
+    sender = running(app, "/MacOS/FoliumSend")
+    if with_shares:
+        numbers = {"Folium": numbers["Folium"], "the sender": sender}
+    elif sender:
+        return ["the part that sends albums runs although nobody has shared one"]
+    if not with_map and numbers.pop("the map", None):
         return ["the map runs although nobody has typed a key"]
     missing = [name for name, number in numbers.items() if number is None]
     if missing:
@@ -214,7 +219,7 @@ int main(int count, char **words) {
 
 
 def who_goes_online(work):
-    """Which of the four programs macOS lets connect. `sandbox_check` always says no to that question, so another program
+    """Which of the five programs macOS lets connect. `sandbox_check` always says no to that question, so another program
     with the very same rights tries it. `make` has compared the rights of the real ones."""
     place = os.path.join(work, "knock")
     os.mkdir(place)
@@ -224,7 +229,7 @@ def who_goes_online(work):
     # Always the same names, so that macOS makes a place for each only once.
     identifier, found = REHEARSAL + "knock", {}
     with socket.create_server(("127.0.0.1", 0)) as server:
-        for name in ("FoliumApp", "FoliumDevelop", "FoliumMap"):
+        for name in ("FoliumApp", "FoliumDevelop", "FoliumMap", "FoliumSend"):
             contents = os.path.join(place, name + ".app", "Contents")
             os.makedirs(os.path.join(contents, "MacOS"))
             with open(os.path.join(contents, "Info.plist"), "xb") as f:
@@ -244,7 +249,7 @@ def who_goes_online(work):
     return found
 
 
-def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None):
+def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None, with_shares=False):
     """Opens the app like somebody who double clicks it, answers its folder dialog, and returns what it said. The pictures
     of its window go into the list `drawn`."""
     with tempfile.TemporaryDirectory(prefix="folium-said-") as work:
@@ -260,7 +265,7 @@ def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None):
                         unseen = ["Folium was not in front, so nobody answered its folder dialog"]
                         break
                 if isinstance(wrong, str) and running(app):
-                    wrong = powers(app, folder, with_map)
+                    wrong = powers(app, folder, with_map, with_shares)
                 time.sleep(0.1)
         finally:
             number = running(app)
@@ -319,14 +324,15 @@ def checksums(folder):
 
 
 def kept(identifier):
-    """Everything that the app and its service for the map have written into their own places, by its path."""
+    """Everything that the app and its services that go online have written into their own places, by its path."""
     def refuse(error):
         raise error
 
     found = {}
-    for own in (identifier, identifier + ".map"):
+    for own in (identifier, identifier + ".map", identifier + ".send"):
         place = os.path.join(os.path.expanduser("~"), "Library", "Containers", own)
-        for base, _, names in os.walk(place, onerror=refuse):
+        # A service has a place once it has run.
+        for base, _, names in os.walk(place, onerror=refuse) if os.path.isdir(place) else ():
             for path in (os.path.join(base, name) for name in names):
                 if os.path.isfile(path) and not os.path.islink(path):
                     with open(path, "rb") as f:
@@ -382,7 +388,7 @@ def rehearse(kind, keep=None, with_map=False):
             expect("no word says that a photo is archived", not any("erified" in text or "Archive" in text for text in reports[0]["texts"]))
         expect("Folium can only read the folder, and the others cannot even do that: %s" % ("nothing else was allowed" if wrong == [] else wrong), wrong == [])
         online = who_goes_online(work)
-        expect("macOS lets only the part for the map go online: %s" % online, online == {"FoliumApp": "0", "FoliumDevelop": "0", "folium-develop": "0", "FoliumMap": "1"})
+        expect("macOS lets only the parts for the map and for shared albums go online: %s" % online, online == {"FoliumApp": "0", "FoliumDevelop": "0", "folium-develop": "0", "FoliumMap": "1", "FoliumSend": "1"})
         if with_map and len(reports) == 5:
             try_map(expect, reports[2:], drawn, asked, identifier)
             expect("the key is in the Keychain", has_key())

@@ -135,13 +135,10 @@ struct OwnSharesTests {
             try await approve(first, "Coast")
             try await wait("it is live") { first.shown?.standing == "Live" && !first.isBusy }
         }
-        #expect(try first.folium.saveSharedAlbums(place: place, free: nil))
-        // The file stays here, and only the copies come along.
-        let other = place + "-other", files = FileManager.default
-        try files.createDirectory(atPath: other, withIntermediateDirectories: true)
-        for name in try files.contentsOfDirectory(atPath: place) where name.hasSuffix(".foliumshared") {
-            try files.copyItem(atPath: "\(place)/\(name)", toPath: "\(other)/\(name)")
-        }
+        // In the place of the second there is a copy and nothing else.
+        let other = place + "-other"
+        #expect(try Folium.syntheticOwn().openSharedAlbums(place: other + "/unused") == .open)
+        #expect(try first.folium.saveSharedAlbums(place: other, free: nil))
         let second = try await start(at: other)
         try await whileSending(second) {
             try await wait("the loss is said") { second.kept != nil }
