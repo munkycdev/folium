@@ -133,7 +133,9 @@ ONLINE_TEST = "apps/macos/Tests/FoliumKitTests/MapTilerTests.swift"
 PAGE = "apps/macos/Sources/FoliumRelief/Relief.swift"
 PAGE_PARTS = (".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".wasm")
 PAGE_TEST = "apps/macos/Tests/FoliumKitTests/MapPieceTests.swift"
-SEALED = (ONLINE, ONLINE_TEST, PAGE, PAGE_TEST)
+# What can be asked for, and what takes the key out of the answers.
+PIECE, STYLE = "apps/macos/Sources/FoliumMapTiler/MapPiece.swift", "apps/macos/Sources/FoliumMapTiler/MapStyle.swift"
+SEALED = (ONLINE, ONLINE_TEST, PIECE, STYLE, PAGE, PAGE_TEST)
 # What only the part with the map may bring in, and what Folium needs to show it.
 SPECIAL = {PAGE: ("WebKit", "ExtensionKit", "ExtensionFoundation"), "apps/macos/Sources/FoliumApp/ReliefHost.swift": ("ExtensionKit", "ExtensionFoundation"),
            ONLINE: ("FoundationNetworking",), ONLINE_TEST: ("FoundationNetworking",)}
@@ -473,6 +475,10 @@ MUTATIONS = [
      edit(PARTS, lambda s: s + '\ntargets.last!.dependencies.append("FoliumKit")\n')),
     ("the map's page may read files", "has not the rights that were agreed on",
      edit(BUNDLE + "Relief.entitlements", lambda s: s.replace("<dict>", "<dict><key>com.apple.security.files.user-selected.read-only</key><true/>"))),
+    ("the map can ask for what is near a place", "goes online and is not the file that was checked",
+     edit(PIECE, lambda s: s.replace("    case style\n", "    case style\n    case near(String)\n", 1))),
+    ("the key goes to the map's page", "goes online and is not the file that was checked",
+     edit(STYLE, lambda s: s.replace("has(key, in: entry) ? nil : ", ""))),
     ("the map's page may ask somebody else", "goes online and is not the file that was checked",
      edit(PAGE, lambda s: s.replace("default-src 'none'", "default-src *"))),
     ("the map's page changes", "is part of a page and is not the file that was checked",

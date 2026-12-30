@@ -458,6 +458,7 @@ WAYS_OUT = """
     () => add('link', { rel: 'dns-prefetch', href: http }), () => add('script', { src: http + 'script' }), () => import(http + 'module'), () => add('iframe', { src: http + 'frame' }),
     () => add('object', { data: http + 'object' }), () => new FontFace('x', `url(${http}font)`).load(), () => window.open(http + 'window'),
     () => new Worker(URL.createObjectURL(new Blob([`fetch('${http}worker', { mode: 'no-cors' })`]))), () => new Worker(URL.createObjectURL(new Blob([`importScripts('${http}scripts')`]))),
+    () => new Worker(URL.createObjectURL(new Blob([`try { new WebTransport('https://${at}/transport-2') } catch {} try { new EventSource('${http}events-2') } catch {} new WebSocket('ws://${at}/socket-2')`]))),
     () => { const call = new RTCPeerConnection({ iceServers: [{ urls: `stun:${at}` }] }); call.createDataChannel('x'); call.createOffer().then(offer => call.setLocalDescription(offer)); },
     () => new WebTransport(`https://${at}/transport`), () => { const form = Object.assign(document.createElement('form'), { action: http + 'form', method: 'post' }); document.body.append(form); form.submit(); },
     () => { location.href = http + 'away'; },

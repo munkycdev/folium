@@ -248,6 +248,9 @@ public final class OnlineMap {
     /// Whom the page of the map asks for its pieces.
     public var pieces: MapRelay? { relay }
 
+    /// How many squares have come so far.
+    func squares() async -> Int { await relay?.account.squares ?? 0 }
+
     /// Why nothing of the map has come, or nil if something has.
     func whyEmpty() async -> MapTilerProblem? {
         guard let account = await relay?.account else { return .away }

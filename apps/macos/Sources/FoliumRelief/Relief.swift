@@ -69,7 +69,8 @@ private final class Page: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         files.line = line
         guard web == nil else { return load() }
         WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "own", encodedContentRuleList: Self.rules) { rules, _ in
-            guard let rules, self.web == nil else { return self.tell(#"{"kind":"failed"}"#) }
+            guard self.web == nil else { return }
+            guard let rules else { return self.tell(#"{"kind":"failed"}"#) }
             let settings = WKWebViewConfiguration()
             settings.websiteDataStore = .nonPersistent()
             settings.setURLSchemeHandler(self.files, forURLScheme: Self.scheme)

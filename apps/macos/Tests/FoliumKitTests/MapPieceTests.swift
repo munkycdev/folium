@@ -47,6 +47,12 @@ struct MapPieceTests {
         #expect(made["pitch"] as? Int == 35 && (made["terrain"] as? [String: Any])?["exaggeration"] as? Double == 1.5)
     }
 
+    @Test func aSourceWithTwoAddressesKeepsNone() throws {
+        let made = try #require(try style(#"{"version": 8, "layers": [], "sources": {"a": {"type": "vector", "url": "https://api.maptiler.com/tiles/v4/tiles.json", "tiles": ["https://example.com/{z}/{x}/{y}"], "logo": "https://example.com/a.png", "maxzoom": 9}}}"#))
+        let source = try #require((made["sources"] as? [String: [String: Any]])?["a"])
+        #expect(Set(source.keys) == ["type", "url", "maxzoom"] && source["url"] as? String == "folium-map://page/data/squares/v4")
+    }
+
     @Test func aStyleWithTheKeyInAnotherPlaceIsNotHandedOn() throws {
         for value in [key, "a \(key) b", "secret%2Dkey-1", "https://api.maptiler.com/x?key=\(key)"] {
             for layer in [#"{"id": "\#(value)"}"#, #"{"paint": {"a": ["b", {"c": "\#(value)"}]}}"#, #"{"\#(value)": 1}"#] {

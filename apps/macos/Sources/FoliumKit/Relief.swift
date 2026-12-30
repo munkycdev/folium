@@ -77,7 +77,7 @@ enum MapReport: Equatable {
         case "heard": self = .heard(words.number ?? 0)
         case "drawn": self = .drawn
         case "lost", "failed": self = .over
-        case "heights": self = .heights((words.nets ?? []).filter(\.isSound))
+        case "heights": self = .heights((words.nets ?? []).prefix(2).filter(\.isSound))
         case "camera":
             guard let longitude = words.longitude, let latitude = words.latitude, let zoom = words.zoom, let turn = words.turn, let tilt = words.tilt,
                   let width = words.width, let height = words.height, let matrix = words.matrix, matrix.count == 16,

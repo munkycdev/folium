@@ -19,17 +19,42 @@ public final class ReliefSession {
     @ObservationIgnored private var given = 0
     @ObservationIgnored private var heard = 0
     @ObservationIgnored private var watch: Task<Void, Never>?
+    /// What the page has said so far, and for how long it is being waited for.
+    @ObservationIgnored private var said = 0
+    @ObservationIgnored private var rounds = 0
+    @ObservationIgnored private var wasReady = false
+    /// Starts the page once more. False if that was tried often enough.
+    @ObservationIgnored public var startAgain: () -> Bool = { false }
+    /// macOS lets a page rest while nobody can see it, and then its silence means nothing.
+    @ObservationIgnored public var isVisible: () -> Bool = { true }
     /// How the page showed the map before it was done.
     @ObservationIgnored private var early: ReliefView?
 
-    /// `patience` is how long the page may be silent after an order.
+    /// `patience` is how long the page may be silent after an order. It gets three times as long to come further with a new map.
     public init(places: PlacesModel, online: OnlineMap, patience: Duration = .seconds(8), send: @escaping (String) -> Void) {
         (self.places, self.online, self.patience, self.send) = (places, online, patience, send)
+        watch = Task { [weak self, patience] in
+            var (heard, progress, quiet) = (-1, -1, 0)
+            while (try? await Task.sleep(for: patience)) != nil {
+                guard let self, !isOver else { return }
+                guard isVisible() else { continue }
+                if online.isDrawn {
+                    // It has heard nothing in all that time.
+                    if self.heard < given, self.heard == heard { fail() }
+                } else {
+                    let now = said + (await online.squares())
+                    quiet = now == progress ? quiet + 1 : 0
+                    progress = now
+                    rounds += 1
+                    if quiet >= 3 || rounds >= 15 { fail(); quiet = 0 }
+                }
+                heard = self.heard
+            }
+        }
     }
 
-    /// The page is there again, after macOS had stopped it, or for the first time.
     private func begin() {
-        guard isReady, !hasBegun, !isOver, let frame = places.frame else { return }
+        guard isReady, !hasBegun, !isOver, let frame = places.shown else { return }
         hasBegun = true
         places.mover = { [weak self] in self?.order($0) }
         order(.begin(frame, turn: places.angle?.turn, tilt: places.angle?.tilt))
@@ -42,34 +67,35 @@ public final class ReliefSession {
         guard isReady, !isOver else { return }
         given += 1
         send(order.text(number: given))
-        guard watch == nil else { return }
-        watch = Task { [weak self, patience] in
-            var seen = -1
-            while !Task.isCancelled {
-                try? await Task.sleep(for: patience)
-                guard !Task.isCancelled, let self, !isOver else { return }
-                if heard >= given { return watch = nil }
-                // It has heard nothing in all that time.
-                if heard == seen { return end(.stopped) }
-                seen = heard
-            }
-        }
+    }
+
+    /// The page is not there, or it is of no use. Until it has begun again, the offline map shows.
+    public func fail() {
+        guard !isOver else { return }
+        guard startAgain() else { return end(wasReady ? .stopped : .notStarted) }
+        waitForPage()
+        isReady = false
+    }
+
+    private func waitForPage() {
+        (hasBegun, heard, rounds, early) = (false, given, 0, nil)
+        online.isDrawn = false
+        places.relief = nil
     }
 
     public func hear(_ text: String) {
         guard !isOver, let report = MapReport(text) else { return }
+        said += 1
         switch report {
         case .ready:
-            isReady = true
-            hasBegun = false
-            online.isDrawn = false
-            places.relief = nil
+            waitForPage()
+            (isReady, wasReady) = (true, true)
             begin()
         case .heard(let number): heard = max(heard, number)
         case .camera(let view): if isDrawn { places.relief = view } else { early = view }
         case .heights(let nets): places.take(nets)
         case .drawn: Task { await look() }
-        case .over: end(.stopped)
+        case .over: fail()
         }
     }
 

@@ -201,6 +201,51 @@ struct ReliefTests {
         _ = session
     }
 
+    /// A page that is new has nothing to answer to, so its silence is told by what it does not say and what does not come.
+    @Test func aMapThatNeverComesIsNotWaitedForWithoutEnd() async throws {
+        for (words, problem) in [([], OnlineMapProblem.notStarted), ([#"{"kind":"ready"}"#, #"{"kind":"heard","number":1}"#, #"{"kind":"trouble","text":"x"}"#], .stopped)] {
+            let (_, online, session, _) = try await session([pin(0, 47, -123)], patience: .milliseconds(20))
+            words.forEach(session.hear)
+            await settle { !online.isOn }
+            #expect(online.problem == problem)
+        }
+    }
+
+    @Test func aPageThatNobodySeesMayRest() async throws {
+        let (_, online, session, _) = try await session([pin(0, 47, -123)], patience: .milliseconds(10))
+        session.isVisible = { false }
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(online.isOn)
+        session.end()
+    }
+
+    @Test func aPageThatFailsIsStartedAgainAndTheOfflineMapShowsMeanwhile() async throws {
+        let (places, online, session, said) = try await session([pin(0, 47, -123)])
+        var starts = 0
+        session.startAgain = { starts += 1; return starts < 2 }
+        await draw(session, online, 47, -123, tilt: 50)
+        session.hear(#"{"kind":"lost"}"#)
+        #expect(starts == 1 && online.isOn && !session.isDrawn && places.relief == nil)
+        said.orders = []
+        places.zoom(by: 1)
+        #expect(said.orders.isEmpty, "nobody is there to hear it")
+        await draw(session, online, 47, -123, tilt: 50)
+        #expect(session.isDrawn && said.orders.first?["name"] as? String == "begin" && said.orders.first?["tilt"] as? Double == 50)
+        session.hear(#"{"kind":"failed"}"#)
+        #expect(!online.isOn && online.problem == .stopped)
+    }
+
+    @Test func withoutAnyPlaceThereIsTheWorldUntilTheFirstPlaceComes() async throws {
+        let (places, online, session, said) = try await session([])
+        session.hear(#"{"kind":"ready"}"#)
+        #expect(said.orders.first?["name"] as? String == "begin" && said.orders.first?["zoom"] as? Double == 1.6)
+        await draw(session, online, 25, 0, tilt: 0)
+        #expect(session.isDrawn && places.frame == nil && places.canComeCloser)
+        places.replacePins([pin(0, 47, -123)])
+        places.place(in: size)
+        #expect(said.orders.last?["name"] as? String == "show" && abs((said.orders.last?["latitude"] as! Double) - 47) < 1e-6)
+    }
+
     @Test func thePageThatMacOSStartedAgainBeginsAnew() async throws {
         let (places, online, session, said) = try await session([pin(0, 47, -123)])
         await draw(session, online, 47, -123)
@@ -216,6 +261,9 @@ struct ReliefTests {
                      good.replacingOccurrences(of: "\"matrix\":[", with: "\"matrix\":[1,"), String(repeating: " ", count: 300_000) + good] {
             #expect(MapReport(text) == nil, "\(text.prefix(80))")
         }
+        let net = #"{"left":0,"top":0,"right":1,"bottom":1,"side":2,"heights":[1,2,3,4]}"#
+        guard case .heights(let taken) = MapReport(#"{"kind":"heights","nets":[\#(Array(repeating: net, count: 50).joined(separator: ","))]}"#) else { return #expect(Bool(false)) }
+        #expect(taken.count == 2, "each of them costs time for every place")
         for nets in [#"{"left":0,"top":0,"right":1,"bottom":1,"side":2,"heights":[1,2,3]}"#, #"{"left":1,"top":0,"right":0,"bottom":1,"side":2,"heights":[1,2,3,4]}"#, #"{"left":0,"top":0,"right":1,"bottom":1,"side":2,"heights":[1,2,3,1e9]}"#] {
             #expect(MapReport(#"{"kind":"heights","nets":[\#(nets)]}"#) == .heights([]))
         }

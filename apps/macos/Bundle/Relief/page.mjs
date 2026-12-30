@@ -11,6 +11,8 @@ const tell = report => window.webkit?.messageHandlers.folium.postMessage(JSON.st
 const within = (value, [least, most]) => Math.min(Math.max(value, least), most);
 const round = (value, digits) => Number(value.toFixed(digits));
 
+// The zoom that the buttons lead to while the map is on its way, and where to go once there is a map.
+let goal, later;
 let map, style, matrix, hasGround = false, isDrawn = false, lastNet = 0, netTimer = 0;
 
 /** Where the world is, from its upper left corner, in shares of it. */
@@ -80,8 +82,7 @@ function pointer(kind, { x, y, isTurning }) {
 }
 
 const orders = {
-    show: ({ longitude, latitude, zoom, turn, tilt }) =>
-        map.jumpTo({ center: [longitude, latitude], zoom: within(zoom - 1, ZOOMS), bearing: turn ?? style.bearing ?? 0, pitch: within(tilt ?? style.pitch ?? 0, TILTS) }),
+    show: ({ longitude, latitude, zoom }) => map.jumpTo({ center: [longitude, latitude], zoom: within(zoom - 1, ZOOMS) }),
     fit,
     press: at => pointer('mousedown', at),
     move: at => pointer('mousemove', at),
@@ -89,9 +90,14 @@ const orders = {
     // With the fingers there is no time for a way of its own.
     pinch: ({ by, x, y }) => map.easeTo({ zoom: within(map.getZoom() + by, ZOOMS), around: map.unproject([x, y]), duration: 0 }),
     twist: ({ by }) => map.easeTo({ bearing: map.getBearing() + by, duration: 0 }),
-    closer: ({ by, x, y }) => map.easeTo({ zoom: within(map.getZoom() + by, ZOOMS), duration: 250, ...(x === undefined ? {} : { around: map.unproject([x, y]) }) }),
-    turn: ({ to, by }) => map.easeTo({ bearing: to ?? map.getBearing() + by, duration: 300 }),
-    tilt: ({ to, by }) => map.easeTo({ pitch: within(to ?? map.getPitch() + by, TILTS), duration: 300 }),
+    // Quick clicks count from where the last one leads.
+    closer: ({ by, x, y }) => {
+        const zoom = within((goal ?? map.getZoom()) + by, ZOOMS);
+        map.easeTo({ zoom, duration: 250, ...(x === undefined ? {} : { around: map.unproject([x, y]) }) });
+        goal = map.isMoving() ? zoom : undefined;
+    },
+    turn: ({ to }) => map.easeTo({ bearing: to, duration: 300 }),
+    tilt: ({ to }) => map.easeTo({ pitch: within(to, TILTS), duration: 300 }),
 };
 
 async function start(first) {
@@ -116,7 +122,7 @@ async function start(first) {
     });
     map.on('style.load', () => map.addLayer({ id: MARK, type: 'custom', renderingMode: '3d', render: (_, { defaultProjectionData }) => { matrix = Array.from(defaultProjectionData.mainMatrix); } }));
     map.on('render', tellCamera);
-    map.on('moveend', () => { tellCamera(); heightsSoon(); });
+    map.on('moveend', () => { goal = undefined; tellCamera(); heightsSoon(); });
     map.on('move', heightsSoon);
     map.on('sourcedata', ({ sourceId }) => { if (sourceId === GROUND) heightsSoon(); });
     map.on('idle', () => {
@@ -128,6 +134,7 @@ async function start(first) {
     // A square that is missing is no reason to stop. Folium has seen the answer and knows why.
     map.on('error', ({ error }) => { if (!error?.status) tell({ kind: 'trouble', text: String(error?.message ?? error).slice(0, 200) }); });
     canvas().addEventListener('webglcontextlost', () => tell({ kind: 'lost' }));
+    if (later) orders.show(later);
 }
 
 /** Everything that Folium says comes in here, and it hears that it was heard. */
@@ -135,6 +142,7 @@ window.folium = text => {
     const { number, name, ...rest } = JSON.parse(text);
     tell({ kind: 'heard', number });
     if (name === 'begin') start(rest).catch(error => tell({ kind: 'failed', text: String(error?.message ?? error).slice(0, 200) }));
+    else if (!map && name === 'show') later = rest;
     else if (map && Object.hasOwn(orders, name)) orders[name](rest);
 };
 tell({ kind: 'ready' });

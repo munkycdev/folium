@@ -21,14 +21,16 @@
   },
   "online": {
     "apps/macos/Sources/FoliumMapTiler/MapTiler.swift": "c667b229d787c6e18a80a2616800c585c600c3a93e8a4fe20707e4bf14706570",
-    "apps/macos/Sources/FoliumRelief/Relief.swift": "22442fbaad7cf6a43ba5eb01985dc3b6bb6e0633418df7c7705b73d08a18b537",
+    "apps/macos/Sources/FoliumMapTiler/MapPiece.swift": "04bb5b007244fdb3cd006583064fc2b073661a3aaeaf0e96b7136fbc5dd98004",
+    "apps/macos/Sources/FoliumMapTiler/MapStyle.swift": "c56a7850a1e9f6522314c415ba279277323be821a8dbd474b3bbb2fe9218250d",
+    "apps/macos/Sources/FoliumRelief/Relief.swift": "ea80195d00be641f94b65f5d97b8216608c022ab5ec537dbff76c013940d099b",
     "apps/macos/Tests/FoliumKitTests/MapTilerTests.swift": "819fd18c5be346aec7be1f199205db07c417546b161d649e7fdb1d28a7f44647",
-    "apps/macos/Tests/FoliumKitTests/MapPieceTests.swift": "e3a17432d1e4cc92761e2d669fe6afe0e3867791cee817af17079b4d36ff20ba"
+    "apps/macos/Tests/FoliumKitTests/MapPieceTests.swift": "ddabebb7361b0f79be0afa24ccbb91e9f22b707c68e0517215b595903c002df7"
   },
   "page": {
     "apps/macos/Bundle/Relief/page.html": "8d7641c28801a3ad7d0071fd81b623822e586427cdfa4ecfe9670a2712a631c9",
     "apps/macos/Bundle/Relief/page.css": "8c7930ab3a639d5c994a5b3d87e0f9e7daeed1a8280bd2d84d8e4658b930e82d",
-    "apps/macos/Bundle/Relief/page.mjs": "69e344c854d2d2d3b7aff1ac8841f3275fb7712a1867488b24bdb31ef81f59d8",
+    "apps/macos/Bundle/Relief/page.mjs": "2716d3f48325f9a0d878dd53ef42e343623c0c167465f2c268c5ec547458424a",
     "apps/macos/Bundle/Relief/maplibre-gl.mjs": "f99eb3be858d8282bb7d02c7b5523e733b5a1dbd2ed9fcd80ca0439d9ee2b2f5",
     "apps/macos/Bundle/Relief/maplibre-gl-worker.mjs": "e3fcb6ebf12f6192267019387b9d430c84303a78102e8270340f5366099dbd57"
   },

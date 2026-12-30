@@ -37,10 +37,11 @@ enum MapStyle {
 
     private static func source(_ source: Entry) -> Entry? {
         guard let type = source["type"] as? String else { return nil }
-        var own = source
-        own["attribution"] = nil
-        if type == "geojson" { return source["data"] is String ? nil : own }
+        if type == "geojson" { return source["data"] is String ? nil : source.filter { $0.key != "attribution" } }
         guard ["vector", "raster", "raster-dem"].contains(type) else { return nil }
+        // Only what is known by name goes on, because there is more than one place for an address.
+        var own = source.filter { facts.contains($0.key) }
+        own["type"] = type
         if let address = source["url"] as? String {
             guard let path = path(of: address), path.count == 3, path[0] == "tiles", MapPiece.isSet(path[1]), path[2] == "tiles.json" else { return nil }
             own["url"] = desk + "squares/" + path[1]
