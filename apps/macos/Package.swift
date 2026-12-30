@@ -12,16 +12,20 @@ var targets: [Target] = [
         swiftSettings: [.swiftLanguageMode(.v5)],  // UniFFI's output, not ours
         linkerSettings: engine
     ),
-    // What the app and its service say to each other.
+    // What the app and its services say to each other.
     .target(name: "FoliumLink"),
-    .target(name: "FoliumKit", dependencies: ["FoliumBindings", "FoliumLink"]),
-    .testTarget(name: "FoliumKitTests", dependencies: ["FoliumKit"]),
+    // The one file that goes online.
+    .target(name: "FoliumMapTiler"),
+    .target(name: "FoliumKit", dependencies: ["FoliumBindings", "FoliumLink", "FoliumMapTiler"]),
+    .testTarget(name: "FoliumKitTests", dependencies: ["FoliumKit", "FoliumMapTiler"]),
 ]
 
 #if os(macOS)
-    targets.append(.executableTarget(name: "FoliumApp", dependencies: ["FoliumKit"]))
+    targets.append(.executableTarget(name: "FoliumApp", dependencies: ["FoliumKit", "FoliumMapTiler"]))
     // The service in the bundle, which starts the program that develops photos (ADR 028).
     targets.append(.executableTarget(name: "FoliumDevelop", dependencies: ["FoliumLink"]))
+    // The other one, which asks MapTiler for the map. It has nothing that could read a photo.
+    targets.append(.executableTarget(name: "FoliumMap", dependencies: ["FoliumLink", "FoliumMapTiler"]))
 #endif
 
 let package = Package(
