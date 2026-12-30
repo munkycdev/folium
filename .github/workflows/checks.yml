@@ -57,3 +57,12 @@ jobs:
             shots
             shots-shared
           retention-days: 7
+  link:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cd tools && python3 -B -c "import app; app.build(True)"
+      - run: swift test --package-path apps/macos --filter 'OwnSharesTests|SiteTests|aService' 2>&1 | grep -v warning | tail -60; exit ${PIPESTATUS[0]}
