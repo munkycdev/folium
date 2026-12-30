@@ -10,7 +10,12 @@ wrong=0
 expect() { # STATUS, WHAT, and what curl needs
   local status=$1 what=$2 got
   shift 2
-  got=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 --retry 3 --retry-connrefused "$@") || got="$got, curl ended with $?"
+  # Not with --retry: curl then wants to empty /dev/null first, and ends with 23.
+  for pause in 1 2 4 0; do
+    got=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$@") || got="$got, curl ended with $?"
+    # After ten wrong codes in a minute even a good one has to wait.
+    case $got in 429) sleep 61 ;; 5* | *curl*) sleep "${PAUSE:-$pause}" ;; *) break ;; esac
+  done
   if [ "$got" = "$status" ]; then echo "ok: $what ($got)"; else echo "::error::$what: $got instead of $status"; wrong=1; fi
 }
 expect 200 "the first page" "$site/"
@@ -21,7 +26,7 @@ expect 422 "a code that nobody has" --data-urlencode "code=PROBE-0000-0000-0000"
 if [ -n "${3:-}" ]; then
   expect 422 "a code that was taken back" --data-urlencode "code=$4" "$site/open"
   expect 303 "a good code" --data-urlencode "code=$3" "$site/open"
-  # Once more for its cookies. They go through no file, because the curl of GitHub's Linux can't write one everywhere.
+  # Once more for its cookies.
   cookies=$(curl -sS -o /dev/null -D - --max-time 20 --data-urlencode "code=$3" "$site/open" | sed -nE 's/^[Ss]et-[Cc]ookie: ([^;]+).*/\1/p' | paste -sd ';' -)
   expect 200 "the album with its code" -H "Cookie: $cookies" "$site/a/${photo%/*}"
   expect 200 "a picture with the code" -H "Cookie: $cookies" "$site/a/$photo/large.jpg"
