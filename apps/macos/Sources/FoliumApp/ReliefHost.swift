@@ -182,7 +182,9 @@ struct ReliefHand: NSViewRepresentable {
         private let places: PlacesModel
         /// Whether the drag that is under way turns the map.
         private var isTurning = false
-        private var isHeld = false
+        /// Where the button went down, until the pointer moves. The page hears of it only then, because it ends the way closer.
+        private var start: CGPoint?
+        private var isPressed = false
 
         init(_ places: PlacesModel) {
             self.places = places
@@ -196,19 +198,34 @@ struct ReliefHand: NSViewRepresentable {
         private func at(_ event: NSEvent) -> CGPoint { convert(event.locationInWindow, from: nil) }
 
         override func mouseDown(with event: NSEvent) {
-            // A press would stop the way there.
-            isHeld = event.clickCount != 2
-            guard isHeld else { return places.zoom(by: 1, at: at(event)) }
-            isTurning = event.modifierFlags.contains(.control)
-            places.order(.press(at(event), isTurning: isTurning))
+            if event.clickCount > 0, event.clickCount.isMultiple(of: 2) { places.zoom(by: 1, at: at(event)) }
+            down(event, isTurning: event.modifierFlags.contains(.control))
         }
 
-        override func mouseDragged(with event: NSEvent) { if isHeld { places.order(.move(at(event), isTurning: isTurning)) } }
-        override func mouseUp(with event: NSEvent) { if isHeld { places.order(.release(at(event), isTurning: isTurning)) } }
+        override func mouseDragged(with event: NSEvent) { drag(event) }
+        override func mouseUp(with event: NSEvent) { up(event) }
 
-        override func rightMouseDown(with event: NSEvent) { places.order(.press(at(event), isTurning: true)) }
-        override func rightMouseDragged(with event: NSEvent) { places.order(.move(at(event), isTurning: true)) }
-        override func rightMouseUp(with event: NSEvent) { places.order(.release(at(event), isTurning: true)) }
+        override func rightMouseDown(with event: NSEvent) { down(event, isTurning: true) }
+        override func rightMouseDragged(with event: NSEvent) { drag(event) }
+        override func rightMouseUp(with event: NSEvent) { up(event) }
+
+        private func down(_ event: NSEvent, isTurning: Bool) {
+            guard !isPressed else { return }
+            (start, self.isTurning) = (at(event), isTurning)
+        }
+
+        private func drag(_ event: NSEvent) {
+            if let start {
+                places.order(.press(start, isTurning: isTurning))
+                (self.start, isPressed) = (nil, true)
+            }
+            if isPressed { places.order(.move(at(event), isTurning: isTurning)) }
+        }
+
+        private func up(_ event: NSEvent) {
+            if isPressed { places.order(.release(at(event), isTurning: isTurning)) }
+            (start, isPressed) = (nil, false)
+        }
 
         override func magnify(with event: NSEvent) {
             if event.magnification > -1, event.magnification != 0 { places.order(.pinch(by: log2(1 + event.magnification), at: at(event))) }

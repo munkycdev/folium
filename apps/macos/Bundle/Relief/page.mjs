@@ -11,8 +11,8 @@ const tell = report => window.webkit?.messageHandlers.folium.postMessage(JSON.st
 const within = (value, [least, most]) => Math.min(Math.max(value, least), most);
 const round = (value, digits) => Number(value.toFixed(digits));
 
-// The zoom that the buttons lead to while the map is on its way, and where to go once there is a map.
-let goal, later;
+// Where the buttons lead while the map is on its way, and where to go once there is a map.
+let goal = {}, later;
 let map, style, matrix, hasGround = false, isDrawn = false, lastNet = 0, netTimer = 0;
 
 /** Where the world is, from its upper left corner, in shares of it. */
@@ -81,6 +81,13 @@ function pointer(kind, { x, y, isTurning }) {
                                                   button: kind === 'mousemove' ? 0 : button, buttons: kind === 'mouseup' ? 0 : buttons }));
 }
 
+/** Quick clicks count from where the last one leads, and none takes back what another began. */
+function ease(to, rest = {}) {
+    const all = { ...goal, ...to };
+    map.easeTo({ ...all, ...rest, duration: 250 });
+    goal = map.isMoving() ? all : {};
+}
+
 const orders = {
     show: ({ longitude, latitude, zoom }) => map.jumpTo({ center: [longitude, latitude], zoom: within(zoom - 1, ZOOMS) }),
     fit,
@@ -90,14 +97,9 @@ const orders = {
     // With the fingers there is no time for a way of its own.
     pinch: ({ by, x, y }) => map.easeTo({ zoom: within(map.getZoom() + by, ZOOMS), around: map.unproject([x, y]), duration: 0 }),
     twist: ({ by }) => map.easeTo({ bearing: map.getBearing() + by, duration: 0 }),
-    // Quick clicks count from where the last one leads.
-    closer: ({ by, x, y }) => {
-        const zoom = within((goal ?? map.getZoom()) + by, ZOOMS);
-        map.easeTo({ zoom, duration: 250, ...(x === undefined ? {} : { around: map.unproject([x, y]) }) });
-        goal = map.isMoving() ? zoom : undefined;
-    },
-    turn: ({ to }) => map.easeTo({ bearing: to, duration: 300 }),
-    tilt: ({ to }) => map.easeTo({ pitch: within(to, TILTS), duration: 300 }),
+    closer: ({ by, x, y }) => ease({ zoom: within((goal.zoom ?? map.getZoom()) + by, ZOOMS) }, x === undefined ? {} : { around: map.unproject([x, y]) }),
+    turn: ({ to }) => ease({ bearing: to }),
+    tilt: ({ to }) => ease({ pitch: within(to, TILTS) }),
 };
 
 async function start(first) {
@@ -122,7 +124,7 @@ async function start(first) {
     });
     map.on('style.load', () => map.addLayer({ id: MARK, type: 'custom', renderingMode: '3d', render: (_, { defaultProjectionData }) => { matrix = Array.from(defaultProjectionData.mainMatrix); } }));
     map.on('render', tellCamera);
-    map.on('moveend', () => { goal = undefined; tellCamera(); heightsSoon(); });
+    map.on('moveend', () => { goal = {}; tellCamera(); heightsSoon(); });
     map.on('move', heightsSoon);
     map.on('sourcedata', ({ sourceId }) => { if (sourceId === GROUND) heightsSoon(); });
     map.on('idle', () => {
