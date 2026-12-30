@@ -30,7 +30,7 @@ A job of GitHub stops when its replacement is proven, not before. No check gets 
 
 `.github/workflows/entire.yml` runs after each merge and every three hours, with `tools/copy_out.py`.
 
-- **It only adds.** The tool never forces and never deletes. Entire itself doesn't hold it to that yet: its rule "Block force pushes" for every branch would, and is still to be turned on. A branch that was rewritten on GitHub stays on Entire as it was, and the run says so. If `main` differs afterwards, the run fails.
+- **It only adds.** The tool never forces and never deletes. Only the tool holds to that. Entire's rule "Block force pushes" would do it there too, and Dave chose "Not now" (card, 29 December 2026, 8:31 PM Pacific). A branch that was rewritten on GitHub stays on Entire as it was, and the run says so. If `main` differs afterwards, the run fails.
 - **No secret is stored.** GitHub vouches for the job, and Entire answers with a token that ends after 45 minutes. The service account `github-copy` may write to `folium` alone, and only this file on `main` can sign in as it. Its binding names `repository=munkycdev/folium` and `workflow_ref=munkycdev/folium/.github/workflows/entire.yml@refs/heads/main`, read back from Entire on 29 December.
 - **The program that speaks to Entire is pinned** by version and checksum. Entire's own action would do the same, but it would run other people's code in a job that can sign in.
 - **Branches are up to three hours behind**, because their own runs can't sign in. A pull request that opens and merges between two copies reaches Entire only through `main`: about 7 of the first 43 would have. That is enough for this phase. Phase 2 needs every change, so it has to be settled before Buildkite reads from Entire.
