@@ -114,7 +114,7 @@ final class PaintedRelief: NSView {
         case "move":
             let (across, down) = (here.x - last.x, here.y - last.y)
             last = here
-            if (order["isTurning"] as? Bool) == true { (turn, tilt) = (turn - across * 0.8, min(max(tilt - down * 0.5, 0), 70)) } else { slide(across, down) }
+            if (order["isTurning"] as? Bool) == true { (turn, tilt) = (turn + across * 0.8, min(max(tilt - down * 0.5, 0), 70)) } else { slide(across, down) }
         case "pinch": comeCloser(number("by") ?? 0, at: here)
         case "closer":
             steps += number("by") ?? 0
