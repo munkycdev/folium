@@ -69,8 +69,8 @@ class Site:
 class Guest:
     """Somebody with a browser, who remembers the cookies of the site."""
 
-    def __init__(self, folder):
-        trust = ssl.create_default_context(cafile=os.path.join(folder, "ca.pem"))
+    def __init__(self):
+        trust = ssl.create_default_context(cafile=os.path.join(made_up_map.authority(), "ca.pem"))
         # The certificate of a rehearsal leaves out what only a public one needs.
         trust.verify_flags &= ~ssl.VERIFY_X509_STRICT
         self.browser = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=trust), urllib.request.HTTPCookieProcessor())
@@ -169,7 +169,7 @@ def rehearse(kind, program, keep=None):
             expect("the site does not know this Mac, and the page shows its key: %s" % key, bool(re.fullmatch(r"[A-Za-z0-9+/]{122}==", key or "")))
             expect("the album waits: %s" % seen.get("shared"), seen.get("shared") == [TITLE + ": On its way"])
             expect("the site has got nothing", not glob.glob(store + "/pictures/*") and not glob.glob(store + "/journal/*"))
-            guest = Guest(folder)
+            guest = Guest()
             expect("nobody gets in with the code", bool(code) and guest.asks("/open", code=code or "-")[0] == 422)
             if not key or not code:
                 return failed
@@ -187,8 +187,8 @@ def rehearse(kind, program, keep=None):
             expect("the guest gets the %d pictures that Folium made for guests, byte for byte" % len(got),
                    bool(got) and all(status == 200 and hashlib.sha256(data).hexdigest() in sent for status, data in got))
             expect("no picture has a place, a camera or a time in it", all(b"Exif\0" not in data and b"http://ns.adobe.com" not in data for _, data in got))
-            expect("without the code nobody gets the page or a picture", Guest(folder).asks(urllib.parse.urlparse(address).path)[0] == 403
-                   and all(Guest(folder).asks(path)[0] == 404 for path in pictures[:1]))
+            expect("without the code nobody gets the page or a picture", Guest().asks(urllib.parse.urlparse(address).path)[0] == 403
+                   and all(Guest().asks(path)[0] == 404 for path in pictures[:1]))
             expect("no original has reached the site", not {hashlib.sha256(data).hexdigest() for data in all_of(store)} & {each[0] for each in before.values()})
             sender = {path: data for path, data in files.items() if "/%s.send/" % identifier in path}
             expect("the service keeps its key and nothing of the album: %s" % [os.path.basename(path) for path in sender],
@@ -201,7 +201,7 @@ def rehearse(kind, program, keep=None):
             expect("the one who was in is out, and the code opens nothing: %s" % [guest.asks(path)[0], guest.asks("/open", code=code)[0]],
                    guest.asks(path)[0] == 403 and guest.asks("/open", code=code)[0] == 422)
             seen = use("a new code is made", [*to_shares, ["click", "new-code"], ["wait"], ["stay", 6], ["report"]])[0]
-            expect("the new code opens the album", seen.get("code") not in (None, code) and Guest(folder).asks("/open", code=seen["code"])[0] == 200)
+            expect("the new code opens the album", seen.get("code") not in (None, code) and Guest().asks("/open", code=seen["code"])[0] == 200)
 
             # MARK: The site has a problem
             site.stop()
@@ -219,7 +219,7 @@ def rehearse(kind, program, keep=None):
             site.start(key)
             seen = use("the next start closes it", [*to_shares, ["wait-for", "share-again"], ["wait"], ["report"], ["picture"]])[0]
             expect("the album is closed: %s" % seen.get("shared"), seen.get("shared") == [TITLE + ": Closed"])
-            expect("and nobody gets in", Guest(folder).asks("/open", code=seen.get("code") or "-")[0] == 422)
+            expect("and nobody gets in", Guest().asks("/open", code=seen.get("code") or "-")[0] == 422)
         finally:
             site.stop()
         expect("the folder is the same, byte for byte, with its dates", bundle.checksums(photos) == before)

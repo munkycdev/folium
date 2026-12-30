@@ -11,7 +11,7 @@ mod line;
 mod tests;
 mod view;
 
-pub use line::{SiteAnswer, SiteRequest, Then, Trouble};
+pub use line::{OF_ANOTHER_MAC, SiteAnswer, SiteRequest, Then, Trouble};
 pub use view::{AlbumState, InvitationState, SharedAlbum, SharedInvitation, SharedPicture};
 
 use crate::recovery::{self, Kind, PossiblePoint};
@@ -301,7 +301,7 @@ impl SharedAlbums {
     }
 
     /// Whether the site may know more than this file, such as after a restore, because nobody has asked it yet.
-    fn is_unsure(&self) -> Result<bool> {
+    pub fn is_unsure(&self) -> Result<bool> {
         self.exists(
             "SELECT 1 FROM homes WHERE id = (SELECT max(id) FROM homes)
              AND id NOT IN (SELECT home_id FROM looks)",
@@ -329,6 +329,22 @@ impl SharedAlbums {
                  ORDER BY number DESC LIMIT 1) IN ('live', 'unknown'))",
             [],
         )
+    }
+
+    /// Whether the site has entries that this Mac has not signed. What they share can be neither shown nor closed here.
+    pub fn has_others(&self) -> Result<bool> {
+        self.exists("SELECT 1 FROM journal WHERE kind = 'foreign'", [])
+    }
+
+    /// The site knows something that this file never sent. So the file is an older state of itself, although it looks the
+    /// same from outside, and that counts as a restore.
+    fn note_older(&self) -> Result<()> {
+        self.run(
+            "INSERT INTO homes (file) SELECT file FROM homes
+             WHERE id = (SELECT max(id) FROM homes) AND id IN (SELECT home_id FROM looks)",
+            [],
+        )?;
+        self.end_what_adds("restored", None).map(drop)
     }
 
     /// Somebody has looked through them.

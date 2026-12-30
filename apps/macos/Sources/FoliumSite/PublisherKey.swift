@@ -30,8 +30,8 @@
             }
         }
 
-        /// The key of this Mac. The first time it is made, and `keep` gets its wrapped form. One that is there is never replaced.
-        public static func ofThisMac(_ kept: Data?, isRehearsal: Bool, keep: (Data) -> Void) throws(Fault) -> Self {
+        /// The key of this Mac. The first time it is made, and `keep` gets its wrapped form and says whether that is safe. One that is there is never replaced.
+        public static func ofThisMac(_ kept: Data?, isRehearsal: Bool, keep: (Data) -> Bool) throws(Fault) -> Self {
             guard SecureEnclave.isAvailable else {
                 guard isRehearsal else { throw .noChip }
                 if let kept {
@@ -39,7 +39,7 @@
                     return Self(.rehearsal(key))
                 }
                 let key = P256.Signing.PrivateKey()
-                keep(key.rawRepresentation)
+                guard keep(key.rawRepresentation) else { throw .unusable }
                 return Self(.rehearsal(key))
             }
             if let kept {
@@ -49,7 +49,7 @@
             // Sending goes on while the screen is locked, once somebody has signed in.
             guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, .privateKeyUsage, nil),
                   let key = try? SecureEnclave.P256.Signing.PrivateKey(accessControl: access) else { throw .unusable }
-            keep(key.dataRepresentation)
+            guard keep(key.dataRepresentation) else { throw .unusable }
             return Self(.chip(key))
         }
 

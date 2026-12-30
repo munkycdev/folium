@@ -51,7 +51,8 @@ param(
     [string] $Publisher,
 
     # Only when another Mac takes over: the number of the last entry that the Mac before has published. What it signed until
-    # then stays good, and it can publish nothing more.
+    # then stays good, and it can publish nothing more. If the number is too low, the albums that it said more about stay shut.
+    # Folium on the new Mac can neither show nor close what the one before has shared (ADR 030), so close those albums first.
     [ValidateRange(0, [long]::MaxValue)]
     [long] $Until,
 

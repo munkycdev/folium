@@ -551,6 +551,52 @@ fn an_older_copy_of_the_file_does_not_publish_what_nobody_wants_any_more() {
 }
 
 #[test]
+fn an_older_state_in_the_same_file_is_looked_through() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "Closed offline", &[1]);
+    desk.run();
+    let older = desk.older_copy();
+    desk.approve(None, "Later", &[2]);
+    desk.run();
+    // It never reached the site, and is lost with the newer state.
+    desk.shared.close(album).unwrap();
+    nobody_notices(older.path(), &["shared.sqlite", "codes.sqlite"]);
+    let mut old = Desk { folder: older, ..desk };
+    old.restart();
+    // Nobody was ever asked to look through it, as if it had always been here.
+    old.shared.note_review().unwrap();
+    assert!(!old.shared.needs_review().unwrap() && !old.shared.is_unsure().unwrap());
+    old.run();
+    assert_eq!(old.state(album), AlbumState::Live);
+    assert!(old.shared.needs_review().unwrap() && !old.shared.is_unsure().unwrap());
+    old.shared.note_review().unwrap();
+    old.restart();
+    old.run();
+    assert!(!old.shared.needs_review().unwrap());
+}
+
+#[test]
+fn what_another_mac_has_signed_is_known_to_be_there() {
+    let mut desk = Desk::new();
+    desk.approve(None, "Of the other", &[1]);
+    desk.run();
+    assert!(!desk.shared.has_others().unwrap());
+    let new = TempDir::new().unwrap();
+    let mut shared = SharedAlbums::begin_anew(new.path()).unwrap();
+    assert!(shared.is_unsure().unwrap());
+    assert_eq!(shared.next_request().unwrap(), Some(SiteRequest::Look));
+    let answer = |body: &[u8]| Some(SiteAnswer { status: 200, body: body.to_vec() });
+    shared.answered(answer(b"{\"next\":3}")).unwrap();
+    for (number, seal) in [(1, OF_ANOTHER_MAC), (2, b"folium-entry-torn".as_slice())] {
+        assert_eq!(shared.next_request().unwrap(), Some(SiteRequest::Read(number)));
+        shared.answered(answer(seal)).unwrap();
+    }
+    assert_eq!(shared.next_request().unwrap(), None);
+    assert!(shared.has_others().unwrap() && !shared.is_unsure().unwrap());
+    assert!(shared.albums(later()).unwrap().is_empty() && !shared.needs_review().unwrap());
+}
+
+#[test]
 fn a_new_mac_learns_from_the_site_and_can_take_back() {
     let mut desk = Desk::new();
     let coast = desk.approve(None, "The coast", &[1, 2]);

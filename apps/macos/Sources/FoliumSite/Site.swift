@@ -55,10 +55,10 @@ public final class Site: Sendable {
         return forms.checked(SiteAnswer(status: answer.statusCode, body: data), to: request)
     }
 
-    /// Lets go of a picture that is on its way, because something more important waits. It is sent again later.
+    /// Lets go of a picture that is on its way, because something more important waits. It has its turn again later.
     public func dropPicture() {
         session.getAllTasks { tasks in
-            for task in tasks where task.originalRequest?.httpMethod == "PUT" && task.originalRequest?.url?.path.hasPrefix(SiteForms.pictures) == true {
+            for task in tasks where task.originalRequest?.url?.path.hasPrefix(SiteForms.pictures) == true {
                 task.cancel()
             }
         }

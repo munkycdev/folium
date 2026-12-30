@@ -16,8 +16,8 @@ final class Sender: NSObject, SiteService, Sendable {
             let settings = UserDefaults.standard
             let key = try PublisherKey.ofThisMac(settings.data(forKey: Self.place), isRehearsal: Self.isRehearsal) {
                 settings.set($0, forKey: Self.place)
-                // The site is told about this key once, so it has to be there after a crash too.
-                settings.synchronize()
+                // The site is told about this key once, so it has to be there after a crash too, and also if the disk was full.
+                return settings.synchronize()
             }
             let new = (key, Site(key))
             ready = new

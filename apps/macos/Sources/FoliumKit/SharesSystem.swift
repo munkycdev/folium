@@ -10,7 +10,7 @@ public struct SharesSystem: Sendable {
     var open: @Sendable (Folium) -> SharesKept
     var restore: @Sendable (Folium) -> SharesKept
     var beginAnew: @Sendable (Folium) -> SharesKept
-    var needsReview: @Sendable (Folium) -> Bool = { (try? $0.sharesNeedReview()) ?? false }
+    var known: @Sendable (Folium) -> SharesKnown = { (try? $0.sharesKnown()) ?? .init(needsReview: false, isUnsure: false, hasOthers: false) }
     var reviewed: @Sendable (Folium) throws -> Void = { try $0.sharesWereReviewed() }
     let line: any SiteLine
 
@@ -27,13 +27,14 @@ public struct SharesSystem: Sendable {
 
 /// Shared albums of somebody's own that exist only in memory, for checks. They can be lost.
 public final class PretendShares: SiteLine {
-    private let state = Mutex((kept: SharesKept.open, needsReview: false, key: SiteKey.key("bm90IGEgcmVhbCBrZXk=")))
+    private let state = Mutex((kept: SharesKept.open, needsReview: false, isAnew: false, isStranger: false, hasOthers: false, key: SiteKey.key("bm90IGEgcmVhbCBrZXk=")))
 
     public init() {}
 
     public var system: SharesSystem {
         let play: @Sendable (Folium) -> SharesKept = { folium in
             try? folium.simulateOwnSharing()
+            if self.state.withLock({ $0.isStranger }) { folium.simulateSite(site: .refuses) }
             return .open
         }
         var system = SharesSystem(
@@ -45,8 +46,15 @@ public final class PretendShares: SiteLine {
                 self.state.withLock { $0.needsReview = true }
                 return play(folium)
             },
-            beginAnew: play, line: self)
-        system.needsReview = { _ in self.state.withLock { $0.needsReview } }
+            beginAnew: { folium in
+                self.state.withLock { $0.isAnew = true }
+                defer { folium.lookAtSiteAgain() }
+                return play(folium)
+            }, line: self)
+        system.known = { folium in
+            let hasAnswered = folium.sendingTrouble() == nil
+            return self.state.withLock { .init(needsReview: $0.needsReview, isUnsure: $0.isAnew && !hasAnswered, hasOthers: $0.hasOthers) }
+        }
         system.reviewed = { _ in self.state.withLock { $0.needsReview = false } }
         return system
     }
@@ -64,6 +72,9 @@ public final class PretendShares: SiteLine {
             case "lost": $0.kept = .lost(taken: nil)
             case "taken": $0.kept = .closed(why: "Another Folium has your shared albums open.")
             case "no-chip": $0.key = .noChip
+            case "others": $0.hasOthers = true
+            // The site does not know this Mac when the shared albums are opened.
+            case "stranger": $0.isStranger = true
             default: $0.kept = .open
             }
         }

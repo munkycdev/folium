@@ -30,7 +30,7 @@ struct ShareDialog: View {
         case .close(let id):
             question("Close this album?", """
                 Nobody can open “\(name(id))” any more, with any code. Your photos stay as they are, and you can share it again \
-                with a new code. What guests have saved can't be recalled.
+                with a new code. What guests have saved can't be recalled, and the private store of the site keeps its copy.
                 """, "Close album", .lock) { await shares.close(id) }
         case .erase(let id):
             question("Erase title and introduction?", """
@@ -77,7 +77,10 @@ struct ShareDialog: View {
                 somebody passes it on. They get no places, file names or original files. Folium can't see what a photo shows, \
                 such as a house number or a sign.
                 """).padding(.top, 11)
-            Text(models.home.isFolder ? "Publish sends \(count == 1 ? "this picture" : "these pictures") and the words to folium.munkyc.dev."
+            Text(models.home.isFolder ? """
+                Publish sends \(count == 1 ? "this picture" : "these pictures") and the words to folium.munkyc.dev. \
+                They stay in its private store, also after you close the album.
+                """
                 : "Pretend site. Nothing leaves this Mac.")
                 .font(.ui(12)).foregroundStyle(Palette.quiet)
                 .padding(12)

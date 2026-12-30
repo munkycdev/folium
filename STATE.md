@@ -314,9 +314,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   Dave decided on 29 December to be able to erase the title and introduction of an album that was stopped or closed. The engine overwrites them in its
   file, and pictures and photos stay. **NOT VERIFIED:** VoiceOver, a real mouse, real RAW files in an album, and a thousand photos. It is merged (PR 42).
   Step 4, real sending, is PR 52. Dave said "From now on" on 29 December. The installed app keeps shared albums for all picked folders, and a second service that goes
-  online, `FoliumSend`, signs with a key in the security chip and talks to `folium.munkyc.dev` alone. The guard knows its two files and its rights. The page has five new checks for the
-  installed app, written first. A rehearsal on GitHub's Mac shares an album with the program of the real site. **NOT VERIFIED:** the key after a restart of the Mac, a slow or broken line for real,
-  and an album on the live site. **Not built:** a new key after a move to another Mac. Next: a test album with public domain photos on the live site, for the questions after each rollout.
+  online, `FoliumSend`, signs with a key in the security chip and talks to `folium.munkyc.dev` alone. The guard knows its two files and its rights. The page has six new checks for the
+  installed app, five of them written first. Two reviewers found 15 things that count: after a loss the page could say that nothing is shared before it had asked, a number too low for a handover would have opened closed albums again,
+  and an answer from something before the site was taken for one of the site. They are repaired, or written down in ADR 030 as not built. **The site does not know the key of Dave's Mac, and gets it only after Dave has said yes to albums with Dave's own photos.** A rehearsal on GitHub's Mac shares an album with the program of the real site. **NOT VERIFIED:** the key after a restart of the Mac, a slow or broken line for real,
+  and an album on the live site. **Not built:** a new key after a move to another Mac, and showing there what the old one has shared. Next: a test album with public domain photos on the live site, for the questions after each rollout.
 - **A key that MapTiler refuses** (30 December): Dave's key was refused in the installed app. It is a good key without a lock. Folium asked
   for finished pictures of the custom map, which MapTiler's free plan does not have, and nobody had tried that with a real key. Folium now
   tells a locked key from an unknown one by MapTiler's own header, and no longer asks for a "browser key" (ADR 025).

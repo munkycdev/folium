@@ -38,6 +38,7 @@ struct SharedScreen: View {
     private var nothing: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Shared albums").font(.display(34)).accessibilityAddTraits(.isHeader)
+            SendingRemark(shares: shares)
             ContentUnavailableView {
                 Label { Text(about.title) } icon: { Icon(.people, 44) }
             } description: {
@@ -55,6 +56,9 @@ struct SharedScreen: View {
         .background(Palette.canvas)
     }
 
+    /// What the site has of another Mac.
+    static let others = "Another Mac has published something on the site. It can be neither shown nor closed here."
+
     private var about: (title: String, text: String) {
         let lost = "Folium's list of them is missing or damaged. Guests may still see them, and nothing was changed."
         return switch shares.kept {
@@ -65,16 +69,19 @@ struct SharedScreen: View {
             Your photos are not affected.
             """)
         case .lost(nil): ("Your shared albums can't be used", """
-            \(lost) There is no copy that can be used. If you have a backup of this Mac, quit and restore the folder \
-            “\(InstalledApp.container)” from it first. Otherwise Folium begins with what the site shows. You can close those albums \
+            \(lost) There is no copy that can be used. If you have a backup of this Mac, quit and restore only the folder \
+            “\(SharesSystem.name)” in “\(InstalledApp.keeps)” from it first. The folders beside it are fine. Otherwise Folium begins with what the site shows. You can close those albums \
             then, but Folium no longer knows their codes.
 
             Your photos are not affected.
             """)
         case .closed(let why): ("Your shared albums can't be opened", why)
-        case .open, nil where shares.canShare: ("Nothing is shared", """
+        case _ where shares.canShare && shares.isUnsure: ("Folium doesn't know yet what guests can see", """
+            It asks the site first. The albums that guests can open appear here then, and you can close them.
+            """)
+        case _ where shares.canShare: ("Nothing is shared", """
             Select photos in the Catalog, or open an album, and choose Share. Guests with a code will see only the pictures that you \
-            have approved, without names, places or originals.
+            have approved, without names, places or originals.\(shares.hasOthers ? "\n\n\(Self.others)" : "")
             """)
         // For the moment in which Folium opens them, and for a first look.
         default: ("Nothing is shared", models.own == nil ? "Photos of a first look can't be shared." : "")
@@ -112,22 +119,10 @@ private struct SharedDesk: View {
                         .buttonStyle(.folium)
                         .part("guest-preview")
                 }
-                if let trouble = shares.troubleSentence {
-                    Remark(text: trouble, part: "sending-trouble") {
-                        if let key = shares.keyToCopy {
-                            Button("Copy key") {
-                                Clipboard.copy(key)
-                                shares.saysCopied("Key")
-                            }
-                            .buttonStyle(FoliumButtonStyle(size: 12)).part("copy-key")
-                        }
-                        tryAgain
-                    }
-                    .padding(.top, 13)
-                }
+                SendingRemark(shares: shares).padding(.top, 13)
                 if let remark = album.remark(shares.trouble) {
                     // What was refused is asked again only when somebody wants it.
-                    Remark(text: remark, part: "album-remark") { if album.refused != nil { tryAgain } }.padding(.top, 13)
+                    Remark(text: remark, part: "album-remark") { if album.refused != nil { TryAgain(shares: shares) } }.padding(.top, 13)
                 }
                 if shares.needsReview {
                     Remark(text: """
@@ -160,8 +155,32 @@ private struct SharedDesk: View {
         .part("shared-desk")
         .id(album.id)
     }
+}
 
-    private var tryAgain: some View {
+/// Why nothing is sent, and what helps. Nothing if all is well.
+private struct SendingRemark: View {
+    let shares: SharesModel
+
+    var body: some View {
+        if let trouble = shares.troubleSentence {
+            Remark(text: trouble, part: "sending-trouble") {
+                if let key = shares.keyToCopy {
+                    Button("Copy key") {
+                        Clipboard.copy(key)
+                        shares.saysCopied("Key")
+                    }
+                    .buttonStyle(FoliumButtonStyle(size: 12)).part("copy-key")
+                }
+                TryAgain(shares: shares)
+            }
+        }
+    }
+}
+
+private struct TryAgain: View {
+    let shares: SharesModel
+
+    var body: some View {
         Button("Try again") { Task { await shares.tryAgain() } }.buttonStyle(FoliumButtonStyle(size: 12)).part("try-again")
     }
 }
@@ -208,6 +227,7 @@ private struct GuestAccess: View {
                     line(other.code ?? "Another code", other.standing)
                 }
                 line(album.viewing.title, album.viewing.text).part("viewing").padding(.top, 16)
+                if shares.hasOthers { line("Of another Mac", SharedScreen.others).part("shares-others") }
                 line("Viewing copies only", "No file names, places, camera details or original files.")
                 privateLibrary.padding(.top, 17)
             }

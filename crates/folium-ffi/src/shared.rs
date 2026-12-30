@@ -265,6 +265,17 @@ pub struct SiteReply {
     pub body: Vec<u8>,
 }
 
+/// What this Mac knows of the site.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Record)]
+pub struct SharesKnown {
+    /// Somebody should look through what guests can see, because the shared albums were restored or begun anew.
+    pub needs_review: bool,
+    /// The site was not asked since then, so guests may see albums that are not here.
+    pub is_unsure: bool,
+    /// Another Mac has published something there. It can be neither shown nor closed here.
+    pub has_others: bool,
+}
+
 /// What to do next for the site.
 #[derive(Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum NextStep {
@@ -609,9 +620,15 @@ impl Folium {
         })
     }
 
-    /// Whether somebody should look through what guests can see, because the shared albums were restored or begun anew.
-    pub fn shares_need_review(&self) -> Result<bool, FoliumError> {
-        self.sharing.get().map_or(Ok(false), |s| s.albums().needs_review().map_err(refused))
+    /// What this Mac knows of the site.
+    pub fn shares_known(&self) -> Result<SharesKnown, FoliumError> {
+        let Some(sharing) = self.sharing.get() else { return Ok(SharesKnown::default()) };
+        let albums = sharing.albums();
+        Ok(SharesKnown {
+            needs_review: albums.needs_review().map_err(refused)?,
+            is_unsure: albums.is_unsure().map_err(refused)?,
+            has_others: albums.has_others().map_err(refused)?,
+        })
     }
 
     /// Somebody has looked through it.

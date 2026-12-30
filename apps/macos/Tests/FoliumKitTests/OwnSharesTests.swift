@@ -102,29 +102,58 @@ struct OwnSharesTests {
             try await approve(shares, "Coast")
             try await wait("it is live") { shares.shown?.standing == "Live" && !shares.isBusy }
             let id = shares.shown!.id
-            site.state.withLock { $0.holdsPictures = true }
+            site.state.withLock { ($0.holdsPictures, $0.missesDrops) = (true, 1) }
             try await approve(shares, "Woods", "b")
             try await wait("a picture is on its way") { site.state.withLock { $0.held != nil } }
             await shares.close(id)
             try await wait("it is closed") { site.kinds.last == "closed" }
-            #expect(site.state.withLock { $0.dropped } == 1)
+            #expect(site.state.withLock { $0.dropped } >= 2, "the first one came too early")
             try await wait("the other goes on") { shares.album(shares.chosen)?.standing == "Live" }
         }
     }
 
-    @Test func anEntryThatWasCutOffIsLookedForLater() async throws {
+    /// Something that stands before the site can answer in its place, and then nobody knows either.
+    @Test(arguments: [nil, 504] as [UInt16?]) func anEntryThatWasCutOffIsLookedForLater(_ status: UInt16?) async throws {
         let shares = try await start()
         try await whileSending(shares) {
             try await wait("they open") { shares.canShare }
             // It arrives, and the answer is lost.
-            site.state.withLock { $0.losesAnswers = 1 }
+            site.state.withLock { ($0.losesAnswers, $0.instead) = (1, status) }
             try await approve(shares, "Coast")
             try await wait("it is live") { shares.shown?.standing == "Live" && !shares.isBusy }
             try await wait("the code works") { shares.shown?.mainCode?.state == .good }
             #expect(site.kinds == ["live", "invited"], "nothing goes twice")
-            let looks = { self.site.asked.filter { $0 == .look }.count }
-            let before = looks()
-            try await wait("it looks once more later") { looks() > before }
+            // At the start, for what became of the entry, and at least once later.
+            try await wait("it looks once more later") { site.asked.filter { $0 == .look }.count >= 3 }
+        }
+    }
+
+    @Test func withoutAListThePageKnowsNothingBeforeTheSiteAnswers() async throws {
+        let first = try await start()
+        try await whileSending(first) {
+            try await wait("they open") { first.canShare }
+            try await approve(first, "Coast")
+            try await wait("it is live") { first.shown?.mainCode?.state == .good && !first.isBusy }
+        }
+        // Another Mac has shared this one, and before it the list of this Mac was lost.
+        site.state.withLock { state in
+            state.isAway = true
+            let theirs = SiteForms(PretendPublisher("another")).form(of: .addEntry(3, "{}"), at: .now)
+            state.journal.append(theirs?.body ?? Data())
+        }
+        let other = place + "-empty"
+        // Folium's own folder is there. The one that begins them lets go of them at once.
+        #expect(try Folium.syntheticOwn().openSharedAlbums(place: other + "/unused") == .open)
+        #expect(try Folium.syntheticOwn().beginSharedAlbumsAnew(place: other) == .open)
+        let second = try await start(at: other)
+        try await whileSending(second) {
+            try await wait("it says that the site is away") { second.troubleSentence != nil }
+            #expect(second.albums.isEmpty && second.isUnsure && !second.hasOthers)
+            site.state.withLock { $0.isAway = false }
+            await second.tryAgain()
+            try await wait("everything is read") { !second.isUnsure && second.needsReview && !second.isBusy }
+            #expect(second.shown?.standing == "Live")
+            #expect(second.hasOthers)
         }
     }
 
@@ -164,9 +193,10 @@ final class PretendWeb: SiteLine {
         var isAway = false
         var key = SiteKey.key("abc")
         var losesAnswers = 0
+        var instead: UInt16?
         var holdsPictures = false
         var held: CheckedContinuation<SiteReply?, Never>?
-        var dropped = 0
+        var dropped = 0, missesDrops = 0
     }
     let state = Mutex(State())
     private let forms = SiteForms(PretendPublisher())
@@ -186,6 +216,7 @@ final class PretendWeb: SiteLine {
     func dropPicture() {
         state.withLock {
             $0.dropped += 1
+            guard $0.dropped > $0.missesDrops else { return }
             $0.holdsPictures = false
             $0.held?.resume(returning: nil)
             $0.held = nil
@@ -212,13 +243,15 @@ final class PretendWeb: SiteLine {
             let says = { (status: UInt16, next: UInt64) in SiteReply(status: status, body: Data(#"{"refused":"no","next":\#(next)}"#.utf8)) }
             switch request {
             case .look: return says(200, next)
-            case .read(let number): return SiteReply(status: 200, body: state.journal[Int(number) - 1])
+            case .read(let number):
+                let answer = forms.checked(SiteAnswer(status: 200, body: state.journal[Int(number) - 1]), to: request)
+                return SiteReply(status: 200, body: answer.body)
             case .addEntry(let number, _):
                 guard number == next else { return says(409, next) }
                 state.journal.append(body)
                 if state.losesAnswers > 0 {
                     state.losesAnswers -= 1
-                    return nil
+                    return state.instead.map { SiteReply(status: $0, body: Data("<html>".utf8)) }
                 }
                 return says(201, next + 1)
             case .getPicture(let name): return state.pictures[name].map { SiteReply(status: 200, body: $0) } ?? says(404, next)

@@ -4,8 +4,8 @@ use crate::edits::{FinishedPicture, NewPhotoEdit};
 use crate::library::{LibraryFilter, LibraryOrder};
 use crate::shared::{
     ApprovedAlbum, ApprovedPhoto, CodeState, GuestSource, MadeForGuests, NextStep, Sending,
-    SendingTrouble, SharedAlbumInfo, SharedState, SharesKept, SimulatedSite, SiteQuestion,
-    SiteReply, why_not_these_words,
+    SendingTrouble, SharedAlbumInfo, SharedState, SharesKept, SharesKnown, SimulatedSite,
+    SiteQuestion, SiteReply, why_not_these_words,
 };
 use crate::{ARCHIVE, Folium, FoliumError, Waiting};
 use folium_domain::InviteCode;
@@ -229,7 +229,11 @@ fn what_keeps_it_from_being_sent_is_said() {
 #[test]
 fn without_shared_albums_nothing_is_shared() {
     let own = Folium::synthetic_own().unwrap();
-    assert!(!own.can_share() && !own.has_real_site() && !own.shares_need_review().unwrap());
+    assert!(
+        !own.can_share()
+            && !own.has_real_site()
+            && own.shares_known().unwrap() == SharesKnown::default()
+    );
     assert_eq!(own.shared_albums(0).unwrap(), []);
     assert_eq!(own.send_shared().unwrap(), Sending::Nothing);
     assert!(own.next_for_site().unwrap() == NextStep::Nothing);
@@ -305,7 +309,7 @@ fn albums_of_somebodys_own_are_kept_for_all_folders_and_sent_by_the_app() {
     assert!(!third.can_share());
     assert_eq!(third.restore_shared_albums(elsewhere), SharesKept::Open);
     assert_eq!(carry(&third, &mut site), ["look", "get", "get"]);
-    assert!(third.shares_need_review().unwrap());
+    assert!(third.shares_known().unwrap().needs_review);
     third.shares_were_reviewed().unwrap();
-    assert!(!third.shares_need_review().unwrap());
+    assert!(!third.shares_known().unwrap().needs_review);
 }

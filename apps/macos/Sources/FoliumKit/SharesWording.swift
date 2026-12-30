@@ -54,8 +54,8 @@ extension SharedAlbumInfo {
         switch state {
         case .waiting:
             if trouble != nil { return nil }
-            return sends > 0 && toSend > 0 ? "Sending pictures: \((sends - toSend).formatted()) of \(sends.formatted()). Guests see the album once all are there."
-                : "It goes online in a moment."
+            return sends > 0 && toSend > 0 ? "Sending pictures: \((sends - toSend).formatted()) of \(sends.formatted()). Guests see the album once all are there. Keep Folium open until then."
+                : "It goes online in a moment. Keep Folium open until then."
         case .closing: return "Guests can still get in until the site has confirmed it. Keep Folium open for that."
         case .stopping: return "Folium asks the site whether that was in time. Keep Folium open for that."
         case .needsApproval: return "The shared albums were restored from a copy, so this one waits for your yes. Publish it again, or leave it."
@@ -74,8 +74,8 @@ extension SharedAlbumInfo {
         case .live: ("View only", "No account required. Anyone with the code can view this album.")
         case .closing, .stopping, .unknown: ("View only", "No account required. Whoever has the code may still view this album.")
         case .needsApproval: ("Waits for your yes", "The list was restored from a copy. Until Folium has asked the site, guests may still see this album.")
-        case .closed: ("Access is off", "Nobody can open this album. It stays here, and so do its pictures.")
-        case .stopped: ("Access is off", "Nobody has seen this album. It stays here, and so do its pictures.")
+        case .closed: ("Access is off", "Nobody can open this album. It stays here and in the private store of the site, and so do its pictures.")
+        case .stopped: ("Access is off", "Nobody has seen this album. It stays here, and so do its pictures. Those that were sent already stay in the private store of the site.")
         }
     }
 

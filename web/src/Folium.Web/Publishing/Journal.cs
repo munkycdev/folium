@@ -156,6 +156,12 @@ public sealed partial class Journal(IShelf shelf, PublisherKeys keys, TimeProvid
 
     private State After(long number, byte[] seal)
     {
+        if (keys.UnsealTooLate(seal, number) is { } late && Publishing.Entry.ParseOuter(late) is { } its)
+        {
+            LogTooLate(log, number);
+            return state.Shut(its.Album) with { Last = number };
+        }
+
         // An entry can't be taken away again. One that can't be read uses up its number and must not stop the ones behind it.
         if (keys.Unseal(seal, number) is not { } text || Publishing.Entry.ParseOuter(text) is not { } outer || outer.Number != number)
         {
@@ -239,6 +245,9 @@ public sealed partial class Journal(IShelf shelf, PublisherKeys keys, TimeProvid
 
     [LoggerMessage(LogLevel.Error, "Entry {Number} of the journal can't be read. It has no effect.")]
     private static partial void LogUnreadable(ILogger log, long number);
+
+    [LoggerMessage(LogLevel.Error, "Entry {Number} of the journal is from a Mac that was replaced before it. Its album stays shut. Is the number for Until too low?")]
+    private static partial void LogTooLate(ILogger log, long number);
 
     [LoggerMessage(LogLevel.Error, "Entry {Number} of the journal is newer than this site. Its album stays shut.")]
     private static partial void LogUnknown(ILogger log, long number);

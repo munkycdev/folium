@@ -22,7 +22,7 @@
   "online": {
     "apps/macos/Sources/FoliumMapTiler/MapTiler.swift": "432ee645fc2dd958de5d4df7b54373c9e35a1cd3234c9114edae38f60710226c",
     "apps/macos/Tests/FoliumKitTests/MapTilerTests.swift": "0f89c389db869880469633d9a64016e30040f7493da108a00d4eb8bf9721b0ec",
-    "apps/macos/Sources/FoliumSite/Site.swift": "de798441ca133e08d620205c859b54502978e7385d5ace377941fbe087205d60",
+    "apps/macos/Sources/FoliumSite/Site.swift": "8c32663ebf20658b389d6ca477cb76c38016617086bbc824e806cd07ec73b478",
     "apps/macos/Sources/FoliumSite/SiteForms.swift": "0d57499b3f5d6508484497b47fae595278dc82f1434cc1abcec5faeee899c1ca",
     "apps/macos/Tests/FoliumKitTests/SiteTests.swift": "80829ecd134995e0bb1261666ed9e0b82154af7a46e46b66985d0c0c8ed9b2e3"
   },

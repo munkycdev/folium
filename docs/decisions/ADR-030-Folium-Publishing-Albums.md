@@ -1,7 +1,7 @@
 # ADR 030 · How an album gets from the Mac to its guests
 
 **29 December 2026** · Under ADR 001, 003, 004, 008, 009, 011, 028 and 029. Steps 2 to 5 of ADR 029
-**Status** · Proposed. Dave asked on 29 December 2026: "okay, let's start working on shared albums". Challenged by a separate Claude and corrected, and the key was tried on Dave's Mac. Open answers of Dave are in *What Dave decides*. Step 1 is live since that day, and steps 2 to 4 are built. They keep to the recommended answers, and no photo of Dave is touched. Dave let the installed app go online for this on 29 December, 11:07 PM Pacific: "From now on", to "The same part, and it may send any album that you approve in Folium. I still ask before the first album with your own photos."
+**Status** · Proposed. Dave asked on 29 December 2026: "okay, let's start working on shared albums". Challenged by a separate Claude and corrected, and the key was tried on Dave's Mac. Open answers of Dave are in *What Dave decides*. Step 1 is live since that day, and steps 2 to 4 are built. Of step 4, no album is live yet. They keep to the recommended answers, and no photo of Dave is touched. Dave let the installed app go online for this on 29 December, 11:07 PM Pacific: "From now on", to "The same part, and it may send any album that you approve in Folium. I still ask before the first album with your own photos."
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. It holds for the host as well: taking an album or a code back changes who sees it, never what is stored.
 
@@ -35,7 +35,7 @@ A key pair. The private half is made on Dave's Mac inside its security chip (Sec
 
 **Tried on Dave's Mac** (macOS 27.4, 29 December 2026): a closed-off service in an app that is signed for this Mac only makes such a key with CryptoKit and keeps its wrapped form in a file of its own. It was still good after a second start and after an update, and macOS asked nothing. **Not tried:** after a restart of the Mac, or while its screen is locked. Another program of the same user that can read that file could probably sign with it as well, on this Mac only.
 
-**What the key does not protect from:** a new version of the site can show albums or change who may publish, and each merge goes live by itself (Dave, 29 December 2026). So a change to these doors or the store always gets two reviewers. After each rollout the job asks the live site for an album page and a picture without a code, with a wrong code, and to publish without a signature (`web/infra/probe.sh`). If it gets any of them, or the new version does not start, it goes back to the version that answered before and asks that one too. **It can't notice yet a version that shows every album to everybody, or lets a code in that was taken back,** as long as it asks for an album that does not exist. So it can also be given a test album, a code that opens it and one that was taken back. That album comes to the live site before the first real one. Before a rollout the checks in CI try both on an album that they publish.
+**What the key does not protect from:** a new version of the site can show albums or change who may publish, and each merge goes live by itself (Dave, 29 December 2026). So a change to these doors or the store always gets two reviewers. After each rollout the job asks the live site for an album page and a picture without a code, with a wrong code, and to publish without a signature (`web/infra/probe.sh`). If it gets any of them, or the new version does not start, it goes back to the version that answered before and asks that one too. **It can't notice yet a version that shows every album to everybody, or lets a code in that was taken back,** as long as it asks for an album that does not exist. So it can also be given a test album, a code that opens it and one that was taken back. The checks of the site do that. **Not built:** the rollout does not hand them over yet, because the album is not there. It comes to the live site before the first real one. Before a rollout the checks in CI try both on an album that they publish.
 
 ## On the Mac
 
@@ -63,8 +63,8 @@ A key pair. The private half is made on Dave's Mac inside its security chip (Sec
 **The part that sends** (step 4). `FoliumSend` is a service in the bundle, like the one for the map (ADR 028).
 
 - **What Folium can say to it** is one of five things: which number is next, read this entry, add this entry, read this picture, add this picture. There is no way to say an address. A picture goes out only under its own checksum. The service puts on the address, the time and the signature. It has the sandbox and the right to the network, and gets no file, no folder and no name of one. Folium may open several folders, one after the other, and all have the albums in common.
-- **It says nothing about this Mac** but its key: no cookies, *Folium* as its name, and English as its language. It follows no answer to another address and keeps nothing of an answer.
-- **The key is made when the site is first asked for something**, so never before somebody shares. Its wrapped form is in the settings of the service. A key is never replaced, also not one that the chip does not take.
+- **It says nothing about this Mac** but its key and its time, and like every connection the address that it comes from: no cookies, *Folium* as its name, and English as its language. It follows no answer to another address and keeps nothing of an answer.
+- **The key is made when the site is first asked for something**, so never before somebody shares. Its wrapped form is in the settings of the service. A key is never replaced, also not one that the chip does not take. If macOS can't write it down, it is not used. **A known weakness:** if macOS loses these settings, Folium makes a new key, and the site has to learn it. A file of its own would tell *lost* from *never made*, and needs a new right in the guard.
 - **What holds this.** macOS decides that only this service and the one for the map go online, and that neither can read a photo. That it asks nobody but this site is held by its code alone. The guard knows that file, the one with the five requests, and their test by their content, says which rights the service has, and what it is built from.
 - **The rehearsal** (`tools/try_shares.py`) runs on a Mac of GitHub, with the program of the real site under its real name on the same Mac. The installed app shares an album before the site knows its key and after, a guest opens it with the code and gets exactly the pictures that Folium made, a code is taken back, and an album is closed while the site has a problem. Those Macs have no security chip, so a rehearsal keeps a key without one. No other app does.
 
@@ -101,7 +101,7 @@ Dave wants albums to use the online map in the future, and asked for its key in 
 
 1. A picture that is withdrawn stays in the private store for good, as the rule asks. If somebody in a photo wants it gone from there too, only Dave can do that, by hand in Azure.
 2. Anybody who gets the link or the code can open the album, also when it was forwarded. Folium can't see who did.
-3. An album that Dave approved goes online when the Mac next has a network, maybe days later, without asking again.
+3. An album that Dave approved goes online when Folium is open and the Mac has a network, maybe days later, without asking again.
 4. Taking back needs Folium to be open and online. It works within seconds. What a guest has seen or saved can't be recalled.
 5. Everybody with a code that is good sees each new edition of the album. Folium says so before Dave approves one.
 6. Guests get no captions, dates or places in the first version, unless Dave writes them into the title or the introduction.
@@ -111,7 +111,7 @@ Dave wants albums to use the online map in the future, and asked for its key in 
 10. A guest stays signed in for 30 days after the last code, on that device and in that browser, which remembers up to 20 invitations. There is no button to sign out. An invitation has no end unless Dave sets one (step 5).
 11. Pictures and titles lie in Dave's Azure account in West US, in one data centre. Microsoft encrypts the disks, but an administrator of the account can read them.
 12. Published pictures are no backup and never count as one.
-13. One Mac publishes. Setting up another ends the first. `setup.ps1 -Publisher KEY -Until NUMBER` does it.
+13. One Mac publishes. Setting up another ends the first. `setup.ps1 -Publisher KEY -Until NUMBER` does it. If the number is too low, the albums about which the first Mac said more stay shut for guests, so nothing opens again that was closed.
 14. A guest without a code sees *This album needs a code* for every album address, also for one that never existed. So nobody can find out which albums there are, and a guest whose link has a typing mistake is asked for a code too.
 15. After ten wrong codes in a minute from one connection, that connection waits for the next minute, also with a good code. Albums that are open stay open. People who share a connection share it.
 16. The code can be typed in small letters, with or without dashes and spaces, or pasted as the whole link. Without JavaScript the link does not open the album by itself, and the page says where the code is. A code that was mistyped, taken back, or shut out by `-CloseGuests` gets the same answer, so nobody learns which.
@@ -123,7 +123,7 @@ Dave wants albums to use the online map in the future, and asked for its key in 
 21. *Stop* before an album was ever live also ends the invitations that wait for it. If it was too late, the album is live, Folium says so, and nobody has a code for it.
 22. A closed album can be shared again with a new approval. It keeps its address and needs new codes.
 23. If the site does not take something, the album says why, everything else goes on, and Folium tries it again when it starts the next time, or when something else is asked of the site anew.
-24. On a new Mac, or after the file was lost, all albums come back from the site, and those that guests can see with their pictures. Folium then doesn't know the codes or which of Dave's photos they show, and Dave can still take all of them back. If Dave shares the same photo there again, it is recognised by its picture and keeps its address.
+24. After the file was lost, and on a new Mac that has the key of the old one or its copy of the list, all albums come back from the site, and those that guests can see with their pictures. Folium then doesn't know the codes or which of Dave's photos they show, and Dave can still take all of them back. If Dave shares the same photo there again, it is recognised by its picture and keeps its address. **Not built:** a Mac with a new key can neither show nor close what the old key has signed, because Folium takes nothing for true that its own key has not signed. It says that another Mac has something there. So the albums are closed before the old Mac goes, or `-CloseGuests` shuts everybody out.
 25. Folium looks at the site when it starts, if an album was ever shared, and otherwise never.
 26. Pictures that were made for a preview stay in their folder, also if Dave does not approve the album. They are used again for the next one.
 27. A picture whose colours are not sRGB, that has to be turned, or that is no whole JPEG is not taken. Folium makes them itself, so that would be a fault of Folium. The message says that the photo itself is fine.
@@ -159,11 +159,16 @@ The installed app (step 4):
 51. If the site does not know this Mac yet, the page says so and has *Copy key*. The key is no secret. Everything that was approved waits, and goes online by itself once the site knows the Mac.
 52. If the list is damaged or gone, the page offers its newest copy. Only without a copy it offers to begin with what the site shows. Nothing happens by itself, and until then nothing can be shared. The rest of Folium works.
 53. After either, the page asks to look through the albums that are live, until somebody says *I have looked*.
-54. Without an answer Folium tries again after five seconds and then less and less often, up to once a minute. *Try again* asks at once.
+54. If an entry got no answer, or one that did not come from the site itself, Folium asks again after a minute and after ten what became of it. Without an answer Folium tries again after five seconds and then less and less often, up to once a minute. *Try again* asks at once.
 55. What is taken back does not wait for a picture that is on its way. That picture is sent again later.
-56. *Approve guest view* names the site that the pictures go to. The first page of Folium says that shared albums go online.
+56. *Approve guest view* names the site that the pictures go to, and says that they stay in its private store, also after the album is closed. The first page of Folium says that shared albums go online.
 57. A Mac without a security chip can't publish. After a move to another Mac the old key can't be used there, and the page says so. **Not built:** a button for a new key.
 58. The list is copied along with the catalog, as often as that.
+59. After a loss the page does not say that nothing is shared before the site has answered. It says what is in the way.
+60. If the site knows something that this list never sent, the list is an older state of itself, such as after the disk was set back. Folium then asks to look through the albums, as after a restore.
+61. While another Folium has the list open, this one tries again every minute.
+
+**What the app does not know:** whose photos are in an album. So it can't ask Dave again before the first one with Dave's own photos, as Dave was promised. Until Dave has said yes to that, the site does not get the key of Dave's Mac, and nothing that is approved there can go online. Before it gets the key, somebody also looks that nothing else is waiting there.
 
 ## For Dave to choose, once an album can be seen
 

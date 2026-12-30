@@ -123,6 +123,10 @@ public final class SharesModel {
     public private(set) var key: SiteKey?
     /// They were restored, and somebody should look through what guests can see.
     public private(set) var needsReview = false
+    /// The site was not asked since they were restored or begun anew, so guests may see albums that are not here.
+    public private(set) var isUnsure = false
+    /// The site has something of another Mac, which can be neither shown nor closed here.
+    public private(set) var hasOthers = false
     public private(set) var albums: [SharedAlbumInfo] = []
     /// Why nothing is sent although something waits.
     public private(set) var trouble: SendingTrouble?
@@ -152,8 +156,9 @@ public final class SharesModel {
     private var asked = 0
     /// One code and one approval at a time, however often somebody clicks.
     private var isGiving = false
-    /// A picture is on its way to the site.
-    private var isSendingPicture = false
+    /// The picture that is on its way to or from the site, by its turn.
+    private var picture: Int?
+    private var pictures = 0
     /// When the site is asked once more what it has, because an entry got no answer and can still arrive.
     private var looks: [ContinuousClock.Instant] = []
     /// How often in a row something was not sent.
@@ -163,7 +168,7 @@ public final class SharesModel {
         public init() {}
 
         var first = Duration.seconds(5), longest = Duration.seconds(60)
-        var looks = [Duration.seconds(60), .seconds(600)]
+        var looks = [Duration.seconds(60), .seconds(600)], drop = Duration.milliseconds(300)
     }
 
     public init(folium: Folium, edit: EditModel? = nil, system: SharesSystem? = nil, pauses: Pauses = .init(), most: Int = SharesModel.most,
@@ -382,8 +387,17 @@ public final class SharesModel {
         hurry()
     }
 
-    /// What was taken back does not wait for a picture that is on its way. That is sent again after it.
-    private func hurry() { if isSendingPicture { system?.line.dropPicture() } }
+    /// What was taken back does not wait for a picture that is on its way. That has its turn again after it.
+    private func hurry() {
+        guard let picture, let line = system?.line else { return }
+        Task {
+            // It may still be on its way to the part that sends, or be signed there, and then there is nothing to drop yet.
+            while self.picture == picture {
+                line.dropPicture()
+                try? await Task.sleep(for: pauses.drop)
+            }
+        }
+    }
 
     /// Holds back what guests have not seen yet.
     public func stop(_ album: Int64) async {
@@ -412,7 +426,7 @@ public final class SharesModel {
         case (nil, _): nil
         case (_, .noChip): "This Mac has no security chip for the key that the site asks for, so it can't publish."
         case (_, .unusable):
-            "Folium can't use its key on this Mac, such as after a move from another one. Until the site gets a new key, nothing changes for guests, not even what you take back."
+            "Folium can't use its key on this Mac, such as after a move from another one. Until the site gets a new key, nothing changes for guests, not even what you take back. \(Self.shutsAll)"
         case (.notAllowed("unknown key"), .key):
             "The site does not know this Mac yet. It needs the key of this Mac, which is no secret. Until then nothing changes for guests, not even what you take back."
         case (.notAllowed("wrong time"), _):
@@ -420,6 +434,9 @@ public final class SharesModel {
         case (let trouble?, _): trouble.sentence
         }
     }
+
+    /// The only way that needs nothing from this Mac.
+    private static let shutsAll = "To shut all guests out now, run “web/infra/setup.ps1 -CloseGuests” of Folium's project."
 
     /// What the site has to get before it knows this Mac. Nil if that is not the trouble.
     public var keyToCopy: String? {
@@ -457,19 +474,23 @@ public final class SharesModel {
     public func refresh() async {
         guard canShare else { return }
         let (folium, system, now) = (folium, system, now())
-        let (found, trouble, needsReview) = await Task.detached {
-            (Result { try folium.sharedAlbums(now: now) }, folium.sendingTrouble(), system?.needsReview(folium) ?? false)
+        let (found, trouble, known) = await Task.detached {
+            (Result { try folium.sharedAlbums(now: now) }, folium.sendingTrouble(), system?.known(folium))
         }.value
         switch found {
         case .success(let albums): if albums != self.albums { self.albums = albums }
         case .failure(let error): notice = Notice(error.sentence, isTrouble: true)
+        }
+        if let known {
+            if known.needsReview != needsReview { needsReview = known.needsReview }
+            if known.isUnsure != isUnsure { isUnsure = known.isUnsure }
+            if known.hasOthers != hasOthers { hasOthers = known.hasOthers }
         }
         if trouble != self.trouble {
             // Without a key the service sends nothing, and that looks as if the site did not answer.
             if let system, trouble != nil { key = await system.line.key() }
             self.trouble = trouble
         }
-        if needsReview != self.needsReview { self.needsReview = needsReview }
     }
 
     /// Sends what waits, as long as the window is there.
@@ -478,6 +499,8 @@ public final class SharesModel {
         while !Task.isCancelled {
             guard canShare else {
                 await rest(pauses.longest)
+                // Such as another Folium that had them open. What was taken back may be waiting in there.
+                if !Task.isCancelled, case .closed = kept { await open() }
                 continue
             }
             let mine = asked
@@ -509,10 +532,16 @@ public final class SharesModel {
         case .nothing: return .nothing
         case .wait: return .waits
         case .ask(let question):
-            if case .addPicture = question { isSendingPicture = true }
+            switch question {
+            case .addPicture, .getPicture:
+                pictures += 1
+                picture = pictures
+            default: break
+            }
             let reply = await system.line.ask(question)
-            isSendingPicture = false
-            if reply == nil, case .addEntry = question { looks = pauses.looks.map { .now + $0 } }
+            picture = nil
+            // Only these answers come from the site itself. Whatever stands before it can say anything else while the entry is still on its way.
+            if case .addEntry = question, ![200, 201, 400, 401, 409, 413].contains(reply?.status) { looks = pauses.looks.map { .now + $0 } }
             return await Task.detached { (try? folium.siteReplied(reply: reply)) ?? .waits }.value
         }
     }

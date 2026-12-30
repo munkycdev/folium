@@ -43,6 +43,8 @@ enum InstalledApp {
 
     /// Everything that Folium keeps, for somebody who looks for it in a backup.
     static let container = "~/Library/Containers/\(identifier)"
+    /// The part of that which `place` is in.
+    static let keeps = container + "/Data/Library/Application Support/Folium"
 
     /// Folium's own place, which macOS keeps apart from everything else.
     nonisolated static func place(_ name: String) -> String {
