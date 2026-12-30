@@ -12,6 +12,7 @@ import contextlib
 import ctypes
 import hashlib
 import json
+import math
 import os
 import plistlib
 import re
@@ -313,6 +314,8 @@ def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None):
 def photograph(window, path, keep):
     """A picture of one window as it is on the screen, in the colours that the design speaks of. Empty if macOS makes none."""
     subprocess.run(["screencapture", "-x", "-o", "-l", window, path])
+    if keep:
+        look_at_it(keep, "screen")
     if not os.path.exists(path):
         return b""
     quiet("sips", "-m", "/System/Library/ColorSync/Profiles/sRGB Profile.icc", path)
@@ -407,7 +410,8 @@ def rehearse(kind, keep=None, with_map=False):
 
         steps = [["wait-for-drive"], ["wait"], ["report"], *find, ["key", "4"], ["wait"], ["click", "rail-edit"], ["wait"], ["report"]]
         if with_map:
-            steps += [*places, ["report"], *enter("not-this-key"), ["key", "escape"], ["wait"], *enter(made_up_map.KEY),
+            # The map opens where most of all photos were taken, on top of the made up mountain.
+            steps += [["click", "rail-catalog"], ["wait"], ["click", "clear-filters"], ["wait"], *places, ["report"], *enter("not-this-key"), ["key", "escape"], ["wait"], *enter(made_up_map.KEY),
                       ["turn", "map", 90, -50], ["wait"], ["report"], ["look"], ["click", "map-tilt"], ["wait"], ["report"], ["look"],
                       *[["click", "map-closer"]] * 3, ["wait"], ["report"],
                       # The program that develops photos ends with the page Edit, and all four are asked together.
@@ -545,8 +549,9 @@ def try_map(expect, reports, drawn, asked, identifier, strangers):
     expect("the button leads straight above: %s" % flat.get("map-tilt-now"), flat.get("map-tilt-now") == 0)
     expect("three quick clicks on + count each: %s, then %s" % (flat.get("map-zoom"), closer.get("map-zoom")), abs(closer.get("map-zoom", 0) - flat.get("map-zoom", 0) - 3) < 0.2)
     for name, picture, report in zip(("at first", "turned and tilted", "from above"), drawn[1:], (online, turned, flat)):
-        seen, pin = ring(picture, report), report["parts"].get("pin-0")
-        stands = pin and (pin[0] + pin[2] / 2, pin[1] + pin[3] / 2)
+        seen = ring(picture, report)
+        pins = [(x + wide / 2, y + high / 2) for part, (x, y, wide, high) in report["parts"].items() if re.fullmatch(r"pin-\d+", part)]
+        stands = min(pins, key=lambda pin: math.dist(pin, seen[:2]), default=None) if seen else None
         expect("the pin stands on the top of the mountain, %s: the ring %s, the pin %s" % (name, seen, stands),
                bool(seen and stands) and seen[2] > 170 and abs(seen[0] - stands[0]) < 4 and abs(seen[1] - stands[1]) < 6)
     all_asked = asked()

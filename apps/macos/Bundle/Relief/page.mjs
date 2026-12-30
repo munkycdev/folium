@@ -120,7 +120,7 @@ async function start(first) {
         container: 'map', style, attributionControl: false, fadeDuration: 150, maxPitch: TILTS[1], minZoom: ZOOMS[0], maxZoom: ZOOMS[1], maxTileCacheSize: 60,
         center: [first.longitude, first.latitude], zoom: within(first.zoom - 1, ZOOMS),
         bearing: first.turn ?? style.bearing ?? 0, pitch: within(first.tilt ?? style.pitch ?? 0, TILTS),
-        keyboard: false, scrollZoom: false, boxZoom: false, doubleClickZoom: false, touchZoomRotate: false, touchPitch: false,
+        dragRotate: { around: 'center', movement: 'linear' }, keyboard: false, scrollZoom: false, boxZoom: false, doubleClickZoom: false, touchZoomRotate: false, touchPitch: false,
     });
     map.on('style.load', () => map.addLayer({ id: MARK, type: 'custom', renderingMode: '3d', render: (_, { defaultProjectionData }) => { matrix = Array.from(defaultProjectionData.mainMatrix); } }));
     map.on('render', tellCamera);
