@@ -24,14 +24,14 @@ jobs:
           key: helper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('develop/**', 'rust-toolchain.toml') }}
           fail-on-cache-miss: true
       - run: cd tools && python3 -B -c "import app; app.build(True); app.build_window('debug')"
-      - run: python3 -B tools/look.py --build debug --keep shots --only soft-quick-look soft-first soft-actual soft-compare soft-marks soft-next soft-unknown
+      - run: python3 -B tools/look.py --build debug --keep shots --only soft-quick-look soft-first soft-begin soft-actual soft-compare soft-marks soft-next soft-unknown
       - if: always()
         name: The same without what is new, which has to fail
         run: |
           perl -0pi -e 's/public func isSoft\(_ photo: Int64\) async -> Bool \{ await soft\(photo\) != nil \}/public func isSoft(_ photo: Int64) async -> Bool { false }/; s/(named name: String\) async -> Bool \{) await file[^\n]*/$1 false }/' apps/macos/Sources/FoliumKit/Sharpening.swift
           git diff --stat
           cd tools && python3 -B -c "import app; app.build_window('debug')" && cd ..
-          ! python3 -B tools/look.py --build debug --only soft-quick-look soft-first soft-actual soft-compare soft-marks soft-next soft-unknown
+          ! python3 -B tools/look.py --build debug --only soft-quick-look soft-first soft-begin soft-actual soft-compare soft-marks soft-next soft-unknown
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

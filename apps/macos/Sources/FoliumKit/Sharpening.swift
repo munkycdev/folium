@@ -9,6 +9,8 @@ extension EditModel {
 
     /// Keeps a sharp picture of the photo for the large view. Returns false if there is none that is larger.
     public func sharpen(_ photo: Int64) async -> Bool {
+        // One of these can be the picture that the photo waits for.
+        await versionsAreFinished()
         guard let (soft, file) = await soft(photo),
               let made = await develop(file, of: photo, longSide: Self.largest) else { return false }
         complete.insert(file.asset)
@@ -27,6 +29,12 @@ extension EditModel {
     public func everyPixel(_ photo: Int64, named name: String) async -> Developed? {
         guard let file = await file(of: photo, where: { $0.name == name }) else { return nil }
         return await develop(file, of: photo, longSide: nil)
+    }
+
+    /// Whether the Catalog shows the photo as it is, because no version was chosen or that one is not finished.
+    public func showsOriginal(_ photo: Int64) async -> Bool {
+        guard let choice = await choice(for: photo) else { return true }
+        return choice.remark != nil
     }
 
     private func soft(_ photo: Int64) async -> (SoftPicture, EditablePhoto)? {
@@ -50,9 +58,9 @@ extension EditModel {
         let before = sharpening
         let mine = Task { () -> Developed? in
             _ = await before?.value
+            await versionsAreFinished()
             guard !Task.isCancelled, let helper else { return nil }
             lent += 1
-            stopFinishing()
             defer {
                 lent -= 1
                 finishVersions()
@@ -67,7 +75,14 @@ extension EditModel {
             return made
         }
         sharpening = mine
+        // A task that has ended keeps what it made, which can be all pixels of a photo.
+        defer { if sharpening == mine { sharpening = nil } }
         return await withTaskCancellationHandler { await mine.value } onCancel: { mine.cancel() }
+    }
+
+    /// Versions that somebody chose go first. Nothing is taken from them.
+    private func versionsAreFinished() async {
+        while isFinishing, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(100)) }
     }
 
     private func attempt(_ file: EditablePhoto, of photo: Int64, longSide: Int?, in darkroom: Darkroom) async -> Developed? {
