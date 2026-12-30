@@ -4,7 +4,7 @@ import Foundation
 import Synchronization
 
 /// The map of MapTiler in the installed app. It cannot go online itself, and has the service in its bundle ask (ADR 028).
-public final class MapLink: MapPictures {
+public final class MapLink: MapPieces {
     /// How a question to the service ends.
     enum Reply: Sendable {
         case answered(Data?, Int)
@@ -13,45 +13,41 @@ public final class MapLink: MapPictures {
         /// The connection is closed, or nobody answered.
         case gone
     }
-    typealias Question = @Sendable (MapTile, @escaping @Sendable (Reply) -> Void) -> Void
+    typealias Question = @Sendable (MapPiece, @escaping @Sendable (Reply) -> Void) -> Void
 
     private let ask: Question
     private let end: @Sendable () -> Void
     private let patience: Duration
 
-    /// `patience` is longer than the service gives MapTiler for the style and a square, half a minute each, so it only
-    /// counts when the service itself is stuck.
-    init(patience: Duration = .seconds(70), ask: @escaping Question, end: @escaping @Sendable () -> Void) {
+    /// `patience` is longer than the half minute that the service gives MapTiler, so it only counts when the service itself
+    /// is stuck.
+    init(patience: Duration = .seconds(40), ask: @escaping Question, end: @escaping @Sendable () -> Void) {
         (self.patience, self.ask, self.end) = (patience, ask, end)
     }
 
-    public func picture(of tile: MapTile) async throws(MapTilerProblem) -> Data {
-        var reply = await once(tile)
-        if case .interrupted = reply { reply = await once(tile) }
-        guard case .answered(let picture, let number) = reply else { throw .away }
+    public func piece(_ piece: MapPiece) async throws(MapTilerProblem) -> Data {
+        var reply = await once(piece)
+        if case .interrupted = reply { reply = await once(piece) }
+        guard case .answered(let data, let number) = reply else { throw .away }
         guard number == 0 else { throw MapTilerProblem(rawValue: number) ?? .away }
-        guard let picture, Self.isSquare(picture) else { throw .away }
-        return picture
+        guard let data, data.count <= Self.largest else { throw .unreadable }
+        return data
     }
+
+    /// Folium hands on what comes without looking at what it is. The page of the map reads it.
+    private static let largest = 8_000_000
 
     public func close() { end() }
 
-    private func once(_ tile: MapTile) async -> Reply {
+    private func once(_ piece: MapPiece) async -> Reply {
         await withCheckedContinuation { waiting in
             let turn = Turn(waiting)
-            ask(tile) { turn.end($0) }
+            ask(piece) { turn.end($0) }
             Task { [patience] in
                 try? await Task.sleep(for: patience)
                 turn.end(.gone)
             }
         }
-    }
-
-    /// Whether this is a PNG of 512 by 512, looked at before anything draws it. What comes from outside is not
-    /// trusted because the service has looked at it too.
-    static func isSquare(_ data: Data) -> Bool {
-        let head: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 2, 0, 0, 0, 2, 0]
-        return data.count <= 2_000_000 && data.starts(with: head)
     }
 }
 
@@ -76,7 +72,7 @@ private final class Turn: Sendable {
         public convenience init?(service: String, key: String) {
             guard MapTiler.isKey(key) else { return nil }
             let line = Line(service)
-            self.init(ask: { tile, reply in line.ask(tile, key, reply) }, end: { line.connection.invalidate() })
+            self.init(ask: { piece, reply in line.ask(piece, key, reply) }, end: { line.connection.invalidate() })
         }
     }
 
@@ -122,12 +118,12 @@ private final class Turn: Sendable {
             connection.resume()
         }
 
-        func ask(_ tile: MapTile, _ key: String, _ reply: @escaping @Sendable (MapLink.Reply) -> Void) {
+        func ask(_ piece: MapPiece, _ key: String, _ reply: @escaping @Sendable (MapLink.Reply) -> Void) {
             let service = connection.remoteObjectProxyWithErrorHandler { error in
                 reply((error as? CocoaError)?.code == .xpcConnectionInterrupted ? .interrupted : .gone)
             }
             guard let service = service as? any MapService else { return reply(.gone) }
-            service.picture(zoom: tile.zoom, column: tile.column, row: tile.row, key: key) { reply(.answered($0, $1)) }
+            service.piece(piece.name, key: key) { reply(.answered($0, $1)) }
         }
     }
 #endif
