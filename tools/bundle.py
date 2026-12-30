@@ -26,6 +26,7 @@ import time
 import app as builder
 import first_look
 import hand
+import look
 import made_up_map
 
 sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "guard"))
@@ -243,8 +244,9 @@ def who_goes_online(work):
     return found
 
 
-def use(app, folder, steps, picks, keep=None, with_map=False):
-    """Opens the app like somebody who double clicks it, answers its folder dialog, and returns what it said."""
+def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None):
+    """Opens the app like somebody who double clicks it, answers its folder dialog, and returns what it said. The pictures
+    of its window go into the list `drawn`."""
     with tempfile.TemporaryDirectory(prefix="folium-said-") as work:
         unseen = []
         said, asked, wrong, end = os.path.join(work, "said"), False, "", time.monotonic() + 150
@@ -272,9 +274,13 @@ def use(app, folder, steps, picks, keep=None, with_map=False):
     reports = [json.loads(line.split(" ", 1)[1]) for line in text.splitlines() if line.startswith("FOLIUM-REPORT ")]
     problems = [line for line in text.splitlines() if line.startswith("FOLIUM-PROBLEM")]
     problems += unseen
-    for number, line in enumerate(line for line in text.splitlines() if keep and line.startswith("FOLIUM-SNAPSHOT ")):
-        with open(os.path.join(keep, "%s-window-%d.png" % (time.strftime("%H%M%S"), number)), "xb") as f:
-            f.write(base64.b64decode(line.split(" ", 1)[1]))
+    for number, line in enumerate(line for line in text.splitlines() if line.startswith("FOLIUM-SNAPSHOT ")):
+        picture = base64.b64decode(line.split(" ", 1)[1])
+        if drawn is not None:
+            drawn.append(picture)
+        if keep:
+            with open(os.path.join(keep, "%s-window-%d.png" % (time.strftime("%H%M%S"), number)), "xb") as f:
+                f.write(picture)
     if "FOLIUM-DONE" not in text:
         problems.append("it did not get to the end. " + errors[-600:])
     return reports, problems, wrong
@@ -367,7 +373,8 @@ def rehearse(kind, keep=None, with_map=False):
             steps += [*places, ["report"], *enter("not-this-key"), ["key", "escape"], ["wait"], *enter(made_up_map.KEY),
                       # The program that develops photos ends with the page Edit, and all four are asked together.
                       ["click", "rail-edit"], ["wait"]]
-        reports, problems, wrong = use(app, folder, steps + [["stay", 6]], picks=True, keep=keep, with_map=with_map)
+        drawn = []
+        reports, problems, wrong = use(app, folder, steps + [["stay", 6]], picks=True, keep=keep, with_map=with_map, drawn=drawn)
         ends_well("the first start ends well", problems)
         if len(reports) == (5 if with_map else 2):
             expect("all 10 photos of the picked folder are there, and the folder has its name", reports[0]["total"] == 10 and "Holidays" in reports[0]["texts"])
@@ -377,7 +384,7 @@ def rehearse(kind, keep=None, with_map=False):
         online = who_goes_online(work)
         expect("macOS lets only the part for the map go online: %s" % online, online == {"FoliumApp": "0", "FoliumDevelop": "0", "folium-develop": "0", "FoliumMap": "1"})
         if with_map and len(reports) == 5:
-            try_map(expect, reports[2:], asked, identifier)
+            try_map(expect, reports[2:], drawn, asked, identifier)
             expect("the key is in the Keychain", has_key())
         reports, problems, _ = use(app, folder, [["wait-for-drive"], ["wait"], *find, ["report"]], picks=False, keep=keep)
         ends_well("the second start opens the folder by itself", problems)
@@ -400,15 +407,26 @@ def rehearse(kind, keep=None, with_map=False):
     print("The app did what it promises, with made up photos.")
 
 
-def try_map(expect, reports, asked, identifier):
+def shares(picture, colours):
+    """How much of a picture has each of these colours, from a net of points."""
+    width, height, colour = look.pixels(picture)
+    points = [colour(x, y) for x in range(4, width, 9) for y in range(4, height, 9)]
+    return [sum(all(abs(a - b) <= look.SHADE for a, b in zip(point, wanted)) for point in points) / len(points) for wanted in colours]
+
+
+def try_map(expect, reports, drawn, asked, identifier):
     """What the made up MapTiler was asked, and what is left of it on this Mac."""
     offline, refused, online = reports
     expect("the map is offline before somebody types a key", not offline["map-online"] and "Folium · MapTiler" in offline["texts"])
     expect("a key that MapTiler refuses is said and not used", not refused["map-online"] and not refused["map-key"] and any("did not accept this key" in text for text in refused["texts"]))
     expect("with a key the map of MapTiler is there, square by square: %s" % [text for text in online["texts"] if "MapTiler" in text], online["map-online"] and online["map-missing"] == 0)
+    before, after = (shares(picture, made_up_map.COLOURS) for picture in (drawn[0], drawn[-1]))
+    expect("land and water of the made up data are drawn: %s, and before %s" % (after, before), max(before) < 0.01 and min(after) > 0.05)
     all_asked = asked()
-    keys = [match.group(4) for match in (made_up_map.TILE.fullmatch(each["path"]) for each in all_asked) if match]
-    expect("MapTiler was asked for squares and for nothing else, %d times" % len(all_asked), len(keys) == len(all_asked) > 4)
+    found = [match for match in (made_up_map.ASKED.fullmatch(each["path"]) for each in all_asked) if match]
+    keys = [match.group(2) for match in found]
+    expect("MapTiler was asked for the style and squares of data and for nothing else, %d times" % len(all_asked), len(found) == len(all_asked) > 3)
+    expect("with the right key everything was asked for once, the style first", len({match.group(0) for match in found}) == len(found) and "/style.json" in found[1].group(1))
     expect("the refused key was sent once, and nothing before it", keys[:1] == ["not-this-key"] and set(keys[1:]) == {made_up_map.KEY})
     told = {name.lower(): value for each in all_asked for name, value in each["headers"].items()}
     expect("nothing about this Mac was told: %s" % told, set(told) <= {"host", "user-agent", "accept", "accept-language", "accept-encoding", "connection", "priority"}
@@ -416,7 +434,7 @@ def try_map(expect, reports, asked, identifier):
     files = kept(identifier)
     expect("the catalog is in the place of the app, and the service has a place of its own",
            any("catalog" in path for path in files) and os.path.isdir(os.path.join(os.path.expanduser("~"), "Library", "Containers", identifier + ".map")))
-    secret = (made_up_map.KEY.encode(), b"01a2ab11-449a", b"@2x.png")
+    secret = (made_up_map.KEY.encode(), b"01a2ab11-449a", b"tiles/v4")
     expect("no file in the places of the app and its service has the key or a square that was looked at", not [path for path, data in files.items() if any(word in data for word in secret)])
 
 
