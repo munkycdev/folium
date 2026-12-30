@@ -92,6 +92,13 @@ struct SharpeningTests {
         #expect(await !edit.isSoft(soft))
     }
 
+    @Test func theActualSizeWaitsForAChosenVersionToo() async throws {
+        _ = await library.largePicture(soft)
+        try await chooseVersion()
+        #expect(await edit.everyPixel(soft, named: "DSCF6074.DNG") == nil)
+        #expect(await !edit.showsOriginal(soft))
+    }
+
     @Test func nothingLargeStaysInMemory() async throws {
         #expect(await edit.everyPixel(soft, named: "DSCF6074.DNG") != nil)
         #expect(edit.sharpening == nil)

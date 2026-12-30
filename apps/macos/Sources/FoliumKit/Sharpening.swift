@@ -25,9 +25,10 @@ extension EditModel {
     /// Whether Folium can develop every pixel of this RAW file now. The name keeps it from another file of the photo.
     public func canDevelop(_ photo: Int64, named name: String) async -> Bool { await file(of: photo) { $0.name == name } != nil }
 
-    /// All pixels of that file, without any changes.
+    /// All pixels of that file, without any changes. Nil also if a chosen version has taken its place meanwhile.
     public func everyPixel(_ photo: Int64, named name: String) async -> Developed? {
-        guard let file = await file(of: photo, where: { $0.name == name }) else { return nil }
+        await versionsAreFinished()
+        guard await showsOriginal(photo), let file = await file(of: photo, where: { $0.name == name }) else { return nil }
         return await develop(file, of: photo, longSide: nil)
     }
 
