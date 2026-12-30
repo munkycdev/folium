@@ -332,8 +332,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   one open branch have the same newest commits on both sides, read back through Entire's own interface. **NOT VERIFIED:** a day of merges, and whether Claude's cloud
   sessions can push there, which needs a stored secret.
   Phase 2 began the same evening: `.buildkite/` runs the Linux checks and those of the site on Buildkite as well, and decides nothing. The guard's sandbox
-  works there in a container of its own, because Buildkite's refuses `pivot_root`. The guard is unchanged. Both jobs passed there. **NOT VERIFIED:** that both agree
-  for 20 changes and 7 nights, and that a fault made on purpose fails on both. Next in this trial: each change starts Buildkite too, which needs a webhook on GitHub and Dave's yes.
+  works there in a container of its own, because Buildkite's refuses `pivot_root`. The guard is unchanged. Both jobs passed there, and a webhook starts them for each change.
+  **NOT VERIFIED:** that both agree for 20 changes and 7 nights, and that a fault made on purpose fails on both.
+  Dave moved the switch forward ("switch now", 29 December, 10:36 PM Pacific): changes merge on Entire now, and `entire.yml` brings `main` back to GitHub,
+  whose checks a change needs as before (ADR 032, *Where changes merge*). **NOT VERIFIED:** a merge that changes a file in `.github/workflows`.
+  Next in this trial: Buildkite's own link to Entire, so that Entire refuses a merge without passed checks.
 - **Next.** Dave enters the key again with this version, which shows whether the map works with a real one. Then what Dave finds: roads, hills and
   names on the map, or the next feature. Offered were Lightroom's stars and keywords, suggested tags, and the real archive drive.
 
