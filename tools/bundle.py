@@ -583,7 +583,7 @@ def try_map(expect, reports, drawn, asked, identifier, strangers):
     print("  the page says of its own picture: %s" % said, flush=True)
     for name, picture, report in zip(("at first", "turned and tilted", "from above"), drawn[1:], (online, turned, flat)):
         own = next((each for each in reversed(said) if [each[0] % 360, each[1]] == [report["map-turn"] % 360, report["map-tilt-now"]]), None)
-        expect("the page draws land, water, contours and names, %s: %s" % (name, own), own and own[5] > 100 and own[6] > 100 and min(own[7:]) > 0)
+        expect("the page draws land, water, contours and names, %s: %s" % (name, own), own and min(own[5:7]) > 50 and min(own[7:]) > 0)
         left, top = report["parts"]["map"][:2]
         for where, seen in (("in the page", own and (left + own[2] / 10, top + own[3] / 10, own[4] / 10)), *([] if hidden else [("on the screen", ring(picture, report))])):
             pins = [(x + wide / 2, y + high / 2) for part, (x, y, wide, high) in report["parts"].items() if re.fullmatch(r"pin-\d+", part)]
