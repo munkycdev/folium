@@ -20,8 +20,8 @@
     "folium-control": { "kind": "test", "dependencies": ["folium-domain", "folium-testkit", "serde_json"] }
   },
   "online": {
-    "apps/macos/Sources/FoliumMapTiler/MapTiler.swift": "68b7adb68878ff70fdfa8d46d398319991fffaed96de425256c13fd82c9616bd",
-    "apps/macos/Tests/FoliumKitTests/MapTilerTests.swift": "c6901639d01d6f4ac3c8ff8411def200774028c98f28dafa87ae3bdcabf56d93"
+    "apps/macos/Sources/FoliumMapTiler/MapTiler.swift": "66f0b101b938ce52d5877b552bec3bd1a31cf8487e497b19ed894b33e38588ac",
+    "apps/macos/Tests/FoliumKitTests/MapTilerTests.swift": "ab768bc76efbb04c7c7665d37a354e674a41eca1177cdb9d3af5af2afbe2e43d"
   },
   "exporter": "33dcd7deb0f4f66c0fb3cee1f002b45a8790ef50eabcb8d58758540ee9672c9b",
   "readers": {

@@ -407,8 +407,10 @@ def try_map(expect, reports, asked, identifier):
     expect("a key that MapTiler refuses is said and not used", not refused["map-online"] and not refused["map-key"] and any("did not accept this key" in text for text in refused["texts"]))
     expect("with a key the map of MapTiler is there, square by square: %s" % [text for text in online["texts"] if "MapTiler" in text], online["map-online"] and online["map-missing"] == 0)
     all_asked = asked()
-    keys = [match.group(4) for match in (made_up_map.TILE.fullmatch(each["path"]) for each in all_asked) if match]
-    expect("MapTiler was asked for squares and for nothing else, %d times" % len(all_asked), len(keys) == len(all_asked) > 4)
+    found = [match for match in (made_up_map.ASKED.fullmatch(each["path"]) for each in all_asked) if match]
+    keys = [match.group(2) for match in found]
+    expect("MapTiler was asked for the style and squares of data and for nothing else, %d times" % len(all_asked), len(found) == len(all_asked) > 3)
+    expect("with the right key everything was asked for once, the style first", len({match.group(0) for match in found}) == len(found) and "/style.json" in found[1].group(1))
     expect("the refused key was sent once, and nothing before it", keys[:1] == ["not-this-key"] and set(keys[1:]) == {made_up_map.KEY})
     told = {name.lower(): value for each in all_asked for name, value in each["headers"].items()}
     expect("nothing about this Mac was told: %s" % told, set(told) <= {"host", "user-agent", "accept", "accept-language", "accept-encoding", "connection", "priority"}
@@ -416,7 +418,7 @@ def try_map(expect, reports, asked, identifier):
     files = kept(identifier)
     expect("the catalog is in the place of the app, and the service has a place of its own",
            any("catalog" in path for path in files) and os.path.isdir(os.path.join(os.path.expanduser("~"), "Library", "Containers", identifier + ".map")))
-    secret = (made_up_map.KEY.encode(), b"01a2ab11-449a", b"@2x.png")
+    secret = (made_up_map.KEY.encode(), b"01a2ab11-449a", b"tiles/v4")
     expect("no file in the places of the app and its service has the key or a square that was looked at", not [path for path, data in files.items() if any(word in data for word in secret)])
 
 

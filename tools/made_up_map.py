@@ -13,16 +13,16 @@ import os
 import re
 import socket
 import ssl
-import struct
 import subprocess
 import sys
 import tempfile
 import threading
 import time
-import zlib
 
 HOST, KEY = "api.maptiler.com", "made-up-key_1"
-TILE = re.compile(r"/maps/01a2ab11-449a-746f-833a-e27dcfb4ff0a/256/(\d+)/(\d+)/(\d+)@2x\.png\?key=([\w-]+)")
+ASKED = re.compile(r"/(maps/01a2ab11-449a-746f-833a-e27dcfb4ff0a/style\.json|tiles/v4/\d+/\d+/\d+)\?key=([\w-]+)")
+STYLE = {"version": 8, "layers": [{"id": "land", "type": "background", "paint": {"background-color": "hsl(75, 26%, 48%)"}},
+                                  {"id": "sea", "type": "fill", "source-layer": "water", "paint": {"fill-color": "#51748c"}}]}
 HOSTS = "/etc/hosts"
 # macOS reads the rules of every anchor below this name, so its own rules stay as they are.
 ANCHOR = "com.apple/folium-made-up-map"
@@ -32,24 +32,29 @@ def is_lent():
     return sys.platform == "darwin" and os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
 
 
-def paint():
-    """A PNG of 512 by 512 in one colour."""
-    def part(name, data):
-        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
-    rows = (b"\0" + bytes((0x51, 0x74, 0x8C)) * 512) * 512
-    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", 512, 512, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b"")
+def square():
+    """A square of map data with water in its left half, as a Mapbox Vector Tile."""
+    def part(number, data):
+        return bytes([number << 3 | 2, len(data)]) + data
+
+    def steps(*values):
+        """Small negative numbers become small odd ones, and seven bits go into a byte."""
+        for value in values:
+            value = value << 1 ^ value >> 31
+            yield from [value & 127 | 128, value >> 7] if value > 127 else [value]
+    # Move to the corner, three lines, and close.
+    shape = bytes([1 << 3 | 1, *steps(0, 0), 3 << 3 | 2, *steps(2048, 0, 0, 4096, -2048, 0), 1 << 3 | 7])
+    area = part(2, bytes([3 << 3, 3]) + part(4, shape))
+    return part(3, bytes([15 << 3, 2]) + part(1, b"water") + area + bytes([5 << 3, 0x80, 0x20]))
 
 
 class Answers(http.server.BaseHTTPRequestHandler):
-    picture = paint()
-
     def do_GET(self):
-        tile = TILE.fullmatch(self.path)
-        status = 404 if not tile else 200 if tile.group(4) == KEY else 403
+        asked = ASKED.fullmatch(self.path)
+        status = 404 if not asked else 200 if asked.group(2) == KEY else 403
         print(json.dumps({"path": self.path, "headers": dict(self.headers), "status": status}), flush=True)
-        body = self.picture if status == 200 else b"no"
+        body = b"no" if status != 200 else json.dumps(STYLE).encode() if asked.group(1).endswith(".json") else square()
         self.send_response(status)
-        self.send_header("Content-Type", "image/png" if status == 200 else "text/plain")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)

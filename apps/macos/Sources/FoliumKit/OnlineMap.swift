@@ -29,6 +29,7 @@ public enum OnlineMapProblem: Equatable, Sendable {
         case .service(.tooMany): "MapTiler gives no more pictures for this key at the moment. Its free plan has a limit for each month."
         case .service(.nothingThere): "MapTiler did not find your Folium map."
         case .service(.away): "MapTiler cannot be reached, so this is the offline map."
+        case .service(.unreadable): "Folium cannot read what MapTiler sent for your map, so this is the offline map."
         }
     }
 }

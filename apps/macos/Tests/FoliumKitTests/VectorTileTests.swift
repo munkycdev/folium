@@ -86,7 +86,7 @@ enum Made {
             for (key, value) in facts.sorted(by: { $0.key < $1.key }) {
                 tags += number(UInt64(keys.count)) + number(UInt64(values.count))
                 keys.append(key)
-                values.append(message([(value is String ? 1 : 5, value)]))
+                values.append(message([value is Bool ? (7, value as! Bool ? 1 : 0) : (value is String ? 1 : 5, value)]))
             }
             var (shape, x, y): ([UInt8], Int, Int) = ([], 0, 0)
             for edge in edges {
