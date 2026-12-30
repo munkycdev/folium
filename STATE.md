@@ -299,19 +299,27 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   account of its own, at Dave's word, made by `setup.ps1 -Albums` and checked in Azure: the site may read and add there, and nothing else.
   **NOT VERIFIED:** what the real storage answers to a second file of the same name, and the way back to the version before after a bad rollout. **Known gap:** the questions after a rollout can't notice a version that shows every album, until the live site has an album for that (step 4, before the first real one). Open with Dave: how the site knows the Mac. Dave's own photos wait for a
   new yes before the first one.
-  Step 2, the engine, is on `claude/project-thread-thamb2`: shared albums, codes and the pictures for guests are kept beside the catalogs, and it says
+  Step 2, the engine, is merged (PR 41): shared albums, codes and the pictures for guests are kept beside the catalogs, and it says
   what to send, what to stop and what to take back. It never goes online, and nothing of the app uses it yet. 47 checks play the site,
   with an answer lost at every step, a restart, a restore, an older copy of the file, a new Mac and requests that arrive late. One of them walks through
   random histories, 3,000 of them once. It also published, changed and closed an album at the real site's program on this computer. Two reviewers found
   no way to lose a photo and about 20 faults, which are repaired: the worst was that a restored or copied file published an album that somebody had stopped. A look at the repairs found ten more, three of them serious, which are repaired too: after a restore
   without a network it said that an album was closed while guests could still get in.
   With 49 safeguards taken out one at a time, the checks missed seven at first. They notice six of them now, and the seventh is there twice.
-  Step 3, the page *Shared* with a site that exists in memory only, is written on the same branch. Its 19 checks in `shared.json` were written with places and
-  colours from the mockup, and 6 tests drive everything behind it without a window. Dave decided on 29 December to be able to erase the title and
-  introduction of an album that was stopped or closed. The engine overwrites them in its file, and pictures and photos stay. **UI NOT VERIFIED:** no Mac has
-  compiled or run the page yet. The installed app still says that it can't share. Next: run the checks on a Mac, repair, one separate review, then step 4.
-- **Next.** Dave updates the app and types the key for MapTiler. What Dave finds comes first. To do without a question: a large picture
-  of their own for RAW files that hold only a small one.
+  Step 3, the page *Shared* with a site that exists in memory only, is PR 42. Its checks in `shared.json` were written first, with places and
+  colours from the mockup. The first 19 passed on Dave's Mac on 29 December. A separate review against the mockup then found 19 things, two of them serious:
+  an edited photo whose picture was damaged would have gone to guests unedited, and closing the window while guests could still get in left Folium
+  without a window to ask in. A second reader found 11 smaller ones in the repairs. All are repaired except that the cover can be chosen with the
+  mouse or VoiceOver and not with the keys alone. There are 24 checks now and 9 tests without a window, and the merge waited for all of them on GitHub's Macs.
+  Dave decided on 29 December to be able to erase the title and introduction of an album that was stopped or closed. The engine overwrites them in its
+  file, and pictures and photos stay. **NOT VERIFIED:** VoiceOver, a real mouse, real RAW files in an album, and a thousand photos. The installed app
+  still says that it can't share. Next: step 4, the service that sends. It is a new right to go online and needs Dave's yes first.
+- **A key that MapTiler refuses** (30 December), on `claude/map-key-reason`: Dave's key was refused in the installed app. Most likely it is
+  locked to a website, which shuts every app out. Folium now tells a locked key from an unknown one by MapTiler's own header, says what to
+  change, and no longer asks for a "browser key" (ADR 025). What the guard allows has not changed, only the checksums of the two
+  files it knows. **NOT VERIFIED:** what is wrong with Dave's key, and the map with a real one.
+- **Next.** Dave takes the lock off the key and enters it again. Meanwhile: a large picture of their own for RAW files that hold only
+  a small one, which Dave chose on 29 December.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,
