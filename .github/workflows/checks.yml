@@ -72,7 +72,7 @@ jobs:
   look:
     # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
     # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -111,7 +111,7 @@ jobs:
           path: |
             target
             apps/macos/.build
-          key: diag33-open-1
+          key: diag33-look-1
       - run: cd tools && python3 -B -c "import app; app.build(True); app.build_window('debug')"
       - if: steps.built.outputs.cache-hit != 'true'
         uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
@@ -119,7 +119,7 @@ jobs:
           path: |
             target
             apps/macos/.build
-          key: diag33-open-1
+          key: diag33-look-1
       - run: python3 -B tools/look.py --reached places/pins places/choose places/choose-colours places/another places/by-time places/days places/day-of-place places/day-colours places/no-gps places/outside places/zoom places/together places/world places/one-spot places/pale places/way-back places/drag places/double-click places/stays places/smart-album places/search places/inspector places/inspector-none places/history places/online-offer places/online-place places/online-use places/online-turn places/online-turned places/online-flat places/online-drag places/online-choose places/online-double places/online-closer places/online-back places/online-refused places/online-limited places/online-not-a-key places/online-again places/online-away places/online-used-up places/online-off places/online-stays places/online-names places/credit places/names --keep shots
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
