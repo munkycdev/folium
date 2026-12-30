@@ -66,12 +66,15 @@ struct SharpeningTests {
         #expect(await !edit.isSoft(photo))
     }
 
-    /// A version that is chosen and not finished yet, as after a click on Done in Edit.
+    /// A version that is chosen and not finished yet, as when somebody has just left Edit.
     private func chooseVersion() async throws {
         await edit.open(soft)
         for _ in 0..<500 where edit.state != .ready || edit.isBusy { try await Task.sleep(for: .milliseconds(10)) }
         edit.change { $0.exposure = 90 }
         edit.save()
+        for _ in 0..<500 where edit.isBusy { try await Task.sleep(for: .milliseconds(10)) }
+        let version = try #require(try folium.unfinishedEdits().first)
+        edit.choose(version, for: soft)
         for _ in 0..<500 where edit.isBusy { try await Task.sleep(for: .milliseconds(10)) }
         folium.simulateSlowDriveReads(milliseconds: 300)
         edit.close()
