@@ -114,7 +114,8 @@ impl PretendSite {
     fn counts(&self) -> Counts {
         let mut counts = Counts::default();
         for text in &self.journal {
-            let entry: Value = serde_json::from_str(text).expect("an entry is JSON");
+            // The site passes over what it can't read.
+            let Ok(entry) = serde_json::from_str::<Value>(text) else { continue };
             let album = entry["album"].as_str().unwrap_or_default().to_owned();
             let id = entry["invitation"]["id"].as_str().unwrap_or_default().to_owned();
             match entry["kind"].as_str() {

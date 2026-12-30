@@ -300,10 +300,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   **NOT VERIFIED:** what the real storage answers to a second file of the same name, and the way back to the version before after a bad rollout. **Known gap:** the questions after a rollout can't notice a version that shows every album, until the live site has an album for that (step 4, before the first real one). Open with Dave: how the site knows the Mac. Dave's own photos wait for a
   new yes before the first one.
   Step 2, the engine, is on `claude/project-thread-thamb2`: shared albums, codes and the pictures for guests are kept beside the catalogs, and it says
-  what to send, what to stop and what to take back. It never goes online, and nothing of the app uses it yet. 26 checks play the site,
+  what to send, what to stop and what to take back. It never goes online, and nothing of the app uses it yet. 40 checks play the site,
   with an answer lost at every step, a restart, a restore, an older copy of the file, a new Mac and requests that arrive late. One of them walks through
-  random histories, 3,000 of them once. It also published, changed and closed an album at the real site's program on this computer. With 19 safeguards taken
-  out one at a time, the checks missed four at first. They notice all of them now.
+  random histories, 3,000 of them once. It also published, changed and closed an album at the real site's program on this computer. Two reviewers found
+  no way to lose a photo and about 20 faults, which are repaired: the worst was that a restored or copied file published an album that somebody had stopped.
+  With 39 safeguards taken out one at a time, the checks missed seven at first. They notice six of them now, and the seventh is there twice.
   **UI NOT VERIFIED**, because there is none yet. Next: step 3, the page *Shared*.
 - **Next.** Dave updates the app and types the key for MapTiler. What Dave finds comes first. To do without a question: a large picture
   of their own for RAW files that hold only a small one.

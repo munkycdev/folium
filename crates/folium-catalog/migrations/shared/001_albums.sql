@@ -8,17 +8,25 @@ CREATE TABLE albums (
     made_at INTEGER NOT NULL DEFAULT (unixepoch())
 ) STRICT;
 
--- A photo of an album. It has the same address in every edition, and another one in another album. `original` is
--- the checksum of the file that it shows, and `catalog` the catalog that it came from. Both are unknown
--- if the photo was read from the site.
+-- A photo of an album. It has the same address in every edition, and another one in another album.
 CREATE TABLE photos (
     id INTEGER PRIMARY KEY,
     album_id INTEGER NOT NULL REFERENCES albums,
-    address TEXT NOT NULL UNIQUE,
-    original TEXT,
-    catalog TEXT,
-    UNIQUE (album_id, original)
+    address TEXT NOT NULL UNIQUE
 ) STRICT;
+CREATE INDEX photos_by_album ON photos (album_id);
+
+-- Which file a photo shows: its checksum, and the identity of the catalog that it came from, never a path or a
+-- title. A photo that was read from the site has none until somebody shares it again from here.
+CREATE TABLE origins (
+    id INTEGER PRIMARY KEY,
+    photo_id INTEGER NOT NULL REFERENCES photos,
+    original TEXT NOT NULL,
+    catalog TEXT NOT NULL CHECK (length(catalog) = 32 AND catalog NOT GLOB '*[^0-9a-f]*'),
+    made_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    UNIQUE (photo_id, original, catalog)
+) STRICT;
+CREATE INDEX origins_by_file ON origins (original);
 
 -- The two pictures that guests get of a photo. `source` is the checksum of the picture that they were made
 -- from, and `recipe` says how.
@@ -43,10 +51,13 @@ CREATE TABLE files (
     UNIQUE (sha256, file)
 ) STRICT;
 
--- What was approved, or what the site was found to show.
+-- What was approved, or what the site was found to show. `collection` is the album or Smart Album in `catalog` that
+-- was shared, if it was one.
 CREATE TABLE editions (
     id INTEGER PRIMARY KEY,
     album_id INTEGER NOT NULL REFERENCES albums,
+    catalog TEXT CHECK (length(catalog) = 32 AND catalog NOT GLOB '*[^0-9a-f]*'),
+    collection INTEGER CHECK (collection IS NULL OR catalog IS NOT NULL),
     title TEXT NOT NULL,
     introduction TEXT NOT NULL,
     cover_id INTEGER NOT NULL REFERENCES photos,
@@ -125,6 +136,21 @@ CREATE TABLE uploads (
     known_at INTEGER NOT NULL DEFAULT (unixepoch())
 ) STRICT;
 
+-- Which file on this disk this was. A copy of it is another one, such as after a restore, and then nobody knows
+-- whether what waited is still wanted.
+CREATE TABLE homes (
+    id INTEGER PRIMARY KEY,
+    file INTEGER NOT NULL,
+    since INTEGER NOT NULL DEFAULT (unixepoch())
+) STRICT;
+
+-- That this file knows everything that the site knew. Until then one that was restored or begun anew asks at each start,
+-- even if it holds no album.
+CREATE TABLE looks (
+    home_id INTEGER PRIMARY KEY REFERENCES homes,
+    ended_at INTEGER NOT NULL DEFAULT (unixepoch())
+) STRICT;
+
 CREATE TRIGGER keep_albums BEFORE DELETE ON albums BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
 CREATE TRIGGER fix_albums BEFORE UPDATE ON albums BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
 CREATE TRIGGER keep_photos BEFORE DELETE ON photos BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
@@ -151,3 +177,9 @@ CREATE TRIGGER keep_journal BEFORE DELETE ON journal BEGIN SELECT RAISE(ABORT, '
 CREATE TRIGGER fix_journal BEFORE UPDATE ON journal BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
 CREATE TRIGGER keep_uploads BEFORE DELETE ON uploads BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
 CREATE TRIGGER fix_uploads BEFORE UPDATE ON uploads BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
+CREATE TRIGGER keep_origins BEFORE DELETE ON origins BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
+CREATE TRIGGER fix_origins BEFORE UPDATE ON origins BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
+CREATE TRIGGER keep_homes BEFORE DELETE ON homes BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
+CREATE TRIGGER fix_homes BEFORE UPDATE ON homes BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
+CREATE TRIGGER keep_looks BEFORE DELETE ON looks BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
+CREATE TRIGGER fix_looks BEFORE UPDATE ON looks BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;

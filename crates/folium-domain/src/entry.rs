@@ -51,21 +51,22 @@ pub enum Unfit {
     NoPhotos,
     /// There are too many.
     ManyPhotos,
-    /// A photo is in it twice, or the cover is not in it.
-    Mixed,
+    /// A photo is in it twice.
+    Twice,
+    /// The cover is not in it.
+    NoCover,
 }
 
 impl fmt::Display for Unfit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoTitle => f.write_str("Give the album a title."),
-            Self::LongTitle => write!(f, "A title has at most {LONGEST_TITLE} characters."),
-            Self::LongIntroduction => {
-                write!(f, "An introduction has at most {LONGEST_INTRODUCTION} characters.")
-            }
+            Self::LongTitle => f.write_str("This title is too long."),
+            Self::LongIntroduction => f.write_str("This introduction is too long."),
             Self::NoPhotos => f.write_str("Choose at least one photo."),
             Self::ManyPhotos => write!(f, "A shared album has at most {MOST_PHOTOS} photos."),
-            Self::Mixed => f.write_str("Every photo can be in the album once, and its cover too."),
+            Self::Twice => f.write_str("A photo is in this album twice."),
+            Self::NoCover => f.write_str("Choose the cover from the photos of the album."),
         }
     }
 }
@@ -105,8 +106,10 @@ impl Edition {
             Unfit::NoPhotos
         } else if self.photos.len() > MOST_PHOTOS {
             Unfit::ManyPhotos
-        } else if addresses.len() < self.photos.len() || !addresses.contains(&self.cover.as_str()) {
-            Unfit::Mixed
+        } else if addresses.len() < self.photos.len() {
+            Unfit::Twice
+        } else if !addresses.contains(&self.cover.as_str()) {
+            Unfit::NoCover
         } else {
             return Ok(());
         })
@@ -197,8 +200,8 @@ fn quoted(text: &str) -> String {
     out
 }
 
-/// The text of an entry as the site keeps it, between its key and its signature. Who asks has it from the site itself,
-/// which has checked the signature, so it is not checked again here.
+/// The text of an entry as the site keeps it, between its key and its signature. This does not check the signature, and
+/// the site hands out an entry as it is. So whoever fetches it has to check it with the public key.
 #[must_use]
 pub fn unsealed(seal: &str) -> Option<String> {
     let mut parts = seal.split('.');
@@ -293,8 +296,8 @@ mod tests {
         assert_eq!(with(&|e| e.introduction = "a".repeat(4001)), Err(Unfit::LongIntroduction));
         assert_eq!(with(&|e| e.photos.clear()), Err(Unfit::NoPhotos));
         assert_eq!(with(&|e| e.photos = vec![e.photos[0].clone(); 1001]), Err(Unfit::ManyPhotos));
-        assert_eq!(with(&|e| e.photos = vec![e.photos[1].clone(); 2]), Err(Unfit::Mixed));
-        assert_eq!(with(&|e| e.cover = "photo3333333".into()), Err(Unfit::Mixed));
+        assert_eq!(with(&|e| e.photos = vec![e.photos[1].clone(); 2]), Err(Unfit::Twice));
+        assert_eq!(with(&|e| e.cover = "photo3333333".into()), Err(Unfit::NoCover));
     }
 
     #[test]

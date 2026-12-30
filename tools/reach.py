@@ -62,7 +62,9 @@ AREAS = [
 ]
 # What belongs to no screen more than to another: opening each of them once shows it.
 EVERYWHERE = """Acceptance.swift FoliumApp.swift Icons.swift Look.swift PanelEdge.swift SharedScreen.swift Glyph.swift
-    folium-domain/src/lib.rs folium-catalog/src/synthetic.rs""".split()
+    folium-domain/src/lib.rs folium-catalog/src/synthetic.rs folium-domain/src/entry.rs folium-domain/src/invite.rs
+    folium-domain/src/guest_picture.rs folium-catalog/src/shared.rs folium-catalog/src/shared/line.rs
+    folium-catalog/src/shared/view.rs""".split()
 # On GitHub so many Macs share the checks. Its limit is five at once, and two do something else.
 MOST, EACH = 3, 60
 

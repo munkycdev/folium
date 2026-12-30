@@ -158,16 +158,19 @@ impl SharedAlbums {
             return self.ask(SiteRequest::GetPicture(picture), None, None);
         }
         self.session.looks = false;
+        self.note_look()?;
         Ok(None)
     }
 
     /// Takes in what the site said to the last request, or that it said nothing.
     pub fn answered(&mut self, answer: Option<SiteAnswer>) -> Result<Then> {
         let Some(asked) = self.session.asked.take() else { return Ok(Then::Wait) };
+        if asked.attempt.is_some() {
+            // The site is asked first what became of it, unless it says that now.
+            self.session.next = None;
+        }
         let taken = self.take_in(&asked, answer.as_ref());
-        if asked.attempt.is_some() && !matches!(answer, Some(SiteAnswer { status: 200 | 201, .. }))
-            || taken.is_err()
-        {
+        if taken.is_err() {
             self.session.next = None;
         }
         taken
@@ -192,8 +195,13 @@ impl SharedAlbums {
                 )?;
                 self.session.next = Some(next);
             }
-            (SiteRequest::Read(number), 200) => self.learn(*number, body)?,
-            (SiteRequest::AddEntry(number, _), 200 | 201) => {
+            // Something else than the site can answer with 200, such as the page of a hotel.
+            (SiteRequest::Read(number), 200) if body.starts_with(b"folium-entry-") => {
+                self.learn(*number, body)?;
+            }
+            (SiteRequest::AddEntry(number, _), 200 | 201)
+                if self.json(body, "$.next")?.is_some_and(|next| next > *number as i64) =>
+            {
                 let tx = self.db.unchecked_transaction().map_err(failed)?;
                 let line = asked.line.ok_or_else(|| failed("an entry belongs to nothing"))?;
                 self.note_arrival(*number, line)?;
@@ -237,7 +245,15 @@ impl SharedAlbums {
                     .split_whitespace()
                     .find_map(|word| word.parse::<ContentDigest>().ok())
                     .filter(|_| reason.ends_with("is not there"));
-                match named {
+                let is_ours = match (named, asked.line) {
+                    (Some(picture), Some(line)) => self.exists(
+                        "SELECT 1 FROM line l JOIN edition_photos e ON e.edition_id = l.edition_id
+                         WHERE l.id = ?1 AND ?2 IN (e.small, e.large)",
+                        params![line, picture.to_string()],
+                    )?,
+                    _ => false,
+                };
+                match named.filter(|_| is_ours) {
                     Some(picture) if !self.session.sent_again.contains(&picture) => {
                         self.session.lost.insert(picture);
                     }
@@ -436,6 +452,20 @@ impl SharedAlbums {
             [&address],
         )?;
         let album = self.one("SELECT id FROM albums WHERE address = ?1", [&address])?;
+        // A photo that is in another album already would be in both. Folium never writes that.
+        let is_mixed = |edition: &Edition| -> Result<bool> {
+            for photo in &edition.photos {
+                let elsewhere = "SELECT 1 FROM photos WHERE address = ?1 AND album_id <> ?2";
+                if self.exists(elsewhere, params![photo.address, album])? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        };
+        let said = match said {
+            Some(Said::Live(edition)) if is_mixed(&edition)? => None,
+            said => said,
+        };
         let Some(said) = said else {
             // The site keeps an album shut if it does not know what was said about it.
             self.run(
@@ -453,8 +483,16 @@ impl SharedAlbums {
         }
         match self.own(album, number, &said)? {
             Some(line) => {
+                // One that says the same and was never sent from here was sent by a newer state of this file.
+                let is_from_here = self.exists(
+                    "SELECT 1 FROM attempts WHERE line_id = ?1 AND number = ?2",
+                    params![line, number],
+                )?;
                 self.note_arrival(number, line)?;
                 self.take_back_again(album, line)?;
+                if !is_from_here {
+                    self.end_what_adds("restored", None)?;
+                }
             }
             None => {
                 let line = self.add_learned(album, said)?;
@@ -540,7 +578,7 @@ impl SharedAlbums {
                         params![album, photo.address],
                     )?;
                 }
-                let edition = self.add_edition(album, &edition)?;
+                let edition = self.add_edition(album, &edition, (None, None))?;
                 self.add_line(album, "live", Some(edition), None)
             }
             Said::Closed => self.add_line(album, "closed", None, None),
@@ -617,19 +655,33 @@ impl SharedAlbums {
         Ok(Some((album, said)))
     }
 
-    fn read_edition(&self, text: &str) -> Result<Option<Edition>> {
+    fn read_edition(&self, json: &str) -> Result<Option<Edition>> {
+        // A value of another kind than it should have makes the entry one that Folium does not know.
         type Row = (Option<String>, Option<u32>, Option<u32>, Option<String>, Option<String>);
+        fn text(r: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<Option<String>> {
+            Ok(match r.get(at)? {
+                Value::Text(text) => Some(text),
+                _ => None,
+            })
+        }
+        fn number(r: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<Option<u32>> {
+            Ok(match r.get(at)? {
+                Value::Integer(number) => u32::try_from(number).ok(),
+                _ => None,
+            })
+        }
         let photos: Vec<Row> = self.all(
-            "SELECT value ->> 'id', value ->> 'width', value ->> 'height', value ->> 'small', value ->> 'large'
-             FROM json_each(?1, '$.edition.pictures') ORDER BY key",
-            [text],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            "SELECT p.value ->> 'id', p.value ->> 'width', p.value ->> 'height',
+                 p.value ->> 'small', p.value ->> 'large'
+             FROM json_each(?1, '$.edition.pictures') p WHERE p.type = 'object' ORDER BY p.key",
+            [json],
+            |r| Ok((text(r, 0)?, number(r, 1)?, number(r, 2)?, text(r, 3)?, text(r, 4)?)),
         )?;
         let words: (Option<String>, Option<String>, Option<String>) = self
             .maybe_row(
                 "SELECT ?1 ->> '$.edition.title', ?1 ->> '$.edition.introduction', ?1 ->> '$.edition.cover'",
-                [text],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                [json],
+                |r| Ok((text(r, 0)?, text(r, 1)?, text(r, 2)?)),
             )?
             .unwrap_or_default();
         let photo = |(address, width, height, small, large): Row| {

@@ -64,15 +64,17 @@ impl GuestPicture {
     /// Takes the picture out of a JPEG and leaves everything else behind: camera, time, place, names, remarks,
     /// smaller pictures and what stands behind the end.
     pub fn from_jpeg(jpeg: &[u8], longest: u32) -> Result<Self, NotForGuests> {
-        if orientation_in(jpeg).is_some_and(|turned| turned > 1) {
-            return Err(NotUpright);
-        }
         let mut bytes = Vec::with_capacity(jpeg.len());
         bytes.extend_from_slice(&[0xFF, 0xD8]);
         bytes.extend_from_slice(&HEADER);
         for part in parts(jpeg) {
             let Part { kind, whole, content } = part?;
             match kind {
+                0xE1 if orientation_in(&[&[0xFF, 0xD8], whole, &[0xFF, 0xDA]].concat())
+                    .is_some_and(|turned| turned > 1) =>
+                {
+                    return Err(NotUpright);
+                }
                 // Without a profile a picture is sRGB. Any other colours would change.
                 0xE2 if content.starts_with(b"ICC_PROFILE\0") && !says_srgb(content) => {
                     return Err(OtherColours);
@@ -125,10 +127,35 @@ impl GuestPicture {
     }
 }
 
-/// The name of the profile, in one byte or in two for each letter.
-fn says_srgb(profile: &[u8]) -> bool {
-    let has = |name: &[u8]| profile.windows(name.len()).any(|part| part == name);
-    has(b"sRGB") || has(b"\0s\0R\0G\0B")
+/// Whether the profile has the name of plain sRGB, and not that of one of its relatives with other colours. The name is
+/// written in one byte for each letter or in two.
+fn says_srgb(content: &[u8]) -> bool {
+    let name = || {
+        let profile = content.get(14..)?;
+        let number =
+            |at: usize| Some(u32::from_be_bytes(*profile.get(at..)?.first_chunk()?) as usize);
+        let entries = (0..number(128)?.min(100)).map(|entry| 132 + 12 * entry);
+        let entry =
+            entries.into_iter().find(|at| profile.get(*at..at + 4) == Some(&b"desc"[..]))?;
+        let (at, size) = (number(entry + 4)?, number(entry + 8)?);
+        let said = profile.get(at..at.checked_add(size)?)?;
+        let text = match said.get(..4)? {
+            b"desc" => said.get(12..)?.split(|letter| *letter == 0).next()?.to_vec(),
+            // The first of several languages.
+            b"mluc" => {
+                let part =
+                    |at: usize| Some(u32::from_be_bytes(*said.get(at..)?.first_chunk()?) as usize);
+                let (length, start) = (part(20)?, part(24)?);
+                let wide = said.get(start..start.checked_add(length)?)?;
+                wide.iter().copied().filter(|letter| *letter != 0).collect()
+            }
+            _ => return None,
+        };
+        Some(text)
+    };
+    name().is_some_and(|name| {
+        name.starts_with(b"sRGB IEC61966-2") || name == b"sRGB" || name == b"sRGB built-in"
+    })
 }
 
 /// The size of a picture that holds nothing else. The site looks at a file in the same way (`GuestPicture.cs`),

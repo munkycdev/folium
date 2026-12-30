@@ -253,6 +253,11 @@ impl SqliteCatalog {
         })
     }
 
+    /// What names this catalog wherever it is, also after it was moved or restored.
+    pub fn identity(&self) -> Result<String> {
+        self.db.query_row("SELECT id FROM catalog_identity", [], |r| r.get(0)).map_err(failed)
+    }
+
     /// Changes whenever anything in this catalog does, except thumbnails. For
     /// noticing, and only within one session.
     pub fn revision(&self) -> u64 {

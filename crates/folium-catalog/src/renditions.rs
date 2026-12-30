@@ -120,7 +120,7 @@ impl Store {
             }
             break;
         }
-        Err(CatalogError("the finished picture could not be stored".into()))
+        Err(CatalogError("the picture could not be stored".into()))
     }
 }
 

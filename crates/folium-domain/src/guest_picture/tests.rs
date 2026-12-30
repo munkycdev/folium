@@ -26,6 +26,13 @@ fn file(width: u16, height: u16, more: &[Vec<u8>]) -> Vec<u8> {
     file
 }
 
+/// A profile of colours that has a name and nothing else.
+fn profile(name: &[u8]) -> Vec<u8> {
+    let entry =
+        [&[0, 0, 0, 1], &b"desc"[..], &144_u32.to_be_bytes(), &(name.len() as u32).to_be_bytes()];
+    [b"ICC_PROFILE\0\x01\x01", &[0; 128][..], &entry.concat(), name].concat()
+}
+
 fn has(file: &[u8], text: &str) -> bool {
     file.windows(text.len()).any(|part| part == text.as_bytes())
 }
@@ -67,9 +74,28 @@ fn colours_that_would_change_are_refused() {
     let with = |kind, said: &[u8]| {
         GuestPicture::from_jpeg(&file(30, 20, &[part(kind, said)]), 30).map(|p| p.size())
     };
-    assert_eq!(with(0xE2, b"ICC_PROFILE\0\x01\x01 ... Display P3 ..."), Err(OtherColours));
-    assert_eq!(with(0xE2, b"ICC_PROFILE\0\x01\x01 ... sRGB IEC61966-2.1"), Ok((30, 20)));
-    assert_eq!(with(0xE2, b"ICC_PROFILE\0\x01\x01 ... \0s\0R\0G\0B\0 \0I"), Ok((30, 20)));
+    let one = |name: &str| {
+        profile(&[b"desc\0\0\0\0\0\0\0\x20", name.as_bytes(), b"\0 and sRGB"].concat())
+    };
+    let two = |name: &str| {
+        let wide: Vec<u8> = name.bytes().flat_map(|letter| [0, letter]).collect();
+        let head = b"mluc\0\0\0\0\0\0\0\x01\0\0\0\x0CenUS\0\0\0";
+        profile(&[&head[..], &[wide.len() as u8, 0, 0, 0, 28], &wide].concat())
+    };
+    for name in ["sRGB IEC61966-2.1", "sRGB IEC61966-2-1", "sRGB", "sRGB built-in"] {
+        assert_eq!(with(0xE2, &one(name)), Ok((30, 20)), "{name}");
+        assert_eq!(with(0xE2, &two(name)), Ok((30, 20)), "{name}");
+    }
+    for name in ["Display P3", "Display P3 (sRGB curve)", "Linear sRGB", "sRGB Linear", "scRGB", ""]
+    {
+        assert_eq!(with(0xE2, &one(name)), Err(OtherColours), "{name}");
+        assert_eq!(with(0xE2, &two(name)), Err(OtherColours), "{name}");
+    }
+    // One that says nothing, or whose parts are not where it says.
+    let whole = two("sRGB");
+    for length in 12..whole.len() {
+        assert_eq!(with(0xE2, &whole[..length]), Err(OtherColours), "{length}");
+    }
     assert_eq!(with(0xEE, b"Adobe\0\x64\0\0\0\0\x01"), Ok((30, 20)));
     assert_eq!(with(0xEE, b"Adobe\0\x64\0\0\0\0\0"), Err(OtherColours));
     // Four colours for printing, and three that are named red, green and blue.
@@ -86,6 +112,14 @@ fn a_picture_that_lies_on_its_side_or_is_too_large_is_refused() {
     let mut turned = file(30, 20, &[]);
     crate::say_orientation(&mut turned, 6);
     assert_eq!(GuestPicture::from_jpeg(&turned, 30), Err(NotUpright));
+    // Also if something stands before the part that says so.
+    let lies = b"Exif\0\0MM\0\x2A\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+    let before = part(0xE1, b"Exif\0\0MM\0\x2A\0\0\0\x08\0\0\0\0\0\0");
+    for more in
+        [vec![part(0xE1, lies)], vec![vec![0xFF], part(0xE1, lies)], vec![before, part(0xE1, lies)]]
+    {
+        assert_eq!(GuestPicture::from_jpeg(&file(30, 20, &more), 30), Err(NotUpright));
+    }
     assert_eq!(GuestPicture::from_jpeg(&file(30, 20, &[]), 29), Err(TooLarge));
     assert_eq!(GuestPicture::whole(file(2049, 20, &[])), Err(TooLarge));
 }

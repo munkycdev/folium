@@ -1,7 +1,7 @@
 # ADR 030 · How an album gets from the Mac to its guests
 
 **29 December 2026** · Under ADR 001, 003, 004, 008, 009, 011, 028 and 029. Steps 2 to 5 of ADR 029
-**Status** · Proposed. Dave asked on 29 December 2026: "okay, let's start working on shared albums". Challenged by a separate Claude and corrected, and the key was tried on Dave's Mac. Two answers of Dave are open, see *What Dave decides*. Step 1 is live since that day, and step 2 is built. Both keep to the recommended answers, and no photo of Dave is touched
+**Status** · Proposed. Dave asked on 29 December 2026: "okay, let's start working on shared albums". Challenged by a separate Claude and corrected, and the key was tried on Dave's Mac. Open answers of Dave are in *What Dave decides*. Step 1 is live since that day, and step 2 is built. Both keep to the recommended answers, and no photo of Dave is touched
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. It holds for the host as well: taking an album or a code back changes who sees it, never what is stored.
 
@@ -41,18 +41,23 @@ A key pair. The private half is made on Dave's Mac inside its security chip (Sec
 
 1. **Sharing begins with a selection or an album.** Two steps, as in the mockup: *Share a selection* with the photos and the title, then *Approve guest view* with the pictures as guests will get them, and who can open them. The button is *Publish*. It approves exactly this edition, and only that is sent.
 2. **Guest pictures are made for the purpose.** Two of each photo: 2048 and 1024 pixels at the longer side, JPEG, in sRGB, because not every guest has a screen with Apple's colours. They come from the picture that shows the photo now: the chosen version, or the original. Nothing is taken over from the file but the picture itself.
-3. **What was approved is kept on the Mac**, in a folder that is no cache, named by checksum. *Guest preview* shows these files and not another rendering of the photo. On a new Mac they come back from the site.
-4. **Shared albums belong to Folium and not to a catalog.** Each folder that Dave picks has its own catalog (ADR 028), but the site has one journal. So albums, editions, invitations and what waits to be sent are in one file beside the catalogs, and *Shared* shows and takes back every album, whichever folder is open. A catalog is only named as the place where a photo came from. Nothing in this file is changed or removed later, and recovery points contain it. Codes and their hashes are in a third file that they do not contain (ADR 009). If that is lost, the codes still work, but Folium can't show them, and Dave makes new ones.
+3. **What was approved is kept on the Mac**, in a folder that is no cache, named by checksum. *Guest preview* shows these files and not another rendering of the photo. On a new Mac those of the albums that guests can see come back from the site. Closed albums and earlier editions come back with their words, and without their pictures.
+4. **Shared albums belong to Folium and not to a catalog.** Each folder that Dave picks has its own catalog (ADR 028), but the site has one journal. So albums, editions, invitations and what waits to be sent are in one file beside the catalogs, and *Shared* shows and takes back every album, whichever folder is open. A catalog is only named as the place where a photo came from. Nothing in this file is changed or removed later, and recovery points contain it. Codes and their hashes are in a third file that they do not contain (ADR 009). If that is lost, the codes still work, but Folium can't show them, and Dave makes new ones. A backup of the Mac holds the codes, readable, beside the pictures.
 5. **Sending survives a restart**, a sleeping Mac and a lost network. It goes on by itself, because the approval stands. *Stop* ends it as long as the edition is not live. A newer approved edition of the same album takes the place of one that is still being sent.
 6. **Taking back goes first, and takes with it what waits** for the same album or invitation, in the same step. Folium says *Guests can still get in* until the site has confirmed it and ten seconds have passed, and also warns before it quits.
-7. **After a restore** Folium reads the journal of the site before anything else, and the site is right. A waiting edition needs a new yes. A waiting *taken back* is sent. The same holds without a restore, if the site knows an entry that this Mac does not: then the file is an older copy, or another Mac has published.
+7. **After a restore** Folium reads the journal of the site before anything else, and the site is right. A waiting edition needs a new yes. A waiting *taken back* is sent. The same holds for every copy of the file, also one that Time Machine or a new Mac brings back: Folium remembers which file on the disk it was and notices another one. And it holds if the site knows an entry that this file never sent. What was closed or taken back after the copy was made and did not reach the site is lost with it, so the page then asks to look through which albums should be open (step 3).
 8. **The app stays without a network.** A service of its own sends. It has the sandbox and the right to the network and no other. It gets the bytes of approved guest pictures and the text of entries, holds the key, knows one address and follows no redirect. It is not the service of the online map, so that the part of Folium that asks somebody else for a map never holds a picture. The guard names both, with their exact rights.
 
-**How it is built** (step 2). `crates/folium-catalog/src/shared.rs` keeps the albums in `shared.sqlite`, the codes in `codes.sqlite` and the pictures in *Guest pictures*, all in one folder beside those of the catalogs. Every table only grows, and SQLite refuses a change or a removal. The part that says what to send (`shared/line.rs`) never goes online itself. It hands out one request at a time and takes in the answer, so the service that sends needs no judgement and no file, and the tests play the site without a network.
+**How it is built** (step 2). `crates/folium-catalog/src/shared.rs` keeps the albums in `shared.sqlite`, the codes in `codes.sqlite` and the pictures in *Guest pictures*, all in one folder beside those of the catalogs. Every table only grows, and SQLite refuses a change or a removal, for the codes too. The part that says what to send (`shared/line.rs`) never goes online itself. It hands out one request at a time and takes in the answer, so the service that sends needs no judgement and no file, and the tests play the site without a network.
 
 - An entry is written down as *sent* before it goes out. If no answer comes, nobody knows whether the site has it, so the next thing is always a look at the journal, and never the same entry under another number.
-- If something arrives after the site seemed not to have it, and it was taken back meanwhile, it is taken back once more. Folium notices it at its next look, so the service also has to look a minute after a request that was cut off (step 4).
+- If something arrives after the site seemed not to have it, and it was taken back meanwhile, it is taken back once more. Folium notices it at its next look, so the service also has to look a minute after a request that was cut off, and once more later (step 4). It gives an entry a long time to be answered.
 - If the site knows fewer entries than before, nothing is sent at all, not even a *taken back*, until somebody has looked at it.
+- An answer counts only if it is one of the site. The sign-in page of a hotel can say *200* as well.
+- The site hands out an entry as it is stored and does not check its signature then. So the service checks each one with the public key, and hands on one that fails as unreadable (step 4). The engine can't do it.
+- If the file is gone and codes, pictures or recovery points are still there, Folium says so and begins nothing by itself. One that was begun anew asks the site at each start until it has read everything once. A new Mac is told to do that by the setup (step 4).
+- An entry that this Folium can't read as one it knows makes its album *Unknown*: guests may see it, it can be closed, and it can't be shared again before Folium is updated. **Known gap:** if that is the only entry of an album, the page does not list it.
+- For each photo it is kept which file it shows, and for each edition from which catalog, by its random name and never by a path, and from which album there.
 - `crates/folium-domain/src/fixtures/guests/` holds entries and a picture that the tests of both sides read, so neither can change its mind alone.
 
 ## What a guest gets
@@ -78,6 +83,7 @@ Each is a change of its own and is tried with made-up or public domain pictures.
 2. Whether Dave's own photos may leave the Mac this way. This also covers what the guard newly allows: one part of Folium that sends pictures to one address.
 
    **Answered on 29 December 2026, 1:47 PM Pacific:** "Ask me again before the first one". Everything is built and tried with public domain photos.
+3. Whether every title and introduction that was approved is kept for good (default 29).
 
 ## The map in albums, later
 
@@ -108,11 +114,16 @@ Dave wants albums to use the online map in the future, and asked for its key in 
 
 21. *Stop* before an album was ever live also ends the invitations that wait for it. If it was too late, the album is live, Folium says so, and nobody has a code for it.
 22. A closed album can be shared again with a new approval. It keeps its address and needs new codes.
-23. If the site does not take something, the album says why, everything else goes on, and Folium tries it again when it starts the next time.
-24. On a new Mac, or after the file was lost, the albums that guests can see come back from the site with their pictures. Folium then doesn't know the codes or which of Dave's photos they show, and Dave can still take all of them back.
+23. If the site does not take something, the album says why, everything else goes on, and Folium tries it again when it starts the next time, or when something else is asked of the site anew.
+24. On a new Mac, or after the file was lost, all albums come back from the site, and those that guests can see with their pictures. Folium then doesn't know the codes or which of Dave's photos they show, and Dave can still take all of them back. If Dave shares the same photo there again, it is recognised by its picture and keeps its address.
 25. Folium looks at the site when it starts, if an album was ever shared, and otherwise never.
 26. Pictures that were made for a preview stay in their folder, also if Dave does not approve the album. They are used again for the next one.
-27. A picture whose colours are not sRGB, that has to be turned, or that is no whole JPEG is not taken. Folium makes them itself, so that would be a fault of Folium.
+27. A picture whose colours are not sRGB, that has to be turned, or that is no whole JPEG is not taken. Folium makes them itself, so that would be a fault of Folium. The message says that the photo itself is fine.
+28. A photo is in an album once, in the version that the Catalog shows for it. If Dave wants the RAW and an edited version side by side, they can't both be in yet.
+29. Every title, introduction, choice and order that Dave approved stays for good, on the Mac, in its recovery points and, once sent, in Azure, also if it was stopped. *Asked on 29 December 2026, see the card; built this way until Dave answers.*
+30. After a restore, or when another copy of the file is used, invitations that waited end, and new ones are needed. They say *Never sent*.
+31. Stopped and closed albums stay in the list.
+32. A thousand photos need about 1 GB on the Mac for their guest pictures. That is an estimate. Nothing of it is ever cleared.
 
 ## For Dave to choose, once an album can be seen
 

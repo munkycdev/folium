@@ -4,6 +4,9 @@ use folium_testkit::guests::{PretendSite, picture, sealed};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tempfile::TempDir;
 
+/// What names the catalog of these photos.
+const CATALOG: &str = "00112233445566778899aabbccddeeff";
+
 /// What happens to a request on its way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Way {
@@ -53,7 +56,8 @@ impl Desk {
         self.shared = SharedAlbums::open(self.folder.path()).unwrap();
     }
 
-    /// Goes on in another folder, with everything as it is here and one file changed.
+    /// Goes on in another folder, with everything as it is here and one file changed. The shared albums do not notice that
+    /// they are another file, as if this were the same place.
     fn move_with(&mut self, name: &str, change: impl Fn(&mut Vec<u8>)) {
         // The last one to close a file puts everything into it.
         self.shared = SharedAlbums::in_memory().unwrap();
@@ -73,7 +77,25 @@ impl Desk {
                 change(bytes);
             }
         });
+        let file = new.path().join("shared.sqlite");
+        if name != "shared.sqlite" {
+            let here = std::fs::metadata(&file).unwrap().ino() as i64;
+            let db = Connection::open(&file).unwrap();
+            db.execute("INSERT INTO homes (file) VALUES (?1)", [here]).unwrap();
+        }
         self.folder = new;
+    }
+
+    /// The same Folium with an older copy of the file, as a backup brings it back, and the site as it goes on.
+    fn older_copy(&self) -> TempDir {
+        let older = TempDir::new().unwrap();
+        let point = recovery::save_as(&self.shared.db, self.folder.path(), &KIND).unwrap();
+        recovery::restore_file(&point, &older.path().join("shared.sqlite"), &KIND).unwrap();
+        self.shared.db.execute_batch("PRAGMA codes.wal_checkpoint(FULL)").unwrap();
+        let codes = std::fs::read(self.folder.path().join("codes.sqlite")).unwrap();
+        new_file(&older.path().join("codes.sqlite"), &codes);
+        self.pictures_go_to(older.path(), |_, _| ());
+        older
     }
 
     fn pictures_go_to(&self, folder: &Path, change: impl Fn(&str, &mut Vec<u8>)) {
@@ -110,12 +132,19 @@ impl Desk {
             copies: self.copies(*look).id,
         };
         let photos = looks.iter().map(photo).collect();
-        Draft { title: title.into(), introduction: String::new(), photos, cover: 0 }
+        Draft {
+            title: title.into(),
+            introduction: String::new(),
+            photos,
+            cover: 0,
+            catalog: CATALOG.into(),
+            collection: Some(3),
+        }
     }
 
     fn approve(&mut self, album: Option<i64>, title: &str, looks: &[u8]) -> i64 {
         let draft = self.draft(title, looks);
-        self.shared.approve(album, &draft, "the catalog").unwrap()
+        self.shared.approve(album, &draft).unwrap()
     }
 
     fn invite(&mut self, album: i64) -> InviteCode {
@@ -209,7 +238,7 @@ fn an_approved_album_goes_to_the_site_and_its_code_opens_it() {
         }
         let all = desk.site.journal.join("");
         assert!(!all.contains(&shown.original.unwrap().to_string()));
-        assert!(!all.contains("the catalog") && !all.contains(code.as_str()));
+        assert!(!all.contains(CATALOG) && !all.contains(code.as_str()));
     }
     // There is nothing left to do, and nobody is asked again.
     assert_eq!(desk.step(Way::Good), None);
@@ -290,7 +319,7 @@ fn stop_holds_an_album_back_as_long_as_it_is_not_live() {
     desk.run();
     assert_eq!(desk.site.journal, Vec::<String>::new());
     assert_eq!(desk.state(album), AlbumState::Stopped);
-    assert_eq!(desk.album(album, now()).invitations[0].state, InvitationState::TakenBack);
+    assert_eq!(desk.album(album, now()).invitations[0].state, InvitationState::NeverSent);
     assert_eq!(desk.shared.invite(album, &chance(9)), Err(ShareError::NotShared));
     // Approved again, it sends only what the site does not have.
     desk.approve(Some(album), "The coast", &[1, 2]);
@@ -499,11 +528,7 @@ fn after_a_restore_what_waits_needs_a_new_yes_and_what_was_taken_back_is_sent() 
 fn an_older_copy_of_the_file_does_not_publish_what_nobody_wants_any_more() {
     let mut desk = Desk::new();
     let album = desk.approve(None, "Regretted", &[1]);
-    // As a backup would bring it back, together with the pictures.
-    let older = TempDir::new().unwrap();
-    let point = recovery::save_as(&desk.shared.db, desk.folder.path(), &KIND).unwrap();
-    recovery::restore_file(&point, &older.path().join("shared.sqlite"), &KIND).unwrap();
-    desk.pictures_go_to(older.path(), |_, _| ());
+    let older = desk.older_copy();
     desk.shared.stop(album).unwrap();
     desk.approve(None, "Wanted", &[2]);
     desk.run();
@@ -587,7 +612,7 @@ fn without_the_file_of_the_codes_everything_else_goes_on() {
     let shown: Vec<_> =
         desk.album(album, now()).invitations.into_iter().map(|i| (i.code, i.state)).collect();
     use InvitationState::*;
-    assert_eq!(shown, [(Some(new), Good), (None, TakenBack), (None, Good)]);
+    assert_eq!(shown, [(Some(new), Good), (None, NeverSent), (None, Good)]);
 }
 
 #[test]
@@ -623,6 +648,8 @@ fn nothing_that_was_written_down_can_be_changed_or_removed() {
     desk.run();
     desk.approve(Some(album), "Stopped", &[1]);
     desk.shared.stop(album).unwrap();
+    desk.restart();
+    desk.run();
     let db = &desk.shared.db;
     let tables: Vec<String> = db
         .prepare(
@@ -630,7 +657,7 @@ fn nothing_that_was_written_down_can_be_changed_or_removed() {
         )
         .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
         .unwrap();
-    assert_eq!(tables.len(), 13);
+    assert_eq!(tables.len(), 16);
     for table in tables {
         let rows: i64 =
             db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap();
@@ -646,6 +673,337 @@ fn nothing_that_was_written_down_can_be_changed_or_removed() {
             assert!(error.contains("history"), "{change}: {error}");
         }
     }
+    for change in
+        [format!("{} FROM codes.codes", "DELETE"), "UPDATE codes.codes SET code = ''".into()]
+    {
+        assert!(db.execute(&change, []).unwrap_err().to_string().contains("history"), "{change}");
+    }
+}
+
+#[test]
+fn a_copy_of_the_file_sends_nothing_that_was_stopped_or_taken_back_elsewhere() {
+    let mut desk = Desk::new();
+    desk.approve(None, "Wanted", &[2]);
+    let regretted = desk.approve(None, "Regretted", &[1]);
+    let code = desk.invite(1);
+    let older = desk.older_copy();
+    desk.shared.stop(regretted).unwrap();
+    desk.shared.revoke(1).unwrap();
+    desk.run();
+    let mut old = Desk { folder: older, ..desk };
+    old.restart();
+    assert_eq!(old.state(1), AlbumState::NeedsApproval);
+    assert_eq!(old.album(1, now()).invitations[0].state, InvitationState::NeverSent);
+    // The site says that one of them went on.
+    old.run();
+    assert_eq!(old.site.live(), ["Wanted"]);
+    assert_eq!(old.site.sees(&code), None);
+    assert_eq!((old.state(1), old.state(regretted)), (AlbumState::Live, AlbumState::NeedsApproval));
+    // Approved here, it stays approved the next time.
+    old.approve(Some(regretted), "Wanted after all", &[1]);
+    old.restart();
+    old.run();
+    assert_eq!(old.site.live().len(), 2);
+}
+
+#[test]
+fn even_a_copy_that_nobody_notices_sends_only_what_the_newer_one_did_not_stop() {
+    let mut desk = Desk::new();
+    desk.approve(None, "Wanted", &[2]);
+    let regretted = desk.approve(None, "Regretted", &[1]);
+    let older = desk.older_copy();
+    let file = older.path().join("shared.sqlite");
+    let here = std::fs::metadata(&file).unwrap().ino() as i64;
+    Connection::open(&file)
+        .unwrap()
+        .execute("INSERT INTO homes (file) VALUES (?1)", [here])
+        .unwrap();
+    desk.shared.stop(regretted).unwrap();
+    desk.run();
+    let mut old = Desk { folder: older, ..desk };
+    old.restart();
+    assert_eq!(old.state(regretted), AlbumState::Waiting);
+    // It never sent the entry that it finds at the site.
+    old.run();
+    assert_eq!(old.site.live(), ["Wanted"]);
+    assert_eq!(old.state(regretted), AlbumState::NeedsApproval);
+}
+
+#[test]
+fn a_restore_can_break_off_anywhere() {
+    let mut desk = Desk::new();
+    let live = desk.approve(None, "Live", &[2]);
+    desk.run();
+    let regretted = desk.approve(None, "Regretted", &[1]);
+    let place = desk.folder.path().to_owned();
+    let point = desk.shared.save_recovery_point_if_due(&place, None).unwrap().unwrap();
+    desk.shared.stop(regretted).unwrap();
+    // It broke off before anything was in the new file: the one before is still in use.
+    desk.shared = SharedAlbums::in_memory().unwrap();
+    new_file(&place.join("shared-2.sqlite"), b"");
+    desk.restart();
+    assert_eq!((desk.state(live), desk.state(regretted)), (AlbumState::Live, AlbumState::Stopped));
+    // It broke off when everything was copied, and before anything else.
+    desk.shared = SharedAlbums::in_memory().unwrap();
+    let (_, next) = SharedAlbums::file_in(&place);
+    assert_eq!(next, place.join("shared-3.sqlite"));
+    recovery::restore_file(&point, &next, &KIND).unwrap();
+    desk.restart();
+    desk.run();
+    assert_eq!(desk.site.live(), ["Live"]);
+    assert_eq!(desk.state(regretted), AlbumState::NeedsApproval);
+}
+
+#[test]
+fn begun_anew_without_a_network_it_asks_until_the_site_has_answered() {
+    let mut desk = Desk::new();
+    desk.approve(None, "The coast", &[1]);
+    desk.run();
+    let place = desk.folder.path().to_owned();
+    desk.shared = SharedAlbums::in_memory().unwrap();
+    desk.shared = SharedAlbums::begin_anew(&place).unwrap();
+    assert_eq!(desk.step(Way::LostBefore), Some(Then::Wait));
+    for _ in 0..2 {
+        desk.restart();
+        assert_eq!(desk.step(Way::LostBefore), Some(Then::Wait));
+    }
+    desk.restart();
+    desk.run();
+    assert_eq!(desk.state(1), AlbumState::Live);
+}
+
+#[test]
+fn a_file_that_is_gone_is_said_and_not_begun_anew_by_itself() {
+    let mut desk = Desk::new();
+    desk.approve(None, "The coast", &[1]);
+    desk.run();
+    // The folder without the file, as somebody may leave it.
+    let rest = TempDir::new().unwrap();
+    assert!(!SharedAlbums::is_lost(rest.path()));
+    desk.pictures_go_to(rest.path(), |_, _| ());
+    assert!(SharedAlbums::is_lost(rest.path()));
+    assert!(SharedAlbums::open(rest.path()).is_err());
+    assert_eq!(SharedAlbums::file_in(rest.path()).0, None);
+    let shared = SharedAlbums::begin_anew(rest.path()).unwrap();
+    let mut desk = Desk { folder: rest, shared, ..desk };
+    // Even if this ends before the site has answered.
+    desk.restart();
+    desk.run();
+    assert_eq!(desk.state(1), AlbumState::Live);
+}
+
+#[test]
+fn codes_that_are_damaged_further_in_hide_no_album() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "The coast", &[1]);
+    let code = desk.invite(album);
+    desk.run();
+    desk.move_with("codes.sqlite", |bytes| bytes[4096..].fill(b'x'));
+    desk.restart();
+    let shown = desk.album(album, later());
+    assert_eq!(shown.state, AlbumState::Live);
+    assert_eq!(shown.invitations[0].code, None);
+    let new = desk.invite(album);
+    desk.run();
+    assert!(desk.site.sees(&code).is_some() && desk.site.sees(&new).is_some());
+}
+
+#[test]
+fn an_entry_of_an_odd_shape_holds_nothing_up() {
+    let picture = ContentDigest::of(b"a picture");
+    let live = |album: &str, edition: String| {
+        format!(r#"{{"form":1,"number":2,"album":"{album}","kind":"live","edition":{edition}}}"#)
+    };
+    let photo = |width: &str| {
+        format!(
+            r#"{{"title":"x","introduction":"","cover":"pppppppppppp","pictures":[{{"id":"pppppppppppp","width":{width},"height":3,"small":"{picture}","large":"{picture}"}}]}}"#
+        )
+    };
+    let odd = "aaaaaaaaaaaaaaaa";
+    for said in [
+        live(odd, photo("\"abc\"")),
+        live(odd, photo("4294967297")),
+        live(odd, photo("-1")),
+        live(odd, photo("1.5")),
+        live(odd, r#"{"title":5,"introduction":"","cover":"pppppppppppp","pictures":[]}"#.into()),
+        live(
+            odd,
+            r#"{"title":"x","introduction":"","cover":"pppppppppppp","pictures":[1,2]}"#.into(),
+        ),
+        live(odd, "7".into()),
+        // Every photo of an album that is there already.
+        String::new(),
+        "<html>".into(),
+    ] {
+        let mut desk = Desk::new();
+        let album = desk.approve(None, "The coast", &[1]);
+        desk.run();
+        let said = match said.is_empty() {
+            false => said,
+            true => desk.site.journal[0]
+                .replace(&desk.album(album, now()).address, odd)
+                .replace("\"number\":1", "\"number\":2"),
+        };
+        desk.site.journal.push(said.clone());
+        desk.shared.look_again();
+        desk.run();
+        assert_eq!(desk.state(album), AlbumState::Live, "{said}");
+        desk.shared.close(album).unwrap();
+        desk.run();
+        assert_eq!(desk.state(album), AlbumState::Closed, "{said}");
+        let (last, address) = (desk.site.journal.last().unwrap(), desk.album(album, now()).address);
+        assert!(last.contains("closed") && last.contains(&address), "{said}");
+    }
+}
+
+#[test]
+fn an_album_that_a_newer_folium_changed_can_only_be_closed() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "The coast", &[1]);
+    desk.run();
+    let address = desk.album(album, now()).address;
+    let said =
+        |number| format!(r#"{{"form":1,"number":{number},"album":"{address}","kind":"until"}}"#);
+    desk.site.journal.push(said(2));
+    // What comes later and is known does not make it any clearer: the site keeps it shut.
+    desk.site.journal.push(desk.site.journal[0].replace("\"number\":1", "\"number\":3"));
+    desk.shared.look_again();
+    desk.run();
+    assert_eq!(desk.state(album), AlbumState::Unknown);
+    let draft = desk.draft("The coast", &[1]);
+    assert_eq!(desk.shared.approve(Some(album), &draft), Err(ShareError::TooNew));
+    desk.shared.close(album).unwrap();
+    assert_eq!(desk.state(album), AlbumState::Closing);
+    desk.run();
+    assert_eq!(desk.state(album), AlbumState::Closed);
+}
+
+#[test]
+fn only_the_site_can_say_that_it_has_an_entry() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "The coast", &[1]);
+    let code = desk.invite(album);
+    desk.run();
+    desk.shared.close(album).unwrap();
+    for hotel in ["<html>Welcome to the hotel</html>", "{}", r#"{"next":3}"#] {
+        let request = desk.shared.next_request().unwrap().unwrap();
+        assert!(matches!(request, SiteRequest::AddEntry(3, _)));
+        let body = hotel.into();
+        let then = desk.shared.answered(Some(SiteAnswer { status: 200, body })).unwrap();
+        assert_eq!((then, desk.state(album)), (Then::Wait, AlbumState::Closing));
+        assert_eq!(desk.shared.trouble(), Some(&Trouble::SiteFails(200)));
+        // It looks first.
+        assert_eq!(desk.step(Way::Good), Some(Then::GoOn));
+    }
+    desk.run();
+    assert_eq!(desk.site.sees(&code), None);
+    // The same for what it is asked to read out.
+    desk.approve(None, "Another", &[2]);
+    for _ in 0..2 {
+        desk.step(Way::Good);
+    }
+    desk.step(Way::LostAfter);
+    desk.step(Way::Good);
+    assert_eq!(desk.shared.next_request().unwrap(), Some(SiteRequest::Read(4)));
+    let body = b"<html>Welcome to the hotel</html>".to_vec();
+    let then = desk.shared.answered(Some(SiteAnswer { status: 200, body })).unwrap();
+    assert_eq!((then, desk.state(2)), (Then::Wait, AlbumState::Waiting));
+    desk.run();
+    assert_eq!(desk.state(2), AlbumState::Live);
+}
+
+#[test]
+fn a_site_that_misses_a_picture_of_nobody_is_not_asked_for_ever() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "The coast", &[1]);
+    let other = ContentDigest::of(b"another");
+    for step in 0.. {
+        assert!(step < 20, "it goes on for ever");
+        let Some(request) = desk.shared.next_request().unwrap() else { break };
+        let answer = match request {
+            SiteRequest::AddEntry(..) => SiteAnswer {
+                status: 400,
+                body: format!(r#"{{"refused":"picture {other} is not there"}}"#).into(),
+            },
+            _ => desk.deliver(&request),
+        };
+        desk.shared.answered(Some(answer)).unwrap();
+    }
+    assert!(desk.album(album, now()).refused.is_some());
+}
+
+#[test]
+fn a_newer_edition_that_was_stopped_too_late_is_not_called_the_old_one() {
+    for (way, title) in [(Way::LostAfter, "New"), (Way::LostBefore, "Old")] {
+        let mut desk = Desk::new();
+        let album = desk.approve(None, "Old", &[1]);
+        let code = desk.invite(album);
+        desk.run();
+        desk.approve(Some(album), "New", &[1]);
+        desk.step(way);
+        assert!(desk.shared.stop(album).unwrap());
+        assert_eq!(desk.state(album), AlbumState::Stopping);
+        assert_eq!(desk.album(album, now()).invitations[0].state, InvitationState::Good);
+        desk.run();
+        let known = desk.album(album, now());
+        assert_eq!((known.state, known.title.as_str()), (AlbumState::Live, title));
+        assert_eq!(desk.site.sees(&code).as_deref(), Some(title));
+    }
+}
+
+#[test]
+fn stop_after_close_leaves_no_code_behind() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "Old", &[1]);
+    desk.run();
+    desk.shared.close(album).unwrap();
+    // Before the site knows that, somebody shares it again and thinks better of it.
+    desk.approve(Some(album), "New", &[1]);
+    let code = desk.invite(album);
+    assert!(desk.shared.stop(album).unwrap());
+    assert_eq!(desk.album(album, now()).invitations[0].state, InvitationState::NeverSent);
+    desk.run();
+    assert_eq!((desk.site.sees(&code), desk.state(album)), (None, AlbumState::Stopped));
+}
+
+#[test]
+fn a_photo_that_came_back_from_the_site_keeps_its_address() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "The coast", &[1, 2]);
+    desk.run();
+    let before = desk.shared.edition(1).unwrap();
+    let new = TempDir::new().unwrap();
+    let shared = SharedAlbums::begin_anew(new.path()).unwrap();
+    let mut new = Desk { folder: new, shared, ..desk };
+    new.run();
+    assert!(new.album(album, now()).pictures.iter().all(|shown| shown.original.is_none()));
+    // The same two files and a third one, in another order.
+    new.approve(Some(album), "The coast", &[3, 2, 1]);
+    new.run();
+    let after = new.shared.edition(2).unwrap();
+    assert_eq!([&after.photos[2], &after.photos[1]], [&before.photos[0], &before.photos[1]]);
+    let shown = new.album(album, now()).pictures;
+    assert_eq!(shown[2].original, Some(ContentDigest::of(&[1, 1])));
+}
+
+#[test]
+fn it_is_known_where_an_edition_came_from_and_only_by_the_name_of_the_catalog() {
+    let mut desk = Desk::new();
+    desk.approve(None, "The coast", &[1]);
+    let from: (String, i64) = desk
+        .shared
+        .db
+        .query_row("SELECT catalog, collection FROM editions", [], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap();
+    assert_eq!(from, (CATALOG.into(), 3));
+    let mut draft = desk.draft("The coast", &[1]);
+    for path in ["/Users/somebody/Pictures", ""] {
+        draft.catalog = path.into();
+        assert!(matches!(desk.shared.approve(None, &draft), Err(ShareError::Kept(_))), "{path}");
+    }
+    let named = SqliteCatalog::in_memory().unwrap().identity().unwrap();
+    draft.catalog = named;
+    desk.shared.approve(None, &draft).unwrap();
 }
 
 #[test]
@@ -773,6 +1131,7 @@ fn a_picture_that_was_damaged_on_the_mac_is_not_sent() {
     assert!(desk.album(album, now()).refused.unwrap().contains("damaged"));
     // Made again, it gets another file, and what was damaged stays.
     let source = ContentDigest::of(&[1]);
+    assert_eq!(desk.shared.copies_of(source).unwrap(), None);
     desk.shared.keep_copies(source, &picture(1024, 683, 1), &picture(2048, 1365, 1)).unwrap();
     desk.approve(Some(album), "The coast", &[1]);
     desk.run();
@@ -794,7 +1153,7 @@ fn an_entry_that_this_folium_does_not_know_shuts_its_album_as_on_the_site() {
         ),
         (
             format!(r#"{{"form":1,"number":4,"album":"{address}","kind":"until"}}"#),
-            AlbumState::Closed,
+            AlbumState::Unknown,
         ),
     ] {
         desk.site.journal.push(said);
@@ -824,15 +1183,14 @@ fn pictures_that_are_not_for_guests_are_refused_and_good_ones_are_made_once() {
     let made = desk.shared.keep_copies(source, &small, &picture(2048, 1365, 1)).unwrap();
     assert_eq!(desk.shared.copies_of(source).unwrap(), Some(made.clone()));
     let photo = DraftPhoto { original: source, copies: made.id };
-    let mut draft =
-        Draft { title: " ".into(), introduction: String::new(), photos: vec![photo], cover: 0 };
-    let mut approve = |draft: &Draft| desk.shared.approve(None, draft, "").map(drop);
+    let mut draft = Draft { photos: vec![photo], ..desk.draft(" ", &[]) };
+    let mut approve = |draft: &Draft| desk.shared.approve(None, draft).map(drop);
     assert_eq!(approve(&draft), Err(ShareError::Unfit(Unfit::NoTitle)));
     draft.title = "Good".into();
     draft.cover = 1;
-    assert_eq!(approve(&draft), Err(ShareError::Unfit(Unfit::Mixed)));
+    assert_eq!(approve(&draft), Err(ShareError::Unfit(Unfit::NoCover)));
     draft.photos.push(photo);
-    assert_eq!(approve(&draft), Err(ShareError::Unfit(Unfit::Mixed)));
+    assert_eq!(approve(&draft), Err(ShareError::Unfit(Unfit::Twice)));
     draft.photos[1].copies = 77;
     assert_eq!(approve(&draft), Err(ShareError::PictureGone));
     // Nothing of all this is left behind.

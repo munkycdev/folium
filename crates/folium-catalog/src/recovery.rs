@@ -122,7 +122,7 @@ impl SqliteCatalog {
     /// one. Nothing here is replaced or removed, so one that is restored or begun anew takes the
     /// next number, as in `catalog-2.sqlite`. The highest is in use.
     pub fn catalog_in(folder: &Path) -> (Option<PathBuf>, PathBuf) {
-        latest_of(folder, "catalog")
+        latest_of(folder, "catalog", |_| true)
     }
 
     /// Looks into a file without changing it and without reading all of it.
@@ -154,8 +154,12 @@ fn is_sealed(point: &Path) -> bool {
     open_read_only(point).and_then(read).unwrap_or(false)
 }
 
-/// The file with the highest number, such as `catalog-2.sqlite`, and the name for the next one.
-pub(crate) fn latest_of(folder: &Path, stem: &str) -> (Option<PathBuf>, PathBuf) {
+/// The file with the highest number that counts, such as `catalog-2.sqlite`, and the name for the next one.
+pub(crate) fn latest_of(
+    folder: &Path,
+    stem: &str,
+    counts: impl Fn(&Path) -> bool,
+) -> (Option<PathBuf>, PathBuf) {
     let named = |number: usize| match number {
         1 => folder.join(format!("{stem}.sqlite")),
         _ => folder.join(format!("{stem}-{number}.sqlite")),
@@ -165,8 +169,10 @@ pub(crate) fn latest_of(folder: &Path, stem: &str) -> (Option<PathBuf>, PathBuf)
         let number = name.strip_prefix(stem)?.strip_suffix(".sqlite")?;
         if number.is_empty() { Some(1) } else { number.strip_prefix('-')?.parse().ok() }
     });
-    let last: usize = taken.max().unwrap_or(0);
-    ((last > 0).then(|| named(last)), named(last + 1))
+    let mut taken: Vec<usize> = taken.filter(|number| *number > 0).collect();
+    taken.sort_unstable();
+    let next = named(taken.last().map_or(1, |last| last + 1));
+    (taken.into_iter().rev().map(named).find(|file| counts(file)), next)
 }
 
 /// The recovery points of a kind in a folder, the newest first.

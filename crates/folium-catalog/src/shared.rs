@@ -27,6 +27,7 @@ use line::Session;
 use rusqlite::types::FromSql;
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 use std::fmt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 const MIGRATIONS: &[&str] = &[include_str!("../migrations/shared/001_albums.sql")];
@@ -51,6 +52,8 @@ pub enum ShareError {
     Picture(NotForGuests),
     /// There is no such album or invitation, or it has ended.
     NotShared,
+    /// The site says something about the album that this Folium does not know.
+    TooNew,
     /// A picture that was made for guests is not in its folder any more.
     PictureGone,
     /// The file or the folder beside it could not be used.
@@ -61,8 +64,13 @@ impl fmt::Display for ShareError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unfit(unfit) => unfit.fmt(f),
-            Self::Picture(why) => write!(f, "A picture cannot be shared: {why}."),
-            Self::NotShared => f.write_str("This is not shared any more."),
+            Self::Picture(why) => {
+                write!(f, "Folium could not make the pictures for guests: {why}. Your photo is fine.")
+            }
+            Self::NotShared => f.write_str("This album is not shared. Approve it first."),
+            Self::TooNew => f.write_str(
+                "A newer Folium has changed this album. Update Folium to share it again. You can close it.",
+            ),
             Self::PictureGone => {
                 f.write_str("A picture for guests is missing on this Mac. Open the preview again.")
             }
@@ -114,6 +122,10 @@ pub struct Draft {
     pub photos: Vec<DraftPhoto>,
     /// Which of them is at the top.
     pub cover: usize,
+    /// The identity of the catalog that they are from.
+    pub catalog: String,
+    /// The album or Smart Album there, if one was shared and not a selection.
+    pub collection: Option<i64>,
 }
 
 /// All shared albums. Only one program may have them open.
@@ -124,37 +136,51 @@ pub struct SharedAlbums {
 }
 
 impl SharedAlbums {
-    /// The file in use in a folder, if there is one, and the name for a new one.
+    /// The file in use in a folder, if there is one, and the name for a new one. One that nobody got to write into does
+    /// not count, such as after a restore that broke off.
     #[must_use]
     pub fn file_in(folder: &Path) -> (Option<PathBuf>, PathBuf) {
-        recovery::latest_of(folder, FILE)
+        recovery::latest_of(folder, FILE, |file| SqliteCatalog::condition(file) != Condition::Blank)
     }
 
-    /// Opens the shared albums of this folder, or begins with none. A damaged file is an error and stays as it is:
-    /// then [`SharedAlbums::restore`] or [`SharedAlbums::begin_anew`] goes on beside it.
+    /// Whether there were shared albums here and their file is gone. Guests may still see them.
+    #[must_use]
+    pub fn is_lost(folder: &Path) -> bool {
+        Self::file_in(folder).0.is_none()
+            && (folder.join(PICTURES).exists()
+                || recovery::latest_of(folder, CODES, |_| true).0.is_some()
+                || Self::recovery_points(folder).is_ok_and(|points| !points.is_empty()))
+    }
+
+    /// Opens the shared albums of this folder, or begins with none. A damaged file is an error and stays as it is, and so is
+    /// one that is gone: then [`SharedAlbums::restore`] or [`SharedAlbums::begin_anew`] goes on beside it.
     pub fn open(folder: &Path) -> Result<Self> {
+        if Self::is_lost(folder) {
+            return Err(failed("the file with the shared albums is gone"));
+        }
         let (current, first) = Self::file_in(folder);
-        Self::at(Some(&current.unwrap_or(first)))
+        // Something was here before this file, if its name has a number.
+        let is_first = first.ends_with(format!("{FILE}.sqlite"));
+        Self::at(Some(&current.unwrap_or(first)), is_first)
     }
 
     /// Shared albums that disappear with the process.
     pub fn in_memory() -> Result<Self> {
-        Self::at(None)
+        Self::at(None, true)
     }
 
-    /// Begins an empty file beside one that is lost. What the site shows comes back from there.
+    /// Begins an empty file beside one that is lost, or on a new Mac. What the site shows comes back from there.
     pub fn begin_anew(folder: &Path) -> Result<Self> {
-        let mut new = Self::at(Some(&Self::file_in(folder).1))?;
-        new.look_again();
-        Ok(new)
+        Self::at(Some(&Self::file_in(folder).1), false)
     }
 
-    fn at(file: Option<&Path>) -> Result<Self> {
+    /// `is_first` says of a new file that nobody can have shared anything before.
+    fn at(file: Option<&Path>, is_first: bool) -> Result<Self> {
+        let folder = file.and_then(Path::parent);
         let mut db =
             file.map_or_else(Connection::open_in_memory, Connection::open).map_err(failed)?;
         set_up(&db)?;
         let version = version_of(&db, MIGRATIONS.len())?;
-        let folder = file.and_then(Path::parent);
         if let Some(folder) = folder
             && (1..MIGRATIONS.len()).contains(&version)
         {
@@ -164,11 +190,47 @@ impl SharedAlbums {
         attach_codes(&db, folder)?;
         let mut new =
             Self { db, pictures: Store::called(PICTURES, file), session: Session::default() };
+        if let Some(file) = file {
+            new.come_home(file, is_first && version == 0)?;
+        }
         // Somebody may have used another Mac meanwhile, or this file may be an older copy.
-        if new.exists("SELECT 1 FROM albums", [])? {
+        let is_unsure = "SELECT 1 FROM homes WHERE id = (SELECT max(id) FROM homes)
+             AND id NOT IN (SELECT home_id FROM looks)";
+        if new.exists("SELECT 1 FROM albums", [])? || new.exists(is_unsure, [])? {
             new.look_again();
         }
         Ok(new)
+    }
+
+    /// A file that was copied is an older state of another one, however it was copied. What was approved and not yet sent
+    /// needs a new yes then, because nobody knows what became of it since. What was taken back is still sent.
+    fn come_home(&self, file: &Path, is_first: bool) -> Result<()> {
+        // SQLite never puts another file in the place of this one.
+        let here = std::fs::metadata(file).map_err(failed)?.ino() as i64;
+        let before: Option<i64> =
+            self.maybe("SELECT file FROM homes ORDER BY id DESC LIMIT 1", [])?;
+        if before == Some(here) {
+            return Ok(());
+        }
+        let tx = self.db.unchecked_transaction().map_err(failed)?;
+        if before.is_some() {
+            self.end_what_adds("restored", None)?;
+        }
+        self.run("INSERT INTO homes (file) VALUES (?1)", [here])?;
+        if is_first {
+            // Nobody has shared anything yet, so there is nothing to ask.
+            self.note_look()?;
+        }
+        tx.commit().map_err(failed)
+    }
+
+    fn note_look(&self) -> Result<()> {
+        self.run(
+            "INSERT INTO looks (home_id) SELECT id FROM homes
+             WHERE id = (SELECT max(id) FROM homes) AND id NOT IN (SELECT home_id FROM looks)",
+            [],
+        )
+        .map(drop)
     }
 
     /// The recovery points in a folder, the newest first.
@@ -191,14 +253,16 @@ impl SharedAlbums {
         recovery::check_file(&recovery::open_read_only(point)?, &KIND).map(|(taken, _)| taken)
     }
 
-    /// Goes on from a recovery point, in a new file. What was approved and not yet sent needs a new yes, because
-    /// nobody knows what became of it since. What was taken back is still sent.
+    /// Goes on from a recovery point, in a new file. As with every copy, what was approved and not yet sent needs a new yes.
     pub fn restore(point: &Path, folder: &Path) -> Result<Self> {
         let to = Self::file_in(folder).1;
         recovery::restore_file(point, &to, &KIND)?;
-        let mut new = Self::at(Some(&to))?;
-        new.end_what_adds("restored", None)?;
-        new.look_again();
+        let new = Self::at(Some(&to), false)?;
+        // `VACUUM INTO` leaves it to the system when the copy reaches the disk. This waits for all of it.
+        let schema = MIGRATIONS.len();
+        new.db
+            .execute_batch(&format!("PRAGMA user_version = {schema}; PRAGMA wal_checkpoint(FULL);"))
+            .map_err(failed)?;
         Ok(new)
     }
 
@@ -218,7 +282,9 @@ impl SharedAlbums {
             },
         )?;
         for copies in made {
-            if self.is_kept(copies.small)? && self.is_kept(copies.large)? {
+            if self.guest_picture(copies.small)?.is_some()
+                && self.guest_picture(copies.large)?.is_some()
+            {
                 return Ok(Some(copies));
             }
         }
@@ -266,7 +332,7 @@ impl SharedAlbums {
 
     /// Approves an edition: exactly these pictures and words, for everybody who has a code of this album. It takes the
     /// place of one that is still waiting. Without `album` it begins a new one. Returns the album.
-    pub fn approve(&mut self, album: Option<i64>, draft: &Draft, catalog: &str) -> Shared<i64> {
+    pub fn approve(&mut self, album: Option<i64>, draft: &Draft) -> Shared<i64> {
         let tx = self.db.unchecked_transaction().map_err(failed)?;
         let album = match album {
             Some(album) if self.exists("SELECT 1 FROM albums WHERE id = ?1", [album])? => album,
@@ -276,9 +342,12 @@ impl SharedAlbums {
                 self.db.last_insert_rowid()
             }
         };
+        if self.is_puzzling(album)? {
+            return Err(ShareError::TooNew);
+        }
         let mut photos = Vec::with_capacity(draft.photos.len());
         for photo in &draft.photos {
-            photos.push(self.draft_photo(album, *photo, catalog)?);
+            photos.push(self.draft_photo(album, *photo, &draft.catalog)?);
         }
         let edition = Edition {
             title: tidy_title(&draft.title),
@@ -287,7 +356,8 @@ impl SharedAlbums {
             photos,
         };
         edition.check().map_err(ShareError::Unfit)?;
-        let edition = self.add_edition(album, &edition)?;
+        let from = (Some(draft.catalog.as_str()), draft.collection);
+        let edition = self.add_edition(album, &edition, from)?;
         self.end(&format!("l.album_id = ?1 AND l.kind = 'live' AND {WAITS}"), [album], "replaced")?;
         self.add_line(album, "live", Some(edition), None)?;
         tx.commit().map_err(failed)?;
@@ -324,7 +394,9 @@ impl SharedAlbums {
     /// has no use for its waiting invitations then, so they end as well. Returns whether something was stopped.
     pub fn stop(&mut self, album: i64) -> Result<bool> {
         let tx = self.db.unchecked_transaction().map_err(failed)?;
-        let is_live = self.last_said(album)?.is_some_and(|(kind, _)| kind == "live");
+        // Guests who see an earlier edition keep their codes.
+        let is_live = self.last_said(album)?.is_some_and(|(kind, _)| kind == "live")
+            && !self.is_closing(album)?;
         let stopped = self.end(
             &format!("l.album_id = ?1 AND l.kind = 'live' AND {WAITS}"),
             [album],
@@ -397,23 +469,48 @@ impl SharedAlbums {
             return Err(ShareError::PictureGone);
         }
         let original = photo.original.to_string();
-        self.run(
-            "INSERT INTO photos (album_id, address, original, catalog)
-             VALUES (?1, lower(hex(randomblob(16))), ?2, ?3) ON CONFLICT (album_id, original) DO NOTHING",
-            params![album, original, catalog],
+        // One that came back from the site is known by its pictures.
+        let known: Option<(i64, String)> = self.maybe_row(
+            "SELECT p.id, p.address FROM photos p WHERE p.album_id = ?1 AND (
+                 EXISTS (SELECT 1 FROM origins o WHERE o.photo_id = p.id AND o.original = ?2)
+                 OR NOT EXISTS (SELECT 1 FROM origins o WHERE o.photo_id = p.id)
+                     AND EXISTS (SELECT 1 FROM edition_photos e WHERE e.photo_id = p.id AND e.large = ?3))
+             ORDER BY NOT EXISTS (SELECT 1 FROM origins o WHERE o.photo_id = p.id AND o.original = ?2), p.id
+             LIMIT 1",
+            params![album, original, large.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        let address = self.one(
-            "SELECT address FROM photos WHERE album_id = ?1 AND original = ?2",
-            params![album, original],
+        let (id, address) = match known {
+            Some(known) => known,
+            None => {
+                let address: String = self.one("SELECT lower(hex(randomblob(16)))", [])?;
+                self.run(
+                    "INSERT INTO photos (album_id, address) VALUES (?1, ?2)",
+                    params![album, address],
+                )?;
+                (self.db.last_insert_rowid(), address)
+            }
+        };
+        self.run(
+            "INSERT INTO origins (photo_id, original, catalog) VALUES (?1, ?2, ?3)
+             ON CONFLICT (photo_id, original, catalog) DO NOTHING",
+            params![id, original, catalog],
         )?;
         Ok(SharedPhoto { address, size, small, large })
     }
 
-    fn add_edition(&self, album: i64, edition: &Edition) -> Result<i64> {
+    /// `from` is the catalog and the collection there, if they are known.
+    fn add_edition(
+        &self,
+        album: i64,
+        edition: &Edition,
+        from: (Option<&str>, Option<i64>),
+    ) -> Result<i64> {
         self.run(
-            "INSERT INTO editions (album_id, title, introduction, cover_id) VALUES (?1, ?2, ?3,
-                 (SELECT id FROM photos WHERE album_id = ?1 AND address = ?4))",
-            params![album, edition.title, edition.introduction, edition.cover],
+            "INSERT INTO editions (album_id, title, introduction, cover_id, catalog, collection)
+             VALUES (?1, ?2, ?3,
+                 (SELECT id FROM photos WHERE album_id = ?1 AND address = ?4), ?5, ?6)",
+            params![album, edition.title, edition.introduction, edition.cover, from.0, from.1],
         )?;
         let id = self.db.last_insert_rowid();
         for (place, photo) in edition.photos.iter().enumerate() {
@@ -515,14 +612,24 @@ impl SharedAlbums {
         self.exists(&closing, [album])
     }
 
-    /// What the journal of the site says last about whether guests see an album, and since when that is known.
+    /// What the journal of the site says last about whether guests see an album, and since when that is known. Once there
+    /// was an entry that this Folium does not know, only *closed* is certain.
     fn last_said(&self, album: i64) -> Result<Option<(String, i64)>> {
-        self.maybe_row(
+        let is_puzzling = self.is_puzzling(album)?;
+        let last: Option<(String, i64)> = self.maybe_row(
             "SELECT kind, known_at FROM journal WHERE album_id = ?1
              AND kind IN ('live', 'closed', 'unknown') ORDER BY number DESC LIMIT 1",
             [album],
             |r| Ok((r.get(0)?, r.get(1)?)),
-        )
+        )?;
+        Ok(last.map(|(kind, known)| {
+            (if is_puzzling && kind == "live" { "unknown".into() } else { kind }, known)
+        }))
+    }
+
+    /// Whether the site was told something about the album that this Folium does not know.
+    fn is_puzzling(&self, album: i64) -> Result<bool> {
+        self.exists("SELECT 1 FROM journal WHERE album_id = ?1 AND kind = 'unknown'", [album])
     }
 
     /// Whether a picture is in the folder. It is not read for it.
@@ -604,6 +711,10 @@ fn digest(row: &Row<'_>, column: usize) -> rusqlite::Result<ContentDigest> {
 fn attach_codes(db: &Connection, folder: Option<&Path>) -> Result<()> {
     let open = |place: &str| {
         db.execute("ATTACH ?1 AS codes", [place])?;
+        let is_whole: String = db.query_row("PRAGMA codes.quick_check(1)", [], |r| r.get(0))?;
+        if is_whole != "ok" {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
         db.execute_batch(
             "PRAGMA codes.journal_mode = WAL;
              PRAGMA codes.synchronous = FULL;
@@ -612,15 +723,24 @@ fn attach_codes(db: &Connection, folder: Option<&Path>) -> Result<()> {
                  code       TEXT,
                  hash       TEXT NOT NULL,
                  made_at    INTEGER NOT NULL DEFAULT (unixepoch())
-             ) STRICT;",
+             ) STRICT;
+             CREATE TRIGGER IF NOT EXISTS codes.keep_codes BEFORE DELETE ON codes
+                 BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
+             CREATE TRIGGER IF NOT EXISTS codes.fix_codes BEFORE UPDATE ON codes
+                 BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
+             PRAGMA codes.user_version = 1;",
         )
     };
     let Some(folder) = folder else { return open(":memory:").map_err(failed) };
-    let (current, next) = recovery::latest_of(folder, CODES);
-    let usable = current
-        .as_ref()
-        .filter(|file| SqliteCatalog::condition(file) != Condition::Damaged)
-        .unwrap_or(&next);
-    let place = usable.to_str().ok_or_else(|| failed("the path is not readable text"))?;
-    open(place).map_err(failed)
+    let (current, next) = recovery::latest_of(folder, CODES, |_| true);
+    for file in current.iter().chain([&next]) {
+        let place = file.to_str().ok_or_else(|| failed("the path is not readable text"))?;
+        match open(place) {
+            Ok(()) => return Ok(()),
+            Err(error) if *file == next => return Err(failed(error)),
+            // It may not even have been attached.
+            Err(_) => drop(db.execute_batch("DETACH codes")),
+        }
+    }
+    unreachable!("the next file is the last one that is tried")
 }

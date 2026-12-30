@@ -22,6 +22,9 @@ pub enum AlbumState {
     Stopping,
     /// It waited when this file was restored, so somebody has to approve it again.
     NeedsApproval,
+    /// The site was told something that this Folium does not know, such as by a newer one. Guests may see the album, and
+    /// it can be closed.
+    Unknown,
 }
 
 /// Where an invitation stands.
@@ -33,8 +36,10 @@ pub enum InvitationState {
     Good,
     /// It was taken back, and its code can still open the album.
     TakingBack,
-    /// Its code opens nothing.
+    /// It was taken back, and its code opens nothing.
     TakenBack,
+    /// Its code never opened anything, because the album was stopped, or this file was restored or lost its codes first.
+    NeverSent,
 }
 
 /// A photo as guests get it.
@@ -114,7 +119,9 @@ impl SharedAlbums {
         let live = "SELECT l.edition_id FROM journal j JOIN line l ON l.id = j.line_id
              WHERE j.album_id = ?1 AND j.kind = 'live' ORDER BY j.number DESC LIMIT 1";
         let live = match state {
-            AlbumState::Live | AlbumState::Closing => self.maybe(live, [id])?,
+            AlbumState::Live | AlbumState::Closing | AlbumState::Stopping => {
+                self.maybe(live, [id])?
+            }
             _ => None,
         };
         let shown = match live {
@@ -123,7 +130,8 @@ impl SharedAlbums {
         };
         let edition = self.edition(shown)?;
         let pictures = self.all(
-            "SELECT p.original, e.width, e.height, e.small, e.large FROM edition_photos e
+            "SELECT (SELECT o.original FROM origins o WHERE o.photo_id = p.id ORDER BY o.id DESC LIMIT 1),
+                 e.width, e.height, e.small, e.large FROM edition_photos e
              JOIN photos p ON p.id = e.photo_id WHERE e.edition_id = ?1 ORDER BY e.place",
             [shown],
             |r| {
@@ -174,15 +182,20 @@ impl SharedAlbums {
     fn album_state(&self, album: i64, now: i64) -> Result<AlbumState> {
         let last = self.last_said(album)?;
         let is_closing = self.is_closing(album)?;
-        if last.as_ref().is_some_and(|(kind, _)| kind == "live") {
-            return Ok(if is_closing { AlbumState::Closing } else { AlbumState::Live });
-        }
         // An edition that was sent and never answered can be there all the same.
         let may_be_live = self.exists(
             "SELECT 1 FROM attempts a JOIN line l ON l.id = a.line_id WHERE l.album_id = ?1
-             AND l.kind = 'live' AND a.id NOT IN (SELECT attempt_id FROM outcomes)",
+             AND l.kind = 'live' AND a.id NOT IN (SELECT attempt_id FROM outcomes)
+             AND EXISTS (SELECT 1 FROM ended e WHERE e.line_id = l.id)",
             [album],
         )?;
+        match last.as_ref().map(|(kind, _)| kind.as_str()) {
+            Some("live" | "unknown") if is_closing => return Ok(AlbumState::Closing),
+            Some("unknown") => return Ok(AlbumState::Unknown),
+            Some("live") if may_be_live => return Ok(AlbumState::Stopping),
+            Some("live") => return Ok(AlbumState::Live),
+            _ => {}
+        }
         let is_recent = last.is_some_and(|(_, known)| now <= known + SETTLED);
         if is_recent || is_closing && may_be_live {
             return Ok(AlbumState::Closing);
@@ -228,12 +241,13 @@ impl SharedAlbums {
         }
         let line = format!(
             "SELECT EXISTS (SELECT 1 FROM journal j WHERE j.line_id = l.id), ({WAITS}),
+                 (SELECT e.why FROM ended e WHERE e.line_id = l.id),
                  EXISTS (SELECT 1 FROM attempts a WHERE a.line_id = l.id
                      AND a.id NOT IN (SELECT attempt_id FROM outcomes))
              FROM line l WHERE l.invitation_id = ?1 AND l.kind = 'invited' ORDER BY l.id DESC LIMIT 1"
         );
-        let (arrived, waits, is_open): (bool, bool, bool) = self
-            .maybe_row(&line, [invitation], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        let (arrived, waits, why, is_open): (bool, bool, Option<String>, bool) = self
+            .maybe_row(&line, [invitation], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
             .unwrap_or_default();
         if waits {
             return Ok(InvitationState::Waiting);
@@ -246,8 +260,10 @@ impl SharedAlbums {
         let is_recent = arrived && ended.is_some_and(|known| now <= known + SETTLED);
         Ok(if is_open || is_recent {
             InvitationState::TakingBack
-        } else {
+        } else if arrived || why.is_none_or(|why| why == "taken back") {
             InvitationState::TakenBack
+        } else {
+            InvitationState::NeverSent
         })
     }
 
