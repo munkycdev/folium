@@ -411,14 +411,50 @@ impl SharedAlbums {
             cover: photos.get(draft.cover).map_or(String::new(), |photo| photo.address.clone()),
             photos,
         };
-        edition.check().map_err(ShareError::Unfit)?;
         let from = (Some(draft.catalog.as_str()), draft.collection);
-        let edition = self.add_edition(album, &edition, from)?;
-        self.end(&format!("l.album_id = ?1 AND l.kind = 'live' AND {WAITS}"), [album], "replaced")?;
-        self.add_line(album, "live", Some(edition), None)?;
+        self.approve_edition(album, &edition, from)?;
         tx.commit().map_err(failed)?;
         self.session.was_asked();
         Ok(album)
+    }
+
+    /// Approves once more exactly what was approved last, such as after the album was closed. It needs new codes.
+    pub fn approve_again(&mut self, album: i64) -> Shared<()> {
+        let tx = self.db.unchecked_transaction().map_err(failed)?;
+        let last = "SELECT max(id) FROM editions WHERE album_id = ?1 HAVING max(id) IS NOT NULL";
+        let Some(last) = self.maybe(last, [album])? else { return Err(ShareError::NotShared) };
+        if self.is_puzzling(album)? {
+            return Err(ShareError::TooNew);
+        }
+        let edition = self.edition(last)?;
+        for photo in &edition.photos {
+            if !self.is_kept(photo.small)? || !self.is_kept(photo.large)? {
+                return Err(ShareError::PictureGone);
+            }
+        }
+        let from: Option<(Option<String>, Option<i64>)> = self.maybe_row(
+            "SELECT catalog, collection FROM editions WHERE id = ?1",
+            [last],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let (catalog, collection) = from.unwrap_or_default();
+        self.approve_edition(album, &edition, (catalog.as_deref(), collection))?;
+        tx.commit().map_err(failed)?;
+        self.session.was_asked();
+        Ok(())
+    }
+
+    fn approve_edition(
+        &self,
+        album: i64,
+        edition: &Edition,
+        from: (Option<&str>, Option<i64>),
+    ) -> Shared<()> {
+        edition.check().map_err(ShareError::Unfit)?;
+        let edition = self.add_edition(album, edition, from)?;
+        self.end(&format!("l.album_id = ?1 AND l.kind = 'live' AND {WAITS}"), [album], "replaced")?;
+        self.add_line(album, "live", Some(edition), None)?;
+        Ok(())
     }
 
     /// Lets everybody with a new code see the album. `chance` is what makes the code, and nobody may foresee it.

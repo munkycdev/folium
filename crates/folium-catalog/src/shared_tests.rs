@@ -1344,6 +1344,34 @@ fn pictures_that_are_not_for_guests_are_refused_and_good_ones_are_made_once() {
 }
 
 #[test]
+fn a_closed_album_can_be_shared_again_as_it_was() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "Coast", &[1, 2]);
+    let old = desk.invite(album);
+    desk.run();
+    let before = desk.album(album, now());
+    desk.shared.close(album).unwrap();
+    desk.run();
+    desk.shared.approve_again(album).unwrap();
+    assert_eq!(desk.state(album), AlbumState::Waiting);
+    desk.run();
+    let after = desk.album(album, now());
+    assert_eq!(
+        (&after.title, &after.pictures, &after.from),
+        (&before.title, &before.pictures, &before.from)
+    );
+    assert_eq!(desk.site.live(), ["Coast"]);
+    assert_eq!(desk.site.sees(&old), None, "it needs a new code");
+    // Without words there is nothing to approve, and a picture that is gone is not shared.
+    desk.shared.close(album).unwrap();
+    desk.run();
+    desk.shared.erase_words(album, later()).unwrap();
+    assert!(matches!(desk.shared.approve_again(album), Err(ShareError::Unfit(_))));
+    assert_eq!(desk.shared.approve_again(77), Err(ShareError::NotShared));
+    assert_eq!(desk.state(album), AlbumState::Closed);
+}
+
+#[test]
 fn the_words_of_a_closed_album_can_be_erased_and_nothing_else() {
     let mut desk = Desk::new();
     let album = desk.approve(None, "First Regretted", &[1]);

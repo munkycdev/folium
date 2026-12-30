@@ -428,6 +428,11 @@ impl Folium {
         sharing.albums().approve(shared, &draft).map_err(refused)
     }
 
+    /// Approves once more exactly what was approved last, such as after the album was closed. It needs new codes.
+    pub fn approve_album_again(&self, shared: i64) -> Result<(), FoliumError> {
+        self.sharing()?.albums().approve_again(shared).map_err(refused)
+    }
+
     /// Makes a new code for an album. `chance` is 64 random bytes.
     pub fn invite_guests(&self, shared: i64, chance: Vec<u8>) -> Result<String, FoliumError> {
         let chance: [u8; InviteCode::CHANCE] =
