@@ -12,47 +12,47 @@ The map *Folium* as it was made in MapTiler's editor: relief, hill shading, cont
 
 | Program | Rights | Has | Has not |
 | --- | --- | --- | --- |
-| **Folium** | reads the picked folder, offline | photos, catalog, pins, the camera of the map | network, web view |
+| **Folium** | reads the picked folder, offline | photos, catalog, pins | network, web view |
 | **FoliumMap**, the service of ADR 028 | goes online | the key, the one file that asks MapTiler | photos, web view |
 | **FoliumRelief**, new, an extension with a view of its own (ExtensionKit) | the sandbox, and the right to go online, without which macOS shows no web view | the web view, MapLibre, one page | photos, places, the key |
 
-1. **FoliumRelief never asks the network, although macOS would let it.** Its page knows only addresses of a scheme of its own. A request goes from the page to Folium, from there to FoliumMap, and FoliumMap asks MapTiler. So the engine that reads complicated data from outside has no key and no way out, and the part that has both has no engine. A trial on Dave's Mac showed why the right cannot be left out: without it the process of the page ends at once.
-2. **Two locks hold the page.** Its content policy allows only its own scheme, and a rule list of WebKit blocks every other address. Any navigation away from the page is refused, and it opens no window.
-3. **Folium passes requests on without reading what comes back.** It hands FoliumMap only paths that are on a list, and FoliumMap checks the list again: the style of Dave's map, its symbols, tile sets by name and three numbers, and letters by font and range. Nobody can name a host.
-4. **The key never reaches the page.** MapTiler writes it into the style and the descriptions of its tile sets. FoliumMap takes it out before it passes them on.
-5. **The page does not learn where photos were taken.** It learns the camera, which is what MapTiler learns too. After each picture it reports how it projects, and for the area on the screen a net of heights. Folium computes itself where each pin stands. A pin can be a few points off in steep ground, because the net is coarse.
-6. **FoliumRelief gets no mouse and no key.** Folium moves the camera and draws everything that can be clicked. So a page can never catch what somebody types.
+1. **The page asks Folium, and nobody else.** It knows only addresses of a scheme of its own. A request goes from the page to Folium, from there to FoliumMap, and FoliumMap asks MapTiler. macOS would let FoliumRelief go online: without that right the process of a web page ends at once, as a trial on Dave's Mac showed. So the part with the engine has no key, and what holds it is WebKit's rules. The part with the key has no engine.
+2. **What holds the page.** The content policy allows only its own scheme, also for its worker. A rule list blocks every other address. Every way to another page is refused, no window opens, and the page has no link to click. WebRTC and WebTransport are taken away before a script runs, because no rule of WebKit covers them. In a trial a server on the same Mac heard nothing in 29 ways out. The rehearsal tries them again in the finished app.
+3. **Pieces have names, and nobody can write an address.** There are five kinds: the style, a set of squares, a square, letters and symbols. FoliumMap reads the name strictly and makes the address itself, always at MapTiler.
+4. **The key never reaches the page.** MapTiler writes it into the style and into the description of each set. FoliumMap builds both anew from what the page needs, with Folium's addresses. If the key is still in there, it hands nothing on. A source that is not at MapTiler is left out with its layers.
+5. **The page does not learn where photos were taken.** It learns what the map shows, which MapTiler learns too. *Show all places* tells it the corners of an area. The page reports how it projects and a net of heights, and Folium computes where each pin stands. In steep ground a pin can be some points off, most at the edge of the map.
+6. **FoliumRelief gets no mouse and no key.** Folium draws everything that can be clicked, takes the hand of whoever moves the map and passes on the movement. So the page can never catch what somebody types.
 
 ## The camera
 
-- Folium has it: the middle, the zoom, the direction and the tilt. The page only draws it. The offline map uses the middle and the zoom, and always lies flat with north up.
-- **Drag** moves the map along the ground. **Pinch**, double click, *+* and *−* come closer or go away, as before.
-- **Tilt and turn:** drag with the right button, or with Control held. Sideways turns, up and down tilts. Two fingers turn on a trackpad. A button with a compass shows the direction and puts north up again. A button *3D* or *2D* tilts and flattens the map.
-- The tilt goes from 0 to 75 degrees. The first look takes the tilt and the height of the relief from Dave's style.
-- *Show all places* keeps tilt and direction.
-- Pins stand upright and are never hidden by a mountain. A pin behind the horizon is not shown.
+- **The page has it, and Folium follows.** The engine changes zoom and tilt itself so that nobody ends up inside a mountain. If Folium had a camera of its own, the pins would drift. Folium says what the hand did, and takes over where the page says that it is.
+- **Drag** moves the map along the ground. **Pinch**, double click, *+* and *−* come closer or go away, as before. The wheel and two fingers still scroll the page Places.
+- **Tilt and turn:** drag with the right button, or with Control held. Sideways turns, up and down tilts. Two fingers turn on a trackpad. A compass shows the direction and puts north up. A button *2D* or *3D* leads straight above, or to 55 degrees.
+- The tilt goes from 0 to 70 degrees. The first look takes tilt and height of the relief from Dave's style.
+- *Show all places* keeps tilt and direction. So does a visit to another page, and the offline map in between, which always lies flat with north up.
+- Pins stand upright and are never hidden by a mountain. A pin behind the one who looks is not shown. While no height is known for a place, it has no pin.
 
 ## Around it
 
-- The offline map shows until the first picture of the map with relief is complete, and again when something fails: the key, the limit of the month, no connection, a web view that macOS does not start, or a page that ends. Then Folium says which, once.
-- Somebody who leaves the page Places ends the extension and everything that is under way.
-- Tiles are kept in memory only.
-- **It needs many more requests:** contours, relief, landforms and names are tile sets of their own. A new view asks about 60 times, where the bare map asked 6 times. The 100,000 of the free plan are then some 1,600 new views in a month. When they are used up, MapTiler says so and Folium goes back to the offline map.
+- The offline map shows until the map with relief is complete, and the button says *Loading Folium…*. It is back when something fails: the key, the limit of the month, no connection, a part that macOS does not start, or a page that ends or says nothing for too long. Folium starts the page again twice, and then says what is wrong.
+- Somebody who leaves the page Places ends the part and everything that is under way.
+- Pieces are kept in memory only, up to 150 MB, and for as long as Folium is open.
+- **It needs many more requests:** a fresh view asks about 30 times when it lies flat and up to 100 times with a steep tilt. The bare map asked 6 times. The free plan has 100,000 a month. Folium waits until the map has been still for 150 ms, has at most eight under way, and asks for nothing twice.
 - MapTiler's logo and the names of MapTiler and OpenStreetMap stay visible, drawn by Folium.
-- **MapLibre GL JS 6.23.1** (BSD 3-Clause) is in the repository as three files, unchanged, with its licence. The guard knows their checksums. It is not fetched when Folium is built.
-- A Folium that was started from its source has no extension and shows the offline map. Its settings say so.
+- **MapLibre GL JS 6.23.1** (BSD 3-Clause) is in the repository as two files, unchanged, with its licence. It is not fetched when Folium is built.
+- A Folium that was started from its source has no such part and shows the offline map. Its settings say so.
 - What the bare map brought, the reader of map data and the drawing, is taken out again.
 
 ## How it is checked
 
-- Swift tests on every computer: the camera, the pins from a projection and a net of heights, the list of paths, what each answer of MapTiler does, and that the key is taken out.
-- The page is tried in the extension itself, in the rehearsal of the installed app on a Mac of GitHub, with a made up MapTiler that has a style with relief, a hill, contours and a font. The rehearsal looks at the colours of the window, tilts the map with a mouse, and checks that the pin of a photo stays on the top of the hill. It tries to reach a server of its own from the page, which must fail in every way it knows.
-- The window checks of Places, which run without a bundle, use a stand-in that draws painted ground from the same camera.
+- Swift tests on every computer: the pins from a projection and a net of heights, the names of pieces, what each answer of MapTiler does, that the key is taken out, and what Folium does when the page is slow, wrong or gone.
+- **The rehearsal of the installed app** on a Mac of GitHub uses a made up MapTiler with a mountain, contours, names and a red ring around the top. macOS photographs the window. The colours of the style have to be there, and the pin of a photo has to stand in the middle of the ring: at first, turned and tilted with a mouse, and from straight above. The page tries every way out that we know, and a server on the same Mac has to hear nothing.
+- **The window checks of Places** run without the other program. A stand-in obeys the same orders, with a camera and a mountain of its own. The expected places of pins and marks were computed apart from both.
 
 ## The guard
 
-It allows WebKit in the files of FoliumRelief and nowhere else, ExtensionKit there and in the one file of Folium that shows it, the entitlements of the new program, and the three files of MapLibre by their checksums. Nothing else changes.
+It allows WebKit in the one file of FoliumRelief and nowhere else, ExtensionKit there and in the one file of Folium that shows it, and the rights of the new program. It keeps the checksum of that file, of the page and of the engine, as it does for the file that asks MapTiler. A page or a script anywhere else in the app is refused.
 
 ## Later
 
-A larger map, searching for a place, and taking the direction of a photo into account.
+A larger map: the strip is 224 to 430 points high. Searching for a place. The direction of a photo.

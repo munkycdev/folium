@@ -34,6 +34,6 @@ var targets: [Target] = [
 
 let package = Package(
     name: "Folium",
-    platforms: [.macOS("26.2")],
+    platforms: [.macOS(.v26)],
     targets: targets
 )
