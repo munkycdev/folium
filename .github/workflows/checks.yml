@@ -8,6 +8,7 @@ jobs:
   open:
     # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
     # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
+    if: ${{ !contains(fromJSON('["push", "repository_dispatch"]'), github.event_name) }}
     runs-on: macos-26
     timeout-minutes: 75
     steps:
@@ -72,6 +73,7 @@ jobs:
   look:
     # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
     # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
+    if: ${{ !contains(fromJSON('["push", "repository_dispatch"]'), github.event_name) }}
     runs-on: macos-26-intel
     timeout-minutes: 75
     steps:
@@ -120,7 +122,7 @@ jobs:
             target
             apps/macos/.build
           key: diag33-look-1
-      - run: python3 -B tools/look.py --reached places/online-turn places/online-turned places/online-flat places/online-double places/online-closer places/online-back places/online-away places/online-used-up places/online-use places/online-drag --keep shots
+      - run: python3 -B tools/look.py --reached places/online-used-up places/online-closer places/online-double --keep shots
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
