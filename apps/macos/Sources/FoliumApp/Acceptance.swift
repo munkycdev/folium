@@ -250,17 +250,22 @@ struct Acceptance {
     /// Waits until the library has answered and the window has been drawn.
     private func settle() async {
         var before: [String: CGRect]
+        var wasWorking: Bool
         var looks = 0
         repeat {
-            before = Parts.frames
-            looks += 1
+            (before, wasWorking) = (Parts.frames, isWorking)
             try? await Task.sleep(for: .milliseconds(300))
-            // A slow Mac can have the answer and still be placing the parts. What never comes to rest is not waited for.
-        } while Parts.underway > 0 || models.library.isLoading || models.importer.isWorking || models.moves.isMoving || models.moves.isReading
+            // A slow Mac can have the answer and still be placing the parts. What never comes to rest is not waited for,
+            // but long work, such as developing a RAW file, takes nothing from the time for placing what it made.
+            if !isWorking { looks += 1 }
+        } while isWorking || (looks < 20 && (wasWorking || Parts.frames != before || Parts.frames["actual-reading"] != nil))
+    }
+
+    private var isWorking: Bool {
+        Parts.underway > 0 || models.library.isLoading || models.importer.isWorking || models.moves.isMoving || models.moves.isReading
             || models.edit.isBusy || models.navigator.beside?.isBusy == true || models.export.isBusy || models.places.isLoading || models.map.isBusy
             || models.shares.isBusy || models.shares.isMaking
             || models.importer.picker.map { $0.isReading || $0.picturesMissing > 0 } == true
-            || (looks < 20 && (Parts.frames != before || Parts.frames["actual-reading"] != nil))
     }
 
     // MARK: Events
