@@ -10,11 +10,6 @@ import WebKit
 final class ReliefExtension: AppExtension {
     required init() {}
 
-    /// `me.folium.app.relief` belongs to `me.folium.app`, which says that it has a place for this.
-    @AppExtensionPoint.Bind var extensionPoint: AppExtensionPoint {
-        AppExtensionPoint.Identifier(host: String((Bundle.main.bundleIdentifier ?? "").dropLast(".relief".count)), name: "map")
-    }
-
     var configuration: AppExtensionSceneConfiguration {
         AppExtensionSceneConfiguration(PrimitiveAppExtensionScene(id: Relief.scene) { PageView() } onConnection: { connection in
             connection.exportedInterface = NSXPCInterface(with: ReliefPage.self)
