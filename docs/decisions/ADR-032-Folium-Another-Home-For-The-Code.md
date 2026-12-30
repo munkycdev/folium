@@ -42,7 +42,8 @@ A job of GitHub stops when its replacement is proven, not before. No check gets 
 
 - **It decides nothing yet.** It writes no verdict to GitHub, holds no secret, keeps no image and does not build forks.
 - **The guard's sandbox needs a container of its own.** Buildkite runs each job in a container that refuses `pivot_root`, so every case of the guard failed there, as it should when it can't shut the engine in. `checks.sh` starts another container on the same machine without that filter (`seccomp=unconfined`). It gets no other right, and the checks run in it as an ordinary user. The guard is unchanged. The machine is new for each job.
-- **A branch is judged together with `main`**, like a pull request on GitHub. If the two conflict, it fails and says so.
+- **A branch is judged together with `main`**, like a pull request on GitHub. If the two conflict, it fails and says so. The scripts and the list of steps come from the merge too.
+- **Before it decides anything**, `guard/README.md` has to name `.buildkite/` beside `checks.yml` as what starts the guard, for whoever reviews a change.
 - **It reads the code from GitHub for now.** The copy on Entire is up to three hours behind and misses short-lived branches.
 - What it downloads is pinned: images by digest, the installer of Rust by checksum.
 

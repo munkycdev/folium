@@ -18,6 +18,7 @@ echo "--- Format, tests and the setup script"
 docker run -d --name azurite "$azurite" > /dev/null # stands in for the storage in Azure
 into container:azurite "$sdk" bash -c 'cd web && dotnet format Folium.Web.slnx --verify-no-changes && dotnet test --solution Folium.Web.slnx'
 into none "$sdk" pwsh -NoProfile -Command '
+  $ErrorActionPreference = "Stop"
   $faults = $null
   [System.Management.Automation.Language.Parser]::ParseFile("/folium/web/infra/setup.ps1", [ref]$null, [ref]$faults) | Out-Null
   if ($faults) { $faults | Out-String | Write-Host; exit 1 }'
