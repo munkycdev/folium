@@ -212,7 +212,8 @@ fn bring_up_to_date(db: &mut Connection, migrations: &[&str], version: usize) ->
 impl SqliteCatalog {
     /// Synthetic: as if nothing but the picture inside this RAW file could be shown.
     pub fn show_only_inside(&mut self, name: &str, at: u64, size: u64) -> Result<()> {
-        let set = "UPDATE assets SET embedded_at = ?2, embedded_size = ?3 WHERE name LIKE '%' || ?1";
+        let set =
+            "UPDATE assets SET embedded_at = ?2, embedded_size = ?3 WHERE name LIKE '%' || ?1";
         self.db.execute(set, params![name, at, size]).map(|_| ()).map_err(failed)
     }
 
