@@ -23,7 +23,7 @@ into none "$sdk" pwsh -NoProfile -Command '
   if ($faults) { $faults | Out-String | Write-Host; exit 1 }'
 
 echo "--- The image"
-docker build --quiet -t folium-web web
+docker build --quiet --load -t folium-web web # its builder keeps the image otherwise
 key=$(into none "$browser" node web/tests/mac.mjs /work/mac.key)
 docker run -d --name site --read-only --tmpfs /tmp -e Store__Folder=/tmp/store -e "Publisher__Keys__0__Key=$key" folium-web > /dev/null
 into container:site "$sdk" bash -c '
