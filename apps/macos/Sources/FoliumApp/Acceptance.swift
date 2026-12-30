@@ -389,9 +389,9 @@ struct Acceptance {
         if letsGo { await mouse(.leftMouseUp, end) }
     }
 
-    /// A drag with the right button from the lower left of a part, where nothing else lies, so many points across and down.
+    /// A drag with the right button from the upper left of a part, where no place of the made up library lies, so many points across and down.
     private func turn(_ part: String, _ across: Double, _ down: Double) async {
-        guard let start = await point(part, 0.12, 0.6) else { return }
+        guard let start = await point(part, 0.3, 0.25) else { return }
         await mouse(.rightMouseDown, start)
         for step in 1...8 {
             let share = Double(step) / 8
