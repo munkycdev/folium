@@ -25,6 +25,8 @@ enum Asking: Equatable {
     case identical, undated
     /// Which map the page Places shows.
     case map
+    /// Shared albums (ADR 030).
+    case share(Sharing)
     /// When these photos were taken. `fromList` leads back to the undated photos.
     case addDate([Int64], fromList: Bool)
 }
@@ -74,20 +76,24 @@ struct Dialog: View {
         } else if let picker = models.importer.picker {
             box(width: 820) { ItemPicker(model: models.importer, picker: picker, height: $0) }
         } else if let asking {
-            let isNotHere = models.home.isFolder && asking.isMissing(inFirstLook: models.isFirstLook)
-            box(width: asking == .help ? 820 : asking.isList && !isNotHere ? 640 : 500) { limit in
-                if isNotHere {
-                    VStack(alignment: .leading, spacing: 0) { OnlyReadingDialog(asking: asking, isFirstLook: models.isFirstLook, close: close) }.padding(25)
-                } else if asking == .folder, let own = models.own {
-                    FolderDialog(own: own, models: models, limit: limit, close: close)
-                } else if case .archive = asking {
-                    ArchiveDialog(asking: $asking, models: models, limit: limit)
-                } else if asking == .identical {
-                    IdenticalDialog(asking: $asking, models: models, limit: limit)
-                } else if asking == .undated {
-                    UndatedDialog(asking: $asking, models: models, limit: limit)
-                } else {
-                    VStack(alignment: .leading, spacing: 0) { question(asking) }.padding(25)
+            if case .share(let sharing) = asking {
+                box(width: sharing.width) { ShareDialog(sharing: sharing, asking: $asking, models: models, limit: $0) }
+            } else {
+                let isNotHere = models.home.isFolder && asking.isMissing(inFirstLook: models.isFirstLook)
+                box(width: asking == .help ? 820 : asking.isList && !isNotHere ? 640 : 500) { limit in
+                    if isNotHere {
+                        VStack(alignment: .leading, spacing: 0) { OnlyReadingDialog(asking: asking, isFirstLook: models.isFirstLook, close: close) }.padding(25)
+                    } else if asking == .folder, let own = models.own {
+                        FolderDialog(own: own, models: models, limit: limit, close: close)
+                    } else if case .archive = asking {
+                        ArchiveDialog(asking: $asking, models: models, limit: limit)
+                    } else if asking == .identical {
+                        IdenticalDialog(asking: $asking, models: models, limit: limit)
+                    } else if asking == .undated {
+                        UndatedDialog(asking: $asking, models: models, limit: limit)
+                    } else {
+                        VStack(alignment: .leading, spacing: 0) { question(asking) }.padding(25)
+                    }
                 }
             }
         }
@@ -99,7 +105,7 @@ struct Dialog: View {
             Layer {
                 content((space.size.height * 0.91).rounded())
                     .font(.ui(14))
-                    .frame(width: width)
+                    .frame(width: min(width, space.size.width * 0.96))
                     .box(Palette.dialog)
                     .part("dialog")
                     .accessibilityElement(children: .contain)
@@ -118,7 +124,7 @@ struct Dialog: View {
         case .editKeywords: EditKeywordsDialog(models: models, close: close)
         case .date: DateDialog(models: models, close: close)
         case .sources: SourcesDialog(close: close) { self.asking = .archive(coverage: true) }
-        case .archive, .identical, .undated, .folder, .onlyReading: EmptyView()
+        case .archive, .identical, .undated, .folder, .onlyReading, .share: EmptyView()
         case .addDate(let photos, let fromList):
             AddDateDialog(models: models, photos: photos) { self.asking = fromList ? .undated : nil }
         case .map: MapSettingsDialog(map: models.map, close: close)

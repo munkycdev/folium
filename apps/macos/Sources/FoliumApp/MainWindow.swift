@@ -11,6 +11,7 @@ struct Models {
     let moves: MovesModel
     let edit: EditModel
     let export: ExportModel
+    let shares: SharesModel
     let places: PlacesModel
     let map: MapTilerMap
     let player: MoviePlayer
@@ -40,7 +41,7 @@ struct Models {
 
     /// The latest of what was said.
     @MainActor var notice: Notice? {
-        [albums.notice, library.notice, edit.notice, export.notice].compactMap { $0 }.max { $0.at < $1.at }
+        [albums.notice, library.notice, edit.notice, export.notice, shares.notice].compactMap { $0 }.max { $0.at < $1.at }
     }
 
     /// Opens the selected photo for editing. Of a video there is only a still to see.
@@ -143,7 +144,7 @@ struct MainWindow: View {
             .blur(radius: isCovered ? 4 : 0)
             .allowsHitTesting(!isCovered)
             .accessibilityHidden(isCovered)
-            .overlay { Viewer(models: models) }
+            .overlay { Viewer(models: models) { models.share { asking = $0 } } }
             .onChange(of: navigator.overlay == .quickLook) { if navigator.overlay != .quickLook { models.player.stop() } }
             .overlay { if edit.isDark { EditAlone(models: models) } }
             .overlay { Dialog(asking: $asking, models: models) }
@@ -162,6 +163,10 @@ struct MainWindow: View {
             .onChange(of: question, initial: true) { _, card in
                 // A new card has a question for the photographer.
                 if let card { navigator.ask(about: card) }
+            }
+            .onChange(of: models.shares.asksBeforeQuit) {
+                guard models.shares.asksBeforeQuit else { return }
+                (asking, models.shares.asksBeforeQuit) = (.share(.quit), false)
             }
             .onChange(of: models.importer.picker != nil) { _, isOpen in
                 if isOpen, let card = models.importer.card { navigator.noteListing(of: card.mount) }
@@ -224,7 +229,7 @@ struct MainWindow: View {
         case .catalog: CatalogScreen(models: models, asking: $asking)
         case .explore: ExploreScreen(models: models, asking: $asking)
         case .edit: EditScreen(models: models, asking: $asking)
-        case .shared: SharedScreen(models: models)
+        case .shared: SharedScreen(models: models, asking: $asking)
         }
     }
 }
@@ -262,6 +267,7 @@ private struct Upkeep: ViewModifier {
                     try? await Task.sleep(for: .seconds(1))
                 }
             }
+            .task { await models.shares.keepSending() }
             .task {
                 // A check moves the folder itself.
                 guard let own = models.own, Acceptance.requested == nil else { return }
@@ -561,22 +567,25 @@ struct HeaderBar: View {
     }
 
     private var share: some View {
-        Button { navigator.open(.shared) } label: {
+        // It has the green of the mockup where Folium can share.
+        let isOn = models.shares.canShare
+        let isNew = isOn && navigator.module == .shared
+        return Button { models.share { asking = $0 } } label: {
             HStack(spacing: 8) {
                 Icon(.share)
-                Text("Share").font(.ui(13, .medium))
+                Text(isNew ? "New share" : "Share").font(.ui(13, isOn ? .semibold : .medium))
             }
-                // It gets the green of the mockup once Folium can share.
-                .foregroundStyle(Palette.quiet)
-                .frame(width: 93, height: 33)
-                .overlay { Capsule(style: .circular).strokeBorder(Palette.line) }
+                .foregroundStyle(isOn ? Palette.ink : Palette.quiet)
+                .frame(width: isNew ? 124 : 93, height: 33)
+                .background(isOn ? Palette.sage : .clear, in: .capsule(style: .circular))
+                .overlay { if !isOn { Capsule(style: .circular).strokeBorder(Palette.line) } }
                 .contentShape(.capsule(style: .circular))
         }
         .buttonStyle(Undimmed())
         .disabled(navigator.showsPhotos && library.total == 0)
         .compositingGroup()
         .opacity(navigator.showsPhotos && library.total == 0 ? 0.4 : 1)
-        .help("Shared albums. Sharing is not built yet")
+        .help(isOn ? "Share the selected photos or this album" : "Shared albums. Sharing is not built yet")
         .part("share")
     }
 }
@@ -784,7 +793,11 @@ private struct Keys: ViewModifier {
             return isEscape
         }
         if asking != nil {
-            if isEscape { asking = nil }
+            if case .share(.guest(_, photo: _?)) = asking, ["\u{F702}", "\u{F703}"].contains(key) {
+                models.stepInGuestPreview(key == "\u{F702}" ? -1 : 1, &asking)
+                return true
+            }
+            if isEscape { asking = asking?.before }
             return isEscape
         }
         if isEscape, navigator.overlay == nil, asksAboutCard {

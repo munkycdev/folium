@@ -33,6 +33,8 @@ public enum Glyph: String, CaseIterable, Sendable {
     case video = "M4 5h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM17 10l5-3v10l-5-3"
     case camera = "M4 7h3l2-3h6l2 3h3q2 0 2 2v10q0 1-2 1H4q-2 0-2-1V9q0-2 2-2M12 9a4 4 0 1 0 .01 8A4 4 0 1 0 12 9"
     case plus = "M12 4v16M4 12h16"
+    case lock = "M4 10h16v11H4zM7 10V7a5 5 0 0 1 10 0v3"
+    case eye = "M2 12Q12-3 22 12 12 27 2 12M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"
     case minus = "M4 12h16"
     case cloud = "M6 18a5 5 0 0 1-.6-9.9A7 7 0 0 1 19 10a4 4 0 0 1 0 8Z"
     case drive = "M2 14l4-10h12l4 10v6H2zM2 14h20M16 17h2"

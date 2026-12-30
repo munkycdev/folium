@@ -26,7 +26,7 @@ struct SharesModelTests {
         await library.scanAndRead()
         await library.look(at: 0..<library.total)
         let root = URL(filePath: #filePath).appending(path: "../../../../../crates/folium-domain/src/fixtures/guests/guest.jpg").standardizedFileURL
-        let picture = try Data(contentsOf: root)
+        let picture = try #require(FileManager.default.contents(atPath: root.path))
         shares = SharesModel(folium: folium, now: { [clock] in clock.now }) { [clock] _, _ in
             clock.draws.withLock { $0 } ? GuestDrawing(small: picture, large: picture) : nil
         }

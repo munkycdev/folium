@@ -212,6 +212,10 @@ struct Acceptance {
             case "helper":
                 guard let fault = EditModel.HelperFault(rawValue: words[0]) else { problem("no fault \(words[0])"); continue }
                 await models.edit.simulate(fault)
+            // The site that plays along answers, is offline, or lets nobody publish.
+            case "site":
+                let site: SimulatedSite = switch words[0] { case "offline": .offline; case "refuses": .refuses; default: .answers }
+                models.library.folium.simulateSite(site: site)
             // The folder for exports is gone or full, or works again.
             case "export-folder":
                 let fault: SimulatedFault? = switch words[0] { case "gone": .gone; case "full": .full; case "other-disk": .otherDisk; default: nil }
@@ -250,6 +254,7 @@ struct Acceptance {
             // A slow Mac can have the answer and still be placing the parts. What never comes to rest is not waited for.
         } while Parts.underway > 0 || models.library.isLoading || models.importer.isWorking || models.moves.isMoving || models.moves.isReading
             || models.edit.isBusy || models.navigator.beside?.isBusy == true || models.export.isBusy || models.places.isLoading || models.map.isBusy
+            || models.shares.isBusy || models.shares.isMaking
             || models.importer.picker.map { $0.isReading || $0.picturesMissing > 0 } == true
             || (looks < 20 && (Parts.frames != before || Parts.frames["actual-reading"] != nil))
     }
@@ -585,6 +590,12 @@ struct Acceptance {
         state["moved"] = Int(library.folium.movesState().moved)
         state["in-duplicates"] = (try? library.folium.identicalPictures()).map { Int($0.inDuplicates) }
         state["in-undated"] = (try? library.folium.undatedPhotos())?.count
+        state["shared"] = models.shares.albums.map { "\($0.name): \($0.standing)" }
+        // Whether the code on the page opens the album at the site, and not what the page says about it.
+        state["guest-sees"] = models.shares.shown?.mainCode?.code.flatMap { library.folium.simulatedGuestSees(code: $0) } ?? "nothing"
+        state["copied"] = Clipboard.last.isEmpty ? "nothing" : Clipboard.last == models.shares.shown?.mainCode?.link ? "link"
+            : Clipboard.last == models.shares.shown?.mainCode?.code ? "code" : "something else"
+        state["share-title"] = models.shares.draft?.title ?? ""
         if let picker = importer.picker {
             state["picker-order"] = picker.tiles.map(\.title)
             // By what is on the screen, not by what the model believes to be there.

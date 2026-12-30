@@ -37,6 +37,7 @@ extension View {
 /// The large views over the window: Quick Look, only its picture, Compare, and two files of one photo.
 struct Viewer: View {
     let models: Models
+    let share: () -> Void
 
     var body: some View {
         let navigator = models.navigator
@@ -46,7 +47,7 @@ struct Viewer: View {
             case .quickLook where navigator.isDark: DarkPicture(models: models)
             case .quickLook:
                 Layer(beside: navigator.close) {
-                    QuickLook(models: models, height: space.size.height * 0.65).frame(width: width)
+                    QuickLook(models: models, height: space.size.height * 0.65, share: share).frame(width: width)
                 }
             case .compare:
                 if let pair = navigator.comparison {
@@ -73,6 +74,7 @@ struct QuickLook: View {
     let models: Models
     /// The height of the picture.
     let height: CGFloat
+    let share: () -> Void
 
     private var library: LibraryModel { models.library }
     private var navigator: Navigator { models.navigator }
@@ -119,7 +121,7 @@ struct QuickLook: View {
                 QuietButton("Whole day", .clock) { models.showDay() }
                     .disabled(library.details?.captured == nil)
                     .part("quick-look-day")
-                Button { navigator.open(.shared) } label: { Signed("Share", .share) }.buttonStyle(.folium)
+                Button(action: share) { Signed("Share", .share) }.buttonStyle(.folium).part("quick-look-share")
                 if library.details?.isVideo != true {
                     Button { models.startEdit() } label: { Signed("Edit photo", .adjust) }
                         .buttonStyle(.foliumPrimary)
