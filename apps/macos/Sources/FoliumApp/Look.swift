@@ -299,3 +299,26 @@ struct Flow: Layout {
         return places
     }
 }
+
+/// Something to scroll whose width stays as it is when a scroll bar comes. With a mouse attached, macOS shows bars that
+/// take room. Tiles then get smaller and fit without the bar, so it goes, they grow, and it comes again, until macOS
+/// ends the app.
+struct SteadyScroll<Content: View>: View {
+    /// Whether the content leaves room for the bar. Otherwise the bar stands on its margin.
+    var hasBar = false
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        GeometryReader { space in
+            ScrollView {
+                content.frame(width: max(0, space.size.width - (hasBar ? Self.bar : 0)), alignment: .leading)
+                    .frame(width: space.size.width, alignment: .leading)
+            }
+        }
+    }
+
+    /// The bars of a trackpad lie on the content and take no room.
+    private static var bar: CGFloat {
+        NSScroller.preferredScrollerStyle == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+    }
+}

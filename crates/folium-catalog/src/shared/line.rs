@@ -5,6 +5,9 @@ use folium_domain::{Entry, Said, unsealed};
 use rusqlite::types::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// What stands in the place of an entry that this Mac has not signed. The part that sends puts it there.
+pub const OF_ANOTHER_MAC: &[u8] = b"folium-entry-of-another-key";
+
 /// Something to ask the site. Whoever sends it signs it, and seals the text of an entry.
 #[derive(Clone, PartialEq, Eq)]
 pub enum SiteRequest {
@@ -451,7 +454,8 @@ impl SharedAlbums {
         let tx = self.db.unchecked_transaction().map_err(failed)?;
         let Some((address, said)) = read else {
             // The site passes over what it can't read, and so does this.
-            self.run("INSERT INTO journal (number, kind) VALUES (?1, 'unreadable')", [number])?;
+            let kind = if seal == OF_ANOTHER_MAC { "foreign" } else { "unreadable" };
+            self.run("INSERT INTO journal (number, kind) VALUES (?1, ?2)", params![number, kind])?;
             self.settle(number, None)?;
             return tx.commit().map_err(failed);
         };
@@ -481,7 +485,7 @@ impl SharedAlbums {
                 params![number, album],
             )?;
             self.settle(number, None)?;
-            self.end_what_adds("restored", None)?;
+            self.note_older()?;
             return tx.commit().map_err(failed);
         };
         if let Said::Live(edition) = &said {
@@ -500,14 +504,14 @@ impl SharedAlbums {
                 self.note_arrival(number, line)?;
                 self.take_back_again(album, line)?;
                 if !is_from_here {
-                    self.end_what_adds("restored", None)?;
+                    self.note_older()?;
                 }
             }
             None => {
                 let line = self.add_learned(album, said)?;
                 self.note_arrival(number, line)?;
                 // This file is older than the site. Nobody knows whether somebody still wants what waits here.
-                self.end_what_adds("restored", None)?;
+                self.note_older()?;
             }
         }
         tx.commit().map_err(failed)

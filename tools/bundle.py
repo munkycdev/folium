@@ -3,7 +3,8 @@
   python3 -B tools/app.py --install      build it and put it into ~/Applications
   python3 -B tools/bundle.py --try       build it under another name and use it with made up photos (macOS)
 
-macOS lets the app read the one folder that somebody picks, and only the two parts for the map go online. It is signed for this Mac only.
+macOS lets the app read the one folder that somebody picks, and only the two parts for the map and the one for shared albums
+go online. It is signed for this Mac only.
 """
 from __future__ import annotations
 
@@ -58,7 +59,7 @@ PAGE = os.path.join(PARTS, "Relief")
 
 
 def make(folder, kind, identifier=NAME, more_page=""):
-    """The whole app in this folder: Folium, its two services, the program that develops photos in one of them, the part that
+    """The whole app in this folder: Folium, its three services, the program that develops photos in one of them, the part that
     draws the map with relief, and the icon. `more_page` is what a rehearsal adds to the page of the map."""
     app = os.path.join(folder, "Folium.app")
     contents = os.path.join(app, "Contents")
@@ -75,7 +76,7 @@ def make(folder, kind, identifier=NAME, more_page=""):
         with open(os.path.join(place, "Info.plist"), "xb") as f:
             plistlib.dump({key: value for key, value in dict(about(name), **own).items() if value is not None}, f)
 
-    for name, last in (("FoliumDevelop", ".develop"), ("FoliumMap", ".map")):
+    for name, last in (("FoliumDevelop", ".develop"), ("FoliumMap", ".map"), ("FoliumSend", ".send")):
         service = os.path.join(contents, "XPCServices", identifier + last + ".xpc")
         inside = os.path.join(service, "Contents")
         put(name, inside)
@@ -174,6 +175,14 @@ def may(process, what, path=None):
     return system.sandbox_check(process, what.encode(), kind, *more) == 0
 
 
+def is_closed_off(process):
+    """Whether macOS has put a running program into a sandbox. It does so before the program itself does anything, but some
+    moments after it is in the list of what runs, and until then `may` says yes to everything."""
+    system = ctypes.CDLL("/usr/lib/libSystem.dylib")
+    system.sandbox_check.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
+    return system.sandbox_check(process, None, 0) != 0
+
+
 def running(app, program="/Contents/MacOS/Folium"):
     """The number of a program of this app that runs, by the file that macOS started. `pgrep` misses the one of a service."""
     system = ctypes.CDLL("/usr/lib/libproc.dylib")
@@ -189,16 +198,25 @@ def running(app, program="/Contents/MacOS/Folium"):
 CHANGES = ("file-write-data", "file-write-create", "file-write-unlink", "file-write-mode", "file-write-times", "file-write-xattr", "file-write-flags")
 
 
-def powers(app, folder, with_map=False):
+def powers(app, folder, with_map=False, with_shares=False):
     """What the programs can do that they must not, asked while all of them run. If one is not there, its name."""
     names = {"Folium": "/Contents/MacOS/Folium", "the service": "/MacOS/FoliumDevelop", "the developer": "/Helpers/folium-develop", "the map": "/MacOS/FoliumMap",
              "the relief": "/MacOS/FoliumRelief"}
     numbers = {name: running(app, path) for name, path in names.items()}
+    sender = running(app, "/MacOS/FoliumSend")
+    if with_shares:
+        numbers = {"Folium": numbers["Folium"], "the sender": sender, "the map": numbers["the map"], "the relief": numbers["the relief"]}
+    elif sender:
+        return ["the part that sends albums runs although nobody has shared one"]
     if not with_map and any([numbers.pop("the map"), numbers.pop("the relief")]):
         return ["a part for the map runs although nobody has typed a key"]
     missing = [name for name, number in numbers.items() if number is None]
     if missing:
         return "NOT ASKED, because this never ran: " + ", ".join(missing)
+    # Whoever asks tries again after this answer, and if it stays, the rehearsal has failed.
+    beginning = [name for name, number in numbers.items() if not is_closed_off(number)]
+    if beginning:
+        return "NOT ASKED, because these are in no sandbox: " + ", ".join(beginning)
     photo, wrong = os.path.join(folder, "DSCF0001.JPG"), []
     for name, number in numbers.items():
         for path in (folder, photo, os.path.join(folder, "Trip"), os.path.join(os.path.expanduser("~"), "Desktop")):
@@ -207,7 +225,7 @@ def powers(app, folder, with_map=False):
             wrong.append(name + (": cannot read the folder" if name == "Folium" else ": reads the folder"))
     # The question itself has to work: for this program, which is in no sandbox, and for Folium in its own place.
     own = os.path.join(os.path.expanduser("~"), "Library", "Containers", about_bundle(app)["CFBundleIdentifier"], "Data")
-    if not may(os.getpid(), CHANGES[0], photo) or not may(numbers["Folium"], CHANGES[0], own):
+    if is_closed_off(os.getpid()) or not may(os.getpid(), CHANGES[0], photo) or not may(numbers["Folium"], CHANGES[0], own):
         wrong.append("macOS does not answer what a program may do")
     return wrong
 
@@ -251,7 +269,7 @@ def who_goes_online(work):
     # Always the same names, so that macOS makes a place for each only once.
     identifier, found = REHEARSAL + "knock", {}
     with socket.create_server(("127.0.0.1", 0)) as server:
-        for name in ("FoliumApp", "FoliumDevelop", "FoliumMap", "FoliumRelief"):
+        for name in ("FoliumApp", "FoliumDevelop", "FoliumMap", "FoliumRelief", "FoliumSend"):
             contents = os.path.join(place, name + ".app", "Contents")
             os.makedirs(os.path.join(contents, "MacOS"))
             with open(os.path.join(contents, "Info.plist"), "xb") as f:
@@ -271,7 +289,7 @@ def who_goes_online(work):
     return found
 
 
-def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None):
+def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None, with_shares=False):
     """Opens the app like somebody who double clicks it, answers its folder dialog, and returns what it said. The pictures
     that macOS makes of its window go into the list `drawn`, because only they show what another program draws in there."""
     drawn = [] if drawn is None else drawn
@@ -292,7 +310,7 @@ def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None):
                 if looks + len(asks) > len(drawn):
                     drawn.append(photograph(asks[len(drawn) - looks], os.path.join(work, "look-%d.png" % len(drawn)), keep))
                 if isinstance(wrong, str) and running(app):
-                    wrong = powers(app, folder, with_map)
+                    wrong = powers(app, folder, with_map, with_shares)
                 time.sleep(0.1)
         finally:
             number = running(app)
@@ -307,7 +325,10 @@ def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None):
     problems = [line for line in text.splitlines() if line.startswith("FOLIUM-PROBLEM")]
     problems += unseen
     if "FOLIUM-DONE" not in text:
-        problems.append("it did not get to the end. " + errors[-600:])
+        # An exception of macOS says first what is wrong, and then where it was.
+        at = errors.find("*** Terminating")
+        step = ([line for line in text.splitlines() if line.startswith("FOLIUM-STEP ")] or ["the start"])[-1]
+        problems.append("it did not get to the end, only to %s. " % step + (errors[at:at + 3000] if at >= 0 else errors[-600:]))
     return reports, problems, wrong
 
 
@@ -356,14 +377,15 @@ def checksums(folder):
 
 
 def kept(identifier):
-    """Everything that the app and its service for the map have written into their own places, by its path."""
+    """Everything that the app and its services that go online have written into their own places, by its path."""
     def refuse(error):
         raise error
 
     found = {}
-    for own in (identifier, identifier + ".map", identifier + ".relief"):
+    for own in (identifier, identifier + ".map", identifier + ".relief", identifier + ".send"):
         place = os.path.join(os.path.expanduser("~"), "Library", "Containers", own)
-        for base, _, names in os.walk(place, onerror=refuse):
+        # A service has a place once it has run.
+        for base, _, names in os.walk(place, onerror=refuse) if os.path.isdir(place) else ():
             for path in (os.path.join(base, name) for name in names):
                 if os.path.isfile(path) and not os.path.islink(path):
                     with open(path, "rb") as f:
@@ -423,7 +445,7 @@ def rehearse(kind, keep=None, with_map=False):
             expect("no word says that a photo is archived", not any("erified" in text or "Archive" in text for text in reports[0]["texts"]))
         expect("Folium can only read the folder, and the others cannot even do that: %s" % ("nothing else was allowed" if wrong == [] else wrong), wrong == [])
         online = who_goes_online(work)
-        expect("macOS lets only the two parts for the map go online: %s" % online, online == {"FoliumApp": "0", "FoliumDevelop": "0", "folium-develop": "0", "FoliumMap": "1", "FoliumRelief": "1"})
+        expect("macOS lets only the parts for the map and for shared albums go online: %s" % online, online == {"FoliumApp": "0", "FoliumDevelop": "0", "folium-develop": "0", "FoliumMap": "1", "FoliumRelief": "1", "FoliumSend": "1"})
         if with_map and len(reports) == 8:
             try_map(expect, reports[2:], drawn, asked, identifier, strangers)
             expect("the key is in the Keychain", has_key())

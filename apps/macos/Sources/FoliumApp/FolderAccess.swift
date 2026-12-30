@@ -18,6 +18,9 @@ enum InstalledApp {
     /// The part of it that may ask MapTiler for the map, and nothing else (ADR 028).
     static let mapService = identifier + ".map"
 
+    /// The part of it that sends shared albums to Folium's own site and holds the key for that (ADR 030).
+    static let shares = SharesSystem(place: place(SharesSystem.name), line: SiteLink(service: identifier + ".send"))
+
     /// Why this app must not open anything. Nil if macOS holds it to these rights.
     static func refusal() -> String? {
         var code: SecCode?
@@ -40,6 +43,8 @@ enum InstalledApp {
 
     /// Everything that Folium keeps, for somebody who looks for it in a backup.
     static let container = "~/Library/Containers/\(identifier)"
+    /// The part of that which `place` is in.
+    static let keeps = container + "/Data/Library/Application Support/Folium"
 
     /// Folium's own place, which macOS keeps apart from everything else.
     nonisolated static func place(_ name: String) -> String {

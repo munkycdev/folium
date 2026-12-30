@@ -87,10 +87,11 @@ SWIFT_MAKERS = {"apps/macos/Tests/FoliumKitTests/LibraryModelTests.swift": "crea
 # The two places that may start a program, the one that develops photos, and only in its sandbox (ADR 021 and 028).
 # `guard/helper.py` tries the first. The second is the service in the installed app, which macOS closes off itself.
 STARTERS = ("apps/macos/Sources/FoliumKit/Darkroom.swift", "apps/macos/Sources/FoliumDevelop/main.swift")
-# Only these talk to another program: Folium to its two services and the part with the map, and each of those to Folium.
+# Only these talk to another program: Folium to its three services and the part with the map, and each of those to Folium.
 LINKED = ("apps/macos/Sources/FoliumKit/Worker.swift", "apps/macos/Sources/FoliumDevelop/main.swift",
           "apps/macos/Sources/FoliumKit/MapLink.swift", "apps/macos/Sources/FoliumMap/main.swift",
-          "apps/macos/Sources/FoliumApp/ReliefHost.swift", "apps/macos/Sources/FoliumRelief/Relief.swift")
+          "apps/macos/Sources/FoliumApp/ReliefHost.swift", "apps/macos/Sources/FoliumRelief/Relief.swift",
+          "apps/macos/Sources/FoliumKit/SiteLink.swift", "apps/macos/Sources/FoliumSend/main.swift")
 LINK = re.compile(r"\b(NSXPC\w+|xpc_\w+|NSMachPort|CFMessagePort\w*|NSAppleEvent\w*|DistributedNotificationCenter)\b")
 # The one place where the installed app gets a folder of somebody's photos: the dialog of macOS, and what macOS remembers of it.
 # These words are allowed there and nowhere else.
@@ -100,19 +101,23 @@ PICKS = ("URL(resolvingBookmarkData:", "NSWorkspace.shared.notificationCenter", 
 HANDED = re.compile(r"\b(bookmarkData|resolvingBookmarkData|startAccessingSecurityScopedResource|onOpenURL|registerForDraggedTypes|NSFilenamesPboardType|"
     r"handlesExternalEvents|fileImporter)\b|\.fileURL\b")
 # What macOS lets the installed app do, and the four programs inside of it. Everything else is refused, also by a fault.
-# Dave said yes to the online map in the installed app on 29 December 2026. The one program that goes online has no file.
+# Dave said yes to the online map in the installed app on 29 December 2026. The program that asks for it has no file.
 # On the same day Dave said yes to a web view that draws the map with relief, in a program of its own that sees no photo
 # (ADR 033). macOS runs no web view without the right to go online, so that program has it, and `PAGE` keeps it from using it.
+# And on that day to a part that sends the albums that somebody approved to folium.munkyc.dev, "from now on" (ADR 030). It
+# has no file either.
 BUNDLE = "apps/macos/Bundle/"
 RIGHTS = {
     "Folium.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.files.user-selected.read-only", "com.apple.security.files.bookmarks.app-scope"},
     "Service.entitlements": {"com.apple.security.app-sandbox"},
     "Helper.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.inherit"},
     "Map.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.network.client"},
+    "Send.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.network.client"},
     "Relief.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.network.client"},
 }
 # Which program is signed with which of them. `tools/bundle.py` takes it from here, and compares what it has signed.
-SIGNED = {"FoliumApp": "Folium", "FoliumDevelop": "Service", "folium-develop": "Helper", "FoliumMap": "Map", "FoliumRelief": "Relief"}
+SIGNED = {"FoliumApp": "Folium", "FoliumDevelop": "Service", "folium-develop": "Helper", "FoliumMap": "Map", "FoliumRelief": "Relief",
+          "FoliumSend": "Send"}
 # What each program is built from. None but Folium itself may get a part of Folium that knows a photo, so this is kept in
 # boundaries.json like the file that goes online.
 PARTS = "apps/macos/Package.swift"
@@ -123,7 +128,7 @@ SAYS = {"CFBundleDevelopmentRegion", "CFBundleExecutable", "CFBundleIconFile", "
 STARTS = re.compile(
     r"\b(Process|posix_spawnp?|NSTask|NSUser\w*Task|NSAppleScript|NSWorkspace|NSRunningApplication|exec[lv]\w*|"
     r"fork)\b|((?<![.\w])|(Darwin|Glibc)\.)(system|popen|dlopen)\s*\(")
-# The one file that may go online, and only to MapTiler (Dave, 27 December 2026, ADR 025). Its content is
+# The file that may go online for the map, and only to MapTiler (Dave, 27 December 2026, ADR 025). Its content is
 # kept in boundaries.json, so nobody changes it without changing the guard. So is that of its test, which stands in
 # for the network.
 ONLINE = "apps/macos/Sources/FoliumMapTiler/MapTiler.swift"
@@ -135,10 +140,15 @@ PAGE_PARTS = (".html", ".htm", ".css", ".js", ".mjs", ".cjs", ".wasm")
 PAGE_TEST = "apps/macos/Tests/FoliumKitTests/MapPieceTests.swift"
 # What can be asked for, and what takes the key out of the answers.
 PIECE, STYLE = "apps/macos/Sources/FoliumMapTiler/MapPiece.swift", "apps/macos/Sources/FoliumMapTiler/MapStyle.swift"
-SEALED = (ONLINE, ONLINE_TEST, PIECE, STYLE, PAGE, PAGE_TEST)
-# What only the part with the map may bring in, and what Folium needs to show it.
+# The other part goes to Folium's own site and nowhere else (Dave, 29 December 2026, ADR 030). Beside it is what it can say there.
+SITE, SAYINGS = "apps/macos/Sources/FoliumSite/Site.swift", "apps/macos/Sources/FoliumSite/SiteForms.swift"
+SITE_TEST = "apps/macos/Tests/FoliumKitTests/SiteTests.swift"
+SEALED = (ONLINE, ONLINE_TEST, PIECE, STYLE, PAGE, PAGE_TEST, SITE, SAYINGS, SITE_TEST)
+# What only the part with the map may bring in, and what Folium needs to show it. The key for the site is in the security
+# chip, and one file makes it.
 SPECIAL = {PAGE: ("WebKit", "ExtensionKit", "ExtensionFoundation"), "apps/macos/Sources/FoliumApp/ReliefHost.swift": ("ExtensionKit", "ExtensionFoundation"),
-           ONLINE: ("FoundationNetworking",), ONLINE_TEST: ("FoundationNetworking",)}
+           ONLINE: ("FoundationNetworking",), ONLINE_TEST: ("FoundationNetworking",),
+           SITE: ("FoundationNetworking",), SITE_TEST: ("FoundationNetworking",), "apps/macos/Sources/FoliumSite/PublisherKey.swift": ("CryptoKit",)}
 # Every other file makes no address but that of a file, and reads from no address but in the places of READERS.
 NETWORK = re.compile(
     r"\b(URLSession|URLRequest|URLProtocol|URLComponents|URLConnection|NSURL|NSURL(?!s?ession)\w+|CFURL\w*|CFNetwork\w*|CFHTTP\w*|"
@@ -377,6 +387,14 @@ MUTATIONS = [
      edit(ONLINE, lambda s: s.replace("api.maptiler.com", "api.example.com"))),
     ("the one file online follows an answer", "not the file that was checked",
      edit(ONLINE, lambda s: s.replace("completionHandler(nil)", "completionHandler(request)"))),
+    ("albums go to somebody else", "not the file that was checked",
+     edit(SITE, lambda s: s.replace("folium.munkyc.dev", "folium.example.com"))),
+    ("what sends albums follows an answer", "not the file that was checked",
+     edit(SITE, lambda s: s.replace("completionHandler(nil)", "completionHandler(request)"))),
+    ("something new can be sent to the site", "not the file that was checked",
+     edit(SAYINGS, lambda s: s.replace("    case look\n", "    case look\n    case original(Data)\n", 1))),
+    ("another file makes keys", "import not allowed: CryptoKit",
+     edit("apps/macos/X.swift", lambda _: "import CryptoKit\n")),
     ("the test that stands in goes online", "not the file that was checked",
      edit(ONLINE_TEST, lambda s: s.replace("wasRedirectedTo", "didLoad"))),
     ("the app reads from an address it was given", "reads from an address: NSImage(contentsOf:",
@@ -473,6 +491,8 @@ MUTATIONS = [
      edit(BUNDLE + "Map.entitlements", lambda s: s.replace("<dict>", "<dict><key>com.apple.security.files.user-selected.read-only</key><true/>"))),
     ("the map is built with what reads photos", "is not the file that was checked",
      edit(PARTS, lambda s: s + '\ntargets.last!.dependencies.append("FoliumKit")\n')),
+    ("what sends albums may read files", "has not the rights that were agreed on",
+     edit(BUNDLE + "Send.entitlements", lambda s: s.replace("<dict>", "<dict><key>com.apple.security.files.user-selected.read-only</key><true/>"))),
     ("the map's page may read files", "has not the rights that were agreed on",
      edit(BUNDLE + "Relief.entitlements", lambda s: s.replace("<dict>", "<dict><key>com.apple.security.files.user-selected.read-only</key><true/>"))),
     ("the map can ask for what is near a place", "goes online and is not the file that was checked",

@@ -38,20 +38,64 @@ struct SharedScreen: View {
     private var nothing: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Shared albums").font(.display(34)).accessibilityAddTraits(.isHeader)
+            SendingRemark(shares: shares)
             ContentUnavailableView {
-                Label { Text("Nothing is shared") } icon: { Icon(.people, 44) }
+                Label { Text(about.title) } icon: { Icon(.people, 44) }
             } description: {
-                Text(shares.canShare
-                    ? "Select photos in the Catalog, or open an album, and choose Share. Guests with a code will see only the pictures that you have approved, without names, places or originals."
-                    : "Sharing is not built yet, and this build has no way to upload anything. Later, guests with a code will see only the pictures that you have approved, without names, places or originals.")
+                Text(about.text)
             } actions: {
-                Button("Back to the Catalog") { models.navigator.open(.catalog) }.buttonStyle(.folium).part("shared-back")
+                HStack(spacing: 9) {
+                    Button("Back to the Catalog") { models.navigator.open(.catalog) }.buttonStyle(.folium).part("shared-back")
+                    wayBack
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Palette.canvas)
+    }
+
+    /// What the site has of another Mac.
+    static let others = "Another Mac has published something on the site. It can be neither shown nor closed here."
+
+    private var about: (title: String, text: String) {
+        let lost = "Folium's list of them is missing or damaged. Guests may still see them, and nothing was changed."
+        return switch shares.kept {
+        case .lost(let taken?): ("Your shared albums can't be used", """
+            \(lost) The newest copy is from \(Date(timeIntervalSince1970: TimeInterval(taken)).formatted(date: .long, time: .shortened)). \
+            With it Folium asks the site what has changed since.
+
+            Your photos are not affected.
+            """)
+        case .lost(nil): ("Your shared albums can't be used", """
+            \(lost) There is no copy that can be used. If you have a backup of this Mac, quit and restore only the folder \
+            “\(SharesSystem.name)” in “\(InstalledApp.keeps)” from it first. The folders beside it are fine. Otherwise Folium begins with what the site shows. You can close those albums \
+            then, but Folium no longer knows their codes.
+
+            Your photos are not affected.
+            """)
+        case .closed(let why): ("Your shared albums can't be opened", why)
+        case _ where shares.canShare && shares.isUnsure: ("Folium doesn't know yet what guests can see", """
+            It asks the site first. The albums that guests can open appear here then, and you can close them.
+            """)
+        case _ where shares.canShare: ("Nothing is shared", """
+            Select photos in the Catalog, or open an album, and choose Share. Guests with a code will see only the pictures that you \
+            have approved, without names, places or originals.\(shares.hasOthers ? "\n\n\(Self.others)" : "")
+            """)
+        // For the moment in which Folium opens them, and for a first look.
+        default: ("Nothing is shared", models.own == nil ? "Photos of a first look can't be shared." : "")
+        }
+    }
+
+    /// What helps if the list can't be used.
+    @ViewBuilder private var wayBack: some View {
+        switch shares.kept {
+        case .lost(_?): Button("Restore the copy") { Task { await shares.restore() } }.buttonStyle(.foliumPrimary).part("shares-restore")
+        case .lost(nil): Button("Begin with what the site shows") { Task { await shares.beginAnew() } }.buttonStyle(.folium).part("shares-anew")
+        case .closed: Button("Try again") { Task { await shares.open() } }.buttonStyle(.foliumPrimary).part("shares-again")
+        case .open, nil: EmptyView()
+        }
     }
 }
 
@@ -65,7 +109,7 @@ private struct SharedDesk: View {
     private var shares: SharesModel { models.shares }
 
     var body: some View {
-        ScrollView {
+        SteadyScroll {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 9) {
                     Text("Shared albums").font(.display(34)).kerning(-0.8).frame(height: 41.5).lineLimit(1)
@@ -75,8 +119,20 @@ private struct SharedDesk: View {
                         .buttonStyle(.folium)
                         .part("guest-preview")
                 }
-                if let trouble = shares.trouble { Remark(text: trouble.sentence, part: "sending-trouble", retry: retry).padding(.top, 13) }
-                if let remark = album.remark(shares.trouble) { Remark(text: remark, part: "album-remark", retry: again).padding(.top, 13) }
+                SendingRemark(shares: shares).padding(.top, 13)
+                if let remark = album.remark(shares.trouble) {
+                    // What was refused is asked again only when somebody wants it.
+                    Remark(text: remark, part: "album-remark") { if album.refused != nil { TryAgain(shares: shares) } }.padding(.top, 13)
+                }
+                if shares.needsReview {
+                    Remark(text: """
+                        The list of shared albums was restored. An album that you closed since, or a code that you revoked, can be open \
+                        again. Look through the albums that are live, and close what guests should not see.
+                        """, part: "shares-review") {
+                        Button("I have looked") { Task { await shares.reviewed() } }.buttonStyle(FoliumButtonStyle(size: 12)).part("shares-reviewed")
+                    }
+                    .padding(.top, 13)
+                }
                 GuestHero(shares: shares, album: album.guestAlbum, name: album.name, access: album.access)
                     // The mockup gives it three tenths of the window.
                     .frame(height: min(380, max(190, ((height + HeaderBar.height) * 0.3).rounded())))
@@ -99,30 +155,49 @@ private struct SharedDesk: View {
         .part("shared-desk")
         .id(album.id)
     }
+}
 
-    /// What was refused is asked again only when somebody wants it.
-    private var again: (() -> Void)? {
-        guard album.refused != nil else { return nil }
-        return { retry() }
+/// Why nothing is sent, and what helps. Nothing if all is well.
+private struct SendingRemark: View {
+    let shares: SharesModel
+
+    var body: some View {
+        if let trouble = shares.troubleSentence {
+            Remark(text: trouble, part: "sending-trouble") {
+                if let key = shares.keyToCopy {
+                    Button("Copy key") {
+                        Clipboard.copy(key)
+                        shares.saysCopied("Key")
+                    }
+                    .buttonStyle(FoliumButtonStyle(size: 12)).part("copy-key")
+                }
+                TryAgain(shares: shares)
+            }
+        }
     }
+}
 
-    private func retry() { Task { await shares.tryAgain() } }
+private struct TryAgain: View {
+    let shares: SharesModel
+
+    var body: some View {
+        Button("Try again") { Task { await shares.tryAgain() } }.buttonStyle(FoliumButtonStyle(size: 12)).part("try-again")
+    }
 }
 
 /// Something that somebody should know and not only find.
-struct Remark: View {
+struct Remark<Ways: View>: View {
     let text: String
     let part: String
-    var retry: (() -> Void)?
+    /// What can be done about it.
+    @ViewBuilder var ways: Ways
 
     var body: some View {
         HStack(spacing: 10) {
             Text(text).font(.ui(12)).foregroundStyle(Color(0xE8C7A5)).lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let retry {
-                Button("Try again", action: retry).buttonStyle(FoliumButtonStyle(size: 12)).part("try-again")
-            }
+            ways
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -152,6 +227,7 @@ private struct GuestAccess: View {
                     line(other.code ?? "Another code", other.standing)
                 }
                 line(album.viewing.title, album.viewing.text).part("viewing").padding(.top, 16)
+                if shares.hasOthers { line("Of another Mac", SharedScreen.others).part("shares-others") }
                 line("Viewing copies only", "No file names, places, camera details or original files.")
                 privateLibrary.padding(.top, 17)
             }

@@ -105,6 +105,22 @@ public sealed class DoorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_number_that_is_too_low_opens_nothing_that_was_taken_back()
+    {
+        const string code = "CEDAR-1111-2222-3333";
+        var close = albums.Close(Published.Coast);
+        Assert.Equal(HttpStatusCode.Created, (await albums.Mac.Enter(albums.Door, close)).Status);
+        using var replacement = new Mac(albums.Clock);
+        foreach (var until in new[] { close.Number, close.Number - 1 })
+        {
+            await using var site = new Site(albums.Shelf, albums.Clock, ("Publisher:Keys:0:Key", albums.Mac.PublicKey), ("Publisher:Keys:0:Until", $"{until}"),
+                ("Publisher:Keys:1:Key", replacement.PublicKey));
+            using var answer = await site.Visitor().Enter(code);
+            Assert.NotEqual(HttpStatusCode.SeeOther, answer.StatusCode);
+        }
+    }
+
+    [Fact]
     public async Task A_picture_has_to_be_the_one_that_was_signed()
     {
         var picture = Jpeg.Of(300, 200, 9);

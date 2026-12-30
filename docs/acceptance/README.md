@@ -19,6 +19,8 @@ first moves to a free place. Without one, or while somebody uses the Mac, the re
 name of the first one. `moved`, `in-duplicates` and `in-undated` count what has moved on the drive and what lies
 in its two folders.
 
+A check with `"bars": true` sees the scroll bars that macOS always shows with a mouse attached. All others hide them, as the mockup does.
+
 A click on a row of a system list needs an unlocked screen. Such a check moves the pointer first,
 so that it counts as not verified behind a locked one.
 
@@ -47,7 +49,7 @@ screen on GitHub's Mac showed that it is.
 | The app to double-click | `own-start.json`: 7 checks of the first page and of what it says when something is wrong. `own.json`: 14 checks with a made up folder that leaves, moves and changes. The mockup has no such pages. `tools/bundle.py --try` starts the real bundle in its sandbox on a made up folder, twice, and with `--with-map` a third time for the online map with a made up MapTiler |
 | First look | `first-look.json`: 4 positions, 11 checks, all on a real read-only disk image with made up files. No page may say that something is archived. `tools/first_look.py --synthetic` tries 14 ways to change the image and prints the table. The mockup has no such page |
 | Playing | `movies.json`: 17 checks of videos and a Live Photo in Quick Look. The mockup shows only stills. NOT VERIFIED by them: that sound is heard, because they are silent, that the picture moves, because their pictures show only the still below it (a photo of the window on Dave's Mac did, on 28 December), and that a video goes on from the drive when its card is given back |
-| Shared | `shared.json`: 10 positions, 6 colours, 24 checks of the page, its dialogs and the guest preview, with a site that exists in memory only. `site` lets it answer, be `offline`, `refuses` everything or takes no entry (`refuses-entries`), `guest-sees` is what that site shows for the code on the page, and `copied` what could be pasted. The installed app cannot share yet, and says so |
+| Shared | `shared.json`: 10 positions, 6 colours, 31 checks of the page, its dialogs and the guest preview, with a site that exists in memory only. `site` lets it answer, be `offline`, `refuses` everything or takes no entry (`refuses-entries`), `guest-sees` is what that site shows for the code on the page, and `copied` what could be pasted. Six of them play the installed app: `shares` says what it finds of the list of shared albums, which can be damaged with a `copy`, `lost`, or `taken` by another Folium, and of the site, which may not know this Mac (`stranger`) or have something of `others` |
 
 ## PRODUCT.md, line by line
 
