@@ -287,7 +287,9 @@ def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None, with_s
             with open(os.path.join(keep, "%s-window-%d.png" % (time.strftime("%H%M%S"), number)), "xb") as f:
                 f.write(picture)
     if "FOLIUM-DONE" not in text:
-        problems.append("it did not get to the end. " + errors[-600:])
+        # An exception of macOS says first what is wrong, and then where it was.
+        at = errors.find("*** Terminating")
+        problems.append("it did not get to the end. " + (errors[at:at + 3000] if at >= 0 else errors[-600:]))
     return reports, problems, wrong
 
 
