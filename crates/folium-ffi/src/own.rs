@@ -1,7 +1,9 @@
 //! A folder of somebody's own photos, which Folium only reads (ADR 028). Its catalog is kept for good.
 
 use crate::drive::{Drive, Image, locked};
+use crate::shared::{SharesKept, Sharing};
 use crate::{ARCHIVE, Folium, FoliumError, Reads, refused};
+use folium_catalog::shared::SharedAlbums;
 use folium_catalog::{Condition, SqliteCatalog, is_damage};
 use folium_domain::VolumeId;
 use folium_engine::inventory::{DriveEntry, DriveReader};
@@ -9,7 +11,7 @@ use folium_engine::ports::{ArchiveError, CatalogError, Revision};
 use folium_reader::{PickedFolder, Refusal};
 use folium_testkit::synthetic::SyntheticMac;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 /// What Folium has kept about a folder, in the place that belongs to this folder alone.
@@ -93,6 +95,19 @@ fn unopened(error: &CatalogError) -> FoliumError {
     })
 }
 
+/// The newest copy of the shared albums that can be read in full, and when it was made.
+fn newest_shared(place: &Path) -> Option<(PathBuf, i64)> {
+    let points = SharedAlbums::recovery_points(place).unwrap_or_default();
+    points.into_iter().find_map(|point| {
+        let taken = SharedAlbums::check_recovery_point(&point.path).ok()?;
+        Some((point.path, taken))
+    })
+}
+
+fn lost(place: &Path) -> SharesKept {
+    SharesKept::Lost { taken: newest_shared(place).map(|(_, taken)| taken) }
+}
+
 fn open(folder: &str) -> Result<PickedFolder, FoliumError> {
     if folder == "/" {
         // What people put on their Mac is on a second volume that only looks like a part of this one.
@@ -114,6 +129,26 @@ fn open(folder: &str) -> Result<PickedFolder, FoliumError> {
 }
 
 impl Folium {
+    fn take_shared(&self, place: &Path, opened: Result<SharedAlbums, CatalogError>) -> SharesKept {
+        match opened {
+            Ok(albums) => {
+                let _ = self.sharing.set(Sharing::kept(albums));
+                SharesKept::Open
+            }
+            Err(error) if is_damage(&error) => lost(place),
+            Err(error) => SharesKept::Closed {
+                why: if error.0.contains("is newer than") {
+                    "A newer Folium has changed your shared albums, and this one cannot read them."
+                } else if error.0.contains("locked") {
+                    "Another Folium has your shared albums open."
+                } else {
+                    "Your shared albums cannot be opened."
+                }
+                .into(),
+            },
+        }
+    }
+
     pub(crate) fn is_only_reading(&self) -> bool {
         !matches!(self.reads, Reads::Everything)
     }
@@ -242,6 +277,60 @@ impl Folium {
     pub fn save_work(&self, place: String, free: Option<u64>) -> Result<bool, FoliumError> {
         let saved = self.engine().catalog().save_recovery_point_if_due(Path::new(&place), free);
         saved.map(|point| point.is_some()).map_err(refused)
+    }
+
+    /// Opens the shared albums in this place, which all folders of somebody's own have in common (ADR 030).
+    pub fn open_shared_albums(&self, place: String) -> SharesKept {
+        if self.can_share() {
+            return SharesKept::Open;
+        }
+        let place = Path::new(&place);
+        if fs::create_dir_all(place).is_err() {
+            let why = "Folium cannot use the folder for its own files.".into();
+            return SharesKept::Closed { why };
+        }
+        if SharedAlbums::is_lost(place) {
+            return lost(place);
+        }
+        self.take_shared(place, SharedAlbums::open(place))
+    }
+
+    /// Goes on from the newest whole copy of the shared albums. What was damaged stays.
+    pub fn restore_shared_albums(&self, place: String) -> SharesKept {
+        let place = Path::new(&place);
+        match newest_shared(place) {
+            _ if self.can_share() => SharesKept::Open,
+            Some((point, _)) => self.take_shared(place, SharedAlbums::restore(&point, place)),
+            None => SharesKept::Lost { taken: None },
+        }
+    }
+
+    /// Begins with no shared albums where they were lost. What guests can see comes back from the site.
+    pub fn begin_shared_albums_anew(&self, place: String) -> SharesKept {
+        if self.can_share() {
+            return SharesKept::Open;
+        }
+        self.take_shared(Path::new(&place), SharedAlbums::begin_anew(Path::new(&place)))
+    }
+
+    /// Makes a copy of the shared albums if the last one is too old, as [`Folium::save_work`] does of the catalog.
+    pub fn save_shared_albums(
+        &self,
+        place: String,
+        free: Option<u64>,
+    ) -> Result<bool, FoliumError> {
+        let Some(sharing) = self.sharing.get().filter(|_| self.has_real_site()) else {
+            return Ok(false);
+        };
+        let saved = sharing.albums().save_recovery_point_if_due(Path::new(&place), free);
+        saved.map(|point| point.is_some()).map_err(refused)
+    }
+
+    /// Synthetic: a site that plays along for a folder that plays one of somebody's own.
+    pub fn simulate_own_sharing(&self) -> Result<(), FoliumError> {
+        self.only_synthetic()?;
+        let _ = self.sharing.set(Sharing::pretended()?);
+        Ok(())
     }
 
     /// What the folder is called that Folium only reads: one of somebody's own, or the image of a

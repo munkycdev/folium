@@ -158,6 +158,13 @@ CREATE TABLE looks (
     ended_at INTEGER NOT NULL DEFAULT (unixepoch())
 ) STRICT;
 
+-- That somebody has looked through the albums that guests could see, after this file was restored or begun anew. What was
+-- closed or revoked before that may be open again. The first file of all has nothing to look through.
+CREATE TABLE reviews (
+    home_id INTEGER PRIMARY KEY REFERENCES homes,
+    made_at INTEGER NOT NULL DEFAULT (unixepoch())
+) STRICT;
+
 CREATE TRIGGER keep_albums BEFORE DELETE ON albums BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
 CREATE TRIGGER fix_albums BEFORE UPDATE ON albums BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
 CREATE TRIGGER keep_photos BEFORE DELETE ON photos BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
@@ -193,5 +200,7 @@ CREATE TRIGGER keep_origins BEFORE DELETE ON origins BEGIN SELECT RAISE(ABORT, '
 CREATE TRIGGER fix_origins BEFORE UPDATE ON origins BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
 CREATE TRIGGER keep_homes BEFORE DELETE ON homes BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
 CREATE TRIGGER fix_homes BEFORE UPDATE ON homes BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
+CREATE TRIGGER keep_reviews BEFORE DELETE ON reviews BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
+CREATE TRIGGER fix_reviews BEFORE UPDATE ON reviews BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
 CREATE TRIGGER keep_looks BEFORE DELETE ON looks BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
 CREATE TRIGGER fix_looks BEFORE UPDATE ON looks BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;

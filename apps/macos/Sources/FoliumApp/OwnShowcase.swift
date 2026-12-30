@@ -16,13 +16,16 @@ enum OwnShowcase {
         }
     }()
 
+    /// The shared albums, with a site that plays along.
+    static let shares = PretendShares()
+
     static let own: OwnFolder? = {
         guard isRequested else { return nil }
         if Showcase.requested == .own { mac.rememberOne() }
         return OwnFolder(system: mac.system)
     }()
 
-    static let models: Models? = own.flatMap { own in folium.map { FoliumApp.models($0, own: own) } }
+    static let models: Models? = own.flatMap { own in folium.map { FoliumApp.models($0, own: own, shares: shares.system) } }
 
     static func play(on models: Models) async {
         let (library, importer) = (models.library, models.importer)

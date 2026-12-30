@@ -56,7 +56,7 @@ struct StartPage: View {
         case .welcome: ["Pick the folder or disk that holds them. Folium shows the photos and videos in it and in the folders below, by the day they were taken.",
                         "Folium only reads the folder that you pick. It is no backup, so keep your other copies.",
                         "Your stars, albums and edits are kept on this Mac.",
-                        "Nothing goes online, except for the map of MapTiler once you have entered a key for it."]
+                        "Nothing goes online but the albums that you share, and what the map of MapTiler asks for once you have entered a key."]
         case .restore(let taken): ["It is missing or damaged. Folium keeps your stars, albums and edits in it, and made copies. The newest is from \(taken.formatted(date: .long, time: .shortened)).",
                                    "Your photos are not affected."]
         case .lost: ["It is missing or damaged. Folium kept your stars, albums and edits for “\(own.name)” in it, and found no copy that can be used.",

@@ -3,11 +3,14 @@
 use crate::edits::{FinishedPicture, NewPhotoEdit};
 use crate::library::{LibraryFilter, LibraryOrder};
 use crate::shared::{
-    ApprovedAlbum, ApprovedPhoto, CodeState, GuestSource, MadeForGuests, Sending, SendingTrouble,
-    SharedAlbumInfo, SharedState, SimulatedSite, why_not_these_words,
+    ApprovedAlbum, ApprovedPhoto, CodeState, GuestSource, MadeForGuests, NextStep, Sending,
+    SendingTrouble, SharedAlbumInfo, SharedState, SharesKept, SharesKnown, SimulatedSite,
+    SiteQuestion, SiteReply, why_not_these_words,
 };
 use crate::{ARCHIVE, Folium, FoliumError, Waiting};
-use folium_testkit::guests::picture;
+use folium_domain::InviteCode;
+use folium_testkit::guests::{PretendSite, picture};
+use std::path::Path;
 use std::sync::Arc;
 
 /// Long after everything.
@@ -22,6 +25,10 @@ impl Bench {
     fn new() -> Self {
         let folium = Folium::synthetic(None).unwrap();
         folium.simulate_sample_library();
+        Self::around(folium)
+    }
+
+    fn around(folium: Arc<Folium>) -> Self {
         folium.simulate_archive(Some(ARCHIVE.into()));
         assert_eq!(folium.work(0).unwrap(), Waiting::Nothing);
         folium.read_drive().unwrap();
@@ -220,11 +227,16 @@ fn what_keeps_it_from_being_sent_is_said() {
 }
 
 #[test]
-fn photos_of_somebodys_own_cannot_be_shared_yet() {
+fn without_shared_albums_nothing_is_shared() {
     let own = Folium::synthetic_own().unwrap();
-    assert!(!own.can_share());
+    assert!(
+        !own.can_share()
+            && !own.has_real_site()
+            && own.shares_known().unwrap() == SharesKnown::default()
+    );
     assert_eq!(own.shared_albums(0).unwrap(), []);
     assert_eq!(own.send_shared().unwrap(), Sending::Nothing);
+    assert!(own.next_for_site().unwrap() == NextStep::Nothing);
     let album = ApprovedAlbum {
         title: "Mine".into(),
         introduction: String::new(),
@@ -233,4 +245,71 @@ fn photos_of_somebodys_own_cannot_be_shared_yet() {
         album: None,
     };
     assert!(matches!(own.approve_album(None, album), Err(FoliumError::Refused(_))));
+}
+
+/// Takes each question to a site, as the app does to the real one.
+fn carry(folium: &Folium, site: &mut PretendSite) -> Vec<&'static str> {
+    let mut asked = vec![];
+    while let NextStep::Ask { question } = folium.next_for_site().unwrap() {
+        let (what, (status, body)) = match question {
+            SiteQuestion::Look => ("look", site.look()),
+            SiteQuestion::Read { number } => ("read", site.read(number)),
+            SiteQuestion::AddEntry { number, text } => ("entry", site.add_entry(number, &text)),
+            SiteQuestion::GetPicture { name } => ("get", site.picture(&name)),
+            SiteQuestion::AddPicture { name, picture } => {
+                ("picture", site.add_picture(&name, &picture))
+            }
+        };
+        asked.push(what);
+        assert_eq!(folium.site_replied(Some(SiteReply { status, body })).unwrap(), Sending::GoesOn);
+    }
+    asked
+}
+
+#[test]
+fn albums_of_somebodys_own_are_kept_for_all_folders_and_sent_by_the_app() {
+    let folder = tempfile::tempdir().unwrap();
+    let place = folder.path().join("Shared albums").display().to_string();
+    let mut site = PretendSite::default();
+    let open = |place: &str| {
+        let own = Folium::synthetic_own().unwrap();
+        (own.open_shared_albums(place.into()), own)
+    };
+    let (kept, first) = open(&place);
+    assert_eq!(kept, SharesKept::Open);
+    assert!(first.can_share() && first.has_real_site());
+    // Nothing was ever shared, so nobody is asked.
+    assert!(first.next_for_site().unwrap() == NextStep::Nothing);
+    assert_eq!(
+        open(&place).0,
+        SharesKept::Closed { why: "Another Folium has your shared albums open.".into() }
+    );
+
+    first.simulate_sample_library();
+    let bench = Bench::around(first);
+    let album = bench.album("The coast", &bench.photos[..1]);
+    let id = bench.folium.approve_album(None, album).unwrap();
+    let code = bench.folium.invite_guests(id, vec![7; 64]).unwrap();
+    assert_eq!(bench.folium.send_shared().unwrap(), Sending::Nothing, "nobody plays along");
+    assert_eq!(carry(&bench.folium, &mut site), ["look", "picture", "picture", "entry", "entry"]);
+    assert_eq!(site.sees(&InviteCode::known(code.clone())).as_deref(), Some("The coast"));
+    assert!(bench.folium.save_shared_albums(place.clone(), None).unwrap());
+    drop(bench);
+
+    // Another folder of somebody's own shows them too.
+    let (_, second) = open(&place);
+    assert_eq!(second.shared_albums(0).unwrap()[0].codes[0].code.as_deref(), Some(&*code));
+    drop(second);
+
+    let other = tempfile::tempdir().unwrap();
+    crate::own_tests::copy_all(Path::new(&place), other.path(), ".foliumshared");
+    let elsewhere = other.path().display().to_string();
+    let (kept, third) = open(&elsewhere);
+    assert!(matches!(kept, SharesKept::Lost { taken: Some(_) }), "{kept:?}");
+    assert!(!third.can_share());
+    assert_eq!(third.restore_shared_albums(elsewhere), SharesKept::Open);
+    assert_eq!(carry(&third, &mut site), ["look", "get", "get"]);
+    assert!(third.shares_known().unwrap().needs_review);
+    third.shares_were_reviewed().unwrap();
+    assert!(!third.shares_known().unwrap().needs_review);
 }

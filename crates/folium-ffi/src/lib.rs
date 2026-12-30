@@ -52,7 +52,7 @@ use library::{CARD_PART, FileKind, Movie, MovieCard, read_whole};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::{thread, time::Duration};
 
 uniffi::setup_scaffolding!();
@@ -317,7 +317,7 @@ pub struct Folium {
     /// Synthetic folders for exports, by their paths.
     folders: Mutex<HashMap<String, (SyntheticFolder, bool)>>,
     /// Shared albums, where Folium has them.
-    sharing: Option<shared::Sharing>,
+    sharing: OnceLock<shared::Sharing>,
 }
 
 /// Holds back the reader of the rest of the drive as long as it lives.
@@ -402,7 +402,7 @@ impl Folium {
             checks_identical: AtomicBool::new(false),
             busy: AtomicU32::new(0),
             folders: Mutex::default(),
-            sharing: None,
+            sharing: OnceLock::new(),
         }
     }
 
@@ -426,7 +426,7 @@ impl Folium {
         catalog.on_verified(move |item| recorder.record(&["verified", item.as_str()]));
         let drive = Drive::Synthetic(mac.clone());
         let mut folium = Self::around(mac, drive, catalog);
-        folium.sharing = Some(shared::Sharing::pretended()?);
+        folium.sharing = shared::Sharing::pretended()?.into();
         Ok(Arc::new(folium))
     }
 

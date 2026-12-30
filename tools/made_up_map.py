@@ -188,14 +188,29 @@ def serve(folder):
         time.sleep(0.5)
 
 
-def certificate(folder):
-    def openssl(*command):
-        subprocess.run(["openssl", *command], cwd=folder, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+def openssl(folder, *command):
+    subprocess.run(["openssl", *command], cwd=folder, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+
+
+def authority():
+    """Whom this Mac trusts from now on. macOS takes one without asking, and at the next it waits for somebody who agrees.
+    So all rehearsals of a run have the same, and it goes away with the Mac."""
+    folder = os.path.join(tempfile.gettempdir(), "folium-made-up-authority")
+    trusted = os.path.join(folder, "trusted")
+    if not os.path.exists(trusted):
+        os.makedirs(folder, exist_ok=True)
+        openssl(folder, "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-keyout", "ca.key", "-out", "ca.pem", "-subj", "/CN=Folium made up authority")
+        as_administrator("security", "add-trusted-cert", "-d", "-r", "trustRoot", "-k", "/Library/Keychains/System.keychain",
+                         os.path.join(folder, "ca.pem"), check=True)
+        open(trusted, "x").close()
+    return folder
+
+
+def certificate(folder, host, signer):
     with open(os.path.join(folder, "more"), "x") as f:
-        f.write("subjectAltName=DNS:%s\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n" % HOST)
-    openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-keyout", "ca.key", "-out", "ca.pem", "-subj", "/CN=Folium made up authority")
-    openssl("req", "-newkey", "rsa:2048", "-nodes", "-keyout", "leaf.key", "-out", "leaf.csr", "-subj", "/CN=" + HOST)
-    openssl("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial", "-days", "2", "-sha256", "-extfile", "more", "-out", "leaf.pem")
+        f.write("subjectAltName=DNS:%s\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n" % host)
+    openssl(folder, "req", "-newkey", "rsa:2048", "-nodes", "-keyout", "leaf.key", "-out", "leaf.csr", "-subj", "/CN=" + host)
+    openssl(folder, "x509", "-req", "-in", "leaf.csr", "-CA", os.path.join(signer, "ca.pem"), "-CAkey", os.path.join(signer, "ca.key"), "-CAcreateserial", "-days", "2", "-sha256", "-extfile", "more", "-out", "leaf.pem")
 
 
 def as_administrator(*command, **options):
@@ -203,9 +218,9 @@ def as_administrator(*command, **options):
     return subprocess.run(["sudo", "perl", "-e", "alarm 30; exec @ARGV", *command], **options)
 
 
-def addresses():
-    """Those of the real MapTiler. Asked before its name leads to this Mac."""
-    return sorted({found[4][0] for found in socket.getaddrinfo(HOST, 443, proto=socket.IPPROTO_TCP)})
+def addresses(host=HOST):
+    """The real ones. Asked before the name leads to this Mac."""
+    return sorted({found[4][0] for found in socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)})
 
 
 def closed_way(real):
@@ -217,39 +232,45 @@ def closed_way(real):
 
 
 @contextlib.contextmanager
-def running():
-    """MapTiler is this Mac as long as this lasts. Gives a function that returns everything it was asked."""
+def taken_over(host):
+    """This name leads to this Mac as long as this lasts. Gives a folder with a certificate for it that the Mac trusts, `leaf.pem`
+    with `leaf.key`."""
     if not is_lent():
-        sys.exit("FAILED: a made up MapTiler changes whom this Mac trusts, so it only runs on one of GitHub's.")
-    with tempfile.TemporaryDirectory(prefix="folium-made-up-map-") as folder:
-        certificate(folder)
-        root, said = os.path.join(folder, "ca.pem"), os.path.join(folder, "said")
+        sys.exit("FAILED: this changes whom a Mac trusts, so it only runs on one of GitHub's.")
+    with tempfile.TemporaryDirectory(prefix="folium-made-up-", ignore_cleanup_errors=True) as folder:
+        certificate(folder, host, authority())
         with open(HOSTS) as f:
             before = f.read()
-        rules = closed_way(addresses())
+        rules = closed_way(addresses(host))
         try:
             as_administrator("pfctl", "-a", ANCHOR, "-f", "-", input=rules, text=True, check=True, capture_output=True)
             as_administrator("pfctl", "-E", check=True, capture_output=True)
-            as_administrator("security", "add-trusted-cert", "-d", "-r", "trustRoot", "-k", "/Library/Keychains/System.keychain", root, check=True)
-            as_administrator("tee", HOSTS, input=before + "\n127.0.0.1 %s\n::1 %s\n" % (HOST, HOST), text=True, check=True, stdout=subprocess.DEVNULL)
-            with open(said, "x") as f:
-                subprocess.Popen(["sudo", sys.executable, "-B", os.path.abspath(__file__), folder], stdin=subprocess.DEVNULL, stdout=f)
-
-            def asked():
-                with open(said) as f:
-                    return [json.loads(line) for line in f if line.endswith("\n")]
-
-            for _ in range(100):
-                if asked():
-                    break
-                time.sleep(0.1)
-            else:
-                sys.exit("FAILED: the made up MapTiler did not start.")
-            yield lambda: asked()[1:]
+            as_administrator("tee", HOSTS, input=before + "\n127.0.0.1 %s\n::1 %s\n" % (host, host), text=True, check=True, stdout=subprocess.DEVNULL)
+            yield folder
         finally:
             as_administrator("tee", HOSTS, input=before, text=True, stdout=subprocess.DEVNULL)
-            as_administrator("security", "remove-trusted-cert", "-d", root, capture_output=True)
             as_administrator("pfctl", "-a", ANCHOR, "-F", "rules", capture_output=True)
+
+
+@contextlib.contextmanager
+def running():
+    """MapTiler is this Mac as long as this lasts. Gives a function that returns everything it was asked."""
+    with taken_over(HOST) as folder:
+        said = os.path.join(folder, "said")
+        with open(said, "x") as f:
+            subprocess.Popen(["sudo", sys.executable, "-B", os.path.abspath(__file__), folder], stdin=subprocess.DEVNULL, stdout=f)
+
+        def asked():
+            with open(said) as f:
+                return [json.loads(line) for line in f if line.endswith("\n")]
+
+        for _ in range(100):
+            if asked():
+                break
+            time.sleep(0.1)
+        else:
+            sys.exit("FAILED: the made up MapTiler did not start.")
+        yield lambda: asked()[1:]
 
 
 if __name__ == "__main__":

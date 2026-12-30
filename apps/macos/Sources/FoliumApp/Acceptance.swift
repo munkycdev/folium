@@ -117,6 +117,9 @@ struct Acceptance {
         var isAtRest = true
         for step in steps {
             guard let name = step.first as? String else { continue }
+            // If macOS ends the app, the last of these lines says where. So none may wait in a buffer.
+            print("FOLIUM-STEP", step.prefix(2).map { "\($0)" }.joined(separator: " "))
+            fflush(stdout)
             let wasAtRest = isAtRest
             isAtRest = ["report", "wait", "wait-for-edits", "wait-for-drive", "catch"].contains(name)
             let words = step.dropFirst().compactMap { $0 as? String }
@@ -227,6 +230,8 @@ struct Acceptance {
             case "site":
                 let site: SimulatedSite = switch words[0] { case "offline": .offline; case "refuses": .refuses; case "refuses-entries": .refusesEntries; default: .answers }
                 models.library.folium.simulateSite(site: site)
+            // What Folium finds of the shared albums of somebody's own.
+            case "shares": OwnShowcase.shares.become(words[0])
             // The folder for exports is gone or full, or works again.
             case "export-folder":
                 let fault: SimulatedFault? = switch words[0] { case "gone": .gone; case "full": .full; case "other-disk": .otherDisk; default: nil }
@@ -621,7 +626,9 @@ struct Acceptance {
         // Whether the code on the page opens the album at the site, and not what the page says about it.
         state["guest-sees"] = models.shares.shown?.mainCode?.code.flatMap { library.folium.simulatedGuestSees(code: $0) } ?? "nothing"
         state["copied"] = Clipboard.last.isEmpty ? "nothing" : Clipboard.last == models.shares.shown?.mainCode?.link ? "link"
-            : Clipboard.last == models.shares.shown?.mainCode?.code ? "code" : "something else"
+            : Clipboard.last == models.shares.shown?.mainCode?.code ? "code" : Clipboard.last == models.shares.keyToCopy ? "key" : "something else"
+        state["key-to-copy"] = models.shares.keyToCopy
+        state["code"] = models.shares.shown?.mainCode?.code
         state["share-title"] = models.shares.draft?.title ?? ""
         state["share-introduction"] = models.shares.draft?.introduction ?? ""
         state["share-cover"] = models.shares.draft?.guestAlbum.cover ?? -1

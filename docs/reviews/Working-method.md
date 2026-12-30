@@ -157,3 +157,13 @@ The window checks then found what two reviewers, 152 Swift tests and the engine'
 picker each row of the second day showed one photo instead of five and two. A row that was made while the
 dates were still being read did not grow. The checks had been written before the screen. It shows again
 that a screen is not finished before it has been used.
+
+## Step 4 of the shared albums, 30 December 2026
+
+| Review | What it found | What came of it |
+| --- | --- | --- |
+| Built well? | 9 faults, most of them shown with a small test: a revoked code that opens again, a page that says *Nothing is shared* without having asked | 6 repaired. A new key can't close what the old one shared: the page says so now, and it is written down as not built. An endless answer of a hostile site, and the key in settings of macOS, are on the list |
+| Did Dave agree? | 11: the promise to ask before Dave's own photos was held by nothing in the app, and Dave was not told before *Publish* that the pictures stay in Azure | 8 repaired, 3 written down with what holds them until they are built |
+
+Four of them came from both. The second one read no test and still found the wrong advice after a loss, which would have
+brought back an old catalog. The window checks and the first trial on GitHub's Mac had not finished when they read.

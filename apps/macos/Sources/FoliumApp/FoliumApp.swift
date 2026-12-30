@@ -35,7 +35,7 @@ struct FoliumApp: App {
         return own
     }
 
-    static func models(_ folium: Folium, own: OwnFolder? = nil) -> Models {
+    static func models(_ folium: Folium, own: OwnFolder? = nil, shares system: SharesSystem? = nil) -> Models {
         let importer = ImportModel(folium: folium, paceMilliseconds: own == nil ? 4 : 0, shrink: { shrink($0, to: 320) }, poster: poster)
         let library = LibraryModel(folium: folium, shrink: { shrink($0) }, poster: poster, enlarge: { shrink($0, to: 2560) })
         // What today suggests must not change what a check finds.
@@ -43,7 +43,7 @@ struct FoliumApp: App {
                                     : { DayOfYear(month: 7, day: 19) }, changes: library.changes)
         let edit = EditModel(folium: folium, helper: .ofThisApp, changes: library.changes) { finished($0) }
         let export = ExportModel(folium: folium, edit: edit)
-        let shares = SharesModel(folium: folium, edit: edit, draw: drawnForGuests)
+        let shares = SharesModel(folium: folium, edit: edit, system: system, draw: drawnForGuests)
         (AppDelegate.edit, AppDelegate.export, AppDelegate.shares) = (edit, export, shares)
         return Models(navigator: Navigator(library: library), importer: importer, sources: SourcesModel(folium: folium), albums: albums,
                       lastChange: LastChange(library: library, albums: albums), moves: MovesModel(importer: importer, changes: library.changes),
@@ -111,7 +111,7 @@ struct FoliumApp: App {
             print("FOLIUM-PROBLEM A check may not look at real photos.")
             exit(1)
         }
-        let models = OwnShowcase.models ?? Self.models(folium, own: own)
+        let models = OwnShowcase.models ?? Self.models(folium, own: own, shares: InstalledApp.shares)
         own.onChange = { models.importer.startWork() }
         self.models = models
         models.importer.startWork()

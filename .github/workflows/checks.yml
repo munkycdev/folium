@@ -210,12 +210,25 @@ jobs:
         env:
           OPTIONS: ${{ inputs.release && '--release' || '--kept-helper' }}
         run: python3 -B tools/bundle.py --try --with-map --keep shots $OPTIONS
+      # The same with the name of the site. Its own program answers here, so the app shares an album and takes it back for real.
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          global-json-file: web/global.json
+      - name: Build the site
+        working-directory: web
+        run: dotnet publish src/Folium.Web --configuration Release --output "$RUNNER_TEMP/site"
+      - name: Share an album from the installed app, with made up photos
+        env:
+          OPTIONS: ${{ inputs.release && '--release' || '--kept-helper' }}
+        run: python3 -B tools/try_shares.py --site "$RUNNER_TEMP/site" --keep shots-shared $OPTIONS
       - name: Keep the pictures of the screen, which show made up photos only
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: opened
-          path: shots
+          path: |
+            shots
+            shots-shared
           retention-days: 7
 
   checks:
