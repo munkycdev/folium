@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 if [ "$BUILDKITE_BRANCH" != main ] && [ -z "${BASE:-}" ]; then
   # The full name, because a tag called origin/main would win otherwise.
-  BASE=$(git rev-parse --verify "refs/remotes/origin/main^{commit}")
+  BASE=$(git rev-parse --verify "${MAIN_AT:-refs/remotes/origin/main}^{commit}")
   git -c user.name=Nobody -c user.email=nobody@example.invalid merge --quiet --no-edit "$BASE" \
     || { echo "This branch conflicts with main, so nobody can say what it would do after the merge."; exit 1; }
   echo "Judged together with main at $BASE"

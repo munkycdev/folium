@@ -1,5 +1,8 @@
 # Folium's Linux checks and those of its site, beside .github/workflows until both have agreed long enough (ADR 032).
 # Synthetic data only. No secrets, nothing is published, and no verdict of this is a condition for a merge yet.
+env:
+  MAIN_AT: "${MAIN_AT:-}" # the commit of main that every job merges with, found by the first step
+
 steps:
   - label: "Linux checks"
     key: checks
