@@ -117,6 +117,9 @@ struct Acceptance {
         var isAtRest = true
         for step in steps {
             guard let name = step.first as? String else { continue }
+            // If macOS ends the app, the last of these lines says where. So none may wait in a buffer.
+            print("FOLIUM-STEP", step.prefix(2).map { "\($0)" }.joined(separator: " "))
+            fflush(stdout)
             let wasAtRest = isAtRest
             isAtRest = ["report", "wait", "wait-for-edits", "wait-for-drive", "catch"].contains(name)
             let words = step.dropFirst().compactMap { $0 as? String }
