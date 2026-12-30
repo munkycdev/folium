@@ -47,7 +47,7 @@ struct FoliumApp: App {
         return Models(navigator: Navigator(library: library), importer: importer, sources: SourcesModel(folium: folium), albums: albums,
                       lastChange: LastChange(library: library, albums: albums), moves: MovesModel(importer: importer, changes: library.changes),
                       edit: edit, export: export, places: PlacesModel(folium: folium),
-                      map: .forThisStart(isOffline: Home(folium).isFolder), player: MoviePlayer(library: library), own: own)
+                      map: .forThisStart(isFirstLook: Home(folium).isFolder && own == nil), player: MoviePlayer(library: library), own: own)
     }
 
     var body: some Scene {

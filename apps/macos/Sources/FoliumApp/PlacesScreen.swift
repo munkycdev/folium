@@ -1,4 +1,5 @@
 import FoliumKit
+import FoliumMapTiler
 import SwiftUI
 
 /// The page Places of Explore: the map, the days below it, and the ways to photos that are not on it.
@@ -82,7 +83,7 @@ struct PlacesPage: View {
                 .font(.ui(12)).foregroundStyle(Palette.quiet)
                 .frame(height: 16.8)
                 .help("Names of places from GeoNames (geonames.org), CC BY 4.0. Coasts, lakes and borders from Natural Earth. "
-                      + (online.isOn ? "MapTiler learns the area that the map shows, and nothing about your photos." : "Nothing is sent or asked for."))
+                      + (online.isOn ? "MapTiler learns the area that the map shows, and no photo, name or tag." : "Nothing is sent or asked for."))
                 .part("map-credit")
             if places.unknown > 0 {
                 Text("· Not known for \(counted(places.unknown, "photo"))")

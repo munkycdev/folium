@@ -126,6 +126,8 @@ next three features.
 | The app to double-click | Search for unlogged decisions | 6 in use, among them a wrong answer that nobody could take back, about 15 sentences that were not true, and 6 states without a word | not counted | 4 minutes, 277,000 tokens |
 | The app to double-click | One look at the repairs | 6, five of them from the repairs: a line that did not compile, a damaged file of thumbnails that passed for a damaged catalog, a wrong *yes* that hid the catalog of another folder, and a full disk that was filled again each hour | 4, one repaired | 3 minutes, 160,000 tokens |
 | RAW and JPEG side by side | One review of the result | 6, among them a RAW file that was developed unseen after the view was closed, and a dragged JPEG that moved the RAW beside it to its middle. All 8 window checks had passed | 4 | 5 minutes, 152,000 tokens |
+| The online map in the installed app | Challenge to the design, before code | 12, among them two keys that would have ended each other's questions, a rehearsal that would have tried painted squares, and an app that would have gone online with a key typed elsewhere | not counted | 3 minutes, 126,000 tokens |
+| The online map in the installed app | One review of the result | 9, among them a rehearsal that could not pass because two programs never run together, a service that macOS would have kept from the Keychain, and two rules of the guard that one line could have passed by. No way for a photo to leave the Mac | 3 | 4 minutes, 169,000 tokens |
 
 The first full run of the export had one failed check, and it was no weak check: a click in an empty library was lost while
 the library was read again. It had been so since the page was built. Repeating the check 80 times instead of running it

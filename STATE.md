@@ -283,6 +283,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   try, the basic checks on a Mac, which had stopped responding once more without a log. GitHub had no Mac for `open` that night. Such a
   job never begins, and the night no longer counts as failed for that alone. The same try had passed on the same code before the merge. On Dave's Mac the dialog opens within seconds. **NOT VERIFIED:** an external disk, what macOS asks for Documents and
   Desktop, and the double click in Finder.
+- **The online map in the installed app** (PR 39, ADR 028, *The online map*). Dave said yes on 29 December. The app
+  that reads the photos stays offline. A second service in the bundle goes online, only to MapTiler, sees no file and keeps the key. A challenge
+  before the code found 12 weak points and a review after it 9, all repaired. The rehearsal now tries the real
+  bundle with a made up MapTiler, and no longer trusts `sandbox_check` about the network, which always says no. **NOT VERIFIED:** the map
+  with a real key, and what macOS asks when the service has changed.
 - **The site** (ADR 029). Dave asked on 28 December for a landing page at folium.munkyc.dev that also begins shared albums, and chose
   the page only for its launch. It is live since 29 December, and all its checks passed at its own address. Dave decided that each merge
   that changes the site goes live by itself. **NOT VERIFIED:** Safari and VoiceOver.
@@ -294,7 +299,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   agreed to the storage account. **NOT VERIFIED:** the rights on the real storage, the setup in the real Azure (it ran against a pretend one),
   and the way back to the version before after a bad rollout. **Known gap:** the questions after a rollout can't notice a version that shows every album, until the live site has an album for that (step 4, before the first real one). Open with Dave: how the site knows the Mac. Dave's own photos wait for a
   new yes before the first one. Next: step 2, the engine.
-- **Next.** Dave installs the app and picks a folder. What Dave finds comes first. To do without a question: a large picture
+- **Next.** Dave updates the app and types the key for MapTiler. What Dave finds comes first. To do without a question: a large picture
   of their own for RAW files that hold only a small one.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
