@@ -306,7 +306,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   no way to lose a photo and about 20 faults, which are repaired: the worst was that a restored or copied file published an album that somebody had stopped. A look at the repairs found ten more, three of them serious, which are repaired too: after a restore
   without a network it said that an album was closed while guests could still get in.
   With 49 safeguards taken out one at a time, the checks missed seven at first. They notice six of them now, and the seventh is there twice.
-  **UI NOT VERIFIED**, because there is none yet. Next: step 3, the page *Shared*.
+  Step 3, the page *Shared* with a site that exists in memory only, is written on the same branch. Its 19 checks in `shared.json` were written with places and
+  colours from the mockup, and 6 tests drive everything behind it without a window. Dave decided on 29 December to be able to erase the title and
+  introduction of an album that was stopped or closed. The engine overwrites them in its file, and pictures and photos stay. **UI NOT VERIFIED:** no Mac has
+  compiled or run the page yet. The installed app still says that it can't share. Next: run the checks on a Mac, repair, one separate review, then step 4.
 - **Next.** Dave updates the app and types the key for MapTiler. What Dave finds comes first. To do without a question: a large picture
   of their own for RAW files that hold only a small one.
 
