@@ -74,6 +74,14 @@ struct MapTilerTests {
         #expect(await ask(.init(status: nil)).0 == .failure(.away))
     }
 
+    @Test func aLockedKeyIsToldFromAWrongOne() async {
+        for (reason, problem) in [("403 Key usage restricted - Get your FREE key at https://cloud.maptiler.com/account/keys/", MapTilerProblem.limited),
+                                  ("403 Invalid key - Get your FREE key at https://cloud.maptiler.com/account/keys/", .refused), ("", .refused)] {
+            #expect(await ask(.init(status: 403, reason: reason)).0 == .failure(problem), "\(reason)")
+        }
+        #expect(await ask(.init(status: 500, reason: "restricted")).0 == .failure(.away))
+    }
+
     @Test func aSquareThatIsNotOnTheEarthIsNotAskedFor() async {
         for tile in [MapTile(zoom: 1, column: 2, row: 0), MapTile(zoom: 1, column: 0, row: -1), MapTile(zoom: -1, column: 0, row: 0), MapTile(zoom: 23, column: 0, row: 0)] {
             let (result, asked) = await ask(for: tile, .init())
@@ -96,6 +104,7 @@ final class Recorder: URLProtocol {
         var type = "image/png"
         var body = Data([1])
         var location: String?
+        var reason: String?
     }
 
     static let state = Mutex<(answer: Answer, asked: [URLRequest])>((Answer(), []))
@@ -115,6 +124,7 @@ final class Recorder: URLProtocol {
         }
         var fields = ["Content-Type": answer.type]
         fields["Location"] = answer.location
+        fields["statustext"] = answer.reason
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: fields)!
         if let location = answer.location.flatMap({ URL(string: $0) }) {
             client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: location), redirectResponse: response)

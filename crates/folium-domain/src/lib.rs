@@ -10,8 +10,11 @@ extern crate alloc;
 
 mod consent;
 mod content;
+mod entry;
 mod export;
 mod facts;
+mod guest_picture;
+mod invite;
 mod media;
 mod path;
 mod position;
@@ -22,8 +25,14 @@ pub use consent::{
     CardDesk, CardId, Denied, ItemId, ListingPass, MountId, ReadPass, Standing, VolumeId,
 };
 pub use content::{ContentDigest, ContentHasher, ParseDigestError};
+pub use entry::{
+    Edition, Entry, LONGEST_INTRODUCTION, LONGEST_TITLE, MOST_PHOTOS, Said, SharedPhoto, Unfit,
+    tidy_introduction, tidy_title, unsealed,
+};
 pub use export::{Described, ExportName, NotAJpeg, describe};
 pub use facts::{MediaFacts, Ratio, Rendering, read_facts, rendering_inside, say_orientation};
+pub use guest_picture::{GuestPicture, LARGE_SIDE, MOST_BYTES, NotForGuests, SMALL_SIDE};
+pub use invite::InviteCode;
 pub use media::{
     ASIDE, CaptureTime, Day, MediaKind, ParseCaptureTimeError, ShootCount, UNDATED,
     archive_candidate, aside_place, beside, beside_none, count_shoot, date_in_name, dated_place,
