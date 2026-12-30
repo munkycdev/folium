@@ -22,7 +22,14 @@ struct SharpeningTests {
         try folium.simulateOnlyInside()
         await library.look(at: 0..<library.total)
         edit = EditModel(folium: folium, helper: helper, room: { 1 << 40 }) { Self.jpeg($0.width, $0.height) }
-        soft = try #require((0..<library.total).compactMap { [library] in library.item(at: $0) }.first { $0.name == "DSCF6074.DNG" }).capture
+        soft = try Self.photo("DSCF6074.DNG", in: library)
+    }
+
+    private static func photo(_ name: String, in library: LibraryModel) throws -> Int64 {
+        for index in 0..<library.total {
+            if let item = library.item(at: index), item.name == name { return item.capture }
+        }
+        throw CocoaError(.fileNoSuchFile)
     }
 
     /// The beginning of a JPEG, which says its size.
@@ -51,7 +58,7 @@ struct SharpeningTests {
     }
 
     @Test func aFileThatCannotBeDevelopedKeepsItsPictureAndIsNotTriedAgain() async throws {
-        let photo = try #require((0..<library.total).compactMap { library.item(at: $0) }.first { $0.name == "DSCF6066.RAF" }).capture
+        let photo = try Self.photo("DSCF6066.RAF", in: library)
         let before = try #require(await library.largePicture(photo))
         #expect(await edit.isSoft(photo))
         #expect(await !edit.sharpen(photo))
@@ -63,7 +70,7 @@ struct SharpeningTests {
         _ = await library.largePicture(soft)
         folium.simulateSlowDriveReads(milliseconds: 300)
         let left = Task { await edit.sharpen(soft) }
-        try await until { edit.lent == 1 }
+        while edit.lent == 0 { try await Task.sleep(for: .milliseconds(5)) }
         // Compare asks for two at once, and only one is developed at a time.
         let waits = Task { await edit.sharpen(soft) }
         left.cancel()

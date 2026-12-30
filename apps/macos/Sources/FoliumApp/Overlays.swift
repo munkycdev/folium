@@ -428,8 +428,8 @@ struct LargePicture: View {
                 let made = await edit.everyPixel(capture, named: name)
                 if completing == capture { completing = nil }
                 guard let picture = made?.image, picture.longest > answer.picture?.longest ?? 0, !Task.isCancelled else { return }
-                let answer = ActualPicture.Answer(picture: picture, remark: "\(name) as Folium develops it · \(picture.width) × \(picture.height) pixels")
-                (actual, whole) = ((capture, answer), (capture, answer))
+                let full = ActualPicture.Answer(picture: picture, remark: "\(name) as Folium develops it · \(picture.width) × \(picture.height) pixels")
+                (actual, whole) = ((capture, full), (capture, full))
             }
         }
     }
