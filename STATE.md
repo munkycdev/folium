@@ -309,7 +309,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   Step 3, the page *Shared* with a site that exists in memory only, is PR 42. Its checks in `shared.json` were written first, with places and
   colours from the mockup. The first 19 passed on Dave's Mac on 29 December. A separate review against the mockup then found 19 things, two of them serious:
   an edited photo whose picture was damaged would have gone to guests unedited, and closing the window while guests could still get in left Folium
-  without a window to ask in. A second reader found 11 smaller ones in the repairs. All are repaired except that the cover can be chosen with the
+  without a window to ask in. A second reader found 11 smaller ones in the repairs, and Dave's Mac that Command-W never did anything and that the window's buttons were half cut off after full screen. All are repaired except that the cover can be chosen with the
   mouse or VoiceOver and not with the keys alone. There are 24 checks now and 9 tests without a window, and the merge waited for all of them on GitHub's Macs.
   Dave decided on 29 December to be able to erase the title and introduction of an album that was stopped or closed. The engine overwrites them in its
   file, and pictures and photos stay. **NOT VERIFIED:** VoiceOver, a real mouse, real RAW files in an album, and a thousand photos. The installed app

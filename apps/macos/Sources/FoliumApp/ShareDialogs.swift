@@ -43,7 +43,7 @@ struct ShareDialog: View {
                 You closed an album or revoked a code, and it does not hold everywhere yet. \
                 \(shares.albums.contains { $0.refused != nil } ? "The site did not take a change. Stay, and try again on the page Shared." : "That takes some seconds once the site answers.") \
                 If you quit before, guests can keep access until you open Folium again.
-                """, "Quit anyway", .lock, cancel: "Stay") {
+                """, "Quit anyway", .close, stay: "Stay") {
                 shares.quitsAnyway = true
                 NSApp.terminate(nil)
             }
@@ -131,20 +131,25 @@ struct ShareDialog: View {
 
     // MARK: Questions
 
-    private func question(_ title: String, _ text: String, _ yes: String, _ sign: Glyph, cancel: String = "Cancel",
+    private func question(_ title: String, _ text: String, _ yes: String, _ sign: Glyph, stay: String? = nil,
                           _ run: @escaping () async -> Void) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             DialogHead(eyebrow: "Guest access", title: title, close: close)
             Words(text).padding(.top, 11)
             HStack(spacing: 9) {
                 Spacer()
-                Button(cancel, action: close).buttonStyle(.folium).part("dialog-cancel")
-                Button {
+                let go = Button {
                     close()
                     Task { await run() }
                 } label: { Signed(yes, sign) }
-                    .buttonStyle(.foliumPrimary)
-                    .part("dialog-done")
+                // Where somebody is warned, the green button is the one that keeps guests out.
+                if let stay {
+                    go.buttonStyle(.folium).part("dialog-done")
+                    Button(stay, action: close).buttonStyle(.foliumPrimary).part("dialog-cancel")
+                } else {
+                    Button("Cancel", action: close).buttonStyle(.folium).part("dialog-cancel")
+                    go.buttonStyle(.foliumPrimary).part("dialog-done")
+                }
             }
             .padding(.top, 20)
         }

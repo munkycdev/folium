@@ -141,7 +141,7 @@ The page and its dialogs (step 3):
 44. Whoever leaves the review and shares the same photos again finds title, introduction, choices and cover as they were, until Folium quits. Other photos begin anew.
 45. An introduction can be written, which the mockup lacks. *Approve guest view* shows it in full, and a title that is too long for the cover too.
 46. *Guest preview* also works for an album that is closed or was never online, so that Dave can see what *Share again* would show. The mockup turns it off.
-47. Folium ends with its window, so it asks before it closes the window as well. That question lies over every other dialog, and *Stay* leads back to what was written there.
+47. Folium ends with its window, so it asks before it closes the window as well. That question takes the place of every other dialog, and *Stay* leads back to what was written there. For the window there is a menu *File* with *Close* and Command-W, which did nothing before.
 48. The page says *Live* and *photos* where the mockup has *Active* and *items*. The code is smaller, because it is longer.
 
 ## For Dave to choose, once an album can be seen

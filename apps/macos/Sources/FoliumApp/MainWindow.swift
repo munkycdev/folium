@@ -147,8 +147,8 @@ struct MainWindow: View {
             .overlay { Viewer(models: models) { models.share(onlySelection: true) { asking = $0 } } }
             .onChange(of: navigator.overlay == .quickLook) { if navigator.overlay != .quickLook { models.player.stop() } }
             .overlay { if edit.isDark { EditAlone(models: models) } }
-            .overlay { Dialog(asking: $asking, models: models).disabled(models.shares.asksBeforeQuit).accessibilityHidden(models.shares.asksBeforeQuit) }
-            // It comes above everything, and what somebody was about to write stays below it.
+            .overlay { Dialog(asking: $asking, models: models).opacity(models.shares.asksBeforeQuit ? 0 : 1).disabled(models.shares.asksBeforeQuit).accessibilityHidden(models.shares.asksBeforeQuit) }
+            // It takes the place of everything else, and what somebody was about to write is still there afterwards.
             .overlay { if models.shares.asksBeforeQuit { Dialog(asking: quitting, models: models) } }
             .overlay(alignment: .bottom) { Toast(models: models) }
             .background(Palette.canvas)
@@ -318,6 +318,7 @@ private struct WindowSetup: NSViewRepresentable {
 
     final class Probe: NSView {
         private var watch: (any NSObjectProtocol)?
+        private var back: (any NSObjectProtocol)?
         private var firstKey: (any NSObjectProtocol)?
         /// A dialog has the focus then, and keeps it.
         var isAsking = false
@@ -345,6 +346,12 @@ private struct WindowSetup: NSViewRepresentable {
             }
             watch = NotificationCenter.default.addObserver(
                 forName: NSWindow.didResizeNotification, object: window, queue: .main
+            ) { [weak self, weak window] _ in
+                MainActor.assumeIsolated { if let window { self?.place(in: window) } }
+            }
+            // The last change of size on the way back from full screen comes too early.
+            back = NotificationCenter.default.addObserver(
+                forName: NSWindow.didExitFullScreenNotification, object: window, queue: .main
             ) { [weak self, weak window] _ in
                 MainActor.assumeIsolated { if let window { self?.place(in: window) } }
             }

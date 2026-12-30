@@ -66,6 +66,12 @@ struct FoliumApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: Snapshot.size.width, height: Snapshot.size.height)
         .commands { if let models, !models.home.isFolder { ImportCommands(model: models.importer) } }
+        // An app with a single window gets no Close from SwiftUI, and Command-W would do nothing.
+        .commands {
+            CommandGroup(replacing: .saveItem) {
+                Button("Close") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w")
+            }
+        }
     }
 
     private func start() async {
