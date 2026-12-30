@@ -289,7 +289,8 @@ def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None, with_s
     if "FOLIUM-DONE" not in text:
         # An exception of macOS says first what is wrong, and then where it was.
         at = errors.find("*** Terminating")
-        problems.append("it did not get to the end. " + (errors[at:at + 3000] if at >= 0 else errors[-600:]))
+        step = ([line for line in text.splitlines() if line.startswith("FOLIUM-STEP ")] or ["the start"])[-1]
+        problems.append("it did not get to the end, only to %s. " % step + (errors[at:at + 3000] if at >= 0 else errors[-600:]))
     return reports, problems, wrong
 
 

@@ -37,10 +37,13 @@ APP = os.path.join(TREE, "apps", "macos", ".build", "%s", "FoliumApp")
 NEAR, TEXT_NEAR, SHADE = 2.0, 9.0, 6
 # With a mouse attached, scroll bars take room from the photos. The mockup has none.
 CALM = ["-AppleShowScrollBars", "WhenScrolling"]
+# A check with `"bars": true` sees the window as it is with a mouse.
+BARS = ["-AppleShowScrollBars", "Always"]
 # On a runner the pointer rests on the menu bar, where no window gets it.
 if os.environ.get("CI"):
     # AppKit reads options in pairs. One without a value would make a file name of the next.
     CALM += ["--pointer", "moves"]
+    BARS += CALM[2:]
 SECONDS = 90
 
 
@@ -81,22 +84,22 @@ def in_front(options):
             return f.read()
 
 
-def ask(screen, steps):
+def ask(screen, steps, look=CALM):
     """Like `once`. When something else took the front for a moment, it is done again."""
-    answer = once(screen, steps)
-    return once(screen, steps) if any(NOT_IN_FRONT in problem for problem in answer[2]) else answer
+    answer = once(screen, steps, look)
+    return once(screen, steps, look) if any(NOT_IN_FRONT in problem for problem in answer[2]) else answer
 
 
-def once(screen, steps):
+def once(screen, steps, look=CALM):
     """Runs the app once and returns its reports, its picture and its problems."""
     if screen == "first-look":
         with first_look.made_up() as folder:
-            return once_with(["--first-look", folder], steps)
-    return once_with(["--show", screen], steps)
+            return once_with(["--first-look", folder], steps, look)
+    return once_with(["--show", screen], steps, look)
 
 
-def once_with(start, steps):
-    options = CALM + start + ["--accept", json.dumps(steps)]
+def once_with(start, steps, look=CALM):
+    options = look + start + ["--accept", json.dumps(steps)]
     needs_front = any(step[0] in NEEDS_FRONT for step in steps)
     is_front = needs_front or not BEHIND
     if is_front and is_locked():
@@ -116,7 +119,7 @@ def once_with(start, steps):
     problems = [text for tag, text in tagged if tag == "FOLIUM-PROBLEM"]
     if not any(tag == "FOLIUM-DONE" for tag, _ in tagged) and not problems:
         # What it said last can be cut off.
-        problems.append("the app stopped before it had finished")
+        problems.append("the app stopped before it had finished, at “%s”" % ([text for tag, text in tagged if tag == "FOLIUM-STEP"] or ["start"])[-1])
         tagged = tagged[:-1]
     reports = [json.loads(text) for tag, text in tagged if tag == "FOLIUM-REPORT"]
     pictures = [base64.b64decode(text) for tag, text in tagged if tag == "FOLIUM-SNAPSHOT"]
@@ -236,7 +239,7 @@ def behaviour(name, spec, check):
             wanted.append(step[1])
     if "colours" in check or KEEP:
         plan.append(["picture"])
-    reports, pictures, problems = ask(check.get("screen", spec["screen"]), plan)
+    reports, pictures, problems = ask(check.get("screen", spec["screen"]), plan, BARS if check.get("bars") else CALM)
     keep(name + "-" + check["id"], pictures)
     if "colours" in check:
         problems += (list(miscoloured({"window": spec["window"], "colours": check["colours"]}, pictures[0]))
