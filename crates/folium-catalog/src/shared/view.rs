@@ -20,10 +20,11 @@ pub enum AlbumState {
     Stopped,
     /// It was stopped, and nobody knows yet whether that was in time.
     Stopping,
-    /// It waited when this file was restored, so somebody has to approve it again.
+    /// It waited when this file was restored, so somebody has to approve it again. Until the site was asked, guests may
+    /// see it all the same.
     NeedsApproval,
-    /// The site was told something that this Folium does not know, such as by a newer one. Guests may see the album, and
-    /// it can be closed.
+    /// Guests may see the album, and it can be closed. The site was told something that this Folium does not know, such as
+    /// by a newer one, or this file was restored and the site was not asked yet.
     Unknown,
 }
 
@@ -40,6 +41,8 @@ pub enum InvitationState {
     TakenBack,
     /// Its code never opened anything, because the album was stopped, or this file was restored or lost its codes first.
     NeverSent,
+    /// This file was restored, and the site was not asked yet. So its code may open the album.
+    Unknown,
 }
 
 /// A photo as guests get it.
@@ -186,7 +189,7 @@ impl SharedAlbums {
         let may_be_live = self.exists(
             "SELECT 1 FROM attempts a JOIN line l ON l.id = a.line_id WHERE l.album_id = ?1
              AND l.kind = 'live' AND a.id NOT IN (SELECT attempt_id FROM outcomes)
-             AND EXISTS (SELECT 1 FROM ended e WHERE e.line_id = l.id)",
+             AND EXISTS (SELECT 1 FROM ended e WHERE e.line_id = l.id AND e.why <> 'replaced')",
             [album],
         )?;
         match last.as_ref().map(|(kind, _)| kind.as_str()) {
@@ -197,7 +200,8 @@ impl SharedAlbums {
             _ => {}
         }
         let is_recent = last.is_some_and(|(_, known)| now <= known + SETTLED);
-        if is_recent || is_closing && may_be_live {
+        let is_unsure = self.is_unsure()?;
+        if is_recent || is_closing && (may_be_live || is_unsure) {
             return Ok(AlbumState::Closing);
         }
         let end: Option<String> = self.maybe_row(
@@ -218,10 +222,11 @@ impl SharedAlbums {
         )?;
         Ok(match end.as_deref() {
             Some("waits") => AlbumState::Waiting,
+            Some("restored") if !(went_on || is_closing) => AlbumState::NeedsApproval,
+            _ if is_unsure => AlbumState::Unknown,
             _ if went_on || is_closing => AlbumState::Closed,
             Some("stopped") if may_be_live => AlbumState::Stopping,
             Some("stopped") => AlbumState::Stopped,
-            Some("restored") => AlbumState::NeedsApproval,
             _ => AlbumState::Closed,
         })
     }
@@ -251,6 +256,13 @@ impl SharedAlbums {
             .unwrap_or_default();
         if waits {
             return Ok(InvitationState::Waiting);
+        }
+        // What the site is known to have ended never becomes good again.
+        if !arrived && self.is_unsure()? {
+            // If it was taken back, that goes to the site as soon as it is asked.
+            let state =
+                if is_revoking { InvitationState::TakingBack } else { InvitationState::Unknown };
+            return Ok(state);
         }
         let ended: Option<i64> = self.one(
             "SELECT max(j.known_at) FROM journal j LEFT JOIN line l ON l.id = j.line_id

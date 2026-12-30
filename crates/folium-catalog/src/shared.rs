@@ -159,8 +159,7 @@ impl SharedAlbums {
             return Err(failed("the file with the shared albums is gone"));
         }
         let (current, first) = Self::file_in(folder);
-        // Something was here before this file, if its name has a number.
-        let is_first = first.ends_with(format!("{FILE}.sqlite"));
+        let is_first = current.is_none();
         Self::at(Some(&current.unwrap_or(first)), is_first)
     }
 
@@ -194,9 +193,7 @@ impl SharedAlbums {
             new.come_home(file, is_first && version == 0)?;
         }
         // Somebody may have used another Mac meanwhile, or this file may be an older copy.
-        let is_unsure = "SELECT 1 FROM homes WHERE id = (SELECT max(id) FROM homes)
-             AND id NOT IN (SELECT home_id FROM looks)";
-        if new.exists("SELECT 1 FROM albums", [])? || new.exists(is_unsure, [])? {
+        if new.exists("SELECT 1 FROM albums", [])? || new.is_unsure()? {
             new.look_again();
         }
         Ok(new)
@@ -209,19 +206,40 @@ impl SharedAlbums {
         let here = std::fs::metadata(file).map_err(failed)?.ino() as i64;
         let before: Option<i64> =
             self.maybe("SELECT file FROM homes ORDER BY id DESC LIMIT 1", [])?;
-        if before == Some(here) {
+        // The file with the codes knows it as well. So this one is noticed too if it is used again after a later one is gone.
+        let beside: Option<i64> =
+            self.maybe("SELECT file FROM codes.homes ORDER BY id DESC LIMIT 1", [])?;
+        if before == Some(here) && beside == Some(here) {
             return Ok(());
         }
+        let is_other = |file: Option<i64>| file.is_some_and(|file| file != here);
+        let is_copy = is_other(before) || is_other(beside);
         let tx = self.db.unchecked_transaction().map_err(failed)?;
-        if before.is_some() {
+        if is_copy {
             self.end_what_adds("restored", None)?;
         }
-        self.run("INSERT INTO homes (file) VALUES (?1)", [here])?;
+        if is_copy || before.is_none() {
+            self.run("INSERT INTO homes (file) VALUES (?1)", [here])?;
+        }
         if is_first {
             // Nobody has shared anything yet, so there is nothing to ask.
             self.note_look()?;
         }
-        tx.commit().map_err(failed)
+        tx.commit().map_err(failed)?;
+        // If it breaks off before this, the same happens once more.
+        if beside != Some(here) {
+            self.run("INSERT INTO codes.homes (file) VALUES (?1)", [here])?;
+        }
+        Ok(())
+    }
+
+    /// Whether the site may know more than this file, such as after a restore, because nobody has asked it yet.
+    fn is_unsure(&self) -> Result<bool> {
+        self.exists(
+            "SELECT 1 FROM homes WHERE id = (SELECT max(id) FROM homes)
+             AND id NOT IN (SELECT home_id FROM looks)",
+            [],
+        )
     }
 
     fn note_look(&self) -> Result<()> {
@@ -709,11 +727,11 @@ fn digest(row: &Row<'_>, column: usize) -> rusqlite::Result<ContentDigest> {
 /// Opens the codes beside the shared albums. If their file is damaged it stays, and the next one begins empty: the codes
 /// still work, and Folium cannot show them any more.
 fn attach_codes(db: &Connection, folder: Option<&Path>) -> Result<()> {
-    let open = |place: &str| {
+    let open = |place: &str| -> rusqlite::Result<bool> {
         db.execute("ATTACH ?1 AS codes", [place])?;
         let is_whole: String = db.query_row("PRAGMA codes.quick_check(1)", [], |r| r.get(0))?;
         if is_whole != "ok" {
-            return Err(rusqlite::Error::InvalidQuery);
+            return Ok(false);
         }
         db.execute_batch(
             "PRAGMA codes.journal_mode = WAL;
@@ -728,19 +746,32 @@ fn attach_codes(db: &Connection, folder: Option<&Path>) -> Result<()> {
                  BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
              CREATE TRIGGER IF NOT EXISTS codes.fix_codes BEFORE UPDATE ON codes
                  BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
+             CREATE TABLE IF NOT EXISTS codes.homes (
+                 id    INTEGER PRIMARY KEY,
+                 file  INTEGER NOT NULL,
+                 since INTEGER NOT NULL DEFAULT (unixepoch())
+             ) STRICT;
+             CREATE TRIGGER IF NOT EXISTS codes.keep_homes BEFORE DELETE ON homes
+                 BEGIN SELECT RAISE(ABORT, 'history is kept'); END;
+             CREATE TRIGGER IF NOT EXISTS codes.fix_homes BEFORE UPDATE ON homes
+                 BEGIN SELECT RAISE(ABORT, 'history stays as it is'); END;
              PRAGMA codes.user_version = 1;",
-        )
+        )?;
+        Ok(true)
     };
-    let Some(folder) = folder else { return open(":memory:").map_err(failed) };
+    let Some(folder) = folder else { return open(":memory:").map(drop).map_err(failed) };
     let (current, next) = recovery::latest_of(folder, CODES, |_| true);
     for file in current.iter().chain([&next]) {
         let place = file.to_str().ok_or_else(|| failed("the path is not readable text"))?;
-        match open(place) {
-            Ok(()) => return Ok(()),
-            Err(error) if *file == next => return Err(failed(error)),
-            // It may not even have been attached.
-            Err(_) => drop(db.execute_batch("DETACH codes")),
+        match open(place).map_err(failed) {
+            Ok(true) => return Ok(()),
+            Ok(false) => {}
+            Err(error) if recovery::is_damage(&error) && *file != next => {}
+            // Such as a full disk, or another program that has it open. It passes, and the codes are all there.
+            Err(error) => return Err(error),
         }
+        // It may not even have been attached.
+        drop(db.execute_batch("DETACH codes"));
     }
-    unreachable!("the next file is the last one that is tried")
+    Err(failed("the file for the codes could not be begun"))
 }

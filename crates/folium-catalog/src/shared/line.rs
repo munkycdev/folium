@@ -144,6 +144,7 @@ impl SharedAlbums {
             self.session.trouble = Some(Trouble::SiteForgot);
             return Ok(None);
         }
+        self.note_look()?;
         for waiting in self.waiting()? {
             if !self.session.refused.contains_key(&waiting.id)
                 && let Some((request, attempt)) = self.request_for(&waiting, next)?
@@ -158,7 +159,6 @@ impl SharedAlbums {
             return self.ask(SiteRequest::GetPicture(picture), None, None);
         }
         self.session.looks = false;
-        self.note_look()?;
         Ok(None)
     }
 
@@ -181,7 +181,11 @@ impl SharedAlbums {
             return Ok(self.wait_for(Trouble::NoAnswer));
         };
         match (&asked.request, status) {
-            (_, 401) => return Ok(self.wait_for(Trouble::NotAllowed(self.reason(body)))),
+            (_, 401) => {
+                return Ok(self.wait_for(Trouble::NotAllowed(
+                    self.refusal(body).unwrap_or_else(|| "it gives no reason".into()),
+                )));
+            }
             (SiteRequest::Look, 200) => {
                 let next = self.json(body, "$.next")?.and_then(|n| u64::try_from(n).ok());
                 let Some(next) = next.filter(|next| *next > 0) else {
@@ -232,8 +236,9 @@ impl SharedAlbums {
             (SiteRequest::GetPicture(_), 404) => {
                 self.session.missing.as_mut().map(Vec::pop);
             }
-            (SiteRequest::AddEntry(..) | SiteRequest::AddPicture(..), 400 | 413) => {
-                let reason = self.reason(body);
+            (SiteRequest::AddEntry(..) | SiteRequest::AddPicture(..), 400 | 413)
+                if let Some(reason) = self.refusal(body) =>
+            {
                 if let Some(attempt) = asked.attempt {
                     self.run(
                         "INSERT INTO outcomes (attempt_id, arrived) VALUES (?1, 0)",
@@ -473,6 +478,7 @@ impl SharedAlbums {
                 params![number, album],
             )?;
             self.settle(number, None)?;
+            self.end_what_adds("restored", None)?;
             return tx.commit().map_err(failed);
         };
         if let Said::Live(edition) = &said {
@@ -517,6 +523,9 @@ impl SharedAlbums {
             "SELECT l.id, l.edition_id FROM line l LEFT JOIN invitations i ON i.id = l.invitation_id
              WHERE l.album_id = ?1 AND l.kind = ?2 AND i.address IS ?3
              AND NOT EXISTS (SELECT 1 FROM journal j WHERE j.line_id = l.id)
+             -- An album can be closed more than once. An earlier time does not do what is asked for now.
+             AND (l.kind <> 'closed'
+                 OR EXISTS (SELECT 1 FROM attempts a WHERE a.line_id = l.id AND a.number = ?4))
              ORDER BY EXISTS (SELECT 1 FROM attempts a WHERE a.line_id = l.id AND a.number = ?4) DESC,
                  EXISTS (SELECT 1 FROM ended e WHERE e.line_id = l.id), l.id",
             params![album, kind, invitation, number],
@@ -724,12 +733,13 @@ impl SharedAlbums {
         Ok(missing)
     }
 
-    fn reason(&self, body: &[u8]) -> String {
+    /// Why the site refused something. Nothing if this is not an answer of the site.
+    fn refusal(&self, body: &[u8]) -> Option<String> {
         let text = std::str::from_utf8(body).unwrap_or_default();
-        self.maybe("SELECT ?1 ->> '$.refused' WHERE json_valid(?1)", [text])
+        self.maybe::<Option<String>>("SELECT ?1 ->> '$.refused' WHERE json_valid(?1)", [text])
             .ok()
             .flatten()
-            .unwrap_or_else(|| "it gives no reason".into())
+            .flatten()
     }
 
     fn json(&self, body: &[u8], path: &str) -> Result<Option<i64>> {

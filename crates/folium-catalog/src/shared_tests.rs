@@ -43,6 +43,20 @@ fn chance(number: u8) -> [u8; InviteCode::CHANCE] {
     })
 }
 
+/// Makes files that were copied believe that they are where they always were.
+fn nobody_notices(folder: &Path, files: &[&str]) {
+    let shared = folder.join("shared.sqlite");
+    let here = std::fs::metadata(shared).unwrap().ino() as i64;
+    for file in files {
+        let db = Connection::open(folder.join(file)).unwrap();
+        db.execute("INSERT INTO homes (file) VALUES (?1)", [here]).unwrap();
+        if *file == "shared.sqlite" {
+            let looks = "INSERT INTO looks (home_id) SELECT max(id) FROM homes";
+            db.execute(looks, []).unwrap();
+        }
+    }
+}
+
 impl Desk {
     fn new() -> Self {
         let folder = TempDir::new().unwrap();
@@ -77,12 +91,9 @@ impl Desk {
                 change(bytes);
             }
         });
-        let file = new.path().join("shared.sqlite");
-        if name != "shared.sqlite" {
-            let here = std::fs::metadata(&file).unwrap().ino() as i64;
-            let db = Connection::open(&file).unwrap();
-            db.execute("INSERT INTO homes (file) VALUES (?1)", [here]).unwrap();
-        }
+        let files: Vec<_> =
+            ["shared.sqlite", "codes.sqlite"].into_iter().filter(|file| *file != name).collect();
+        nobody_notices(new.path(), &files);
         self.folder = new;
     }
 
@@ -673,9 +684,12 @@ fn nothing_that_was_written_down_can_be_changed_or_removed() {
             assert!(error.contains("history"), "{change}: {error}");
         }
     }
-    for change in
-        [format!("{} FROM codes.codes", "DELETE"), "UPDATE codes.codes SET code = ''".into()]
-    {
+    for change in [
+        format!("{} FROM codes.codes", "DELETE"),
+        format!("{} FROM codes.homes", "DELETE"),
+        "UPDATE codes.homes SET file = 1".into(),
+        "UPDATE codes.codes SET code = ''".into(),
+    ] {
         assert!(db.execute(&change, []).unwrap_err().to_string().contains("history"), "{change}");
     }
 }
@@ -693,12 +707,13 @@ fn a_copy_of_the_file_sends_nothing_that_was_stopped_or_taken_back_elsewhere() {
     let mut old = Desk { folder: older, ..desk };
     old.restart();
     assert_eq!(old.state(1), AlbumState::NeedsApproval);
-    assert_eq!(old.album(1, now()).invitations[0].state, InvitationState::NeverSent);
+    assert_eq!(old.album(1, now()).invitations[0].state, InvitationState::Unknown);
     // The site says that one of them went on.
     old.run();
     assert_eq!(old.site.live(), ["Wanted"]);
     assert_eq!(old.site.sees(&code), None);
     assert_eq!((old.state(1), old.state(regretted)), (AlbumState::Live, AlbumState::NeedsApproval));
+    assert_eq!(old.album(1, now()).invitations[0].state, InvitationState::NeverSent);
     // Approved here, it stays approved the next time.
     old.approve(Some(regretted), "Wanted after all", &[1]);
     old.restart();
@@ -712,12 +727,7 @@ fn even_a_copy_that_nobody_notices_sends_only_what_the_newer_one_did_not_stop() 
     desk.approve(None, "Wanted", &[2]);
     let regretted = desk.approve(None, "Regretted", &[1]);
     let older = desk.older_copy();
-    let file = older.path().join("shared.sqlite");
-    let here = std::fs::metadata(&file).unwrap().ino() as i64;
-    Connection::open(&file)
-        .unwrap()
-        .execute("INSERT INTO homes (file) VALUES (?1)", [here])
-        .unwrap();
+    nobody_notices(older.path(), &["shared.sqlite", "codes.sqlite"]);
     desk.shared.stop(regretted).unwrap();
     desk.run();
     let mut old = Desk { folder: older, ..desk };
@@ -727,6 +737,136 @@ fn even_a_copy_that_nobody_notices_sends_only_what_the_newer_one_did_not_stop() 
     old.run();
     assert_eq!(old.site.live(), ["Wanted"]);
     assert_eq!(old.state(regretted), AlbumState::NeedsApproval);
+}
+
+#[test]
+fn until_the_site_was_asked_a_copy_does_not_say_that_nobody_gets_in() {
+    for is_closed in [true, false] {
+        let mut desk = Desk::new();
+        let album = desk.approve(None, "The coast", &[1]);
+        let code = desk.invite(album);
+        let older = desk.older_copy();
+        // It goes live only after the copy was made, which has no network at first.
+        desk.run();
+        let mut old = Desk { folder: older, ..desk };
+        old.restart();
+        assert_eq!(old.album(album, later()).invitations[0].state, InvitationState::Unknown);
+        if is_closed {
+            old.shared.close(album).unwrap();
+            assert_eq!(old.state(album), AlbumState::Closing);
+        } else {
+            old.shared.revoke(1).unwrap();
+        }
+        assert_eq!(old.album(album, later()).invitations[0].state, InvitationState::TakingBack);
+        assert!(old.shared.can_still_get_in(later()).unwrap());
+        assert!(old.site.sees(&code).is_some());
+        old.run();
+        assert_eq!(old.site.sees(&code), None);
+        assert!(!old.shared.can_still_get_in(later()).unwrap());
+        assert_eq!(old.album(album, later()).invitations[0].state, InvitationState::TakenBack);
+    }
+}
+
+#[test]
+fn an_album_that_was_opened_again_elsewhere_is_closed_all_the_same() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "The coast", &[1]);
+    desk.run();
+    let older = desk.older_copy();
+    desk.shared.close(album).unwrap();
+    desk.run();
+    desk.approve(Some(album), "The coast again", &[1]);
+    let code = desk.invite(album);
+    desk.run();
+    let mut old = Desk { folder: older, ..desk };
+    old.restart();
+    old.shared.close(album).unwrap();
+    old.run();
+    assert_eq!(old.site.sees(&code), None);
+    assert_eq!(old.kinds(), ["live", "closed", "live", "invited", "closed"]);
+    assert_eq!(old.state(album), AlbumState::Closed);
+}
+
+#[test]
+fn a_file_that_is_used_again_after_a_later_one_is_gone_publishes_nothing() {
+    let mut desk = Desk::new();
+    let place = desk.folder.path().to_owned();
+    let album = desk.approve(None, "Regretted", &[1]);
+    let point = desk.shared.save_recovery_point_if_due(&place, None).unwrap().unwrap();
+    desk.shared = SharedAlbums::in_memory().unwrap();
+    desk.shared = SharedAlbums::restore(&point, &place).unwrap();
+    desk.approve(Some(album), "Regretted", &[1]);
+    desk.shared.stop(album).unwrap();
+    desk.shared = SharedAlbums::in_memory().unwrap();
+    // The same folder without the later file.
+    let rest = TempDir::new().unwrap();
+    for name in ["shared.sqlite", "codes.sqlite"] {
+        new_file(&rest.path().join(name), &std::fs::read(place.join(name)).unwrap());
+    }
+    desk.pictures_go_to(rest.path(), |_, _| ());
+    nobody_notices(rest.path(), &["shared.sqlite"]);
+    desk.folder = rest;
+    desk.restart();
+    desk.run();
+    assert_eq!(desk.site.live(), Vec::<String>::new());
+    assert_eq!(desk.state(album), AlbumState::NeedsApproval);
+    // Only once.
+    desk.approve(Some(album), "Wanted after all", &[1]);
+    desk.restart();
+    desk.run();
+    assert_eq!(desk.site.live(), ["Wanted after all"]);
+}
+
+#[test]
+fn codes_that_another_program_has_open_are_not_set_aside() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "The coast", &[1]);
+    let code = desk.invite(album);
+    desk.shared = SharedAlbums::in_memory().unwrap();
+    let codes = desk.folder.path().join("codes.sqlite");
+    let other = Connection::open(&codes).unwrap();
+    let count: i64 = other.query_row("SELECT count(*) FROM codes", [], |r| r.get(0)).unwrap();
+    assert_eq!(count, 1);
+    assert!(SharedAlbums::open(desk.folder.path()).is_err());
+    drop(other);
+    assert!(!desk.folder.path().join("codes-2.sqlite").exists());
+    desk.restart();
+    desk.run();
+    assert!(desk.site.sees(&code).is_some());
+    assert_eq!(desk.album(album, now()).invitations[0].code, Some(code));
+}
+
+#[test]
+fn what_a_newer_folium_said_elsewhere_ends_what_waits_here() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "The coast", &[1, 2]);
+    desk.run();
+    desk.approve(Some(album), "With a photo that was withdrawn", &[1, 2]);
+    let address = desk.album(album, now()).address;
+    let said = format!(r#"{{"form":1,"number":2,"album":"{address}","kind":"withdrawn"}}"#);
+    desk.site.journal.push(said);
+    desk.run();
+    assert_eq!(desk.site.journal.len(), 2);
+    assert_eq!(desk.state(album), AlbumState::Unknown);
+}
+
+#[test]
+fn an_edition_that_was_replaced_was_not_stopped() {
+    let mut desk = Desk::new();
+    let album = desk.approve(None, "First", &[1]);
+    desk.run();
+    desk.approve(Some(album), "Second", &[1]);
+    desk.step(Way::LostBefore);
+    desk.approve(Some(album), "Third", &[1]);
+    assert_eq!(desk.state(album), AlbumState::Live);
+}
+
+#[test]
+fn a_start_that_broke_off_before_anything_was_shared_asks_nobody() {
+    let folder = TempDir::new().unwrap();
+    new_file(&folder.path().join("shared.sqlite"), b"");
+    let mut shared = SharedAlbums::open(folder.path()).unwrap();
+    assert_eq!(shared.next_request().unwrap(), None);
 }
 
 #[test]
@@ -897,8 +1037,13 @@ fn only_the_site_can_say_that_it_has_an_entry() {
     }
     desk.run();
     assert_eq!(desk.site.sees(&code), None);
+    // Nor can anybody else refuse something.
+    let another = desk.approve(None, "Another", &[2]);
+    desk.shared.next_request().unwrap().unwrap();
+    let body = b"<html>Bad Request</html>".to_vec();
+    let then = desk.shared.answered(Some(SiteAnswer { status: 400, body })).unwrap();
+    assert_eq!((then, desk.album(another, now()).refused), (Then::Wait, None));
     // The same for what it is asked to read out.
-    desk.approve(None, "Another", &[2]);
     for _ in 0..2 {
         desk.step(Way::Good);
     }
