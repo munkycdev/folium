@@ -46,6 +46,16 @@ struct MapDrawingTests {
         #expect(isNear(old.land(at: 6), 128, 128, 128))
     }
 
+    @Test func aColourCanJumpAndACurveIsAStraightLine() throws {
+        let style = try #require(Self.style(land: ##"["step", ["zoom"], "#aaaaaa", 10, "#bbbbbb", 12, "#cccccc"]"##, water: ##"["interpolate", ["cubic-bezier", 0.4, 0, 0.6, 1], ["zoom"], 0, "#000000", 2, "#ffffff"]"##))
+        for (zoom, grey) in [(-1.0, 0xAA), (9.9, 0xAA), (10, 0xBB), (11, 0xBB), (22, 0xCC)] { #expect(isNear(style.land(at: zoom), grey, grey, grey), "\(zoom)") }
+        #expect(isNear(style.water(at: 1), 128, 128, 128))
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aDeepExpressionIsReadOnce() {
+        #expect(Self.style(land: String(repeating: "[", count: 400) + "1" + String(repeating: "]", count: 400)) == nil)
+    }
+
     /// The last colour of such an expression is the one for everything else.
     @Test func ofAnUnknownExpressionTheLastColourIsTaken() throws {
         let style = try #require(Self.style(water: ##"["match", ["get", "class"], "lake", "#111111", "#222222"]"##))
@@ -60,7 +70,8 @@ struct MapDrawingTests {
     @Test func withoutBothColoursThereIsNoStyle() {
         for text in ["", "[]", "{}", "null", #"{"layers": 1}"#, #"{"layers": [1, null, {}]}"#] { #expect(MapStyle(Data(text.utf8)) == nil, "\(text)") }
         for colour in ["1", "null", "[]", "{}", #""nonsense""#, #"["interpolate"]"#, #"["interpolate", ["linear"], ["zoom"], "a", "b", "c"]"#,
-                       ##"["interpolate", ["linear"], ["zoom"], 8, "#fff", 4, "#000"]"##, ##"["interpolate", ["exponential", 0], ["zoom"], 1, "#fff", 4, "#000"]"##] {
+                       ##"["interpolate", ["linear"], ["zoom"], 8, "#fff", 4, "#000"]"##, ##"["interpolate", ["exponential", 0], ["zoom"], 1, "#fff", 4, "#000"]"##,
+                       ##"["interpolate", ["exponential", 1e200], ["zoom"], 1, "#fff", 4, "#000"]"##, ##"["step", ["zoom"]]"##] {
             #expect(Self.style(land: colour) == nil && Self.style(water: colour) == nil, "\(colour)")
         }
     }

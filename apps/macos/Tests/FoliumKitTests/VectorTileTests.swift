@@ -47,6 +47,9 @@ struct VectorTileTests {
         let many = Made.message([(1, "water"), (2, Made.message([(3, 2), (4, Data(Made.number(UInt64(500_000_000) << 3 | 2)))]))])
         #expect(VectorTile(Made.message([(3, many)]), only: ["water"]) == nil)
         #expect(VectorTile(Made.layer("water", [(3, [:], [[(0, 0), (1 << 30, 0), (0, 1 << 30)]])]), only: ["water"]) == nil)
+        // The furthest step to the left there is. Its distance is no number any more.
+        let far = Data(Made.number(1 << 3 | 1) + Made.number(.max) + Made.number(.max))
+        #expect(VectorTile(Made.message([(3, Made.message([(1, "water"), (2, Made.message([(3, 3), (4, far)]))]))]), only: ["water"]) == nil)
         #expect(VectorTile(Made.message([(3, Made.message([(1, "water"), (5, 0)]))]), only: ["water"]) == nil)
         #expect(VectorTile(Data(count: 8_000_001), only: ["water"]) == nil)
     }

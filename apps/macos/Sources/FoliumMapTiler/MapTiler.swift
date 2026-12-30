@@ -17,7 +17,7 @@ public struct MapTile: Hashable, Sendable {
 
 /// Why MapTiler gave no picture.
 public enum MapTilerProblem: Int, Error {
-    /// It does not know the key, or does not say why it refuses it. The numbers go from the service to Folium.
+    /// It does not know the key. The numbers go from the service to Folium.
     case refused = 1
     /// It was asked too often, or the month is used up.
     case tooMany
@@ -29,6 +29,8 @@ public enum MapTilerProblem: Int, Error {
     case limited
     /// It sent something that Folium cannot read as a map.
     case unreadable
+    /// It knows the key, and refuses this map for another reason, such as a plan that does not include it.
+    case notAllowed
 }
 
 /// The only part of Folium that goes online, and only to MapTiler (ADR 025). It asks for the style of Dave's map and for
@@ -167,16 +169,19 @@ public final class MapTiler: Sendable {
         // Without content, a square of map data is land.
         case 200, 204: return data.count <= Self.largest ? read(data).map { .success($0) } ?? .failure(.unreadable) : .failure(.unreadable)
         case 400, 404: return .failure(.nothingThere)
-        case 401, 403: return .failure(Self.isLimited(answer) ? .limited : .refused)
+        case 401, 403: return .failure(Self.reason(answer))
         case 402, 429: return .failure(.tooMany)
         default: return .failure(.away)
         }
     }
 
-    /// Whether MapTiler says that the key is locked. Its own words go no further than this (seen on 30 December 2026:
-    /// "403 Key usage restricted - …" for a locked key, "403 Invalid key - …" for one that it does not know).
-    private static func isLimited(_ answer: HTTPURLResponse) -> Bool {
-        answer.value(forHTTPHeaderField: "statustext")?.localizedStandardContains("restricted") ?? false
+    /// Why MapTiler refuses. Its own words go no further than this (seen on 30 December 2026: "403 Key usage restricted - …"
+    /// for a locked key, "403 Invalid key - …" for one that it does not know, and "403 Access to rendered maps not
+    /// allowed - …" for a good key whose plan does not include what was asked for).
+    private static func reason(_ answer: HTTPURLResponse) -> MapTilerProblem {
+        let said = answer.value(forHTTPHeaderField: "statustext") ?? ""
+        if said.localizedStandardContains("restricted") { return .limited }
+        return said.localizedStandardContains("not allowed") ? .notAllowed : .refused
     }
 
     /// Ends what is under way. Afterwards every question ends with `away`. The session itself is not ended, because

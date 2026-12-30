@@ -26,15 +26,21 @@ public struct MapStyle: Sendable {
     /// A colour for each zoom, with a slope between two stops.
     private struct Ramp {
         let stops: [(zoom: Double, colour: MapColour)]
-        let base: Double
+        /// Nil if the colour jumps at each stop.
+        let base: Double?
 
-        /// Reads a colour, `["interpolate", ["exponential", 1.2], ["zoom"], 5, "#fff", …]` and the older `{"stops": …}`. Of any
-        /// other expression it takes the last colour, because that is the one for everything else.
+        /// Reads a colour, `["interpolate", ["exponential", 1.2], ["zoom"], 5, "#fff", …]` and the older `{"stops": …}`. `step`
+        /// jumps instead. Of any other expression it takes the last colour, because that is the one for everything else.
         init?(_ value: Any) {
             if let list = value as? [Any], list.count > 4, let name = list[0] as? String, name.hasPrefix("interpolate"),
                (list[2] as? [Any])?.first as? String == "zoom" {
-                base = ((list[1] as? [Any])?.dropFirst().first as? NSNumber)?.doubleValue ?? 1
+                let way = list[1] as? [Any]
+                base = way?.first as? String == "exponential" ? (way?.dropFirst().first as? NSNumber)?.doubleValue ?? 1 : 1
                 stops = stride(from: 3, to: list.count - 1, by: 2).compactMap { Self.stop(list[$0], list[$0 + 1]) }
+            } else if let list = value as? [Any], list.count > 2, list[0] as? String == "step", (list[1] as? [Any])?.first as? String == "zoom" {
+                base = nil
+                stops = [Self.stop(-Double.greatestFiniteMagnitude, list[2])].compactMap(\.self)
+                    + stride(from: 3, to: list.count - 1, by: 2).compactMap { Self.stop(list[$0], list[$0 + 1]) }
             } else if let old = value as? [String: Any], let list = old["stops"] as? [[Any]] {
                 base = (old["base"] as? NSNumber)?.doubleValue ?? 1
                 stops = list.compactMap { $0.count == 2 ? Self.stop($0[0], $0[1]) : nil }
@@ -43,7 +49,7 @@ public struct MapStyle: Sendable {
                 stops = Self.last(value).map { [(0, $0)] } ?? []
             }
             let inOrder = zip(stops, stops.dropFirst()).allSatisfy { $0.zoom < $1.zoom }
-            guard !stops.isEmpty, inOrder, base.isFinite, base > 0 else { return nil }
+            guard !stops.isEmpty, inOrder, (0.01...100).contains(base ?? 1) else { return nil }
         }
 
         private static func stop(_ zoom: Any, _ value: Any) -> (Double, MapColour)? {
@@ -53,13 +59,17 @@ public struct MapStyle: Sendable {
 
         private static func last(_ value: Any) -> MapColour? {
             if let text = value as? String { return MapColour(text) }
-            return (value as? [Any])?.reversed().lazy.compactMap(last).first
+            for part in (value as? [Any] ?? []).reversed() {
+                if let colour = last(part) { return colour }
+            }
+            return nil
         }
 
         func colour(at zoom: Double) -> MapColour {
             guard let next = stops.firstIndex(where: { $0.zoom > zoom }) else { return stops[stops.count - 1].colour }
             guard next > 0 else { return stops[0].colour }
             let (from, to) = (stops[next - 1], stops[next])
+            guard let base else { return from.colour }
             let (done, whole) = (zoom - from.zoom, to.zoom - from.zoom)
             let share = base == 1 ? done / whole : (pow(base, done) - 1) / (pow(base, whole) - 1)
             return from.colour.mixed(with: to.colour, share)

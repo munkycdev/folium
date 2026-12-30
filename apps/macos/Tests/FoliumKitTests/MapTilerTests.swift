@@ -134,14 +134,22 @@ struct MapTilerTests {
         #expect(await ask(.init(status: 204, body: Data(), only: "style.json")).0 == .failure(.unreadable))
     }
 
-    /// Six squares are asked for at once, and a refused key goes out no more often than needed.
-    @Test func aRefusedKeyIsSentOnce() async {
-        #expect(await ask(.init(status: 403)).1.count == 1)
+    /// Those who ask at the same time wait for one answer, and no square is asked for with a refused key.
+    @Test func aRefusedKeyIsSentForTheStyleAlone() async {
+        let (found, asked) = await asking(.init(status: 403)) { service in
+            await withTaskGroup { group in
+                for column in 0..<6 { group.addTask { await Self.draw(service, MapTile(zoom: 10, column: column * 2, row: 0)) } }
+                return await group.reduce(into: [Result<MapDrawing, MapTilerProblem>]()) { $0.append($1) }
+            }
+        }
+        // A question that begins after the answer has come may ask once more.
+        #expect(found.allSatisfy { $0 == .failure(.refused) } && asked.count < 6 && asked.allSatisfy { $0.url?.path().hasSuffix("/style.json") == true })
     }
 
-    @Test func aLockedKeyIsToldFromAWrongOne() async {
+    @Test func aGoodKeyIsToldFromAWrongOne() async {
         for (reason, problem) in [("403 Key usage restricted - Get your FREE key at https://cloud.maptiler.com/account/keys/", MapTilerProblem.limited),
-                                  ("403 Invalid key - Get your FREE key at https://cloud.maptiler.com/account/keys/", .refused), ("", .refused)] {
+                                  ("403 Invalid key - Get your FREE key at https://cloud.maptiler.com/account/keys/", .refused), ("", .refused),
+                                  ("403 Access to rendered maps not allowed - Get your FREE key at https://cloud.maptiler.com/account/keys/", .notAllowed)] {
             #expect(await ask(.init(status: 403, reason: reason)).0 == .failure(problem), "\(reason)")
         }
         #expect(await ask(.init(status: 500, reason: "restricted")).0 == .failure(.away))

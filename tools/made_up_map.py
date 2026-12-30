@@ -27,6 +27,9 @@ HOSTS = "/etc/hosts"
 # macOS reads the rules of every anchor below this name, so its own rules stay as they are.
 ANCHOR = "com.apple/folium-made-up-map"
 
+# Of its land and its water.
+COLOURS = ((0x8A, 0x9A, 0x5B), (0x51, 0x74, 0x8C))
+
 
 def is_lent():
     return sys.platform == "darwin" and os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"

@@ -131,6 +131,7 @@ public struct VectorTile: Sendable {
     /// The pen moves to a place, draws lines, and closes an area. Each step is counted from the last one.
     private static func edges(_ bytes: ArraySlice<UInt8>, isClosed: Bool, _ corners: inout Int) -> [[Corner]]? {
         var (reader, x, y): (Reader, Int64, Int64) = (Reader(bytes), 0, 0)
+        let reach: ClosedRange<Int64> = -(1 << 24)...1 << 24
         var (edges, edge): ([[Corner]], [Corner]) = ([], [])
         func end() { if edge.count > (isClosed ? 2 : 1) { edges.append(edge) } }
         while !reader.isAtEnd {
@@ -144,7 +145,7 @@ public struct VectorTile: Sendable {
                     guard let right = reader.number(), let down = reader.number() else { return nil }
                     (x, y) = (x &+ Reader.signed(right), y &+ Reader.signed(down))
                     // Shapes reach over the edge of their square, but not to the other side of the world.
-                    guard abs(x) < 1 << 24, abs(y) < 1 << 24 else { return nil }
+                    guard reach.contains(x), reach.contains(y) else { return nil }
                     if what == 1 {
                         end()
                         edge = []
