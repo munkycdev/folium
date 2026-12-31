@@ -40,8 +40,8 @@ a:hover { color: var(--ivory); }
 @media (max-width: 1100px) { .dusk picture::after { background: linear-gradient(#0F1C1CD9, #0F1C1C00 150px), linear-gradient(90deg, #0F1C1CB3, #0F1C1CB3 72%, #0F1C1C00); } }
 .dusk header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
 /* The way into an album. The whole of it looks like one field, and the button lies in it. */
-.enter { flex: 0 1 420px; display: flex; align-items: center; height: 54px; padding: 4px; border: 1px solid #FFFFFF38; border-radius: 14px; background: #0D1312B8; backdrop-filter: blur(14px) saturate(1.2); box-shadow: inset 0 1px #FFFFFF0F, 0 10px 30px #0004; transition: border-color .16s, background-color .16s; }
-.enter:hover { border-color: #FFFFFF5C; }
+.enter { flex: 0 1 420px; display: flex; align-items: center; height: 54px; padding: 4px; border: 1px solid #FFFFFF75; border-radius: 14px; background: #0D1312B8; backdrop-filter: blur(14px) saturate(1.2); box-shadow: inset 0 1px #FFFFFF0F, 0 10px 30px #0004; transition: border-color .16s, background-color .16s; }
+.enter:hover { border-color: #FFFFFFA6; }
 .enter:focus-within { border-color: var(--sage); background: #0D1312E6; box-shadow: 0 0 0 3px #8FB49A59, 0 10px 30px #0004; }
 .enter label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .enter svg { flex: none; width: 20px; margin-inline: 12px 10px; fill: none; stroke: var(--sage); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -58,7 +58,7 @@ a:hover { color: var(--ivory); }
   .enter { flex: 1 0 100%; }
   .enter button span { display: none; }
 }
-@media (max-width: 360px) { .enter svg { display: none; } .enter input { padding-left: 11px; } .enter button { margin-left: 6px; padding-inline: 14px; } }
+@media (max-width: 389px) { .enter svg { display: none; } .enter input { padding-left: 11px; } .enter button { margin-left: 6px; padding-inline: 14px; } }
 .intro { max-width: 640px; margin-top: clamp(28px, 7vh, 84px); }
 .intro > p { max-width: 560px; margin: 20px 0 28px; font-size: 19px; text-wrap: pretty; }
 .first main > * { margin-inline: var(--gutter); }

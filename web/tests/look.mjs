@@ -168,7 +168,7 @@ if (mac) {
 }
 
 for (const [name, width, height] of [["large", 2560, 1300], ["desktop", 1440, 900], ["tablet", 1024, 768], ["pane", 720, 900],
-  ["phone", 390, 844], ["sideways", 844, 390], ["small", 320, 640]]) {
+  ["phone", 390, 844], ["mini", 375, 667], ["sideways", 844, 390], ["small", 320, 640]]) {
   const touch = width < 400;
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, reducedMotion: "reduce" });
   const page = await context.newPage();
@@ -233,12 +233,12 @@ for (const [name, width, height] of [["large", 2560, 1300], ["desktop", 1440, 90
     const words = pen.measureText(e.placeholder).width;
     pen.font = "16px ui-monospace, Menlo, Consolas, monospace";
     const room = e.clientWidth - parseFloat(getComputedStyle(e).paddingLeft);
-    return words <= room && (innerWidth < 360 || pen.measureText("CEDAR-7K2M-Q9X4-HT3B").width <= room);
+    return words <= room && (innerWidth < 360 || pen.measureText("JUNIPER-7K2M-Q9X4-HT3B").width <= room);
   }), says("the field for a code cuts off its words or a code"));
   await page.getByRole("link", { name: "Enter your code" }).click();
   await page.waitForFunction(() => document.activeElement.id === "code" && document.activeElement.getBoundingClientRect().top >= 0, null, { timeout: 2000 }).catch(() => faults.push(says("the way to the field does not lead into it")));
-  // Not at each size: after ten wrong codes in a minute even a good one has to wait.
-  if (name === "desktop" || name === "phone") {
+  // At one size only: after ten wrong codes in a minute even a good one has to wait.
+  if (name === "phone") {
     await page.keyboard.type("birch-0000-0000-0000");
     await page.waitForTimeout(250); // the button lights up
     if (folder) await page.screenshot({ path: `${folder}/${name}-typed.png` });
