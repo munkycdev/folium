@@ -58,7 +58,7 @@ impl InviteCode {
     pub fn hash(&self) -> ContentDigest {
         let plain = |sign: u8| match sign.to_ascii_uppercase() {
             b'O' => b'0',
-            b'I' => b'1',
+            b'I' | b'L' => b'1',
             other => other,
         };
         let signs = self.0.bytes().filter(u8::is_ascii_alphanumeric).map(plain);
