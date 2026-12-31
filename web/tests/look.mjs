@@ -237,21 +237,16 @@ for (const [name, width, height] of [["large", 2560, 1300], ["desktop", 1440, 90
   }), says("the field for a code cuts off its words or a code"));
   await page.getByRole("link", { name: "Enter your code" }).click();
   await page.waitForFunction(() => document.activeElement.id === "code" && document.activeElement.getBoundingClientRect().top >= 0, null, { timeout: 2000 }).catch(() => faults.push(says("the way to the field does not lead into it")));
-  // At one size only: after ten wrong codes in a minute even a good one has to wait.
-  if (name === "phone") {
-    await page.keyboard.type("birch-0000-0000-0000");
-    await page.waitForTimeout(250); // the button lights up
-    if (folder) await page.screenshot({ path: `${folder}/${name}-typed.png` });
-    await go(() => page.keyboard.press("Enter"));
-    await page.getByRole("alert").waitFor();
-    check(new URL(page.url()).pathname === "/open", says("the first page does not try a code"));
-  }
   await page.goto(address + "/nowhere");
   await look("lost");
   await page.goto(address + "/a/drawnhills22");
   await look("closed");
+  // One wrong code at each size: after ten in a minute even a good one has to wait. The smallest iPhone enters it on the first page.
+  if (name === "mini") await page.goto(address);
   await page.getByLabel("Invite code").fill("birch-0000-0000-0000");
-  await page.getByRole("button", { name: "Open album" }).click();
+  if (folder && name === "mini") await page.waitForTimeout(250).then(() => page.screenshot({ path: `${folder}/${name}-typed.png` })); // its button has lit up
+  await go(() => page.getByRole("button", { name: "Open album" }).click());
+  check(new URL(page.url()).pathname === "/open", says("a code is not tried"));
   await page.getByRole("alert").waitFor();
   await page.waitForLoadState(); // over a real network the script comes later than the words
   check(await page.locator("#code:focus").inputValue().catch(() => "") === "birch-0000-0000-0000", says("a wrong code cannot be corrected at once"));

@@ -324,7 +324,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   since that evening: the same eleven questions pass there, and a browser shows every photo on a wide and a narrow window. Every rollout now asks for it. The same evening Dave allowed
   own photos "From now on": pressing *Publish* is the yes for an album. **NOT VERIFIED:** Folium with sharing on Dave's Mac. The site doesn't know its key yet. **Seen, not repaired:**
   on the page for lost albums the button *Begin with what the site shows* is cut off. Next: the key of Dave's Mac, which takes over after entry 4 of the test album. The first page has a field
-  for a code at its top right since the same evening, at Dave's word, and says that shared albums exist. 905 checks in a browser at eight sizes pass. **NOT VERIFIED:** Safari.
+  for a code at its top right since the same evening, at Dave's word, and says that shared albums exist. 912 checks in a browser at eight sizes pass. **NOT VERIFIED:** Safari.
 - **A key that MapTiler refuses** (30 December): Dave's key was refused in the installed app. It is a good key without a lock. Folium asked
   for finished pictures of the custom map, which MapTiler's free plan does not have, and nobody had tried that with a real key. Folium now
   tells a locked key from an unknown one by MapTiler's own header, and no longer asks for a "browser key" (ADR 025).
