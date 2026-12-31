@@ -47,6 +47,7 @@ struct Toast: View {
             AccessibilityNotification.Announcement(notice.text).post()
             // A message with a button stays long enough to reach it.
             try? await Task.sleep(for: .seconds(notice.isTrouble ? 6 : notice.change == nil ? 2.4 : 5))
+            while Parts.kept.contains("toast"), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
             if !Task.isCancelled { shown = nil }
         }
     }

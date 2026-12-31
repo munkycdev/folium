@@ -1,0 +1,107 @@
+diff --git a/apps/macos/Sources/FoliumApp/Acceptance.swift b/apps/macos/Sources/FoliumApp/Acceptance.swift
+index 3c961c9..2ab84a9 100644
+--- a/apps/macos/Sources/FoliumApp/Acceptance.swift
++++ b/apps/macos/Sources/FoliumApp/Acceptance.swift
+@@ -18,6 +18,9 @@ enum Parts {
+     /// window only looks as if it had come to rest.
+     private(set) static var underway = 0
+ 
++    /// What stays only for a moment can be gone before a slow Mac has looked. A check can keep it until its next `wait`.
++    fileprivate(set) static var kept: Set<String> = []
++
+     @MainActor static func whileUnderway(_ work: @MainActor () async -> Void) async {
+         underway += 1
+         defer { underway -= 1 }
+@@ -135,7 +138,10 @@ struct Acceptance {
+                 print("FOLIUM-LOOK \(window.windowNumber)")
+                 fflush(stdout)
+                 try? await Task.sleep(for: .seconds(3))
+-            case "wait": await settle()
++            case "wait":
++                Parts.kept = []
++                await settle()
++            case "keep": Parts.kept.insert(words[0])
+             // Somebody else looks at the running programs meanwhile.
+             case "stay": try? await Task.sleep(for: .seconds(numbers[0]))
+             case "wait-for-mark":
+@@ -199,7 +205,7 @@ struct Acceptance {
+                 let width = Parts.frames[words[0]]?.width ?? 1
+                 await drag(words[0], (0.5, 0.5), (0.5 + numbers[0] / width, 0.5))
+             case "let-go": if let place = await point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
+-            case "hover": await hover(words[0], numbers[0])
++            case "hover": await hover(words[0], numbers[0], until: words.dropFirst().first)
+             case "choose": await choose(words[1], from: words[0], .control)
+             case "right-choose": await choose(words[1], from: words[0], byRightClick: true)
+             case "pick": await choose(words[1], from: words[0])
+@@ -493,12 +499,19 @@ struct Acceptance {
+         CGWarpMouseCursorPosition(CGPoint(x: point.x, y: main.frame.height - point.y))
+     }
+ 
+-    private func hover(_ part: String, _ height: Double) async {
++    /// SwiftUI can miss a pointer that moves before it has placed everything. A person moves it again until `shown` is there.
++    private func hover(_ part: String, _ height: Double, until shown: String?) async {
+         bringUnderPointer()
+         if let place = await point(part, 0.5, height) { movePointer(to: place) }
+         for nudge in [0.0, 0.01, 0.0] {
+             if let place = await point(part, 0.5, height + nudge) { await mouse(.mouseMoved, place) }
+         }
++        guard let shown else { return }
++        for look in 0..<50 where Parts.frames[shown] == nil {
++            try? await Task.sleep(for: .milliseconds(100))
++            guard Parts.frames[shown] == nil, let place = await point(part, 0.5, height + (look.isMultiple(of: 2) ? 0.02 : 0)) else { continue }
++            await mouse(.mouseMoved, place)
++        }
+     }
+ 
+     private func flags(_ modifier: String?) -> NSEvent.ModifierFlags {
+diff --git a/apps/macos/Sources/FoliumApp/Toast.swift b/apps/macos/Sources/FoliumApp/Toast.swift
+index c99f322..7b76f6c 100644
+--- a/apps/macos/Sources/FoliumApp/Toast.swift
++++ b/apps/macos/Sources/FoliumApp/Toast.swift
+@@ -47,6 +47,7 @@ struct Toast: View {
+             AccessibilityNotification.Announcement(notice.text).post()
+             // A message with a button stays long enough to reach it.
+             try? await Task.sleep(for: .seconds(notice.isTrouble ? 6 : notice.change == nil ? 2.4 : 5))
++            while Parts.kept.contains("toast"), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+             if !Task.isCancelled { shown = nil }
+         }
+     }
+diff --git a/docs/acceptance/README.md b/docs/acceptance/README.md
+index f576be0..49fc7e6 100644
+--- a/docs/acceptance/README.md
++++ b/docs/acceptance/README.md
+@@ -12,7 +12,7 @@ that could not be done, because the screen was locked or another app was in fron
+ The step `card` puts the sample card in, takes a card out or brings the one of the trip back `emptied`, and `source` lets a source have a photo `back` that was deleted there, or `all` of them, and `album-error` lets a change to an
+ album fail, because nobody clicks for that. `choose` opens the menu of a
+ part with Control and a click, and does what one of its entries does, and `pick` does so with a
+-button that has a menu. `hold` presses a key and stays on it. `at-once` types faster than any window can answer, and `wait-for-menu` waits until a menu is open. `catch` waits for a part that stays only for a moment, and the next step sees the window as it is then. `drag-to`
++button that has a menu. `hold` presses a key and stays on it. `at-once` types faster than any window can answer, and `wait-for-menu` waits until a menu is open. `catch` waits for a part that stays only for a moment, and the next step sees the window as it is then. `keep` before it holds such a part until the next `wait`, because a slow Mac can miss it. `drag-to`
+ drags one part onto another. macOS gives a drop to whatever window lies there, so the window
+ first moves to a free place. Without one, or while somebody uses the Mac, the result is
+ `NOT VERIFIED`. `drive` connects or removes the archive drive. `export-folder` lets the folder for exports be `gone`, `full`, on another disk (`other-disk`) or `good` again, and the fact `exports` lists the names in it. `helper` lets the program that develops photos `stop`, stop each time it starts (`broken`), or work again (`repaired`), and `wait-for-edits` waits until the pictures of chosen versions are finished. `drive-changes` counts everything but reading that was ever asked of the drive. The fact `in-NAME` is how many photos an album holds, and `first-photo` is the
+diff --git a/docs/acceptance/explore.json b/docs/acceptance/explore.json
+index d76b6ff..d00704e 100644
+--- a/docs/acceptance/explore.json
++++ b/docs/acceptance/explore.json
+@@ -85,7 +85,7 @@
+     {"id": "suggestion-colours", "says": "The note above the photos has the colours of the mockup", "do": [["click", "facet-1"], ["wait"]], "expect": {"part:explore-note": true}, "colours": {"note": [400, 140, "#272D29"], "canvas below": [600, 179, "#181A19"], "filters, lit": [1119, 42, "#2B2F2C"], "chip": [296, 96, "#2A3930"]}},
+     {"id": "feature", "says": "The large suggestion can be chosen, and the arrows bring the next", "do": [["click", "feature-next"], ["wait"], ["expect", {"chosen": 0, "text:Oct 10, 2025. 12 photos": true, "text:Jul 19, 2026. 14 photos": false}], ["click", "feature-previous"], ["wait"], ["expect", {"text:Jul 19, 2026. 14 photos": true}], ["click", "feature"], ["wait"]], "expect": {"chosen": 1, "total": 14, "part:explore-note": true, "text:Take off the filter Jul 19, 2026": true}},
+     {"id": "suggested-once", "says": "The cards show other suggestions than the large one", "do": [["click", "facet-0"], ["wait"]], "expect": {"chosen": 1, "text:Take off the filter Jul 19, 2026": false}},
+-    {"id": "suggestion-menu", "says": "A suggestion shows its menu once the pointer is on it", "do": [["hover", "facet-0", 0.4], ["wait"]], "expect": {"part:facet-0-more": true, "part:facet-1-more": false}},
++    {"id": "suggestion-menu", "says": "A suggestion shows its menu once the pointer is on it", "do": [["hover", "facet-0", 0.4, "facet-0-more"], ["wait"]], "expect": {"part:facet-0-more": true, "part:facet-1-more": false}},
+     {"id": "all-subjects", "says": "All subjects leads to that page", "do": [["click", "all-subjects"], ["wait"]], "expect": {"title": "Subjects", "chosen": 0}},
+     {"id": "no-match", "says": "A search without a match says so and leads back to the suggestions", "do": [["key", "k", "command"], ["type", "zzzz"], ["wait"], ["expect", {"total": 0, "title": "For you", "at:explore-note": [289, 109, 1093, 63], "at:results-title": [289, 186, 1093, 29], "text:No matches here": true, "at:empty-title": [null, 310, null, 31.7], "at:empty-clear": [null, 386.3, null, 34]}], ["click", "see-all"], ["wait"]], "expect": {"part:feature": true, "total": {"more-by": 0}}},
+     {"id": "within", "says": "Explore says which place of the Catalog it is in, and leaves it on a click", "do": [["click", "rail-catalog"], ["wait"], ["click", "sidebar-raw"], ["wait"], ["click", "rail-explore"], ["wait"], ["expect", {"total": {"fewer-by-at-least": 1}, "part:explore-note": true, "text:Take off the filter RAW files": true, "text:All photos": false}], ["click", "see-all"], ["wait"]], "expect": {"total": {"more-by": 0}, "part:feature": true, "text:All photos": true}},
+diff --git a/docs/acceptance/shared.json b/docs/acceptance/shared.json
+index c72b228..9cdee47 100644
+--- a/docs/acceptance/shared.json
++++ b/docs/acceptance/shared.json
+@@ -40,7 +40,7 @@
+     {"id": "refused-change", "says": "If the site takes no change, the album says so and can try again", "do": [["site", "refuses-entries"], ["click", "close-shared"], ["wait"], ["click", "dialog-done"], ["wait"], ["expect", {"part:album-remark": true, "text:The site did not take it": true, "text:Guests can still get in": true, "part:try-again": true, "guest-sees": "Evenings on the coast"}], ["site", "answers"], ["click", "try-again"], ["wait"]], "expect": {"part:try-again": false, "guest-sees": "nothing"}},
+     {"id": "close-window", "says": "Folium ends with its window. If guests can still get in, it asks before the window closes, also while something else is open", "do": [["site", "offline"], ["click", "close-shared"], ["wait"], ["click", "dialog-done"], ["wait"], ["key", "w", "command"], ["wait"], ["expect", {"text:Quit anyway": true, "part:shared-page": true}], ["click", "dialog-cancel"], ["wait"], ["expect", {"part:dialog": false}], ["click", "shared-back"], ["wait"], ["key", "k", "command"], ["type", "harbour"], ["wait"], ["click", "save-smart-album"], ["wait"], ["key", "q", "command"], ["wait"], ["expect", {"text:Quit anyway": true}], ["key", "escape"], ["wait"]], "expect": {"text:2 matches now": true}},
+     {"id": "back-place", "says": "Back to catalog leads to the photos", "do": [["click", "shared-back"], ["wait"]], "expect": {"module": "catalog"}},
+-    {"id": "new-share", "says": "New share leads to the photos and says what to do", "do": [["click", "share"], ["catch", "toast"], ["expect", {"text:Select photos, or open an album": true}], ["wait"]], "expect": {"module": "catalog", "part:dialog": false}},
++    {"id": "new-share", "says": "New share leads to the photos and says what to do", "do": [["keep", "toast"], ["click", "share"], ["catch", "toast"], ["expect", {"text:Select photos, or open an album": true}], ["wait"]], "expect": {"module": "catalog", "part:dialog": false}},
+     {"id": "names", "says": "Every part that can be clicked has a name for VoiceOver", "do": [], "expect": {"unnamed-buttons": 0, "named-buttons": {"at-least": 12}}},
+     {"id": "publish", "says": "A selection is shared in two steps. Nobody sees it before Publish, and then with the code only", "screen": "library", "do": [["click", "cell-1"], ["click", "cell-2", "shift"], ["click", "share"], ["wait"], ["expect", {"text:Private until approved": true, "text:The album needs a title.": true, "shared": [], "unnamed-buttons": 0}], ["choose", "share-photo-1", "Use as cover"], ["wait"], ["click", "share-title"], ["type", "Harbour"], ["wait"], ["click", "dialog-done"], ["wait"], ["expect", {"text:Approve guest view": true, "text:2 photos": true, "text:Nothing leaves this Mac": true, "shared": [], "unnamed-buttons": 0}], ["click", "approve-preview"], ["wait"], ["expect", {"part:guest-hero": true, "part:guest-photo-1": true}], ["key", "escape"], ["wait"], ["expect", {"text:Approve guest view": true}], ["click", "approve-back"], ["wait"], ["expect", {"share-title": "Harbour", "text:2 selected photos": true}], ["click", "dialog-done"], ["wait"], ["click", "dialog-done"], ["wait"]], "expect": {"part:dialog": false, "module": "shared", "shared": ["Harbour: Live"], "guest-sees": "Harbour", "guest-cover": 1, "part:shared-photo-1": true}},
+     {"id": "mouse", "says": "With a mouse attached macOS always shows scroll bars. They move nothing, and sharing works the same", "screen": "library", "bars": true, "do": [["click", "cell-1"], ["click", "share"], ["wait"], ["expect", {"at:dialog": [290, null, 820, null], "at:share-photo-0": [319, null, 183.8, 122.5]}], ["click", "share-title"], ["type", "Harbour"], ["wait"], ["click", "dialog-done"], ["wait"], ["click", "approve-preview"], ["wait"], ["expect", {"at:guest-hero": [315, null, 770, 190]}], ["key", "escape"], ["wait"], ["click", "dialog-done"], ["wait"]], "expect": {"part:dialog": false, "module": "shared", "shared": ["Harbour: Live"], "part:shared-photo-0": true}},

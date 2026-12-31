@@ -18,6 +18,9 @@ enum Parts {
     /// window only looks as if it had come to rest.
     private(set) static var underway = 0
 
+    /// What stays only for a moment can be gone before a slow Mac has looked. A check can keep it until its next `wait`.
+    fileprivate(set) static var kept: Set<String> = []
+
     @MainActor static func whileUnderway(_ work: @MainActor () async -> Void) async {
         underway += 1
         defer { underway -= 1 }
@@ -135,7 +138,10 @@ struct Acceptance {
                 print("FOLIUM-LOOK \(window.windowNumber)")
                 fflush(stdout)
                 try? await Task.sleep(for: .seconds(3))
-            case "wait": await settle()
+            case "wait":
+                Parts.kept = []
+                await settle()
+            case "keep": Parts.kept.insert(words[0])
             // Somebody else looks at the running programs meanwhile.
             case "stay": try? await Task.sleep(for: .seconds(numbers[0]))
             case "wait-for-mark":
@@ -199,7 +205,7 @@ struct Acceptance {
                 let width = Parts.frames[words[0]]?.width ?? 1
                 await drag(words[0], (0.5, 0.5), (0.5 + numbers[0] / width, 0.5))
             case "let-go": if let place = await point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
-            case "hover": await hover(words[0], numbers[0])
+            case "hover": await hover(words[0], numbers[0], until: words.dropFirst().first)
             case "choose": await choose(words[1], from: words[0], .control)
             case "right-choose": await choose(words[1], from: words[0], byRightClick: true)
             case "pick": await choose(words[1], from: words[0])
@@ -493,11 +499,18 @@ struct Acceptance {
         CGWarpMouseCursorPosition(CGPoint(x: point.x, y: main.frame.height - point.y))
     }
 
-    private func hover(_ part: String, _ height: Double) async {
+    /// SwiftUI can miss a pointer that moves before it has placed everything. A person moves it again until `shown` is there.
+    private func hover(_ part: String, _ height: Double, until shown: String?) async {
         bringUnderPointer()
         if let place = await point(part, 0.5, height) { movePointer(to: place) }
         for nudge in [0.0, 0.01, 0.0] {
             if let place = await point(part, 0.5, height + nudge) { await mouse(.mouseMoved, place) }
+        }
+        guard let shown else { return }
+        for look in 0..<50 where Parts.frames[shown] == nil {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard Parts.frames[shown] == nil, let place = await point(part, 0.5, height + (look.isMultiple(of: 2) ? 0.02 : 0)) else { continue }
+            await mouse(.mouseMoved, place)
         }
     }
 
