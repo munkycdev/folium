@@ -312,8 +312,14 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   without a window to ask in. A second reader found 11 smaller ones in the repairs, and Dave's Mac that Command-W never did anything and that the window's buttons were half cut off after full screen. All are repaired except that the cover can be chosen with the
   mouse or VoiceOver and not with the keys alone. There are 24 checks now and 9 tests without a window, and the merge waited for all of them on GitHub's Macs.
   Dave decided on 29 December to be able to erase the title and introduction of an album that was stopped or closed. The engine overwrites them in its
-  file, and pictures and photos stay. **NOT VERIFIED:** VoiceOver, a real mouse, real RAW files in an album, and a thousand photos. The installed app
-  still says that it can't share. Next: step 4, the service that sends. It is a new right to go online and needs Dave's yes first.
+  file, and pictures and photos stay. **NOT VERIFIED:** VoiceOver, a real mouse, real RAW files in an album, and a thousand photos. It is merged (PR 42).
+  Step 4, real sending, is PR 52. Dave said "From now on" on 29 December. The installed app keeps shared albums for all picked folders, and a second service that goes
+  online, `FoliumSend`, signs with a key in the security chip and talks to `folium.munkyc.dev` alone. The guard knows its two files and its rights. The page has six new checks for the
+  installed app, five of them written first. Two reviewers found 16 things that count: after a loss the page could say that nothing is shared before it had asked, a number too low for a handover would have opened closed albums again,
+  and an answer from something before the site was taken for one of the site. They are repaired, or written down in ADR 030 as not built. **The site does not know the key of Dave's Mac, and gets it only after Dave has said yes to albums with Dave's own photos.** A rehearsal on GitHub's Mac shares an album with the program of the real site.
+  Its first complete run found that the installed app stopped as soon as somebody shared a photo with a mouse attached: macOS then always shows scroll bars, the last pictures fitted without the bar and not with it, and it came and
+  went without end. The window checks had always hidden the bars. `SteadyScroll` keeps the width, two checks look at it with the bars, and all 553 window checks were done once that way: nothing else stops. **NOT VERIFIED:** the key after a restart of the Mac, a slow or broken line for real,
+  and an album on the live site. **Not built:** a new key after a move to another Mac, and showing there what the old one has shared. Next: a test album with public domain photos on the live site, for the questions after each rollout.
 - **A key that MapTiler refuses** (30 December): Dave's key was refused in the installed app. It is a good key without a lock. Folium asked
   for finished pictures of the custom map, which MapTiler's free plan does not have, and nobody had tried that with a real key. Folium now
   tells a locked key from an unknown one by MapTiler's own header, and no longer asks for a "browser key" (ADR 025).
@@ -341,6 +347,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   Dave moved the switch forward ("switch now", 29 December, 10:36 PM Pacific): changes merge on Entire now, and `entire.yml` brings `main` back to GitHub,
   whose checks a change needs as before (ADR 032, *Where changes merge*). The change of the switch merged on GitHub, because it changes a workflow, and Entire
   followed to the same commit. A trial went into `main` there before its last checks had passed. They passed later, and GitHub's `main` had not moved.
+  The first real merge on Entire was on 30 December (76236db): within a minute GitHub's `main` had the same commit and its checks had started.
   Next in this trial: Buildkite's own link to Entire, so that Entire refuses a merge without passed checks.
 - **Next.** Dave sees the map with relief with the real key.
 

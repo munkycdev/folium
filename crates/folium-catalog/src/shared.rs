@@ -11,7 +11,7 @@ mod line;
 mod tests;
 mod view;
 
-pub use line::{SiteAnswer, SiteRequest, Then, Trouble};
+pub use line::{OF_ANOTHER_MAC, SiteAnswer, SiteRequest, Then, Trouble};
 pub use view::{AlbumState, InvitationState, SharedAlbum, SharedInvitation, SharedPicture};
 
 use crate::recovery::{self, Kind, PossiblePoint};
@@ -290,6 +290,7 @@ impl SharedAlbums {
         if is_first {
             // Nobody has shared anything yet, so there is nothing to ask.
             self.note_look()?;
+            self.note_review()?;
         }
         tx.commit().map_err(failed)?;
         // If it breaks off before this, the same happens once more.
@@ -300,7 +301,7 @@ impl SharedAlbums {
     }
 
     /// Whether the site may know more than this file, such as after a restore, because nobody has asked it yet.
-    fn is_unsure(&self) -> Result<bool> {
+    pub fn is_unsure(&self) -> Result<bool> {
         self.exists(
             "SELECT 1 FROM homes WHERE id = (SELECT max(id) FROM homes)
              AND id NOT IN (SELECT home_id FROM looks)",
@@ -312,6 +313,45 @@ impl SharedAlbums {
         self.run(
             "INSERT INTO looks (home_id) SELECT id FROM homes
              WHERE id = (SELECT max(id) FROM homes) AND id NOT IN (SELECT home_id FROM looks)",
+            [],
+        )
+        .map(drop)
+    }
+
+    /// Whether somebody should look through the albums that guests can see. After a restore, one that was closed or a code
+    /// that was revoked may be good again, because only this file knew of it.
+    pub fn needs_review(&self) -> Result<bool> {
+        self.exists(
+            "SELECT 1 FROM homes WHERE id = (SELECT max(id) FROM homes)
+             AND id IN (SELECT home_id FROM looks) AND id NOT IN (SELECT home_id FROM reviews)
+             AND EXISTS (SELECT 1 FROM albums a WHERE (
+                 SELECT kind FROM journal WHERE album_id = a.id AND kind IN ('live', 'closed', 'unknown')
+                 ORDER BY number DESC LIMIT 1) IN ('live', 'unknown'))",
+            [],
+        )
+    }
+
+    /// Whether the site has entries that this Mac has not signed. What they share can be neither shown nor closed here.
+    pub fn has_others(&self) -> Result<bool> {
+        self.exists("SELECT 1 FROM journal WHERE kind = 'foreign'", [])
+    }
+
+    /// The site knows something that this file never sent. So the file is an older state of itself, although it looks the
+    /// same from outside, and that counts as a restore.
+    fn note_older(&self) -> Result<()> {
+        self.run(
+            "INSERT INTO homes (file) SELECT file FROM homes
+             WHERE id = (SELECT max(id) FROM homes) AND id IN (SELECT home_id FROM looks)",
+            [],
+        )?;
+        self.end_what_adds("restored", None).map(drop)
+    }
+
+    /// Somebody has looked through them.
+    pub fn note_review(&self) -> Result<()> {
+        self.run(
+            "INSERT INTO reviews (home_id) SELECT id FROM homes
+             WHERE id = (SELECT max(id) FROM homes) AND id NOT IN (SELECT home_id FROM reviews)",
             [],
         )
         .map(drop)

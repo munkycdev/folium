@@ -615,7 +615,7 @@ struct HeaderBar: View {
         .disabled(navigator.showsPhotos && library.total == 0)
         .compositingGroup()
         .opacity(navigator.showsPhotos && library.total == 0 ? 0.4 : 1)
-        .help(isOn ? "Share the selected photos or this album" : "Shared albums. Sharing is not built yet")
+        .help(isOn ? "Share the selected photos or this album" : "Shared albums")
         .part("share")
     }
 }

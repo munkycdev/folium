@@ -124,7 +124,7 @@ struct GuestPreview: View {
     }
 
     private func whole(_ shown: GuestAlbum) -> some View {
-        ScrollView {
+        SteadyScroll {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
                     Text("Folium").font(.display(23)).kerning(-0.5)

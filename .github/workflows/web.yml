@@ -73,7 +73,7 @@ jobs:
           mkdir shots
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node web/tests/look.mjs http://localhost:5088 shots || { docker logs site; exit 1; }
           # A real album this time, which the checks above have just published and visited.
-          bash web/infra/probe.sh http://localhost:5088 drawnhills22/drawnphoto122
+          bash web/infra/probe.sh http://localhost:5088 drawnhills22/drawnphoto122 CEDAR-7K2M-Q9X4-HT3B CEDAR-1111-2222-3333
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

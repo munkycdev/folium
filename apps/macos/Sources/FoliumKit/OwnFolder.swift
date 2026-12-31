@@ -388,11 +388,12 @@ public final class OwnFolder {
         // The first copy waits until there is something in the catalog. Reading can take a day, and stars are given meanwhile.
         if work != .listing, let current, saved.map({ now - $0 >= Self.betweenCopies }) ?? (work == .nothing || now - opened >= Self.betweenCopies) {
             saved = now
-            let place = system.place(current.place)
+            let (place, shared) = (system.place(current.place), system.place(SharesSystem.name))
             // If there is no room for a copy, the catalog itself is still there.
             _ = await Task.detached(priority: .utility) {
-                let free = LibraryModel.freeSpace()
-                return try? folium.saveWork(place: place, free: free == 0 ? nil : free)
+                let space = LibraryModel.freeSpace(), free = space == 0 ? nil : space
+                _ = try? folium.saveSharedAlbums(place: shared, free: free)
+                return try? folium.saveWork(place: place, free: free)
             }.value
         }
     }

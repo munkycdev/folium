@@ -25,7 +25,10 @@
     "apps/macos/Sources/FoliumMapTiler/MapStyle.swift": "4f121eb46ba6f6068a6767dc8130634cc9afde46128fccf6fca7a302a7d42333",
     "apps/macos/Sources/FoliumRelief/Relief.swift": "faa18f1546c7a502041dbd11f7f8a1f0f1ffed22cf44361ce5d88cb181b7f4ab",
     "apps/macos/Tests/FoliumKitTests/MapTilerTests.swift": "819fd18c5be346aec7be1f199205db07c417546b161d649e7fdb1d28a7f44647",
-    "apps/macos/Tests/FoliumKitTests/MapPieceTests.swift": "980f2124dd32341500664604ec022d3b2d1b94297c643af8a52b2bd113c6e73e"
+    "apps/macos/Tests/FoliumKitTests/MapPieceTests.swift": "980f2124dd32341500664604ec022d3b2d1b94297c643af8a52b2bd113c6e73e",
+    "apps/macos/Sources/FoliumSite/Site.swift": "8c32663ebf20658b389d6ca477cb76c38016617086bbc824e806cd07ec73b478",
+    "apps/macos/Sources/FoliumSite/SiteForms.swift": "0d57499b3f5d6508484497b47fae595278dc82f1434cc1abcec5faeee899c1ca",
+    "apps/macos/Tests/FoliumKitTests/SiteTests.swift": "80829ecd134995e0bb1261666ed9e0b82154af7a46e46b66985d0c0c8ed9b2e3"
   },
   "page": {
     "apps/macos/Bundle/Relief/page.html": "8d7641c28801a3ad7d0071fd81b623822e586427cdfa4ecfe9670a2712a631c9",
@@ -39,9 +42,9 @@
     "crates/folium-reader/src/lib.rs": "13ebb15c9147eb8111986ae59a5d61f2d20f004691b220552aa5a7fe7ac70be7",
     "crates/folium-reader/src/folder.rs": "0da45ec3f03df1dbd29f4e74002eea7bc4682cfb65b1a61a00b04470164d9e62"
   },
-  "parts": "c0541eee14b1bf47cbea48a01292da587328ff5d98f46a642114f2ac4d1cf492",
+  "parts": "48e41c84151987398b1e7e32ff575c22b9461958de83dcd35962a2eac6d60634",
   "imports": [
-    "AppKit", "AVFoundation", "CoreGraphics", "FoliumBindings", "FoliumKit", "FoliumLink", "FoliumMapTiler", "Foundation", "ImageIO", "Observation", "PackageDescription",
+    "AppKit", "AVFoundation", "CoreGraphics", "FoliumBindings", "FoliumKit", "FoliumLink", "FoliumMapTiler", "FoliumSite", "Foundation", "ImageIO", "Observation", "PackageDescription",
     "Security", "SwiftUI", "Synchronization", "Testing", "UniformTypeIdentifiers", "folium_ffiFFI"
   ],
   "lint_exceptions": ["crates/folium-control/src/direct.rs"],

@@ -35,16 +35,24 @@ public sealed class PublisherKeys
         Encoding.ASCII.GetBytes($"{EntryForm}.{key}.{Base64Url.EncodeToString(entry)}.{Base64Url.EncodeToString(signature)}");
 
     /// <summary>The text of an entry, if a key that could sign this number has signed it.</summary>
-    public byte[]? Unseal(byte[] seal, long number)
+    public byte[]? Unseal(byte[] seal, long number) => Signed(seal) is var (text, until) && !(until < number) ? text : null;
+
+    /// <summary>
+    /// The text of an entry from after the last one of a key that was replaced. That Mac can add nothing any more, so somebody
+    /// has given a number that is too low, and the entry may have taken something back.
+    /// </summary>
+    public byte[]? UnsealTooLate(byte[] seal, long number) => Signed(seal) is var (text, until) && until < number ? text : null;
+
+    private (byte[] Text, long? Until)? Signed(byte[] seal)
     {
         var parts = Encoding.ASCII.GetString(seal).Split('.');
-        if (parts is not [EntryForm, var id, var text, var signature] || !keys.TryGetValue(id, out var key) || key.Until < number
+        if (parts is not [EntryForm, var id, var text, var signature] || !keys.TryGetValue(id, out var key)
             || Decode(text) is not { } entry || Decode(signature) is not { } signed)
         {
             return null;
         }
 
-        return Verify(key.Key, Statement(entry), signed) ? entry : null;
+        return Verify(key.Key, Statement(entry), signed) ? (entry, key.Until) : null;
     }
 
     /// <summary>Why a request is refused, or null if it comes from the Mac that may publish now.</summary>
