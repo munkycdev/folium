@@ -329,6 +329,7 @@ private struct WindowSetup: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard let window else { return }
+            FocusLog.shared.follow(window)
             place(in: window)
             if !(window.delegate is ClosingQuestion) {
                 let question = ClosingQuestion(before: window.delegate as? NSObject)
@@ -1041,5 +1042,28 @@ private struct Keys: ViewModifier {
         default: return handleMark(key)
         }
         return true
+    }
+}
+
+/// Temporary: who takes the keys from a field.
+@MainActor final class FocusLog {
+    static let shared = FocusLog()
+    private var seen: [Any] = []
+    nonisolated static func say(_ words: String) {
+        print("FOLIUM-FOCUS", String(format: "%.3f", ProcessInfo.processInfo.systemUptime), words)
+        fflush(stdout)
+    }
+    func follow(_ window: NSWindow) {
+        guard seen.isEmpty else { return }
+        seen.append(window.observe(\.firstResponder, options: [.old, .new]) { _, change in
+            let (old, new) = (change.oldValue.flatMap { $0 }, change.newValue.flatMap { $0 })
+            let stack = Thread.callStackSymbols.dropFirst(2).prefix(45).map { line in
+                line.split(separator: " ", omittingEmptySubsequences: true).dropFirst(1).filter { !$0.hasPrefix("0x") }.joined(separator: " ").prefix(110)
+            }.joined(separator: " | ")
+            Self.say("\(old.map { "\(type(of: $0))" } ?? "nil") to \(new.map { "\(type(of: $0))" } ?? "nil"): \(stack)")
+        })
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+            seen.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { note in Self.say("\(name.rawValue) \(note.object.map { "\(type(of: $0))" } ?? "")") })
+        }
     }
 }
