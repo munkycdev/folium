@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [busy, calm]
+        kind: [busy, busy2]
     runs-on: macos-26-intel
     timeout-minutes: 100
     steps:
@@ -53,8 +53,8 @@ jobs:
           end=$((SECONDS + 2400)); round=0; bad=0
           while [ $SECONDS -lt $end ] && [ $round -lt 120 ]; do
             round=$((round + 1))
-            python3 -B tools/look.py --only sort-many > out.txt 2>&1 || bad=$((bad + 1))
-            echo "round $round, bad $bad"; if [ $bad != ${was:-0} ]; then cat out.txt; cat /tmp/said.txt; fi; was=$bad; [ $round != 1 ] || head -60 /tmp/said.txt; rm -f /tmp/said.txt
+            python3 -B tools/look.py --only sort-many stamp > out.txt 2>&1 || bad=$((bad + 1))
+            echo "round $round, bad $bad"; if [ $bad != ${was:-0} ]; then cat out.txt; fi; was=$bad; grep 'macOS did not' out.txt || true
           done
           kill $(jobs -p) || true
           [ $bad = 0 ]

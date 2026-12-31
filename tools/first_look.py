@@ -319,6 +319,19 @@ def attempts(mount):
     return len(ways), done
 
 
+def make_patiently(trial, folder, keep, waits=(0, 3, 10)):
+    """A busy Mac now and then refuses an image and makes it a moment later. Each try has a name of its own."""
+    for wait in waits:
+        time.sleep(wait)
+        trial.image = os.path.join(keep, "copies-%d.dmg" % wait)
+        try:
+            return trial.make(folder)
+        except Refused:
+            print("      macOS did not make the disk image after %d seconds" % wait, flush=True)
+    with open(os.path.join(trial.path, "what macOS said.txt"), encoding="utf-8") as said:
+        raise Refused("macOS could not make the disk image: " + said.read())
+
+
 @contextlib.contextmanager
 def made_up():
     """The folder of a trial with made up photos, for the window checks. The image is made once and used again."""
@@ -330,8 +343,7 @@ def made_up():
             os.mkdir(folder)
             make_up(folder)
             open(os.path.join(folder, MARK), "xb").close()
-            trial.image = os.path.join(keep, "copies.dmg")
-            trial.make(folder)
+            make_patiently(trial, folder, keep)
             MADE.append(trial.image)
         trial.attach(MADE[0])
         try:
