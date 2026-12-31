@@ -28,11 +28,12 @@ public sealed partial class PageTests : IDisposable
     }
 
     [Fact]
-    public async Task Shared_albums_are_announced_and_nothing_asks_for_a_code()
+    public async Task A_guest_can_enter_a_code_on_the_first_page_and_is_told_no_code()
     {
         var page = await Read("/");
-        Assert.Contains("Shared albums are coming", page, StringComparison.Ordinal);
-        foreach (var part in new[] { "<form", "<input", "<button", "CEDAR", "sample album" })
+        Assert.Contains("<form class=\"enter\" method=\"post\" action=\"/open\">", page, StringComparison.Ordinal);
+        Assert.Contains("Invite code", page, StringComparison.Ordinal);
+        foreach (var part in new[] { "coming", "autofocus", "CEDAR", "OLYMPIC-", "sample album" })
         {
             Assert.DoesNotContain(part, page, StringComparison.OrdinalIgnoreCase);
         }
