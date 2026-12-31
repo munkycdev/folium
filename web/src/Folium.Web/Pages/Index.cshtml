@@ -20,7 +20,12 @@
   </picture>
   <header>
     <partial name="_Mark" />
-    <a href="#shared">Shared albums</a>
+    <form class="enter" method="post" action="/open">
+      <label for="code">Invite code</label>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 20 3M16 7l3.5 3.5M13.2 9.8l2.3 2.3"/></svg>
+      <input id="code" name="code" type="text" placeholder="Paste your invite code" required maxlength="200" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <button aria-label="Open album">Open<span> album</span></button>
+    </form>
   </header>
   <div class="intro">
     <h1>For photo collections bigger than your Mac</h1>
@@ -58,11 +63,12 @@
     </article>
   </section>
 
-  <section class="share" id="shared">
+  <section class="share">
     <div>
-      <h2>Shared albums are coming</h2>
-      <p>Share an album, not your library. Your guests will get an invite code and open the album here, in their browser, without an account or an app.</p>
-      <p>They’ll see the pictures you chose for it and nothing else, and you’ll be able to take a code back at any time.</p>
+      <h2>Share an album, not your library</h2>
+      <p>Choose the pictures, and Folium publishes just those. Your guests open the album here, in their browser, without an account or an app.</p>
+      <p>Each invitation is a code that you can take back at any time.</p>
+      <p>Were you invited? <a href="#code">Enter your code</a></p>
     </div>
     <img src="~/pictures/album.webp" alt="Four photos of Olympic National Park: a canoe on Lake Crescent, sea stacks at the coast, an elk in the rain forest and a tent beside a river" width="1200" height="900" loading="lazy">
   </section>
@@ -70,9 +76,9 @@
   <section class="state">
     <h2>What works today</h2>
     <dl>
-      <div><dt>Works with test photos</dt><dd>Catalog, search, timeline and map. RAW development and export. Copies to an archive drive, which is still a simulated one.</dd></div>
-      <div><dt>Being built</dt><dd>An app that opens your own photos, read only.</dd></div>
-      <div><dt>Planned</dt><dd>Shared albums. Apple Photos, Google Photos and OneDrive. Finding people and pets.</dd></div>
+      <div><dt>Works</dt><dd>An app that opens your own photos, read only, with catalog, search, timeline and map. Shared albums.</dd></div>
+      <div><dt>Works with test photos</dt><dd>RAW development and export. Copies to an archive drive, which is still a simulated one.</dd></div>
+      <div><dt>Planned</dt><dd>Apple Photos, Google Photos and OneDrive. Finding people and pets.</dd></div>
     </dl>
   </section>
 </main>

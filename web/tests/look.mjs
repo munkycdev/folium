@@ -224,8 +224,28 @@ for (const [name, width, height] of [["large", 2560, 1300], ["desktop", 1440, 90
   check(!weak.length, says("too little contrast with the picture behind it: " + weak.join(", ")));
   const button = await page.locator(".button").boundingBox();
   check(button.y + button.height < height || height < 400, says("the way to GitHub is below the first screen"));
-  await page.getByRole("link", { name: "Shared albums" }).click();
-  check((await page.locator("#shared").boundingBox()).y < height / 2, says("the link to shared albums does not lead there"));
+  const field = await page.getByLabel("Invite code").boundingBox(), open = page.getByRole("button", { name: "Open album" }), key = await open.boundingBox();
+  check(field.y < 140 && key.y < 140 && key.x + key.width <= width - 16, says("the field for a code is not at the top"));
+  check(field.width > 125 && key.x >= field.x + field.width, says(`the field for a code has only ${field.width} px`));
+  check(await page.locator("#code").evaluate((e) => {
+    const pen = new OffscreenCanvas(1, 1).getContext("2d"), style = getComputedStyle(e, "::placeholder");
+    pen.font = `${style.fontSize} ${style.fontFamily}`;
+    const words = pen.measureText(e.placeholder).width;
+    pen.font = "16px ui-monospace, Menlo, Consolas, monospace";
+    const room = e.clientWidth - parseFloat(getComputedStyle(e).paddingLeft);
+    return words <= room && (innerWidth < 360 || pen.measureText("CEDAR-7K2M-Q9X4-HT3B").width <= room);
+  }), says("the field for a code cuts off its words or a code"));
+  await page.getByRole("link", { name: "Enter your code" }).click();
+  await page.waitForFunction(() => document.activeElement.id === "code" && document.activeElement.getBoundingClientRect().top >= 0, null, { timeout: 2000 }).catch(() => faults.push(says("the way to the field does not lead into it")));
+  // Not at each size: after ten wrong codes in a minute even a good one has to wait.
+  if (name === "desktop" || name === "phone") {
+    await page.keyboard.type("birch-0000-0000-0000");
+    await page.waitForTimeout(250); // the button lights up
+    if (folder) await page.screenshot({ path: `${folder}/${name}-typed.png` });
+    await go(() => page.keyboard.press("Enter"));
+    await page.getByRole("alert").waitFor();
+    check(new URL(page.url()).pathname === "/open", says("the first page does not try a code"));
+  }
   await page.goto(address + "/nowhere");
   await look("lost");
   await page.goto(address + "/a/drawnhills22");

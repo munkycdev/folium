@@ -1,6 +1,6 @@
 # folium.munkyc.dev
 
-The landing page, and the place where guests open shared albums. [ADR 029](../docs/decisions/ADR-029-Folium-Site-And-Shared-Albums.md) is about the site and [ADR 030](../docs/decisions/ADR-030-Folium-Publishing-Albums.md) about the albums. Nothing is published yet.
+The landing page, and the place where guests open shared albums. [ADR 029](../docs/decisions/ADR-029-Folium-Site-And-Shared-Albums.md) is about the site and [ADR 030](../docs/decisions/ADR-030-Folium-Publishing-Albums.md) about the albums. A test album is live since 30 December 2026.
 
 It needs the .NET 11 SDK. In PowerShell:
 
