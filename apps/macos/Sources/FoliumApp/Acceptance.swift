@@ -188,6 +188,7 @@ struct Acceptance {
                 await click(words[0], nil, count: 2)
             case "key":
                 let choosesInMenu = Self.isMenuOpen
+                typesIntoMenu = nil
                 await press(words[0], words.dropFirst().first)
                 if choosesInMenu, ["return", "escape"].contains(words[0]) { await menuEnds() }
             // As if the finger stayed on it.
@@ -403,7 +404,7 @@ struct Acceptance {
     /// Opens a menu again that another program has closed, as a person would. One that Folium closes stays closed.
     private func openAgain(_ part: String) async {
         for _ in 0..<3 where !Self.isMenuOpen && Self.wasClosedByOthers {
-            print("FOLIUM-NOTE another program has closed the menu of \(part), and it is opened once more")
+            print("FOLIUM-NOTE the menu of \(part) has closed with event 21, by all signs because of another program, and it is opened once more")
             await click(part, nil)
             for _ in 0..<50 where !Self.isMenuOpen { try? await Task.sleep(for: .milliseconds(100)) }
             try? await Task.sleep(for: .milliseconds(200))
