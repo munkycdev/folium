@@ -396,8 +396,8 @@ struct Acceptance {
     /// The menu that opened last.
     private static var menu: NSMenu?
     private static var isMenuOpen = false
-    /// Whether the last menu closed because another program started or ended, or came to the front. macOS says that with an
-    /// event that has no name in AppKit, and closes every menu.
+    /// Whether the last menu closed because another program started or ended, or came to the front. macOS says that with
+    /// event 21, which has no name in AppKit, and closes every menu.
     private static var wasClosedByOthers = false
 
     /// Opens a menu again that another program has closed, as a person would. One that Folium closes stays closed.
