@@ -36,4 +36,4 @@ into bridge "$browser" npm install --silent --no-save --prefix /work/browser pla
 into container:site "$browser" bash -c 'KEY=/work/mac.key NODE_PATH=/work/browser/node_modules node web/tests/look.mjs http://localhost:8080 shots' \
   || { docker logs site; exit 1; }
 # A real album this time, which the checks above have just published and visited.
-into container:site "$sdk" bash web/infra/probe.sh http://localhost:8080 drawnhills22/drawnphoto122
+into container:site "$sdk" bash web/infra/probe.sh http://localhost:8080 drawnhills22/drawnphoto122 CEDAR-7K2M-Q9X4-HT3B CEDAR-1111-2222-3333
