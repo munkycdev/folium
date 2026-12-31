@@ -34,7 +34,7 @@ $env:KEY = 'mac.key'; node tests/look.mjs http://localhost:5088 pictures
 
 ## Going live
 
-`infra/setup.ps1` makes everything in Azure once and prints the two DNS records. It also puts the first version live. Later ones go live by themselves: each merge into `main` that changes `web/` does it once the checks of the workflow *web* pass there. The workflow then asks the site for what nobody may see without a code (`infra/probe.sh`). If a version gives it away, does not answer or does not start, the one that answered before comes back. ADR 030 says what these questions can't notice yet.
+`infra/setup.ps1` makes everything in Azure once and prints the two DNS records. It also puts the first version live. Later ones go live by themselves: each merge into `main` that changes `web/` does it once the checks of the workflow *web* pass there. The workflow then asks the site for what nobody may see without a code (`infra/probe.sh`). If a version gives it away, does not answer or does not start, the one that answered before comes back. For that it uses a test album that is always there.
 
 | | |
 | --- | --- |

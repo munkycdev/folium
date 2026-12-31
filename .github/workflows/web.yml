@@ -127,6 +127,8 @@ jobs:
     env:
       APP: ${{ vars.AZURE_CONTAINER_APP }}
       GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      # A photo of the test album, a code that opens it, and one that was taken back. No secrets: the photos are in the public domain.
+      ALBUM: ijtvmcqmsfrbsj36m92sv87peaf5882x/rezbp3wcq8my5we69gj56nmkgafvkx35 OLYMPIC-W3QB-WPW3-QRJN OLYMPIC-BDDY-SKDV-77VM
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AZURE_CONTAINER_APP != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 20 # enough to wait for a version that does not start, and to go back
@@ -154,7 +156,7 @@ jobs:
       - name: The site answers at its own address, and shows nothing without a code
         run: |
           curl -fsS --retry 5 --retry-delay 3 --retry-all-errors https://folium.munkyc.dev/health
-          bash web/infra/probe.sh https://folium.munkyc.dev
+          bash web/infra/probe.sh https://folium.munkyc.dev $ALBUM
       # The settings stay, so guests who were shut out stay out.
       - name: Go back to the version before
         if: failure() && steps.rollout.outputs.before != ''
@@ -162,5 +164,5 @@ jobs:
           BEFORE: ${{ steps.rollout.outputs.before }}
         run: |
           bash web/infra/rollout.sh "$BEFORE"
-          bash web/infra/probe.sh https://folium.munkyc.dev
+          bash web/infra/probe.sh https://folium.munkyc.dev $ALBUM
           echo "::error::The new version did not start, did not answer or did not keep its doors shut. $BEFORE is back, and was asked the same questions."
