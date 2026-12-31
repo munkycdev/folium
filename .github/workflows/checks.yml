@@ -5,6 +5,83 @@ on:
 permissions:
   contents: read
 jobs:
+  open:
+    # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
+    # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Look for the helper that is built already
+        id: kept
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: develop/target/debug/folium-develop
+          key: helper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('develop/**', 'rust-toolchain.toml') }}
+      - name: Fetch Greycard, and again if GitHub cannot be reached for a moment
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          for try in 1 2 3 4 5; do
+            cargo fetch --locked --manifest-path develop/Cargo.toml && exit 0
+            sleep $((try * 10))
+          done
+          exit 1
+      - name: Build the helper
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: cargo build --locked --quiet --manifest-path develop/Cargo.toml
+      - name: Keep the helper
+        if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: develop/target/debug/folium-develop
+          key: ${{ steps.kept.outputs.cache-primary-key }}
+      # A disk of a Mac behaves otherwise than one of Linux, and the other checks of a pull request run there.
+      - name: Read a folder on the disk of a Mac
+        run: cargo test --locked --quiet -p folium-reader
+      # The map is a made up one. For it this Mac trusts a certificate of its own, and takes the name of MapTiler for itself.
+      - id: built
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            target
+            apps/macos/.build
+          key: diag33-open-1
+      - run: cd tools && python3 -B -c "import app; app.build(True); app.build_window('debug')"
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            target
+            apps/macos/.build
+          key: diag33-open-1
+      - name: Open the app like somebody who double clicks it, with made up photos
+        env:
+          OPTIONS: --kept-helper
+        run: |
+          python3 -B tools/bundle.py --try --with-map --keep shots $OPTIONS || { log show --last 6m --style compact --predicate 'process == "FoliumMap" OR process == "FoliumRelief" OR process == "Folium" OR process CONTAINS "WebKit"' | tail -4000 > shots/log.txt; exit 1; }
+      # The same with the name of the site. Its own program answers here, so the app shares an album and takes it back for real.
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
+        with:
+          global-json-file: web/global.json
+      - name: Build the site
+        working-directory: web
+        run: dotnet publish src/Folium.Web --configuration Release --output "$RUNNER_TEMP/site"
+      - name: Share an album from the installed app, with made up photos
+        env:
+          OPTIONS: --kept-helper
+        run: python3 -B tools/try_shares.py --site "$RUNNER_TEMP/site" --keep shots-shared $OPTIONS
+      - name: Keep the pictures of the screen, which show made up photos only
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opened
+          path: |
+            shots
+            shots-shared
+          retention-days: 7
+
   look:
     # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
     # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
@@ -56,7 +133,7 @@ jobs:
             target
             apps/macos/.build
           key: diag33-look-2
-      - run: python3 -B tools/look.py --reached places/large places/large-look places/large-choose places/large-escape places/large-keys places/large-drag places/large-ends places/large-online places/large-online-look places/large-refused catalog/focus catalog/focus-exit places/online-use places/choose places/pins --keep shots
+      - run: python3 -B tools/look.py --reached places/large places/large-look places/large-choose places/large-escape places/large-keys places/large-drag places/large-wheel places/large-online-wheel places/large-ends places/large-online places/large-online-look places/large-refused catalog/focus catalog/focus-exit places/online-use places/choose places/pins catalog/timeline-keys --keep shots
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

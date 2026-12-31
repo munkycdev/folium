@@ -788,7 +788,7 @@ private struct Keys: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onAppear {
-                monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { event in
+                monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .scrollWheel]) { event in
                     MainActor.assumeIsolated { take(event) } ? nil : event
                 }
             }
@@ -803,12 +803,25 @@ private struct Keys: ViewModifier {
         // A window that hangs on this one, such as the one for a folder, has its own keys.
         if event.window?.isSheet == true || event.window?.attachedSheet != nil { return false }
         if event.type == .keyDown { return handle(event) }
+        if event.type == .scrollWheel { return scroll(event) }
         // A click beside a text field ends the typing. The keys then belong to the photos.
         if let window = event.window, window.firstResponder is NSText {
             let target = window.contentView?.hitTest(event.locationInWindow)
             if !(target is NSText || target is NSTextField) { window.makeFirstResponder(nil) }
         }
         return false
+    }
+
+    /// Where the map has the window there is no page to scroll, so the wheel and two fingers bring it closer or further away.
+    private func scroll(_ event: NSEvent) -> Bool {
+        guard navigator.isMapLarge, asking == nil, !models.shares.asksBeforeQuit, let window = event.window, window.parent == nil,
+              let view = window.contentView else { return false }
+        // What rolls on after the fingers have left would lead too far.
+        guard event.momentumPhase.isEmpty, event.scrollingDeltaY != 0 else { return true }
+        let steps = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.01 : 0.2)
+        let place = view.convert(event.locationInWindow, from: nil)
+        models.places.pinch(by: min(max(steps, -1), 1), at: CGPoint(x: place.x, y: view.isFlipped ? place.y : view.bounds.height - place.y))
+        return true
     }
 
     private func handle(_ event: NSEvent) -> Bool {

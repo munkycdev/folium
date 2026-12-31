@@ -528,6 +528,13 @@ struct CatalogTests {
         navigator.toggleFocus()
         navigator.toggleLargeMap()
         #expect(!navigator.isMapLarge, "Focus shows no map")
+        navigator.toggleFocus()
+        await navigator.show(.section(.all))
+        await navigator.steer()
+        #expect(navigator.steersTimeline)
+        navigator.open(ExplorePage.places)
+        navigator.toggleLargeMap()
+        #expect(navigator.escape() && !navigator.isMapLarge, "the timeline of the Catalog takes no Escape here")
     }
 
     @Test func compareFindsTwoPhotos() async throws {

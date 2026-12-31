@@ -33,7 +33,7 @@ screen on GitHub's Mac showed that it is.
 | --- | --- |
 | Catalog | `catalog.json`: 65 positions, 18 colours, 126 checks of what clicks and keys do |
 | Explore | `explore.json`: 60 positions, 11 colours, 30 checks of what clicks and keys do |
-| Places | `places.json`: 10 positions, 5 colours, 38 checks of what clicks, keys and drags do. For the map of MapTiler they use painted squares. The land is drawn by Folium, so it has the colours of the mockup and not its lines |
+| Places | `places.json`: 10 positions, 5 colours, 58 checks of what clicks, keys and drags do. For the map of MapTiler they use painted squares. The land is drawn by Folium, so it has the colours of the mockup and not its lines |
 | Import | `import.json`: 5 positions, 2 colours, 13 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 23 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
 | A card without the drive | `trip.json`: 11 checks that its photos can be seen and rated, and that Folium says which card to keep. They use the page Import and the Catalog, so their places are checked there |
 | Choosing items from a card | `choosing.json`: 1 position, 14 checks that its photos stand under their days and what clicks and keys choose. The mockup has no such dialog |
@@ -118,7 +118,8 @@ that it does not exist.
 | Time, seasons, time of day, cameras, lenses, keywords | Checked: `timeline-look`, `timeline-choose`, `seasons`, `hours`, `gear`, `subjects` |
 | Photos of this day in other years | Checked: `anniversary` |
 | Places on a map | Checked: `places/pins`, `choose`, `together`, `one-spot`, `pale`, `way-back`, `world`, `outside`. The map is drawn by Folium and needs no network |
-| Dave's MapTiler map | Checked with painted squares: `places/online-*`, and Swift tests. With a real key **NOT VERIFIED** |
+| Dave's MapTiler map | Checked with painted squares: `places/online-*`, and Swift tests. Dave used it with the real key on 30 December 2026 |
+| A map in the whole window | Checked: `places/large*`, and with the real page by `tools/bundle.py --try --with-map` |
 | A way to items without a position | Checked: `places/no-gps`, `inspector-none` |
 | People and pets, trips, colours | Missing. Each page says why: `honest` |
 | Combining filters, and saving them as a rule | Checked: `combine`, `smart-album` |

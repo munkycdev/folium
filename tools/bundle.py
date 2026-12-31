@@ -432,21 +432,23 @@ def rehearse(kind, keep=None, with_map=False):
         if with_map:
             # The map opens where most of all photos were taken, on top of the made up mountain.
             steps += [["click", "rail-catalog"], ["wait"], ["click", "clear-filters"], ["wait"], *places, ["report"], *enter("not-this-key"), ["key", "escape"], ["wait"], *enter(made_up_map.KEY),
-                      ["turn", "map", 90, -50], ["wait"], ["report"], ["look"], ["click", "map-tilt"], ["wait"], ["report"], ["look"],
+                      ["turn", "map", 90, -50], ["wait"], ["report"], ["look"],
+                      # The large map is the same page in more room, which takes it a moment to fill.
+                      ["click", "map-large"], ["wait"], ["stay", 5], ["wait"], ["report"], ["look"], ["key", "escape"], ["wait"], ["click", "map-tilt"], ["wait"], ["report"], ["look"],
                       *[["click", "map-closer"]] * 3, ["wait"], ["report"],
                       # The program that develops photos ends with the page Edit, and all four are asked together.
                       ["click", "rail-edit"], ["wait"]]
         drawn = []
         reports, problems, wrong = use(app, folder, steps + [["stay", 6]], picks=True, keep=keep, with_map=with_map, drawn=drawn)
         ends_well("the first start ends well", problems)
-        if len(reports) == (8 if with_map else 2):
+        if len(reports) == (9 if with_map else 2):
             expect("all 10 photos of the picked folder are there, and the folder has its name", reports[0]["total"] == 10 and "Holidays" in reports[0]["texts"])
             expect("a RAW file is developed by the program behind the service", reports[1].get("edit-state") == "ready")
             expect("no word says that a photo is archived", not any("erified" in text or "Archive" in text for text in reports[0]["texts"]))
         expect("Folium can only read the folder, and the others cannot even do that: %s" % ("nothing else was allowed" if wrong == [] else wrong), wrong == [])
         online = who_goes_online(work)
         expect("macOS lets only the parts for the map and for shared albums go online: %s" % online, online == {"FoliumApp": "0", "FoliumDevelop": "0", "folium-develop": "0", "FoliumMap": "1", "FoliumRelief": "1", "FoliumSend": "1"})
-        if with_map and len(reports) == 8:
+        if with_map and len(reports) == 9:
             try_map(expect, reports[2:], drawn, asked, identifier, strangers)
             expect("the key is in the Keychain", has_key())
         reports, problems, _ = use(app, folder, [["wait-for-drive"], ["wait"], *find, ["report"]], picks=False, keep=keep)
@@ -491,12 +493,12 @@ WAYS_OUT = """
   for (const way of ways) { try { way()?.catch?.(() => {}); } catch {} }
   setTimeout(() => fetch('data/squares/%s'), 1500); }
 """
-# And what it says about its own picture, each time the map has come to rest: the turn and the tilt, where the ring is with its
-# height in tenths of a point, and the thousandths of each colour. It can only say that in the name of a set of squares.
-SEEN = re.compile(r"/tiles/seen-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)/tiles\.json\?.*")
+# And what it says about its own picture, each time the map has come to rest: the turn and the tilt, how high the page is, where the ring
+# is with its height in tenths of a point, and the thousandths of each colour. It can only say that in the name of a set of squares.
+SEEN = re.compile(r"/tiles/seen-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)-(\d+)/tiles\.json\?.*")
 OWN_PICTURE = """
 { const colours = %s, near = (data, i, [r, g, b], shade) => Math.abs(data[i] - r) <= shade && Math.abs(data[i + 1] - g) <= shade && Math.abs(data[i + 2] - b) <= shade;
-  let last = '';
+  const told = new Set();
   const look = () => {
     const canvas = map.getCanvas(), gl = canvas.getContext('webgl2'), { width, height } = canvas, data = new Uint8Array(width * height * 4), scale = width / canvas.clientWidth;
     gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
@@ -507,8 +509,8 @@ OWN_PICTURE = """
       else for (let c = 0; c < counts.length; c++) if (near(data, i, colours[c + 1], 20)) counts[c]++;
     }
     const tenths = value => Math.round(Math.max(value, 0) / scale * 10), turn = Math.round(map.getBearing() + 360) %% 360;
-    const name = ['seen', turn, Math.round(map.getPitch()), tenths((box[0] + box[2]) / 2), tenths((box[1] + box[3]) / 2), tenths(box[3] - box[1]), ...counts.map(count => Math.round(count / width / height * 1000))].join('-');
-    if (name !== last) fetch('data/squares/' + (last = name));
+    const name = ['seen', turn, Math.round(map.getPitch()), canvas.clientHeight, tenths((box[0] + box[2]) / 2), tenths((box[1] + box[3]) / 2), tenths(box[3] - box[1]), ...counts.map(count => Math.round(count / width / height * 1000))].join('-');
+    if (!told.has(name)) { told.add(name); fetch('data/squares/' + name); }
   };
   const timer = setInterval(() => { if (map) { clearInterval(timer); map.on('idle', look); } }, 50); }
 """ % json.dumps([made_up_map.RING, *made_up_map.COLOURS])
@@ -583,11 +585,11 @@ def ring(picture, report):
 
 def try_map(expect, reports, drawn, asked, identifier, strangers):
     """What the made up MapTiler was asked, how the map looks, and what is left of it on this Mac."""
-    offline, refused, online, turned, flat, closer = reports
+    offline, refused, online, turned, large, flat, closer = reports
     expect("the map is offline before somebody types a key", not offline["map-online"] and "Folium · MapTiler" in offline["texts"])
     expect("a key that MapTiler refuses is said and not used", not refused["map-online"] and not refused["map-key"] and any("did not accept this key" in text for text in refused["texts"]))
     expect("with a key the map with relief is there: %s" % [text for text in online["texts"] if "ap" in text and len(text) < 90], online["map-online"] and online["map-drawn"])
-    if len(drawn) != 4 or not all(drawn):
+    if len(drawn) != 5 or not all(drawn):
         expect("macOS makes a picture of the window each time, and made %d" % len(drawn), False)
         return
     hidden = any(map(is_empty, drawn[1:]))
@@ -598,13 +600,16 @@ def try_map(expect, reports, drawn, asked, identifier, strangers):
         expect("land, water, contours and names are on the screen: %s, and before %s" % (after, before), max(before) < 0.001 and after[0] > 0.03 and after[1] > 0.03 and min(after) > 0.0005)
     expect("the map begins with the tilt of the style, and north is up: %s" % online, (online.get("map-turn"), online.get("map-tilt-now")) == (0, 35))
     expect("a drag with the right button turns and tilts it: %s, %s" % (turned.get("map-turn"), turned.get("map-tilt-now")), abs(turned.get("map-turn", 0)) > 20 and turned.get("map-tilt-now", 0) > 45)
+    expect("the large map has the whole window, turned and tilted as before: %s" % large["parts"]["map"], large["parts"]["map"] == [0, 0, *large["window"]] and large["map-drawn"]
+           and [large[each] for each in ("map-turn", "map-tilt-now", "map-zoom", "map-middle")] == [turned[each] for each in ("map-turn", "map-tilt-now", "map-zoom", "map-middle")])
     expect("the button leads straight above: %s" % flat.get("map-tilt-now"), flat.get("map-tilt-now") == 0)
     expect("three quick clicks on + count each: %s, then %s" % (flat.get("map-zoom"), closer.get("map-zoom")), abs(closer.get("map-zoom", 0) - flat.get("map-zoom", 0) - 3) < 0.2)
     all_asked = asked()
     said = [[int(part) for part in match.groups()] for match in map(SEEN.fullmatch, (each["path"] for each in all_asked)) if match]
     print("  the page says of its own picture: %s" % said, flush=True)
-    for name, picture, report in zip(("at first", "turned and tilted", "from above"), drawn[1:], (online, turned, flat)):
-        own = next((each for each in reversed(said) if [each[0] % 360, each[1]] == [report["map-turn"] % 360, report["map-tilt-now"]]), None)
+    for name, picture, report in zip(("at first", "turned and tilted", "in the whole window", "from above"), drawn[1:], (online, turned, large, flat)):
+        high = report["parts"]["map"][3]
+        own = next((each[:2] + each[3:] for each in reversed(said) if [each[0] % 360, each[1]] == [report["map-turn"] % 360, report["map-tilt-now"]] and abs(each[2] - high) < 1.5), None)
         expect("the page draws land, water, contours and names, %s: %s" % (name, own), own and min(own[5:7]) > 50 and min(own[7:]) > 0)
         left, top = report["parts"]["map"][:2]
         for where, seen in (("in the page", own and (left + own[2] / 10, top + own[3] / 10, own[4] / 10)), *([] if hidden else [("on the screen", ring(picture, report))])):
