@@ -162,8 +162,8 @@ struct Acceptance {
             // Nobody types into a menu before it is there. On a slow Mac that takes a moment, and what
             // is typed too early goes to the window.
             case "wait-for-menu":
-                for _ in 0..<50 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
-                if Self.menu == nil { problem("no menu has opened") }
+                for _ in 0..<50 where !Self.isMenuOpen { try? await Task.sleep(for: .milliseconds(100)) }
+                if !Self.isMenuOpen { problem(Self.menu == nil ? "no menu has opened" : "the menu has closed again") }
                 try? await Task.sleep(for: .milliseconds(200))
             case "wait-for-drive":
                 let (importer, library) = (models.importer, models.library)
@@ -180,7 +180,10 @@ struct Acceptance {
             case "click": await click(words[0], words.dropFirst().first)
             case "double-click":
                 await click(words[0], nil, count: 2)
-            case "key": await press(words[0], words.dropFirst().first)
+            case "key":
+                let choosesInMenu = Self.isMenuOpen
+                await press(words[0], words.dropFirst().first)
+                if choosesInMenu, ["return", "escape"].contains(words[0]) { await menuEnds() }
             // As if the finger stayed on it.
             case "hold": await press(words[0], nil, times: 6)
             // Faster than any window can answer: Command and a key, or a slash, and then text.
@@ -330,13 +333,13 @@ struct Acceptance {
         try? await Task.sleep(for: .milliseconds(30))
     }
 
-    private func click(_ part: String, _ modifier: String?, count: Int = 1) async {
+    private func click(_ part: String, _ modifier: String?, count: Int = 1, tries: Int = 3) async {
         guard var place = await point(part, 0.5, 0.5) else { return }
         // SwiftUI can miss a click for which no pointer has moved, above all after a menu. Where a real
         // pointer is lent, it does every plain click and every double click, as a person would.
         let byHand = (Hand.isLent || Self.menu != nil) && modifier == nil
         if byHand {
-            Self.menu = nil
+            (Self.menu, Self.isMenuOpen) = (nil, false)
             let rest = NSEvent.mouseLocation
             if Hand.isLent {
                 await Hand.go(to: window.convertPoint(toScreen: place))
@@ -358,6 +361,12 @@ struct Acceptance {
                 }
             }
             if Hand.isLent && Self.menu == nil { await Hand.go(to: rest) }
+            // When a Mac stands still between the two halves of a click, macOS takes it for a button that was held, and
+            // closes the menu as soon as it is let go. A person sees that and clicks again.
+            if Self.menu != nil {
+                try? await Task.sleep(for: .milliseconds(200))
+                if !Self.isMenuOpen, tries > 1 { return await click(part, modifier, count: count, tries: tries - 1) }
+            }
         } else {
             for click in 1...count {
                 await mouse(.leftMouseDown, place, flags(modifier), count: click)
@@ -369,13 +378,24 @@ struct Acceptance {
 
     /// The menu that opened last.
     private static var menu: NSMenu?
+    private static var isMenuOpen = false
+
+    /// A menu first fades and only then does what was chosen. On a slow Mac the window has come to rest before that.
+    private func menuEnds() async {
+        for _ in 0..<100 where Self.isMenuOpen { try? await Task.sleep(for: .milliseconds(50)) }
+        try? await Task.sleep(for: .milliseconds(100))
+    }
 
     private static func watchMenus() {
         NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
             // AppKit says so on the main thread, and nobody else is about to use the menu.
             nonisolated(unsafe) let opened = note.object as? NSMenu
             // The menu bar says so too, for keys and by itself.
-            MainActor.assumeIsolated { if opened !== NSApp.mainMenu { menu = opened } }
+            MainActor.assumeIsolated { if opened !== NSApp.mainMenu { (menu, isMenuOpen) = (opened, true) } }
+        }
+        NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { note in
+            nonisolated(unsafe) let closed = note.object as? NSMenu
+            MainActor.assumeIsolated { if closed === menu { isMenuOpen = false } }
         }
     }
 
@@ -385,7 +405,7 @@ struct Acceptance {
                         byRightClick: Bool = false) async {
         guard let place = await point(part, 0.5, 0.5) else { return }
         guard !byRightClick || Hand.isLent else { return problem("NOT VERIFIED: a right click needs a real pointer") }
-        Self.menu = nil
+        (Self.menu, Self.isMenuOpen) = (nil, false)
         // A click with Control is a right click to macOS. SwiftUI opens no menu for the first right
         // click that an app makes for itself, only for the second one at the same place.
         if byRightClick {
