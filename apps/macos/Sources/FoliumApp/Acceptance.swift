@@ -184,6 +184,7 @@ struct Acceptance {
                 let choosesInMenu = Self.isMenuOpen
                 await press(words[0], words.dropFirst().first)
                 if choosesInMenu, ["return", "escape"].contains(words[0]) { await menuEnds() }
+                if words[0] == "return" { Self.tell("after return, chose in menu \(choosesInMenu), order \(models.library.view.order)") }
             // As if the finger stayed on it.
             case "hold": await press(words[0], nil, times: 6)
             // Faster than any window can answer: Command and a key, or a slash, and then text.
@@ -199,7 +200,9 @@ struct Acceptance {
                 for _ in 0..<40 where !(NSApp.keyWindow?.firstResponder is NSText) {
                     try? await Task.sleep(for: .milliseconds(50))
                 }
+                if Self.menu != nil { Self.tell("before \(words[0]), open \(Self.isMenuOpen)") }
                 for character in words[0] { await press(String(character), nil) }
+                if Self.menu != nil { Self.tell("after \(words[0]), open \(Self.isMenuOpen)") }
             case "leave-and-return": await leaveAndReturn()
             case "drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]))
             // With the real pointer, where one is lent. Only that can move a window.
@@ -362,6 +365,7 @@ struct Acceptance {
                 }
             }
             let held = ContinuousClock.now - began
+            if Self.menu != nil { Self.tell("clicked in \(held), open \(Self.isMenuOpen)") }
             if Hand.isLent && Self.menu == nil { await Hand.go(to: rest) }
             // When a Mac stands still between the two halves of a click, macOS takes it for a button that was held, and
             // closes the menu as soon as it is let go. A person sees that and clicks again. A menu that closes after a quick
@@ -386,6 +390,12 @@ struct Acceptance {
     private static var menu: NSMenu?
     private static var isMenuOpen = false
 
+    /// Temporary.
+    private static func tell(_ words: String) {
+        print("FOLIUM-FOCUS", String(format: "%.3f", ProcessInfo.processInfo.systemUptime), words, "highlighted:", menu?.highlightedItem?.title ?? "nothing")
+        fflush(stdout)
+    }
+
     /// A menu first fades and only then does what was chosen. On a slow Mac the window has come to rest before that.
     private func menuEnds() async {
         for _ in 0..<100 where Self.isMenuOpen { try? await Task.sleep(for: .milliseconds(50)) }
@@ -397,11 +407,16 @@ struct Acceptance {
             // AppKit says so on the main thread, and nobody else is about to use the menu.
             nonisolated(unsafe) let opened = note.object as? NSMenu
             // The menu bar says so too, for keys and by itself.
-            MainActor.assumeIsolated { if opened !== NSApp.mainMenu { (menu, isMenuOpen) = (opened, true) } }
+            MainActor.assumeIsolated { if opened !== NSApp.mainMenu { (menu, isMenuOpen) = (opened, true) }; tell("began, main \(opened === NSApp.mainMenu)") }
         }
         NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { note in
             nonisolated(unsafe) let closed = note.object as? NSMenu
-            MainActor.assumeIsolated { if closed === menu { isMenuOpen = false } }
+            MainActor.assumeIsolated {
+                if closed === menu { isMenuOpen = false }
+                let event = NSApp.currentEvent
+                let stack = Thread.callStackSymbols.prefix(40).map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst().filter { !$0.hasPrefix("0x") }.joined(separator: " ").prefix(80) }.joined(separator: " | ")
+                tell("ended, own \(closed === menu), event \(event.map { "\($0.type.rawValue) at \($0.timestamp)" } ?? "none") \(stack)")
+            }
         }
     }
 
