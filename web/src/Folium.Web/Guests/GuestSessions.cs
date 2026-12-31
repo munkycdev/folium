@@ -42,7 +42,7 @@ public sealed class GuestSessions(Journal journal, IDataProtectionProvider prote
     public Edition? Visible(HttpContext visit, string album) =>
         Used(visit).Select(journal.WithId).Any(i => i is not null && i.Album == album && IsGood(i)) ? journal.Live(album) : null;
 
-    private bool IsGood(Invitation invitation) => !closed && !invitation.Revoked;
+    private bool IsGood(Invitation invitation) => !closed;
 
     private string[] Used(HttpContext visit)
     {
