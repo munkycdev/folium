@@ -297,8 +297,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   out one at a time, the checks noticed each. Two reviewers found no way in without a code and about 20 faults, which are repaired: the
   worst were a wall of upright photos that shrank to strips, and shutting guests out after a rollout that did not start. It is live since 29 December, 4 PM Pacific (PR 40), and the questions after the rollout passed. **Nothing is published.** The storage is an
   account of its own, at Dave's word, made by `setup.ps1 -Albums` and checked in Azure: the site may read and add there, and nothing else.
-  **NOT VERIFIED:** what the real storage answers to a second file of the same name, and the way back to the version before after a bad rollout. **Known gap:** the questions after a rollout can't notice a version that shows every album, until the live site has an album for that (step 4, before the first real one). Open with Dave: how the site knows the Mac. Dave's own photos wait for a
-  new yes before the first one.
+  **NOT VERIFIED:** what the real storage answers to a second file of the same name, and the way back to the version before after a bad rollout.
   Step 2, the engine, is merged (PR 41): shared albums, codes and the pictures for guests are kept beside the catalogs, and it says
   what to send, what to stop and what to take back. It never goes online, and nothing of the app uses it yet. 47 checks play the site,
   with an answer lost at every step, a restart, a restore, an older copy of the file, a new Mac and requests that arrive late. One of them walks through
@@ -313,13 +312,19 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   mouse or VoiceOver and not with the keys alone. There are 24 checks now and 9 tests without a window, and the merge waited for all of them on GitHub's Macs.
   Dave decided on 29 December to be able to erase the title and introduction of an album that was stopped or closed. The engine overwrites them in its
   file, and pictures and photos stay. **NOT VERIFIED:** VoiceOver, a real mouse, real RAW files in an album, and a thousand photos. It is merged (PR 42).
-  Step 4, real sending, is PR 52. Dave said "From now on" on 29 December. The installed app keeps shared albums for all picked folders, and a second service that goes
+  Step 4, real sending, is merged (PR 52, 30 December), and its part of the site went live by itself. Dave said "From now on" on 29 December. The installed app keeps shared albums for all picked folders, and a second service that goes
   online, `FoliumSend`, signs with a key in the security chip and talks to `folium.munkyc.dev` alone. The guard knows its two files and its rights. The page has six new checks for the
   installed app, five of them written first. Two reviewers found 16 things that count: after a loss the page could say that nothing is shared before it had asked, a number too low for a handover would have opened closed albums again,
   and an answer from something before the site was taken for one of the site. They are repaired, or written down in ADR 030 as not built. **The site does not know the key of Dave's Mac, and gets it only after Dave has said yes to albums with Dave's own photos.** A rehearsal on GitHub's Mac shares an album with the program of the real site.
   Its first complete run found that the installed app stopped as soon as somebody shared a photo with a mouse attached: macOS then always shows scroll bars, the last pictures fitted without the bar and not with it, and it came and
   went without end. The window checks had always hidden the bars. `SteadyScroll` keeps the width, two checks look at it with the bars, and all 553 window checks were done once that way: nothing else stops. **NOT VERIFIED:** the key after a restart of the Mac, a slow or broken line for real,
   and an album on the live site. **Not built:** a new key after a move to another Mac, and showing there what the old one has shared. Next: a test album with public domain photos on the live site, for the questions after each rollout.
+  `web/tools/test-album.cs` makes it. On a copy of the site on Linux six photos of Olympic came out right on a wide and a narrow window, and all eleven questions of `probe.sh` pass with
+  its codes. Dave said yes on 30 December, and the album is on the live site
+  since that evening: the same eleven questions pass there, and a browser shows every photo on a wide and a narrow window. Every rollout now asks for it. The same evening Dave allowed
+  own photos "From now on": pressing *Publish* is the yes for an album. **NOT VERIFIED:** Folium with sharing on Dave's Mac. The site doesn't know its key yet. **Seen, not repaired:**
+  on the page for lost albums the button *Begin with what the site shows* is cut off. Next: the key of Dave's Mac, which takes over after entry 4 of the test album. The first page has a field
+  for a code at its top right since the same evening, at Dave's word, and says that shared albums exist. 912 checks in a browser at eight sizes pass. **NOT VERIFIED:** Safari.
 - **A key that MapTiler refuses** (30 December): Dave's key was refused in the installed app. It is a good key without a lock. Folium asked
   for finished pictures of the custom map, which MapTiler's free plan does not have, and nobody had tried that with a real key. Folium now
   tells a locked key from an unknown one by MapTiler's own header, and no longer asks for a "browser key" (ADR 025).
