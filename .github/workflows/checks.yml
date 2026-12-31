@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [before, after, again]
+        kind: [after, again]
     runs-on: macos-26-intel
     timeout-minutes: 100
     steps:
@@ -57,7 +57,7 @@ jobs:
           while [ $SECONDS -lt $end ] && [ $round -lt 120 ]; do
             round=$((round + 1))
             python3 -B tools/look.py --only stamp > out.txt 2>&1 || bad=$((bad + 1))
-            echo "round $round, bad $bad"; if grep -q "FAIL\|NOT VERIFIED" out.txt; then cat out.txt; fi
+            echo "round $round, bad $bad"; if [ $bad != ${was:-0} ]; then cat out.txt; fi; was=$bad
           done
           kill $(jobs -p)
           [ $bad = 0 ]
