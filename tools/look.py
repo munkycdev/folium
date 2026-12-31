@@ -47,7 +47,7 @@ if os.environ.get("CI"):
 SECONDS = 90
 
 
-NEEDS_FRONT = {"drag", "drag-across", "drag-by", "drag-hold", "hover"}
+NEEDS_FRONT = {"drag", "drag-across", "drag-by", "drag-hold", "hover", "leave-and-return"}
 NOT_DONE = "NOT VERIFIED: "
 NOT_IN_FRONT = "Folium was not in front"
 BEHIND = False
@@ -116,8 +116,6 @@ def once_with(start, steps, look=CALM):
             said = "FOLIUM-PROBLEM the app did not finish within 90 seconds"
     tagged = [line.split(" ", 1) for line in said.splitlines()
               if line.startswith("FOLIUM-") and " " in line]
-    with open("/tmp/said.txt", "a") as f:
-        f.write("---\n" + "\n".join(l[:3000] for l in said.splitlines() if l.startswith(("FOLIUM-FOCUS", "FOLIUM-STEP"))) + "\n")
     problems = [text for tag, text in tagged if tag == "FOLIUM-PROBLEM"]
     if not any(tag == "FOLIUM-DONE" for tag, _ in tagged) and not problems:
         # What it said last can be cut off.

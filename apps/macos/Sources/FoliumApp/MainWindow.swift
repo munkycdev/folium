@@ -324,12 +324,13 @@ private struct WindowSetup: NSViewRepresentable {
         private var firstKey: (any NSObjectProtocol)?
         /// A dialog has the focus then, and keeps it.
         var isAsking = false
+        /// Whether somebody has clicked or typed in the window. A field that has the keys then was chosen, and keeps them.
+        static var isInUse = false
         private var closing: ClosingQuestion?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard let window else { return }
-            FocusLog.shared.follow(window)
             place(in: window)
             if !(window.delegate is ClosingQuestion) {
                 let question = ClosingQuestion(before: window.delegate as? NSObject)
@@ -344,7 +345,8 @@ private struct WindowSetup: NSViewRepresentable {
                 MainActor.assumeIsolated {
                     if let seen = self?.firstKey { NotificationCenter.default.removeObserver(seen) }
                     self?.firstKey = nil
-                    DispatchQueue.main.async { if self?.isAsking != true { window?.makeFirstResponder(nil) } }
+                    // The window can have had the keys before anybody listened. Then this is the first time that it gets them back.
+                    DispatchQueue.main.async { if self?.isAsking != true, !Self.isInUse { window?.makeFirstResponder(nil) } }
                 }
             }
             watch = NotificationCenter.default.addObserver(
@@ -802,6 +804,8 @@ private struct Keys: ViewModifier {
     /// Whether the event ends here.
     private func take(_ event: NSEvent) -> Bool {
         // A window that hangs on this one, such as the one for a folder, has its own keys.
+        // The click that brings the window to the front is not meant for a field.
+        if event.type != .scrollWheel, event.window?.isKeyWindow == true { WindowSetup.Probe.isInUse = true }
         if event.window?.isSheet == true || event.window?.attachedSheet != nil { return false }
         if event.type == .keyDown { return handle(event) }
         if event.type == .scrollWheel { return scroll(event) }
@@ -1042,28 +1046,5 @@ private struct Keys: ViewModifier {
         default: return handleMark(key)
         }
         return true
-    }
-}
-
-/// Temporary: who takes the keys from a field.
-@MainActor final class FocusLog {
-    static let shared = FocusLog()
-    private var seen: [Any] = []
-    nonisolated static func say(_ words: String) {
-        print("FOLIUM-FOCUS", String(format: "%.3f", ProcessInfo.processInfo.systemUptime), words)
-        fflush(stdout)
-    }
-    func follow(_ window: NSWindow) {
-        guard seen.isEmpty else { return }
-        seen.append(window.observe(\.firstResponder, options: [.old, .new]) { _, change in
-            let (old, new) = (change.oldValue.flatMap { $0 }, change.newValue.flatMap { $0 })
-            let stack = Thread.callStackSymbols.dropFirst(2).prefix(45).map { line in
-                line.split(separator: " ", omittingEmptySubsequences: true).dropFirst(1).filter { !$0.hasPrefix("0x") }.joined(separator: " ").prefix(110)
-            }.joined(separator: " | ")
-            Self.say("\(old.map { "\(type(of: $0))" } ?? "nil") to \(new.map { "\(type(of: $0))" } ?? "nil"): \(stack)")
-        })
-        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification, NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
-            seen.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { note in Self.say("\(name.rawValue) \(note.object.map { "\(type(of: $0))" } ?? "")") })
-        }
     }
 }

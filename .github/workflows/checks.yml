@@ -9,13 +9,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [1, 2, 3]
+        kind: [before, after, again]
     runs-on: macos-26-intel
     timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - if: matrix.kind == 'before'
+        run: git apply -R steady.patch
       - name: Look for the helper that is built already
         id: kept
         uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
@@ -44,14 +46,18 @@ jobs:
           path: target
           key: libraries-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'Cargo.toml', '.cargo/config.toml') }}
       - run: cd tools && python3 -B -c "import app; app.build(True)" && swift build --package-path ../apps/macos --product FoliumApp 2>&1 | tail -3
+      - name: The new check
+        run: |
+          for n in 1 2 3; do python3 -B tools/look.py --only search-after-leaving search search-at-once || true; done
       - name: Many times, on a Mac that is busy
+        if: matrix.kind != 'before'
         run: |
           for n in $(seq $(( $(sysctl -n hw.ncpu) * 2 ))); do yes > /dev/null & done
           end=$((SECONDS + 2400)); round=0; bad=0
           while [ $SECONDS -lt $end ] && [ $round -lt 120 ]; do
             round=$((round + 1))
             python3 -B tools/look.py --only stamp > out.txt 2>&1 || bad=$((bad + 1))
-            echo "round $round, bad $bad"; if grep -q "FAIL\|NOT VERIFIED" out.txt; then cat out.txt; cat /tmp/said.txt; fi; [ $round != 1 ] || cat /tmp/said.txt; rm -f /tmp/said.txt
+            echo "round $round, bad $bad"; if grep -q "FAIL\|NOT VERIFIED" out.txt; then cat out.txt; fi
           done
           kill $(jobs -p)
           [ $bad = 0 ]
