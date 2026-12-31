@@ -89,7 +89,7 @@ if ($Staging) {
 # GitHub would put new versions there and none on the live site any more, or Octopus would get the live one.
 $other = $Staging ? @('ca-folium-web', 'rg-folium') : @('ca-folium-staging', 'rg-folium-staging')
 if ($App -in $other -or $ResourceGroup -in $other) {
-    throw "$App in $ResourceGroup: one of these names is taken by the other site. -Staging is for the staging site only."
+    throw "$App in ${ResourceGroup}: one of these names is taken by the other site. -Staging is for the staging site only."
 }
 
 # Nothing else is looked at first, because this may be urgent.
