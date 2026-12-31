@@ -185,6 +185,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **The first full run shared by three Macs** passed 371 of 372. `catalog/timeline-renewed` had passed before only because
   the check before it left the pointer on the timeline. It points there itself now, and each check starts with the
   pointer in the menu bar. Each Mac compiled Greycard for 25 minutes first, so that is kept from now on.
+- **Two window checks failed on a slow Mac** in the full run of 30 December. `shared/new-share` looked for a message that had gone again after 2.4 seconds: 3 of 40 times on a
+  busy Mac before, and 0 of 40 now that a check can hold such a message. `explore/suggestion-menu` lost the movement of the pointer once. It did not happen again in 40 tries, so its
+  repair, moving the pointer again as a person would, is **NOT VERIFIED** against that failure.
 - **Merged on 27 December, 12:25 AM Pacific**, pull requests 21 and 22, after a second full run in which all 372 window
   checks passed. With Greycard kept, a part takes 34 to 40 minutes.
 - **The first full run of `main`**, started by hand because GitHub had not started the one at 1 AM, passed all window
