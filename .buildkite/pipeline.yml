@@ -1,5 +1,6 @@
-# Folium's Linux checks and those of its site, beside .github/workflows until both have agreed long enough (ADR 032).
-# Synthetic data only. No secrets, nothing is published, and no verdict of this is a condition for a merge yet.
+# Folium's Linux checks, and those of its site beside .github/workflows/web.yml: a change to one of these two changes the other (ADR 032).
+# A change merges only after this has passed for its last commit. The settings of the pipeline hold its first step and what sends the verdict to GitHub.
+# Synthetic data only, no secrets. On main the site goes to Octopus Deploy.
 env:
   MAIN_AT: "${MAIN_AT:-}" # the commit of main that every job merges with, found by the first step
 
@@ -10,10 +11,31 @@ steps:
     agents: { queue: linux-medium }
     timeout_in_minutes: 40
 
+  # Compiles Greycard, so only if it or its checks have changed, and every night. A merge has been through it already.
+  - label: "The program that develops photos"
+    key: helper
+    if: build.branch != "main" || build.source != "webhook"
+    command: bash .buildkite/checks.sh helper
+    agents: { queue: linux-medium }
+    timeout_in_minutes: 60
+    if_changed: ["develop/**", "rust-toolchain.toml", "tools/develop.py", "guard/helper.py", ".buildkite/**"]
+
   - label: "The site"
     key: site
     command: bash .buildkite/site.sh
     agents: { queue: linux-medium }
     timeout_in_minutes: 15
-    artifact_paths: "shots/*"
+    artifact_paths: ["shots/*", "release/*"]
+    # Always on main, because the first step, which is in the settings of the pipeline, compares main with its first commit.
     if_changed: ["web/**", "crates/folium-domain/src/fixtures/guests/**", ".github/workflows/web.yml", ".buildkite/**"]
+
+  # Octopus believes a job by the key of its step and its branch, so neither can change without web/infra/octopus.ps1.
+  - label: "To Octopus"
+    key: release
+    if: build.branch == "main" && build.source == "webhook" # not at night, and not when somebody starts a full run
+    depends_on: [checks, site]
+    command: bash .buildkite/release.sh
+    agents: { queue: linux-medium }
+    timeout_in_minutes: 50
+    concurrency_group: folium/site
+    concurrency: 1
