@@ -352,6 +352,7 @@ struct Acceptance {
                 }
             }
             await mouse(.mouseMoved, place, byHand: true)
+            let began = ContinuousClock.now
             for click in 1...count {
                 for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                     if Hand.isLent {
@@ -360,12 +361,17 @@ struct Acceptance {
                     } else { await mouse(kind, place, count: click, byHand: true) }
                 }
             }
+            let held = ContinuousClock.now - began
             if Hand.isLent && Self.menu == nil { await Hand.go(to: rest) }
             // When a Mac stands still between the two halves of a click, macOS takes it for a button that was held, and
-            // closes the menu as soon as it is let go. A person sees that and clicks again.
+            // closes the menu as soon as it is let go. A person sees that and clicks again. A menu that closes after a quick
+            // click is a fault of Folium, and stays closed.
             if Self.menu != nil {
                 try? await Task.sleep(for: .milliseconds(200))
-                if !Self.isMenuOpen, tries > 1 { return await click(part, modifier, count: count, tries: tries - 1) }
+                if !Self.isMenuOpen, held > .milliseconds(400), tries > 1 {
+                    print("FOLIUM-NOTE the click on \(part) took \(held), its menu has closed again, and it is done once more")
+                    return await click(part, modifier, count: count, tries: tries - 1)
+                }
             }
         } else {
             for click in 1...count {

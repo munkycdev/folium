@@ -54,7 +54,7 @@ jobs:
           while [ $SECONDS -lt $end ] && [ $round -lt 120 ]; do
             round=$((round + 1))
             python3 -B tools/look.py --only sort-many stamp > out.txt 2>&1 || bad=$((bad + 1))
-            echo "round $round, bad $bad"; if [ $bad != ${was:-0} ]; then cat out.txt; fi; was=$bad; grep 'macOS did not' out.txt || true
+            echo "round $round, bad $bad"; if [ $bad != ${was:-0} ]; then cat out.txt; fi; was=$bad; grep 'macOS did not\|once more' out.txt || true
           done
           kill $(jobs -p) || true
           [ $bad = 0 ]
