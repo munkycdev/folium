@@ -1,7 +1,11 @@
-# Folium's Linux checks and those of its site, beside .github/workflows until Buildkite takes over (ADR 032). A change to one changes the other.
-# Synthetic data only, no secrets, and no verdict of this is a condition for a merge yet. On main the site goes to Octopus Deploy.
+# Folium's Linux checks, and those of its site beside .github/workflows/web.yml: a change to one of these two changes the other (ADR 032).
+# A change merges only after this has passed for its last commit. Synthetic data only, no secrets. On main the site goes to Octopus Deploy.
 env:
   MAIN_AT: "${MAIN_AT:-}" # the commit of main that every job merges with, found by the first step
+
+# The verdict on the whole build, which GitHub shows beside its own checks. Without one the build has not passed.
+notify:
+  - github_commit_status: { context: buildkite }
 
 steps:
   - label: "Linux checks"
@@ -9,6 +13,15 @@ steps:
     command: bash .buildkite/checks.sh
     agents: { queue: linux-medium }
     timeout_in_minutes: 40
+
+  # Compiles Greycard, so only if it or its checks have changed, and every night. A merge has been through it already.
+  - label: "The program that develops photos"
+    key: helper
+    if: build.branch != "main" || build.source != "webhook"
+    command: bash .buildkite/checks.sh helper
+    agents: { queue: linux-medium }
+    timeout_in_minutes: 60
+    if_changed: ["develop/**", "rust-toolchain.toml", "tools/develop.py", "guard/helper.py", ".buildkite/**"]
 
   - label: "The site"
     key: site

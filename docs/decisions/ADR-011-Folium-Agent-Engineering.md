@@ -69,13 +69,13 @@ Reviews grow with the risk, because each one costs time and tokens.
 | `main` | One full run every night. If it fails, that is repaired before anything else merges |
 
 - **`tools/reach.py` decides, not whoever wrote the change.** On GitHub it comes from the base revision. For a file that draws a page it finds the checks by the parts that the file draws, and for the engine and the models by a list of what each file is about. Its self-test fails when another file starts to use one from the table, until somebody has looked at what that reaches. A new use in a file that is already named is not noticed before the night.
-- **A failed night stops merges.** The job `night` of each pull request fails until the last full run of `main` has passed. Only a branch called `claude/repair-…` goes around it, and after its merge a full run is started by hand. A run that was cancelled or ran out of time counts as failed.
+- **A failed night stops merges.** The job `night` of each pull request fails until the last full run of `main` has passed. Only a branch called `claude/repair-…` goes around it, and after its merge a full run is started by hand. A run that was cancelled or ran out of time counts as failed. Buildkite's night counts too. No job looks at that one, so whoever merges does.
 - **The price:** a fault in a screen that seemed out of reach, or one that only a Mac shows, can be on `main` until the next run there. That is accepted while Folium does not manage the real library.
 - **Before Folium opens real photos, the set of features that opens them has passed a full run**, in the build that will be used. A small repair after it needs only its own checks. It is started by hand on GitHub, on the branch or tag of that version.
 - **A night without a Mac for `open` is not a failed night** (Dave, 29 December 2026: "From now on"). GitHub has few Macs with Apple's processor, and at times none for hours. If the job `open` never began, the job `night` says that the installed app was not verified and lets merges pass. If it began and failed, or anything else failed, merges stop as before.
 - **Up to three Macs share the checks**, so that a full run takes about 40 minutes instead of 90. No check was left out for that.
 - **The program that develops photos is compiled once for each version of its source**, which takes GitHub's Mac 20 minutes, and is kept for later runs. Its own checks and those of its sandbox run when it or they have changed, and every night.
-- The engine's own checks and the guard run for every change, and the app's tests for every change that is more than text. Before a merge the engine's checks run on Linux only, which takes minutes. After a merge all of them run once more, also on a Mac, without the window checks. The reviews by a separate agent stay.
+- The engine's own checks and the guard run for every change, and the app's tests for every change that is more than text. Before a merge the engine's checks run on Linux only, on Buildkite (ADR 032), which takes minutes. After a merge all of them run once more on a Mac, without the window checks. The reviews by a separate agent stay.
 
 ## Choices that nobody asked for
 

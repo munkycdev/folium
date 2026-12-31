@@ -76,6 +76,7 @@ A run passes only if all of these hold:
 - **The agent can still edit the guard.** `trusted.py` makes such edits visible and
   irrelevant to the result. It becomes enforcement only when Dave requires the
   check on a protected branch. A pull request can also change
-  `.github/workflows/checks.yml`, which starts it, so look at both.
+  `.buildkite/`, which starts it, so look at both. The first step there is in the settings of the pipeline.
+  `.github/workflows/checks.yml` repeats the checks on a Mac after a merge.
 - **The candidate is a test driver** around the engine. A later platform adapter,
   such as the one that writes to a real drive, needs its own evidence.
