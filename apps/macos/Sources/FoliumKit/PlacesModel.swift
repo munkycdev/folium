@@ -218,6 +218,11 @@ public final class PlacesModel {
         go(to: moved)
     }
 
+    /// As with two fingers, so that the ground stays under the pointer.
+    public func pinch(by steps: Double, at point: CGPoint) {
+        if relief != nil { order(.pinch(by: steps, at: point)) } else { zoom(by: steps, at: point) }
+    }
+
     // MARK: With relief
 
     /// Moves the page of the map with relief, as long as it is there.

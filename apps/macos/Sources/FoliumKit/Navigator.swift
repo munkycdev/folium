@@ -243,7 +243,7 @@ public final class Navigator {
 
     private func leave() {
         close()
-        isMapLarge = false
+        (isMapLarge, steersTimeline) = (false, false)
         if module == .catalog { catalogPlace = (library.view, library.position) }
         before.append(here)
         if before.count > 100 { before.removeFirst() }
@@ -264,7 +264,7 @@ public final class Navigator {
 
     private func arrive(at stop: Stop) async {
         close()
-        isMapLarge = false
+        (isMapLarge, steersTimeline) = (false, false)
         (module, page, desk) = (stop.module, stop.page, stop.desk)
         await library.show(stop.view, selecting: stop.selected, lead: stop.lead, at: stop.position)
     }

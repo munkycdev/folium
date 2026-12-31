@@ -192,6 +192,9 @@ struct Acceptance {
                 }
                 for character in words[0] { await press(String(character), nil) }
             case "drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]))
+            // With the real pointer, where one is lent. Only that can move a window.
+            case "hand-drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]), byHand: true)
+            case "wheel": await wheel(words[0], Int(numbers[0]), numbers[1], numbers[2])
             case "drag-across": await drag(words[0], (numbers[0], 0.5), (numbers[1], 0.5))
             case "drag-hold": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]), letsGo: false)
             case "turn": await turn(words[0], numbers[0], numbers[1])
@@ -383,15 +386,24 @@ struct Acceptance {
         menu.performActionForItem(at: entry)
     }
 
-    private func drag(_ part: String, _ from: (Double, Double), _ to: (Double, Double), letsGo: Bool = true) async {
+    private func drag(_ part: String, _ from: (Double, Double), _ to: (Double, Double), letsGo: Bool = true, byHand: Bool = false) async {
         guard let start = await point(part, from.0, from.1), let end = await point(part, to.0, to.1) else { return }
-        await mouse(.leftMouseDown, start)
+        if byHand && Hand.isLent { await Hand.go(to: window.convertPoint(toScreen: start)) }
+        await mouse(.leftMouseDown, start, byHand: byHand)
         for step in 1...8 {
             let share = Double(step) / 8
             await mouse(.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * share,
-                                                   y: start.y + (end.y - start.y) * share))
+                                                   y: start.y + (end.y - start.y) * share), byHand: byHand)
         }
-        if letsGo { await mouse(.leftMouseUp, end) }
+        if letsGo { await mouse(.leftMouseUp, end, byHand: byHand) }
+    }
+
+    /// Turns the wheel of a mouse by so many lines over a point of a part, given as shares of it.
+    private func wheel(_ part: String, _ lines: Int, _ across: Double, _ down: Double) async {
+        guard Hand.isLent else { return problem("NOT VERIFIED: only a real pointer has a wheel") }
+        guard let place = await point(part, across, down) else { return }
+        await Hand.go(to: window.convertPoint(toScreen: place))
+        await Hand.press(.scrollWheel, at: window.convertPoint(toScreen: place), count: lines) { false }
     }
 
     /// A drag with the right button from the upper left of a part, where no place of the made up library lies, so many points across and down.
@@ -597,6 +609,7 @@ struct Acceptance {
             "notice": models.notice?.text ?? "",
             "focused": navigator.isFocused,
             "map-is-large": navigator.isMapLarge,
+            "window-left": Int(window.frame.minX), "window-low": Int(window.frame.minY), "window-can-move": window.isMovable,
             "texts": buttons.texts.sorted(),
             "named-buttons": buttons.named,
             "unnamed-buttons": buttons.unnamed.count,

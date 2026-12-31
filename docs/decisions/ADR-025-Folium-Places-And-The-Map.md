@@ -68,9 +68,13 @@ On the page the map is a strip, 224 to 430 points high. *Larger map*, in its upp
 - Everything else goes, as in Focus: the header, both bars at the left, the days, the photos and the buttons of the window. A window whose map is large cannot be moved, because a drag at its upper edge moves the map.
 - **A click on a place chooses it and the map stays large.** At the lower edge a button then says *Show 11 photos* and leads back to the page, where they are. Somebody who presses Escape instead finds them there too.
 - **No key reaches the photos**, because none is on the screen. So no key can rate or flag one by mistake. Command-K leads back to the page and to the search, and Command-[ to where somebody was before.
+- **Scrolling zooms** there, with the wheel or two fingers, to where the pointer is, as on most maps of the web. On the page it still scrolls the page.
 - When MapTiler stops working, the reason stands at the lower edge. The names of GeoNames, MapTiler and OpenStreetMap stay visible.
 - It ends with the page. Whoever comes back to Places, or opens Folium again, finds the small one. A card that is put in ends it as well, and its question shows.
 - **With the map of MapTiler it asks for more.** A window of 1400 × 860 took 30 to 45 more pieces than the strip, one of 2560 × 1400 70 to 95 more (measured with a made up map). What was fetched for the strip is not fetched again.
+- On a screen that gives the map more than 4096 real pixels in width or height, such as a 5K display, the engine draws it a little coarser and macOS enlarges it.
+
+One review found five things. Repaired: an Escape that went to the timeline of the Catalog, pins that would have stood up to 24 points off a peak because the net of heights got coarser with the size, a dead wheel, and a check that could not have shown a moving window. Written down: the 5K display.
 
 ## 5. MapTiler
 
@@ -103,6 +107,7 @@ Correcting or adding a position or a name by hand, positions that only Apple Pho
 | You choose a place and then *Include by time* | Also shows photos without GPS from within an hour | The clock of a camera can be wrong, so a photo from elsewhere can be among them | One click takes it back |
 | Many places lie close together | Gives them one label with the sum | A click comes closer and does not choose | Easy |
 | You enlarge the map and choose a place | Keeps the map large and offers *Show 11 photos* | The photos are one click away, and not beside the map | Easy |
+| You scroll over the large map | Zooms to the pointer | It does not move the map sideways. For that you drag | Easy |
 | You enlarge MapTiler's map | Asks for 30 to 95 more pieces, by the size of the window | Your free plan has 100,000 a month | Easy |
 | A photo has no position | Lists it among those that cannot be decided in an album *not in Forks* | | Easy |
 | You enter your key for MapTiler | Asks it for what the map shows | **MapTiler learns where you look**, and the map opens where most of your photos were taken | *Use offline map* or *Remove key* |
