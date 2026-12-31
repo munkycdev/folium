@@ -596,6 +596,7 @@ struct Acceptance {
                 .compactMap { try? library.folium.libraryDetails(capture: $0).files.first?.name }.sorted(),
             "notice": models.notice?.text ?? "",
             "focused": navigator.isFocused,
+            "map-is-large": navigator.isMapLarge,
             "texts": buttons.texts.sorted(),
             "named-buttons": buttons.named,
             "unnamed-buttons": buttons.unnamed.count,
@@ -668,6 +669,7 @@ struct Acceptance {
         state["map-key"] = models.map.hasKey
         state["map-drawn"] = models.map.isDrawn
         if let view = models.places.relief { (state["map-turn"], state["map-tilt-now"]) = (Int(view.turn.rounded()), Int(view.tilt.rounded())) }
+        state["maps-begun"] = PaintedRelief.begun
         state["map-asked"] = PaintedMap.asked.withLock { $0 }
         for album in models.albums.albums {
             state["in-\(album.name)"] = models.albums.counts[album.id].map { Int($0.photos) }

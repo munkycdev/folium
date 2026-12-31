@@ -103,6 +103,10 @@ public final class Navigator {
     public private(set) var showsTimeline = true
     /// Leaves only the photos on the screen.
     public private(set) var isFocused = false
+    /// The map of the page Places has the whole window. That ends with the page.
+    public private(set) var isMapLarge = false
+    /// Whether nothing stands around what the window shows.
+    public var isBare: Bool { isFocused || isMapLarge }
     public private(set) var overlay: Overlay?
     /// Leaves only the picture of Quick Look on the screen.
     public private(set) var isDark = false
@@ -239,6 +243,7 @@ public final class Navigator {
 
     private func leave() {
         close()
+        isMapLarge = false
         if module == .catalog { catalogPlace = (library.view, library.position) }
         before.append(here)
         if before.count > 100 { before.removeFirst() }
@@ -259,6 +264,7 @@ public final class Navigator {
 
     private func arrive(at stop: Stop) async {
         close()
+        isMapLarge = false
         (module, page, desk) = (stop.module, stop.page, stop.desk)
         await library.show(stop.view, selecting: stop.selected, lead: stop.lead, at: stop.position)
     }
@@ -310,6 +316,9 @@ public final class Navigator {
         isFocused.toggle()
         library.keepPlace()
     }
+
+    /// Gives the whole window to the map, or puts back what stood around it.
+    public func toggleLargeMap() { isMapLarge = !isMapLarge && module == .explore && page == .places && !isFocused }
 
     /// From the uniform grid to the one that follows the shapes of the photos, and back.
     public func toggleGrid() { layout = layout == .uniform ? .adaptive : .uniform }
@@ -375,6 +384,8 @@ public final class Navigator {
             close()
         } else if steersTimeline {
             steersTimeline = false
+        } else if isMapLarge {
+            toggleLargeMap()
         } else if isFocused {
             toggleFocus()
         } else if library.selected.count > 1 {
