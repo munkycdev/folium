@@ -16,6 +16,7 @@ steps:
     agents: { queue: linux-medium }
     timeout_in_minutes: 15
     artifact_paths: ["shots/*", "release/*"]
+    # Always on main, because the first step, which is in the settings of the pipeline, compares main with its first commit.
     if_changed: ["web/**", "crates/folium-domain/src/fixtures/guests/**", ".github/workflows/web.yml", ".buildkite/**"]
 
   # Octopus believes a job by the key of its step and its branch, so neither can change without web/infra/octopus.ps1.

@@ -1,9 +1,10 @@
 """Hands a tested version of the site to Octopus Deploy, and waits until it is where Octopus puts it by itself.
 
-  python3 -B web/infra/release.py PACKAGE TREE
+  python3 -B web/infra/release.py PACKAGE TREE PLACE
 
 PACKAGE is folium-site.VERSION.tar.gz, which .buildkite/site.sh made. TREE is what Git calls the content of web/. If the last
 release holds the same content, it makes no new one and only looks how that one went. So it can run after every merge.
+PLACE is how many commits `main` had. An older job that runs again puts no older site over a newer one.
 
 OCTOPUS_URL and OCTOPUS_ACCOUNT come from octopus.ps1, TOKEN is what Buildkite says about the running job. Nothing is secret for long.
 """
@@ -79,7 +80,7 @@ def add(octopus: Octopus, package: str) -> None:
         print(name, "is there already")
 
 
-def release_of(octopus: Octopus, package: str, tree: str) -> dict:
+def release_of(octopus: Octopus, package: str, tree: str, place: int) -> dict:
     project = next((p for p in octopus.at("GET", "projects/all") if p["Name"] == PROJECT), None)
     if not project:
         raise SystemExit("Octopus has no project %s, or this job may not see it." % PROJECT)
@@ -89,11 +90,14 @@ def release_of(octopus: Octopus, package: str, tree: str) -> dict:
     if last and mark in (last.get("ReleaseNotes") or ""):
         print("The site is the same as in release", last["Version"])
         return last
+    if last and (known := re.search(r"Place on main: (\d+)", last.get("ReleaseNotes") or "")) and int(known[1]) > place:
+        print("Release %s is of a later commit, so this one is not needed any more" % last["Version"])
+        return last
     version = re.fullmatch(r"folium-site\.(\d+\.\d+\.\d+)\.tar\.gz", os.path.basename(package))[1]
     add(octopus, package)
     octopus.at("POST", "releases/create/v1", {
         "SpaceId": octopus.space, "SpaceIdOrName": octopus.space, "ProjectName": PROJECT, "ReleaseVersion": version, "PackageVersion": version,
-        "ReleaseNotes": "%s\n\nCommit: %s\n\n%s" % (mark, os.environ.get("COMMIT", "unknown"), os.environ.get("BUILD", ""))})
+        "ReleaseNotes": "%s\n\nPlace on main: %d\n\nCommit: %s\n\n%s" % (mark, place, os.environ.get("COMMIT", "unknown"), os.environ.get("BUILD", ""))})
     print("Made release", version)
     made = next(iter(octopus.at("GET", newest)["Items"]), None)
     if not made or made["Version"] != version:
@@ -128,9 +132,9 @@ def wait(octopus: Octopus, release: dict) -> None:
 
 
 def main() -> None:
-    package, tree = sys.argv[1:]
+    package, tree, place = sys.argv[1:]
     octopus = Octopus(os.environ["OCTOPUS_URL"], os.environ["OCTOPUS_ACCOUNT"], os.environ["TOKEN"], os.environ.get("OCTOPUS_SPACE", "Spaces-1"))
-    wait(octopus, release_of(octopus, package, tree))
+    wait(octopus, release_of(octopus, package, tree, int(place)))
 
 
 if __name__ == "__main__":

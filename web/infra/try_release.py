@@ -87,11 +87,11 @@ class Release(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def run_it(self, version="1.0.7", tree="aaa", token="job", limit="20"):
+    def run_it(self, version="1.0.7", tree="aaa", token="job", limit="20", place=7):
         package = os.path.join(self.folder.name, "folium-site.%s.tar.gz" % version)
         with open(package, "wb") as file:
             file.write(b"\x1f\x8b\r\n--in the middle\r\n" + version.encode())
-        return subprocess.run([sys.executable, "-B", os.path.join(HERE, "release.py"), package, tree], capture_output=True, text=True, timeout=60, env={
+        return subprocess.run([sys.executable, "-B", os.path.join(HERE, "release.py"), package, tree, str(place)], capture_output=True, text=True, timeout=60, env={
             **os.environ, "OCTOPUS_URL": "http://127.0.0.1:%d" % self.server.server_port, "OCTOPUS_ACCOUNT": "account", "TOKEN": token, "PAUSE": "0.01", "LIMIT": limit,
             "no_proxy": "127.0.0.1"})
 
@@ -108,6 +108,12 @@ class Release(unittest.TestCase):
         for version, tree in (("1.0.7", "aaa"), ("1.0.8", "aaa"), ("1.0.9", "bbb"), ("1.0.10", "aaa")):
             self.assertEqual(self.run_it(version, tree).returncode, 0)
         self.assertEqual([r["Version"] for r in self.has["releases"]], ["1.0.7", "1.0.9", "1.0.10"])
+
+    def test_an_older_job_that_runs_again_puts_nothing_over_a_newer_site(self):
+        self.assertEqual(self.run_it("1.0.11", "new", place=11).returncode, 0)
+        for version in ("1.0.10", "1.0.12"):  # the job again, and the whole build again
+            self.assertIn("later commit", self.run_it(version, "old", place=10).stdout)
+        self.assertEqual([r["Version"] for r in self.has["releases"]], ["1.0.11"])
 
     def test_a_release_that_failed_stays_red_until_a_later_try_worked(self):
         self.has["turns"] = [[("E-1", "Failed")]]
@@ -182,7 +188,8 @@ class GoLive(unittest.TestCase):
         done, steps, all_steps, runs = self.run_it()
         self.assertEqual((done.returncode, runs), (0, self.NEW), done.stderr)
         self.assertEqual(steps, ["rollout " + self.NEW, "probe https://site.example a/b GOOD GONE"])
-        self.assertIn("--federated-token Project.Azure.OpenIdConnect.Jwt", "\n".join(all_steps))
+        self.assertIn("--federated-token @/home/me/token", "\n".join(all_steps))
+        self.assertNotIn("OpenIdConnect", "\n".join(all_steps))
 
     def test_a_version_that_opens_a_door_or_does_not_start_goes_back(self):
         for fault in ("open:", "start:"):

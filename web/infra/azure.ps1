@@ -62,11 +62,12 @@ function Get-Registration([string] $title, [string] $issuer, [Collections.IDicti
     if (-not $registration) { $registration = az ad app create --display-name $title -o json | ConvertFrom-Json }
     $principal = Find ad sp show --id $registration.appId
     if (-not $principal) { $principal = az ad sp create --id $registration.appId -o json | ConvertFrom-Json }
-    $trusted = @(Find ad app federated-credential list --id $registration.id) | Where-Object issuer -eq $issuer
+    $trusted = @(Find ad app federated-credential list --id $registration.id)
     foreach ($subject in $subjects.GetEnumerator()) {
-        if ($trusted.subject -contains $subject.Value) { continue }
+        if ($trusted | Where-Object { $_.issuer -eq $issuer -and $_.subject -eq $subject.Value }) { continue }
+        $what = ($trusted | Where-Object name -eq $subject.Key) ? @('update', '--federated-credential-id', $subject.Key) : @('create')
         WithJsonFile @{ name = $subject.Key; issuer = $issuer; subject = $subject.Value; audiences = @('api://AzureADTokenExchange') } {
-            param($file) az ad app federated-credential create --id $registration.id --parameters "@$file" -o none
+            param($file) az ad app federated-credential @what --id $registration.id --parameters "@$file" -o none
         }
     }
     @{ Client = $registration.appId; Principal = $principal.id }

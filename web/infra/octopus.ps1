@@ -9,7 +9,7 @@
     It asks for a key of your Octopus account, made under your name > Profile > My API Keys. It is used while this runs and
     kept nowhere, so let it end after a day.
 
-    Afterwards nothing needs a stored secret: Buildkite signs in to Octopus with a token of the running job, and only a job of
+    Afterwards nothing needs a stored secret: Buildkite signs in to Octopus with a token of the running job, and only a build of
     main can. Octopus signs in to Azure the same way, and may change the staging site and add images, nothing else.
 
     In Azure this makes a second small site that sleeps while nobody asks for it, its own storage with one drawn album, and a
@@ -22,7 +22,6 @@
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(Mandatory)] [uri] $Server,
-    [string] $Space = 'Default',
     [string] $ResourceGroup = 'rg-folium-staging',
     [string] $App = 'ca-folium-staging',
 
@@ -45,18 +44,22 @@ function Octopus([string] $method, [string] $path, [object] $body) {
     $more = $null -eq $body ? @{} : @{ Body = [Text.Encoding]::UTF8.GetBytes((ConvertTo-Json $body -Depth 12)); ContentType = 'application/json' }
     Invoke-RestMethod -Method $method "$url/api/$path" -Headers @{ 'X-Octopus-ApiKey' = ConvertFrom-SecureString $key -AsPlainText } @more
 }
-# The one with this name, or a new one.
-function Need([string] $kind, [string] $name, [Collections.IDictionary] $more = @{}, [string] $by = 'Name') {
+# The one with this name, or a new one. With -Renew the one that is there gets what this script says now.
+function Need([string] $kind, [string] $name, [Collections.IDictionary] $more = @{}, [string] $by = 'Name', [switch] $Renew) {
     $there = @(Octopus GET "$kind/all") | ForEach-Object { $_ } | Where-Object $by -eq $name | Select-Object -First 1
+    if ($there -and $Renew) {
+        foreach ($one in $more.GetEnumerator()) { $there | Add-Member -Force -NotePropertyName $one.Key -NotePropertyValue $one.Value }
+        return Octopus PUT "$kind/$($there.Id)" $there
+    }
     if ($there) { return $there }
     Write-Host "  new: $name"
+    if ($kind.StartsWith("$in/")) { $more.SpaceId = $in }
     Octopus POST $kind (@{ $by = $name } + $more)
 }
 
 Step 'Octopus'
-$found = @(Octopus GET 'spaces/all') | ForEach-Object { $_ } | Where-Object Name -eq $Space
-if (-not $found) { throw "There is no space $Space." }
-$in = $found.Id
+$in = 'Spaces-1' # the first one of every Octopus, which .buildkite/release.sh expects too
+$found = Octopus GET "spaces/$in"
 $issuer = (Invoke-RestMethod "$url/.well-known/openid-configuration").issuer
 Write-Host "  $url, space $($found.Name)"
 
@@ -114,7 +117,7 @@ $who = Get-Registration 'Folium staging deploy' $issuer @{
 Grant-Deploy $who.Principal $site.id $site.properties.environmentId
 Grant $who.Principal 'AcrPush' $images.id
 $subscription = Find account show
-$account = Need "$in/accounts" 'Azure, staging site' @{
+$account = Need -Renew "$in/accounts" 'Azure, staging site' @{
     AccountType = 'AzureOidc'; Description = 'No secret. May change the staging site and add images.'
     SubscriptionNumber = $subscription.id; TenantId = $subscription.tenantId; ClientId = $who.Client; Audience = 'api://AzureADTokenExchange'
     DeploymentSubjectKeys = @('space', 'project', 'environment', 'type'); HealthCheckSubjectKeys = @('space', 'account', 'type'); AccountTestSubjectKeys = @('space', 'account', 'type')
@@ -141,24 +144,23 @@ $pool = @(Octopus GET "$in/workerpools/all") | ForEach-Object { $_ } | Where-Obj
 if (-not $pool) { throw 'This Octopus has no pool Hosted Ubuntu.' }
 $process = Octopus GET "$in/projects/$($project.Id)/deploymentprocesses"
 $name = 'Put it live, ask it, and go back if an answer is wrong'
-if (@($process.Steps).Name -notcontains $name) {
-    if ($process.Steps) { throw 'The project has other steps already. Look at them in Octopus before you go on.' }
-    $process.Steps = @(@{
-            Name = $name; Condition = 'Success'; StartTrigger = 'StartAfterPrevious'; PackageRequirement = 'LetOctopusDecide'; Properties = @{}
-            Actions = @(@{
-                    Name = $name; ActionType = 'Octopus.Script'; WorkerPoolId = $pool.Id; IsDisabled = $false; IsRequired = $true
-                    Notes = 'Runs octopus.sh of the release, so each version is put live by the script that was tested with it.'
-                    Environments = @(); ExcludedEnvironments = @(); Channels = @(); TenantTags = @()
-                    Properties = @{
-                        'Octopus.Action.RunOnServer' = 'true'
-                        'Octopus.Action.Script.ScriptSource' = 'Package'; 'Octopus.Action.Script.ScriptFileName' = 'octopus.sh'
-                        'Octopus.Action.Package.FeedId' = 'feeds-builtin'; 'Octopus.Action.Package.PackageId' = 'folium-site'; 'Octopus.Action.Package.DownloadOnTentacle' = 'False'
-                    }
-                    Packages = @(@{ Name = ''; PackageId = 'folium-site'; FeedId = 'feeds-builtin'; AcquisitionLocation = 'Server'; Properties = @{ SelectionMode = 'immediate' } })
-                })
-        })
-    Octopus PUT "$in/projects/$($project.Id)/deploymentprocesses" $process | Out-Null
-}
+$old = @($process.Steps) | Where-Object { $_ }
+if ($old | Where-Object Name -ne $name) { throw 'The project has other steps too. Look at them in Octopus before you go on.' }
+$process.Steps = @(@{
+        Id = $old.Id; Name = $name; Condition = 'Success'; StartTrigger = 'StartAfterPrevious'; PackageRequirement = 'LetOctopusDecide'; Properties = @{}
+        Actions = @(@{
+                Id = $old.Actions.Id; Name = $name; ActionType = 'Octopus.Script'; WorkerPoolId = $pool.Id; IsDisabled = $false; IsRequired = $true
+                Notes = 'Runs octopus.sh of the release, so each version is put live by the script that was tested with it.'
+                Environments = @(); ExcludedEnvironments = @(); Channels = @(); TenantTags = @()
+                Properties = @{
+                    'Octopus.Action.RunOnServer' = 'true'
+                    'Octopus.Action.Script.ScriptSource' = 'Package'; 'Octopus.Action.Script.ScriptFileName' = 'octopus.sh'
+                    'Octopus.Action.Package.FeedId' = 'feeds-builtin'; 'Octopus.Action.Package.PackageId' = 'folium-site'; 'Octopus.Action.Package.DownloadOnTentacle' = 'False'
+                }
+                Packages = @(@{ Name = ''; PackageId = 'folium-site'; FeedId = 'feeds-builtin'; AcquisitionLocation = 'Server'; Properties = @{ SelectionMode = 'immediate' } })
+            })
+    })
+Octopus PUT "$in/projects/$($project.Id)/deploymentprocesses" $process | Out-Null
 Write-Host "  $url/app#/$in/projects/$($project.Slug)"
 
 Step 'What Buildkite signs in as'
@@ -166,17 +168,20 @@ $user = Need 'users' 'folium-buildkite' @{ DisplayName = 'Buildkite, for Folium'
 $known = Octopus GET "serviceaccounts/$($user.Id)/oidcidentities/v1?skip=0&take=100"
 # Only the step "release" of a build of main.
 $subject = "${Pipeline}:ref:refs/heads/main:commit:*:step:release"
-if (@($known.OidcIdentities).Subject -notcontains $subject) {
-    Octopus POST "serviceaccounts/$($user.Id)/oidcidentities/create/v1" @{
-        ServiceAccountId = $user.Id; Name = 'The step release on main'; Issuer = 'https://agent.buildkite.com'; Subject = $subject
-    } | Out-Null
+# A build can also be started by hand or by another pipeline, with main as its name and any commit. Those don't count.
+$identity = @{
+    ServiceAccountId = $user.Id; Name = 'The step release on main'; Issuer = 'https://agent.buildkite.com'; Subject = $subject
+    ClaimConditions  = @(@{ Claim = 'build_source'; Values = @('webhook', 'schedule') })
 }
+$there = @($known.OidcIdentities) | Where-Object Name -eq $identity.Name
+if ($there) { Octopus PUT "serviceaccounts/$($user.Id)/oidcidentities/$($there.Id)/v1" ($identity + @{ Id = $there.Id }) | Out-Null }
+else { Octopus POST "serviceaccounts/$($user.Id)/oidcidentities/create/v1" $identity | Out-Null }
 # The roles that Octopus brings along could also edit runbooks or replace a package, so these are its own.
 $roles = @(
-    @{ Role = Need 'userroles' 'Folium, add a package' @{ Description = 'Add a new package, never replace one.'; GrantedSystemPermissions = @(); GrantedSpacePermissions = @('FeedView', 'BuiltInFeedPush', 'EnvironmentView', 'LifecycleView') }; Projects = @() }
-    @{ Role = Need 'userroles' 'Folium, make a release' @{ Description = 'Make a release and see how it goes.'; GrantedSystemPermissions = @(); GrantedSpacePermissions = @('ProjectView', 'ProcessView', 'ReleaseView', 'ReleaseCreate', 'DeploymentView', 'TaskView') }; Projects = @($project.Id) }
+    @{ Role = Need -Renew 'userroles' 'Folium, add a package' @{ Description = 'Add a new package, never replace one.'; GrantedSystemPermissions = @(); GrantedSpacePermissions = @('FeedView', 'BuiltInFeedPush', 'EnvironmentView', 'LifecycleView') }; Projects = @() }
+    @{ Role = Need -Renew 'userroles' 'Folium, make a release' @{ Description = 'Make a release and see how it goes.'; GrantedSystemPermissions = @(); GrantedSpacePermissions = @('ProjectView', 'ProcessView', 'ReleaseView', 'ReleaseCreate', 'DeploymentView', 'TaskView') }; Projects = @($project.Id) }
 )
-$team = Need "$in/teams" 'Folium releases' @{ SpaceId = $in; Description = 'Buildkite only'; MemberUserIds = @($user.Id); ExternalSecurityGroups = @() }
+$team = Need "$in/teams" 'Folium releases' @{ Description = 'Buildkite only'; MemberUserIds = @($user.Id); ExternalSecurityGroups = @() }
 if (@($team.MemberUserIds) -notcontains $user.Id) { throw "The team $($team.Name) is there already, without $($user.Username). Look at it in Octopus." }
 $given = @((Octopus GET "$in/teams/$($team.Id)/scopeduserroles?take=100").Items)
 foreach ($one in $roles) {

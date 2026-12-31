@@ -8,4 +8,4 @@ buildkite-agent artifact download "release/*" . --step site
 TOKEN=$(buildkite-agent oidc request-token --audience "$OCTOPUS_ACCOUNT")
 export TOKEN COMMIT="$BUILDKITE_COMMIT" BUILD="$BUILDKITE_BUILD_URL"
 docker run --rm -v "$PWD:/folium:ro" -w /folium -e PYTHONUNBUFFERED=1 -e OCTOPUS_URL -e OCTOPUS_ACCOUNT -e TOKEN -e COMMIT -e BUILD \
-  python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 python3 -B web/infra/release.py release/folium-site.*.tar.gz "$(git rev-parse HEAD:web)"
+  python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 python3 -B web/infra/release.py release/folium-site.*.tar.gz "$(git rev-parse HEAD:web)" "$(git rev-list --count HEAD)"

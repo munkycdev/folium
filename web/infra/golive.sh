@@ -15,7 +15,8 @@ tool az "--entrypoint az mcr.microsoft.com/azure-cli:2.94.1@sha256:32a819682322c
 tool crane "gcr.io/go-containerregistry/crane@sha256:a7c3de7971100561a150ba68fd3f4beff59555320f7273acaedcfa58fa59a5c7"
 export PATH="$home/bin:$PATH" APP GROUP
 
-az login --service-principal --username "$CLIENT" --tenant "$TENANT" --federated-token "$TOKEN" -o none
+(umask 077 && printf %s "$TOKEN" > "$home/token") # not on a command line, where every program could read it
+az login --service-principal --username "$CLIENT" --tenant "$TENANT" --federated-token @/home/me/token -o none
 az account set --subscription "$SUBSCRIPTION"
 
 image="$REGISTRY/folium-web@$(cat digest)"
