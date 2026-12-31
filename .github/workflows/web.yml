@@ -54,9 +54,13 @@ jobs:
       - name: The setup script can be read
         shell: pwsh
         run: |
-          $faults = $null
-          [System.Management.Automation.Language.Parser]::ParseFile("$PWD/web/infra/setup.ps1", [ref]$null, [ref]$faults) | Out-Null
-          if ($faults) { $faults | Out-String | Write-Error }
+          foreach ($script in Get-ChildItem web/infra/*.ps1) {
+            $faults = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$null, [ref]$faults) | Out-Null
+            if ($faults) { $faults | Out-String | Write-Error }
+          }
+      - name: What makes a release and puts it live
+        run: python3 -B web/infra/try_release.py
       - name: Build the image and start it
         run: |
           docker build -t folium-web --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" web

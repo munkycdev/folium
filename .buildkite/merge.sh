@@ -8,5 +8,5 @@ if [ "$BUILDKITE_BRANCH" != main ] && [ -z "${BASE:-}" ]; then
     || { echo "This branch conflicts with main, so nobody can say what it would do after the merge."; exit 1; }
   echo "Judged together with main at $BASE"
   export BASE
-  exec bash "$0" # the merge may have changed the script that runs
+  exec bash "$0" "$@" # the merge may have changed the script that runs
 fi
