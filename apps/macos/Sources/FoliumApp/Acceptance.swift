@@ -118,6 +118,8 @@ struct Acceptance {
         await settle()
         // Whether nothing was done since the window came to rest.
         var isAtRest = true
+        var clicked: String?
+        var typesIntoMenu: String?
         for step in steps {
             guard let name = step.first as? String else { continue }
             // If macOS ends the app, the last of these lines says where. So none may wait in a buffer.
@@ -162,8 +164,10 @@ struct Acceptance {
             // Nobody types into a menu before it is there. On a slow Mac that takes a moment, and what
             // is typed too early goes to the window.
             case "wait-for-menu":
-                for _ in 0..<50 where !Self.isMenuOpen { try? await Task.sleep(for: .milliseconds(100)) }
+                for _ in 0..<50 where !Self.isMenuOpen && !Self.wasClosedByOthers { try? await Task.sleep(for: .milliseconds(100)) }
+                if let clicked { await openAgain(clicked) }
                 if !Self.isMenuOpen { problem(Self.menu == nil ? "no menu has opened" : "the menu has closed again") }
+                typesIntoMenu = clicked
                 try? await Task.sleep(for: .milliseconds(200))
             case "wait-for-drive":
                 let (importer, library) = (models.importer, models.library)
@@ -177,14 +181,15 @@ struct Acceptance {
                     try? await Task.sleep(for: .milliseconds(100))
                 }
                 await settle()
-            case "click": await click(words[0], words.dropFirst().first)
+            case "click":
+                (clicked, typesIntoMenu) = (words[0], nil)
+                await click(words[0], words.dropFirst().first)
             case "double-click":
                 await click(words[0], nil, count: 2)
             case "key":
                 let choosesInMenu = Self.isMenuOpen
                 await press(words[0], words.dropFirst().first)
                 if choosesInMenu, ["return", "escape"].contains(words[0]) { await menuEnds() }
-                if words[0] == "return" { Self.tell("after return, chose in menu \(choosesInMenu), order \(models.library.view.order)") }
             // As if the finger stayed on it.
             case "hold": await press(words[0], nil, times: 6)
             // Faster than any window can answer: Command and a key, or a slash, and then text.
@@ -195,14 +200,17 @@ struct Acceptance {
                     post(String(character), nil, .keyUp)
                 }
                 try? await Task.sleep(for: .milliseconds(300))
+            // Into the menu that `wait-for-menu` has waited for. No text field gets a cursor there.
+            case "type" where typesIntoMenu != nil:
+                if let part = typesIntoMenu { await openAgain(part) }
+                typesIntoMenu = nil
+                for character in words[0] { await press(String(character), nil) }
             case "type":
                 // Nobody types before the field has the cursor. `at-once` is for what comes sooner.
                 for _ in 0..<40 where !(NSApp.keyWindow?.firstResponder is NSText) {
                     try? await Task.sleep(for: .milliseconds(50))
                 }
-                if Self.menu != nil { Self.tell("before \(words[0]), open \(Self.isMenuOpen)") }
                 for character in words[0] { await press(String(character), nil) }
-                if Self.menu != nil { Self.tell("after \(words[0]), open \(Self.isMenuOpen)") }
             case "leave-and-return": await leaveAndReturn()
             case "drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]))
             // With the real pointer, where one is lent. Only that can move a window.
@@ -342,7 +350,7 @@ struct Acceptance {
         // pointer is lent, it does every plain click and every double click, as a person would.
         let byHand = (Hand.isLent || Self.menu != nil) && modifier == nil
         if byHand {
-            (Self.menu, Self.isMenuOpen) = (nil, false)
+            (Self.menu, Self.isMenuOpen, Self.wasClosedByOthers) = (nil, false, false)
             let rest = NSEvent.mouseLocation
             if Hand.isLent {
                 await Hand.go(to: window.convertPoint(toScreen: place))
@@ -365,7 +373,6 @@ struct Acceptance {
                 }
             }
             let held = ContinuousClock.now - began
-            if Self.menu != nil { Self.tell("clicked in \(held), open \(Self.isMenuOpen)") }
             if Hand.isLent && Self.menu == nil { await Hand.go(to: rest) }
             // When a Mac stands still between the two halves of a click, macOS takes it for a button that was held, and
             // closes the menu as soon as it is let go. A person sees that and clicks again. A menu that closes after a quick
@@ -389,11 +396,18 @@ struct Acceptance {
     /// The menu that opened last.
     private static var menu: NSMenu?
     private static var isMenuOpen = false
+    /// Whether the last menu closed because another program started or ended, or came to the front. macOS says that with
+    /// event 21, which has no name in AppKit, and closes every menu.
+    private static var wasClosedByOthers = false
 
-    /// Temporary.
-    private static func tell(_ words: String) {
-        print("FOLIUM-FOCUS", String(format: "%.3f", ProcessInfo.processInfo.systemUptime), words, "highlighted:", menu?.highlightedItem?.title ?? "nothing")
-        fflush(stdout)
+    /// Opens a menu again that another program has closed, as a person would. One that Folium closes stays closed.
+    private func openAgain(_ part: String) async {
+        for _ in 0..<3 where !Self.isMenuOpen && Self.wasClosedByOthers {
+            print("FOLIUM-NOTE another program has closed the menu of \(part), and it is opened once more")
+            await click(part, nil)
+            for _ in 0..<50 where !Self.isMenuOpen { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
     }
 
     /// A menu first fades and only then does what was chosen. On a slow Mac the window has come to rest before that.
@@ -407,15 +421,12 @@ struct Acceptance {
             // AppKit says so on the main thread, and nobody else is about to use the menu.
             nonisolated(unsafe) let opened = note.object as? NSMenu
             // The menu bar says so too, for keys and by itself.
-            MainActor.assumeIsolated { if opened !== NSApp.mainMenu { (menu, isMenuOpen) = (opened, true) }; tell("began, main \(opened === NSApp.mainMenu)") }
+            MainActor.assumeIsolated { if opened !== NSApp.mainMenu { (menu, isMenuOpen, wasClosedByOthers) = (opened, true, false) } }
         }
         NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { note in
             nonisolated(unsafe) let closed = note.object as? NSMenu
             MainActor.assumeIsolated {
-                if closed === menu { isMenuOpen = false }
-                let event = NSApp.currentEvent
-                let stack = Thread.callStackSymbols.prefix(40).map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst().filter { !$0.hasPrefix("0x") }.joined(separator: " ").prefix(80) }.joined(separator: " | ")
-                tell("ended, own \(closed === menu), event \(event.map { "\($0.type.rawValue) at \($0.timestamp)" } ?? "none") \(stack)")
+                if closed === menu { (isMenuOpen, wasClosedByOthers) = (false, NSApp.currentEvent?.type.rawValue == 21) }
             }
         }
     }
@@ -426,7 +437,7 @@ struct Acceptance {
                         byRightClick: Bool = false) async {
         guard let place = await point(part, 0.5, 0.5) else { return }
         guard !byRightClick || Hand.isLent else { return problem("NOT VERIFIED: a right click needs a real pointer") }
-        (Self.menu, Self.isMenuOpen) = (nil, false)
+        (Self.menu, Self.isMenuOpen, Self.wasClosedByOthers) = (nil, false, false)
         // A click with Control is a right click to macOS. SwiftUI opens no menu for the first right
         // click that an app makes for itself, only for the second one at the same place.
         if byRightClick {

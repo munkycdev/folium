@@ -117,8 +117,6 @@ def once_with(start, steps, look=CALM):
     tagged = [line.split(" ", 1) for line in said.splitlines()
               if line.startswith("FOLIUM-") and " " in line]
     problems = [text for tag, text in tagged if tag == "FOLIUM-PROBLEM"]
-    with open("/tmp/said.txt", "a") as f:
-        f.write("---\n" + "\n".join(l[:2600] for l in said.splitlines() if l.startswith(("FOLIUM-FOCUS", "FOLIUM-STEP", "FOLIUM-HAND", "FOLIUM-NOTE"))) + "\n")
     for tag, text in tagged:
         if tag == "FOLIUM-NOTE":
             print("      " + text, flush=True)
