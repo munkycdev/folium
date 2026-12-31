@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 [ "$BUILDKITE_BRANCH" = main ] || { echo "Only main gets a release."; exit 1; }
 if [ -z "${OCTOPUS_URL:-}" ]; then echo "Octopus is not set up yet (web/infra/octopus.ps1), so there is no release."; exit 0; fi
+[ "$(git rev-parse --is-shallow-repository)" = false ] || { echo "Without the whole history nobody can tell which site is newer."; exit 1; }
 buildkite-agent artifact download "release/*" . --step site
 TOKEN=$(buildkite-agent oidc request-token --audience "$OCTOPUS_ACCOUNT")
 export TOKEN COMMIT="$BUILDKITE_COMMIT" BUILD="$BUILDKITE_BUILD_URL"

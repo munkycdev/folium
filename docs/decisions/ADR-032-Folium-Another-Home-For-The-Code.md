@@ -78,7 +78,6 @@ After each merge the step *To Octopus* hands over what the step *The site* has j
 ## Not proven
 
 - Everything about Octopus with the real Azure and the real Octopus: the sign-ins, the rights of the roles, and whether a sleeping site counts as ready for `rollout.sh`.
-
 - Whether Claude's cloud sessions can push to Entire. Entire has no sign-in without a secret for them, so they would need a stored one, for at most a year. Their machines reach Entire's server. The way over GitHub works without it.
 - What Entire writes when `main` can't simply move forward: which kind of commit, and under which address. Step 2 avoids it.
 - Buildkite's link to Entire, which is a preview.
