@@ -355,8 +355,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   The first real merge on Entire was on 30 December (76236db): within a minute GitHub's `main` had the same commit and its checks had started.
   Next in this trial: Buildkite's own link to Entire, so that Entire refuses a merge without passed checks.
 - **The larger map**, on `claude/larger-map` (ADR 025, *The larger map*), which Dave chose on 30 December. A button gives the whole window to the
-  map, and Escape or the same button brings the page back. It stays the same map, with its place, turn and tilt. Twelve new window checks were written
-  first, and the rehearsal of the installed app looks at the real page in the large size.
+  map, and Escape or the same button brings the page back. It stays the same map, with its place, turn and tilt. Twelve new window checks, ten of them
+  written before the code, and the rehearsal of the installed app looks at the real page in the large size.
 - **Next.** Dave chooses what comes after the larger map: stars and keywords of Lightroom, suggested tags, or the real archive drive.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
