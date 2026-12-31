@@ -137,7 +137,8 @@ struct LastChangeTests {
         let card = ImportModel(folium: folium)
         card.simulateCardInserted()
         card.importNew()
-        await card.settle()
+        // Behind the import a reader goes on, and while it reads the drive no other one can.
+        await card.settleDrive()
         let library = LibraryModel(folium: folium, shrink: { $0 })
         await library.sort(.oldest)
         library.goesOn = true
