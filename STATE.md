@@ -369,7 +369,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   held it, so it read nothing. Made slow on purpose, it failed in the same way, and passes now that it waits for that reader.
   The next full run failed once in `catalog/sort`, as on 30 December. 2 of 1,520 repeats on two Macs failed too, for two causes, both in the tool that clicks and types, not in Folium: when the
   Mac stood still in the middle of a click, macOS took it for a held button and closed the menu, and the tool looked before the menu had faded and done what was chosen.
-  It clicks again now, as a person would, and waits for the menu to end. It also tries again when macOS refuses to make the disk image for a first look, which it did in 8 of 140 repeats on busy Macs.
+  After such a slow click it clicks again now and says so, and it waits for the menu to end. It also tries again when macOS refuses to make the disk image for a first look, which it did in 8 of 140 repeats on busy Macs.
 - **The larger map**, merged on 30 December (ADR 025, *The larger map*), which Dave chose on 30 December. A button gives the whole window to the
   map, and Escape or the same button brings the page back. It stays the same map, with its place, turn and tilt. Twelve new window checks, ten of them
   written before the code, and the rehearsal of the installed app looks at the real page in the large size.

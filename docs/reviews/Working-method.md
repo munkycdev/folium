@@ -188,3 +188,6 @@ An ordinary repair, so one reviewer who had not written it.
 
 Left as it was, because no photo is selected then: the very first click, straight into the field while another app is in front, can still lose the field.
 The nightly full run found this fault, not the checks of any change. It had been there since the first window.
+
+The repair of the tool that clicks for the window checks, on the same day, had one reviewer too. The reviewer found that a second click could hide a menu that
+Folium itself closes. Now the tool clicks again only after a click that took too long, and says so in the log.
