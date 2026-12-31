@@ -206,6 +206,9 @@ struct Acceptance {
                 if let part = typesIntoMenu { await openAgain(part) }
                 typesIntoMenu = nil
                 for character in words[0] { await press(String(character), nil) }
+                // The check then fails by itself. This says why.
+                if !Self.isMenuOpen { print("FOLIUM-NOTE the menu was closed after \(words[0]), with event \(Self.closing)") }
+                else if Self.menu?.highlightedItem == nil { print("FOLIUM-NOTE \(words[0]) has chosen nothing in the menu") }
             case "type":
                 // Nobody types before the field has the cursor. `at-once` is for what comes sooner.
                 for _ in 0..<40 where !(NSApp.keyWindow?.firstResponder is NSText) {
@@ -351,7 +354,7 @@ struct Acceptance {
         // pointer is lent, it does every plain click and every double click, as a person would.
         let byHand = (Hand.isLent || Self.menu != nil) && modifier == nil
         if byHand {
-            (Self.menu, Self.isMenuOpen, Self.wasClosedByOthers) = (nil, false, false)
+            (Self.menu, Self.isMenuOpen, Self.closing) = (nil, false, 0)
             let rest = NSEvent.mouseLocation
             if Hand.isLent {
                 await Hand.go(to: window.convertPoint(toScreen: place))
@@ -399,7 +402,8 @@ struct Acceptance {
     private static var isMenuOpen = false
     /// Whether the last menu closed because another program started or ended, or came to the front. macOS says that with
     /// event 21, which has no name in AppKit, and closes every menu.
-    private static var wasClosedByOthers = false
+    private static var wasClosedByOthers: Bool { closing == 21 }
+    private static var closing: UInt = 0
 
     /// Opens a menu again that another program has closed, as a person would. One that Folium closes stays closed.
     private func openAgain(_ part: String) async {
@@ -422,12 +426,12 @@ struct Acceptance {
             // AppKit says so on the main thread, and nobody else is about to use the menu.
             nonisolated(unsafe) let opened = note.object as? NSMenu
             // The menu bar says so too, for keys and by itself.
-            MainActor.assumeIsolated { if opened !== NSApp.mainMenu { (menu, isMenuOpen, wasClosedByOthers) = (opened, true, false) } }
+            MainActor.assumeIsolated { if opened !== NSApp.mainMenu { (menu, isMenuOpen, closing) = (opened, true, 0) } }
         }
         NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { note in
             nonisolated(unsafe) let closed = note.object as? NSMenu
             MainActor.assumeIsolated {
-                if closed === menu { (isMenuOpen, wasClosedByOthers) = (false, NSApp.currentEvent?.type.rawValue == 21) }
+                if closed === menu { (isMenuOpen, closing) = (false, NSApp.currentEvent?.type.rawValue ?? 0) }
             }
         }
     }
@@ -438,7 +442,7 @@ struct Acceptance {
                         byRightClick: Bool = false) async {
         guard let place = await point(part, 0.5, 0.5) else { return }
         guard !byRightClick || Hand.isLent else { return problem("NOT VERIFIED: a right click needs a real pointer") }
-        (Self.menu, Self.isMenuOpen, Self.wasClosedByOthers) = (nil, false, false)
+        (Self.menu, Self.isMenuOpen, Self.closing) = (nil, false, 0)
         // A click with Control is a right click to macOS. SwiftUI opens no menu for the first right
         // click that an app makes for itself, only for the second one at the same place.
         if byRightClick {

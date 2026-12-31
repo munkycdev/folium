@@ -370,7 +370,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   The next full run failed once in `catalog/sort`, as on 30 December. About 3,000 repeats on busy Macs failed 7 times, for three causes, none of them in Folium: when the Mac stood
   still in the middle of a click, macOS took it for a held button and closed the menu; the tool that clicks and types looked before the menu had faded and done what was chosen; and
   by all signs another program that started or ended closed the menu (the last event was number 21, macOS's own notice about programs). The tool now opens a menu again after the first and the third and says so, never when Folium
-  closed it, and waits for the menu to end. It also tries again when macOS refuses to make the disk image for a first look, which it did in 8 of 140 repeats on busy Macs.
+  closed it, and waits for the menu to end. After that 1 of about 960 repeats on Macs with twice as much to do as they can still failed, cause unknown. The log of a check now says
+  whether the menu was closed or a letter chose nothing. It also tries again when macOS refuses to make the disk image for a first look, which it did in 8 of 140 repeats on busy Macs.
 - **The larger map**, merged on 30 December (ADR 025, *The larger map*), which Dave chose on 30 December. A button gives the whole window to the
   map, and Escape or the same button brings the page back. It stays the same map, with its place, turn and tilt. Twelve new window checks, ten of them
   written before the code, and the rehearsal of the installed app looks at the real page in the large size.
