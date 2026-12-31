@@ -344,7 +344,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Another home for the code** (ADR 032), begun on 29 December at Dave's word: a trial of Entire, Buildkite and Octopus Deploy. In the end GitHub only
   runs the checks on a Mac. Phase 1 copies `main` and the branches of open pull requests to Entire with `.github/workflows/entire.yml`. It only adds there,
   and its self-test fails if somebody lets it force. GitHub still decides and deploys. The first copy ran on 29 December: `main` and the
-  one open branch have the same newest commits on both sides, read back through Entire's own interface. **NOT VERIFIED:** a day of merges, and whether Claude's cloud
+  one open branch have the same newest commits on both sides, read back through Entire's own interface. After a day every
+  run of the copy that started had passed (19), and every open branch was there. **NOT VERIFIED:** whether Claude's cloud
   sessions can push there, which needs a stored secret.
   Phase 2 began the same evening: `.buildkite/` runs the Linux checks and those of the site on Buildkite as well, and decides nothing. The guard's sandbox
   works there in a container of its own, because Buildkite's refuses `pivot_root`. The guard is unchanged. Both jobs passed there, and a webhook starts them for each change.
