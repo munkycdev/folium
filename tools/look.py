@@ -47,7 +47,7 @@ if os.environ.get("CI"):
 SECONDS = 90
 
 
-NEEDS_FRONT = {"drag", "drag-across", "drag-by", "drag-hold", "hover"}
+NEEDS_FRONT = {"drag", "drag-across", "drag-by", "drag-hold", "hover", "leave-and-return"}
 NOT_DONE = "NOT VERIFIED: "
 NOT_IN_FRONT = "Folium was not in front"
 BEHIND = False

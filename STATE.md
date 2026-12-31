@@ -361,7 +361,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   followed to the same commit. A trial went into `main` there before its last checks had passed. They passed later, and GitHub's `main` had not moved.
   The first real merge on Entire was on 30 December (76236db): within a minute GitHub's `main` had the same commit and its checks had started.
   Next in this trial: Buildkite's own link to Entire, so that Entire refuses a merge without passed checks.
-- **The larger map**, on `claude/larger-map` (ADR 025, *The larger map*), which Dave chose on 30 December. A button gives the whole window to the
+- **The search field lost the keys**, found by the full run of main of 31 December (`first-look/stamp`, 1 of 509 checks) and repaired on
+  `claude/repair-search-keys`. Folium takes the focus from the search field once when its window opens, because macOS puts it there by itself. That
+  moment could come much later: the first time Folium's window got the keys back from another one. Whoever was typing a search then went on with
+  shortcuts, which can rate or reject a photo. Seen in 6 of 228 repeats on busy Macs, each time with this cause in the log. The new check `catalog/search-after-leaving` fails without the repair.
+- **The larger map**, merged on 30 December (ADR 025, *The larger map*), which Dave chose on 30 December. A button gives the whole window to the
   map, and Escape or the same button brings the page back. It stays the same map, with its place, turn and tilt. Twelve new window checks, ten of them
   written before the code, and the rehearsal of the installed app looks at the real page in the large size.
 - **Next.** Dave chooses what comes after the larger map: stars and keywords of Lightroom, suggested tags, or the real archive drive.

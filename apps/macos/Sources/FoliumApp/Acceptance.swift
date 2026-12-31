@@ -197,6 +197,7 @@ struct Acceptance {
                     try? await Task.sleep(for: .milliseconds(50))
                 }
                 for character in words[0] { await press(String(character), nil) }
+            case "leave-and-return": await leaveAndReturn()
             case "drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]))
             // With the real pointer, where one is lent. Only that can move a window.
             case "hand-drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]), byHand: true)
@@ -290,6 +291,19 @@ struct Acceptance {
     }
 
     // MARK: Events
+
+    /// Another window takes the keys for a moment, as every other app does.
+    private func leaveAndReturn() async {
+        let other = NSWindow(contentRect: CGRect(x: 40, y: 40, width: 120, height: 60), styleMask: .titled, backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false
+        other.makeKeyAndOrderFront(nil)
+        for _ in 0..<40 where !other.isKeyWindow { try? await Task.sleep(for: .milliseconds(50)) }
+        if !other.isKeyWindow { problem("the other window never had the keys") }
+        window.makeKeyAndOrderFront(nil)
+        for _ in 0..<40 where !window.isKeyWindow { try? await Task.sleep(for: .milliseconds(50)) }
+        other.close()
+        try? await Task.sleep(for: .milliseconds(200))
+    }
 
     private func point(_ part: String, _ x: Double, _ y: Double) async -> NSPoint? {
         // Nobody clicks what is not there yet.
