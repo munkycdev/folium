@@ -194,6 +194,7 @@ struct ReliefHand: NSViewRepresentable {
         required init?(coder: NSCoder) { nil }
 
         override var isFlipped: Bool { true }
+        override var mouseDownCanMoveWindow: Bool { false }
 
         private func at(_ event: NSEvent) -> CGPoint { convert(event.locationInWindow, from: nil) }
 

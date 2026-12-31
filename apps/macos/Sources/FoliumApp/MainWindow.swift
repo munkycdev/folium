@@ -158,7 +158,7 @@ struct MainWindow: View {
             .environment(edit)
             .environment(\.home, models.home)
             .ignoresSafeArea()
-            .background { WindowSetup(isFocused: navigator.isFocused || navigator.isDark || edit.isDark, isAsking: hasDialog) }
+            .background { WindowSetup(isFocused: navigator.isBare || navigator.isDark || edit.isDark, isFixed: navigator.isMapLarge, isAsking: hasDialog) }
             .modifier(Keys(models: models, asking: $asking, searching: $searching))
             .modifier(Upkeep(models: models))
             .onChange(of: goesOn, initial: true) { library.goesOn = goesOn }
@@ -187,9 +187,9 @@ struct MainWindow: View {
 
     private var window: some View {
         VStack(spacing: 0) {
-            if !navigator.isFocused { HeaderBar(models: models, asking: $asking, searching: $searching) }
+            if !navigator.isBare { HeaderBar(models: models, asking: $asking, searching: $searching) }
             HStack(spacing: 0) {
-                if !navigator.isFocused {
+                if !navigator.isBare {
                     Rail(models: models, asking: $asking)
                     if navigator.showsSidebar && navigator.module != .edit {
                         Sidebar(models: models, asking: $asking)
@@ -314,6 +314,8 @@ private final class ClosingQuestion: NSObject, NSWindowDelegate {
 private struct WindowSetup: NSViewRepresentable {
     /// Nothing but the photos is on the screen then.
     let isFocused: Bool
+    /// A drag at the upper edge moves what is there then, and not the window.
+    let isFixed: Bool
     let isAsking: Bool
 
     final class Probe: NSView {
@@ -387,6 +389,7 @@ private struct WindowSetup: NSViewRepresentable {
     func updateNSView(_ view: Probe, context: Context) {
         view.hideButtons(isFocused)
         view.isAsking = isAsking
+        if let window = view.window, window.isMovable == isFixed { window.isMovable = !isFixed }
     }
 }
 
@@ -857,6 +860,8 @@ private struct Keys: ViewModifier {
         if event.isARepeat, !Self.moves(key) { return true }
         if navigator.module == .edit, navigator.overlay == nil, handleEdit(key, flags) { return true }
         if isEscape { return navigator.escape() }
+        // No photo is on the screen then, so no key may mark one.
+        if navigator.isMapLarge { return false }
         if flags == .command, key == "z" {
             Task { await models.takeBack() }
             return true
@@ -928,6 +933,7 @@ private struct Keys: ViewModifier {
 
     private func find(in window: NSWindow?) {
         if navigator.isFocused { navigator.toggleFocus() }
+        if navigator.isMapLarge { navigator.toggleLargeMap() }
         if !searching.wrappedValue, let window { early.wait(for: window) }
         // The field has to be on the screen first.
         DispatchQueue.main.async { searching.wrappedValue = true }
