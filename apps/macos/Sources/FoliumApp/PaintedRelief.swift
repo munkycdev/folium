@@ -20,6 +20,9 @@ struct PaintedGround: NSViewRepresentable {
 final class PaintedRelief: NSView {
     static var isWanted: Bool { !InstalledApp.isThis && (Acceptance.requested != nil || Showcase.requested != nil || Snapshot.isRequested) }
 
+    /// How many maps have begun, because the one on the screen should go on.
+    static var begun = 0
+
     private(set) var session: ReliefSession!
     private let pieces: MapRelay?
     /// Where the camera looks, in shares of the world, and from where.
@@ -33,6 +36,7 @@ final class PaintedRelief: NSView {
     init(_ places: PlacesModel, _ online: OnlineMap) {
         pieces = online.pieces
         super.init(frame: .zero)
+        Self.begun += 1
         session = ReliefSession(places: places, online: online) { [weak self] in self?.obey($0) }
         DispatchQueue.main.async { [weak self] in self?.session.hear(#"{"kind":"ready"}"#) }
     }

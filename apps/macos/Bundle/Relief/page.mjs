@@ -4,8 +4,8 @@ import * as maplibre from './maplibre-gl.mjs';
 
 const MARK = 'folium-camera', GROUND = 'folium-ground';
 const TILTS = [0, 70], ZOOMS = [0, 16];
-// Points of a net of heights on each side.
-const NET = 41;
+// A net of heights has a point about every so many points of the screen. Folium takes up to 100 on each side.
+const MESH = 24, SIDES = [41, 99];
 
 const tell = report => window.webkit?.messageHandlers.folium.postMessage(JSON.stringify(report));
 const within = (value, [least, most]) => Math.min(Math.max(value, least), most);
@@ -30,13 +30,13 @@ function tellCamera() {
 }
 
 /** Heights at a net of points over a part of the world. */
-function net([left, top, right, bottom]) {
+function net([left, top, right, bottom], side = SIDES[0]) {
     const heights = [];
-    for (let row = 0; row < NET; row++) for (let column = 0; column < NET; column++) {
-        const at = spot(left + (right - left) * column / (NET - 1), top + (bottom - top) * row / (NET - 1));
+    for (let row = 0; row < side; row++) for (let column = 0; column < side; column++) {
+        const at = spot(left + (right - left) * column / (side - 1), top + (bottom - top) * row / (side - 1));
         heights.push(round(map.queryTerrainElevation(at) ?? 0, 1));
     }
-    return { left, top, right, bottom, side: NET, heights };
+    return { left, top, right, bottom, side, heights };
 }
 
 /** A fine net around the middle and a coarse one over everything that shows. Before all of the ground is there, the
@@ -48,11 +48,13 @@ function tellHeights() {
     lastNet = performance.now();
     const [x, y] = share(map.getCenter());
     const world = 512 * 2 ** map.getZoom();
-    const [across, down] = [map.getContainer().clientWidth * 0.75 / world, map.getContainer().clientHeight * 0.9 / world];
+    const { clientWidth: width, clientHeight: height } = map.getContainer();
+    const [across, down] = [width * 0.75 / world, height * 0.9 / world];
+    const side = within(Math.ceil(Math.max(width * 1.5, height * 1.8) / MESH), SIDES);
     const all = map.getBounds();
     const [left, top] = share({ lng: all.getWest(), lat: within(all.getNorth(), [-85, 85]) });
     const [right, bottom] = share({ lng: all.getEast(), lat: within(all.getSouth(), [-85, 85]) });
-    tell({ kind: 'heights', nets: [net([x - across, y - down, x + across, y + down]), net([left, top, right, bottom])] });
+    tell({ kind: 'heights', nets: [net([x - across, y - down, x + across, y + down], side), net([left, top, right, bottom])] });
 }
 
 function heightsSoon() { netTimer ||= setTimeout(tellHeights, Math.max(0, 250 - (performance.now() - lastNet))); }

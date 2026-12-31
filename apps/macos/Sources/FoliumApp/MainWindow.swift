@@ -158,7 +158,7 @@ struct MainWindow: View {
             .environment(edit)
             .environment(\.home, models.home)
             .ignoresSafeArea()
-            .background { WindowSetup(isFocused: navigator.isFocused || navigator.isDark || edit.isDark, isAsking: hasDialog) }
+            .background { WindowSetup(isFocused: navigator.isBare || navigator.isDark || edit.isDark, isFixed: navigator.isMapLarge, isAsking: hasDialog) }
             .modifier(Keys(models: models, asking: $asking, searching: $searching))
             .modifier(Upkeep(models: models))
             .onChange(of: goesOn, initial: true) { library.goesOn = goesOn }
@@ -187,9 +187,9 @@ struct MainWindow: View {
 
     private var window: some View {
         VStack(spacing: 0) {
-            if !navigator.isFocused { HeaderBar(models: models, asking: $asking, searching: $searching) }
+            if !navigator.isBare { HeaderBar(models: models, asking: $asking, searching: $searching) }
             HStack(spacing: 0) {
-                if !navigator.isFocused {
+                if !navigator.isBare {
                     Rail(models: models, asking: $asking)
                     if navigator.showsSidebar && navigator.module != .edit {
                         Sidebar(models: models, asking: $asking)
@@ -314,6 +314,8 @@ private final class ClosingQuestion: NSObject, NSWindowDelegate {
 private struct WindowSetup: NSViewRepresentable {
     /// Nothing but the photos is on the screen then.
     let isFocused: Bool
+    /// A drag at the upper edge moves what is there then, and not the window.
+    let isFixed: Bool
     let isAsking: Bool
 
     final class Probe: NSView {
@@ -387,6 +389,7 @@ private struct WindowSetup: NSViewRepresentable {
     func updateNSView(_ view: Probe, context: Context) {
         view.hideButtons(isFocused)
         view.isAsking = isAsking
+        if let window = view.window, window.isMovable == isFixed { window.isMovable = !isFixed }
     }
 }
 
@@ -785,7 +788,7 @@ private struct Keys: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onAppear {
-                monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { event in
+                monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .scrollWheel]) { event in
                     MainActor.assumeIsolated { take(event) } ? nil : event
                 }
             }
@@ -800,12 +803,26 @@ private struct Keys: ViewModifier {
         // A window that hangs on this one, such as the one for a folder, has its own keys.
         if event.window?.isSheet == true || event.window?.attachedSheet != nil { return false }
         if event.type == .keyDown { return handle(event) }
+        if event.type == .scrollWheel { return scroll(event) }
         // A click beside a text field ends the typing. The keys then belong to the photos.
         if let window = event.window, window.firstResponder is NSText {
             let target = window.contentView?.hitTest(event.locationInWindow)
             if !(target is NSText || target is NSTextField) { window.makeFirstResponder(nil) }
         }
         return false
+    }
+
+    /// Where the map has the window there is no page to scroll, so the wheel and two fingers bring it closer or further away.
+    private func scroll(_ event: NSEvent) -> Bool {
+        guard navigator.isMapLarge, asking == nil, !models.shares.asksBeforeQuit, models.importer.picker == nil, models.albums.editing == nil,
+              let window = event.window, window.parent == nil,
+              let view = window.contentView else { return false }
+        // What rolls on after the fingers have left would lead too far.
+        guard event.momentumPhase.isEmpty, event.scrollingDeltaY != 0 else { return true }
+        let steps = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.01 : 0.2)
+        let place = view.convert(event.locationInWindow, from: nil)
+        models.places.pinch(by: min(max(steps, -1), 1), at: CGPoint(x: place.x, y: view.isFlipped ? place.y : view.bounds.height - place.y))
+        return true
     }
 
     private func handle(_ event: NSEvent) -> Bool {
@@ -857,6 +874,8 @@ private struct Keys: ViewModifier {
         if event.isARepeat, !Self.moves(key) { return true }
         if navigator.module == .edit, navigator.overlay == nil, handleEdit(key, flags) { return true }
         if isEscape { return navigator.escape() }
+        // No photo is on the screen then, so no key may mark one.
+        if navigator.isMapLarge { return false }
         if flags == .command, key == "z" {
             Task { await models.takeBack() }
             return true
@@ -928,6 +947,7 @@ private struct Keys: ViewModifier {
 
     private func find(in window: NSWindow?) {
         if navigator.isFocused { navigator.toggleFocus() }
+        if navigator.isMapLarge { navigator.toggleLargeMap() }
         if !searching.wrappedValue, let window { early.wait(for: window) }
         // The field has to be on the screen first.
         DispatchQueue.main.async { searching.wrappedValue = true }
