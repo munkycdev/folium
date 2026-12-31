@@ -367,9 +367,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   shortcuts, which can rate or reject a photo. Seen again in 1 of 228 repeats on busy Macs, with this cause in the log. The new check `catalog/search-after-leaving` fails without the repair.
   The checks of this change met a second fault, in a test only: `itGoesOnPastTheEndOfAPageDuringAScan` read the drive while the reader behind an import still
   held it, so it read nothing. Made slow on purpose, it failed in the same way, and passes now that it waits for that reader.
-  The next full run failed once in `catalog/sort`, as on 30 December. 2 of 1,520 repeats on two Macs failed too, for two causes, both in the tool that clicks and types, not in Folium: when the
-  Mac stood still in the middle of a click, macOS took it for a held button and closed the menu, and the tool looked before the menu had faded and done what was chosen.
-  After such a slow click it clicks again now and says so, and it waits for the menu to end. It also tries again when macOS refuses to make the disk image for a first look, which it did in 8 of 140 repeats on busy Macs.
+  The next full run failed once in `catalog/sort`, as on 30 December. About 3,000 repeats on busy Macs failed 7 times, for three causes, none of them in Folium: when the Mac stood
+  still in the middle of a click, macOS took it for a held button and closed the menu; the tool that clicks and types looked before the menu had faded and done what was chosen; and
+  another program that started or ended closed the menu, as macOS does with every menu. The tool now opens a menu again after the first and the third and says so, never when Folium
+  closed it, and waits for the menu to end. It also tries again when macOS refuses to make the disk image for a first look, which it did in 8 of 140 repeats on busy Macs.
 - **The larger map**, merged on 30 December (ADR 025, *The larger map*), which Dave chose on 30 December. A button gives the whole window to the
   map, and Escape or the same button brings the page back. It stays the same map, with its place, turn and tilt. Twelve new window checks, ten of them
   written before the code, and the rehearsal of the installed app looks at the real page in the large size.
