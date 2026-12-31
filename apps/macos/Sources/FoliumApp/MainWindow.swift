@@ -814,7 +814,8 @@ private struct Keys: ViewModifier {
 
     /// Where the map has the window there is no page to scroll, so the wheel and two fingers bring it closer or further away.
     private func scroll(_ event: NSEvent) -> Bool {
-        guard navigator.isMapLarge, asking == nil, !models.shares.asksBeforeQuit, let window = event.window, window.parent == nil,
+        guard navigator.isMapLarge, asking == nil, !models.shares.asksBeforeQuit, models.importer.picker == nil, models.albums.editing == nil,
+              let window = event.window, window.parent == nil,
               let view = window.contentView else { return false }
         // What rolls on after the fingers have left would lead too far.
         guard event.momentumPhase.isEmpty, event.scrollingDeltaY != 0 else { return true }

@@ -173,6 +173,7 @@ brought back an old catalog. The window checks and the first trial on GitHub's M
 | Review | What it found | What came of it |
 | --- | --- | --- |
 | One, at the end, by reading | 5: an Escape that did nothing after the timeline was used, pins up to 24 points off a peak on a large map, a wheel without effect, a check that could not show what it said, a coarser picture on a 5K display | 4 repaired, the last written down in ADR 025 |
+| One look at the repairs | 1: the wheel would have moved the map under the list of a card's photos | Repaired |
 
 The second one had been there since the map with relief and only grew with the size. No check could see it, because the made up mountain
 stands in the middle, where the net of heights has a point.
