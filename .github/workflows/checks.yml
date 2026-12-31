@@ -40,16 +40,22 @@ jobs:
       - name: The last night on Buildkite has passed
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           REPO: repos/${{ github.repository }}
         run: |
           # The settings of its pipeline send this verdict for each night, and for each full run of main that somebody starts.
-          commits=$(gh api "$REPO/commits?sha=main&per_page=100" --jq '.[].sha')
-          for commit in $commits; do
-            last=$(gh api "$REPO/commits/$commit/status?per_page=100" --jq '.statuses[] | select(.context == "buildkite/night") | "\(.state) \(.target_url)"')
+          nights=$(gh api graphql --paginate -F owner='{owner}' -F name='{repo}' -f query='
+            query($owner: String!, $name: String!, $endCursor: String) { repository(owner: $owner, name: $name) {
+              ref(qualifiedName: "refs/heads/main") { target { ... on Commit { history(first: 100, after: $endCursor) {
+                pageInfo { hasNextPage endCursor } nodes { oid status { context(name: "buildkite/night") { state } } } } } } } } }' \
+            --jq '.data.repository.ref.target.history.nodes[] | select(.status.context) | .oid')
+          for commit in $nights; do # the newest first, and one that still runs says nothing yet
+            last=$(gh api "$REPO/commits/$commit/statuses?per_page=100" --jq '[.[]
+              | select(.context == "buildkite/night" and .state != "pending")] | first | select(.) | "\(.state) \(.target_url)"')
             if [ -n "$last" ]; then break; fi
           done
-          echo "${last:-none}"
-          case "$last" in ""|success*) ;; *) echo "Repair main first."; exit 1 ;; esac
+          echo "${last:-Buildkite has never said how a night went.}"
+          case "$last" in success*) ;; *) echo "Repair main first."; exit 1 ;; esac
       - name: The last full run of main has passed
         env:
           GH_TOKEN: ${{ github.token }}
