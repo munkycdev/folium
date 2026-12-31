@@ -177,3 +177,14 @@ brought back an old catalog. The window checks and the first trial on GitHub's M
 
 The second one had been there since the map with relief and only grew with the size. No check could see it, because the made up mountain
 stands in the middle, where the net of heights has a point.
+
+### The search field that lost the keys, 31 December 2026
+
+An ordinary repair, so one reviewer who had not written it.
+
+| Look | Findings | What became of them |
+|---|---|---|
+| One, at the end, by reading | 2: the new check needs a start at which the window had the keys first, and it failed instead of trying again when another app was in front | The first was measured by running the check several times without the repair, the second repaired |
+
+Left as it was, because no photo is selected then: the very first click, straight into the field while another app is in front, can still lose the field.
+The nightly full run found this fault, not the checks of any change. It had been there since the first window.

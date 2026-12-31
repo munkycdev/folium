@@ -298,7 +298,8 @@ struct Acceptance {
         other.isReleasedWhenClosed = false
         other.makeKeyAndOrderFront(nil)
         for _ in 0..<40 where !other.isKeyWindow { try? await Task.sleep(for: .milliseconds(50)) }
-        if !other.isKeyWindow { problem("the other window never had the keys") }
+        // In these words tools/look.py knows that another app was in the way, and tries again.
+        if !other.isKeyWindow { problem(NSApp.isActive ? "the other window never had the keys" : "NOT VERIFIED: Folium was not in front") }
         window.makeKeyAndOrderFront(nil)
         for _ in 0..<40 where !window.isKeyWindow { try? await Task.sleep(for: .milliseconds(50)) }
         other.close()
