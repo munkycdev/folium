@@ -57,58 +57,14 @@ param(
     [ValidateRange(0, [long]::MaxValue)]
     [long] $Until,
 
+    # The site that every version has to pass before it goes live. It has a store of its own and no domain.
+    [switch] $Staging,
+
     [switch] $CloseGuests,
     [switch] $OpenGuests
 )
 
-$ErrorActionPreference = 'Stop'
-$PSNativeCommandUseErrorActionPreference = $true
-
-function Step([string] $text) { Write-Host "`n== $text" -ForegroundColor Cyan }
-
-# $null for something that is not there yet. Any other failure stops the script, because taking it for "not there"
-# would go on to create what exists.
-function Find {
-    $PSNativeCommandUseErrorActionPreference = $false
-    $errors = (New-TemporaryFile).FullName
-    try {
-        $result = az @args -o json 2>$errors
-        $message = Get-Content $errors -Raw
-    }
-    finally { Remove-Item $errors }
-    if ($LASTEXITCODE -ne 0) {
-        if ($message -match 'NotFound|not found|does not exist') { return $null }
-        throw "az $($args -join ' ') failed: $message"
-    }
-    if ($result) { $result | ConvertFrom-Json }
-}
-
-function WithJsonFile([object] $body, [scriptblock] $action) {
-    $file = New-TemporaryFile
-    try {
-        $body | ConvertTo-Json -Depth 5 | Set-Content $file
-        & $action $file.FullName
-    }
-    finally { Remove-Item $file }
-}
-
-# A new app registration takes a while to be known everywhere.
-function Grant([string] $principal, [string] $role, [string] $scope) {
-    for ($attempt = 1; ; $attempt++) {
-        try {
-            if (Find role assignment list --assignee $principal --role $role --scope $scope) { return }
-            az role assignment create --assignee-object-id $principal --assignee-principal-type ServicePrincipal `
-                --role $role --scope $scope -o none
-            Write-Host "  granted $role"
-            return
-        }
-        catch {
-            if ($attempt -ge 12) { throw }
-            Write-Host "  waiting for Azure to know the registration ($attempt)..."
-            Start-Sleep -Seconds 10
-        }
-    }
-}
+. "$PSScriptRoot/azure.ps1"
 
 # Changes settings of the site and waits until the version with them is the one that answers.
 function Set-SiteSetting([string[]] $settings) {
@@ -123,6 +79,12 @@ function Set-SiteSetting([string[]] $settings) {
         Start-Sleep -Seconds 5
     }
     throw "$($state.latestRevisionName) did not start, so the settings do not count yet. See: az containerapp logs show -n $App -g $ResourceGroup --revision $($state.latestRevisionName)"
+}
+
+if ($Staging) {
+    if ($BindDomain) { throw 'The staging site has no domain.' }
+    if (-not $PSBoundParameters.ContainsKey('ResourceGroup')) { $ResourceGroup = 'rg-folium-staging' }
+    if (-not $PSBoundParameters.ContainsKey('App')) { $App = 'ca-folium-staging' }
 }
 
 # Nothing else is looked at first, because this may be urgent.
@@ -169,35 +131,36 @@ if (-not $site) {
     catch {
         throw "${Image}:main can't be pulled without signing in ($($_.Exception.Message)). Either the workflow web has not finished on main yet, or the package is private: make it public at https://github.com/users/munkycdev/packages/container/folium-web/settings (Change visibility). Then run this again."
     }
-    # One replica that is always on, so that nobody waits for a start.
+    # One replica that is always on, so that nobody waits for a start. The staging site sleeps while nobody asks for it.
+    $always = $Staging ? 0 : 1
     az containerapp create -n $App -g $ResourceGroup --environment $environment.id --image $first `
-        --ingress external --target-port 8080 --min-replicas 1 --max-replicas 1 --cpu 0.25 --memory 0.5Gi -o none
+        --ingress external --target-port 8080 --min-replicas $always --max-replicas 1 --cpu 0.25 --memory 0.5Gi -o none
     $site = Find containerapp show -n $App -g $ResourceGroup
 }
 $address = $site.properties.configuration.ingress.fqdn
 Write-Host "  running at https://$address"
 
-Step 'Domain'
-$binding = @(Find containerapp hostname list -n $App -g $ResourceGroup) | Where-Object name -eq $Domain
-if ($binding.bindingType -eq 'SniEnabled') { Write-Host "  https://$Domain has its certificate" }
-elseif ($BindDomain) {
-    if (-not $binding) { az containerapp hostname add -n $App -g $ResourceGroup --hostname $Domain -o none }
-    az containerapp hostname bind -n $App -g $ResourceGroup --hostname $Domain --environment $environment.id --validation-method CNAME -o none
-    Write-Host "  https://$Domain is live"
-}
-else {
-    $under = $Domain.Split('.')[0]
-    Write-Host "  Add these in Namecheap (munkyc.dev, Advanced DNS), then run this again with -BindDomain:"
-    Write-Host "    CNAME record   host $under         value $address"
-    Write-Host "    TXT record     host asuid.$under   value $($environment.properties.customDomainConfiguration.customDomainVerificationId)"
+if (-not $Staging) {
+    Step 'Domain'
+    $binding = @(Find containerapp hostname list -n $App -g $ResourceGroup) | Where-Object name -eq $Domain
+    if ($binding.bindingType -eq 'SniEnabled') { Write-Host "  https://$Domain has its certificate" }
+    elseif ($BindDomain) {
+        if (-not $binding) { az containerapp hostname add -n $App -g $ResourceGroup --hostname $Domain -o none }
+        az containerapp hostname bind -n $App -g $ResourceGroup --hostname $Domain --environment $environment.id --validation-method CNAME -o none
+        Write-Host "  https://$Domain is live"
+    }
+    else {
+        $under = $Domain.Split('.')[0]
+        Write-Host "  Add these in Namecheap (munkyc.dev, Advanced DNS), then run this again with -BindDomain:"
+        Write-Host "    CNAME record   host $under         value $address"
+        Write-Host "    TXT record     host asuid.$under   value $($environment.properties.customDomainConfiguration.customDomainVerificationId)"
+    }
 }
 
 if ($Albums) {
     Step 'Storage for shared albums'
-    # The name has to be free in all of Azure, so it ends in something that only this subscription has.
     $subscription = az account show --query id -o tsv
-    $sum = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($subscription)))
-    $storage = 'stfolium' + $sum.Substring(0, 12).ToLowerInvariant()
+    $storage = Get-OwnName 'stfolium' ($Staging ? $App : '')
     $container = 'albums'
     if (-not (Find storage account show -n $storage -g $ResourceGroup)) {
         az storage account create -n $storage -g $ResourceGroup -l $location --kind StorageV2 --sku Standard_LRS --access-tier Hot -o none
@@ -221,7 +184,7 @@ if ($Albums) {
     Write-Host "  $storage, private, keeps every version, locked against removal"
 
     $may = @('Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action', 'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read')
-    $role = 'Folium albums, read and add'
+    $role = 'Folium albums, read and add' + ($Staging ? ', staging' : '') # a name counts for the whole directory
     $groupScope = "/subscriptions/$subscription/resourceGroups/$ResourceGroup"
     if (-not (Find role definition list --name $role --scope $groupScope)) {
         WithJsonFile @{
@@ -236,7 +199,9 @@ if ($Albums) {
 
     # What the site may really do, also by a group or a right from further up. It has to be exactly the two rights.
     $rights = @(Find role assignment list --assignee $visitor --all) + @(Find role assignment list --assignee $visitor --scope $place --include-inherited --include-groups)
-    $other = @($rights | Where-Object { $_.roleDefinitionName -ne $role -or $_.scope -ne $place })
+    # It may also fetch its own image, once octopus.ps1 has made the registry.
+    $images = "$((Find group show -n 'rg-folium').id)/providers/Microsoft.ContainerRegistry/registries/$(Get-OwnName 'crfolium')"
+    $other = @($rights | Where-Object { -not (($_.roleDefinitionName -eq $role -and $_.scope -eq $place) -or ($_.roleDefinitionName -eq 'AcrPull' -and $_.scope -eq $images)) })
     if ($other) { throw "The site has more rights than it needs, so the albums are not connected: $($other.ForEach({ "$($_.roleDefinitionName) on $($_.scope)" }) -join '; ')" }
     $allowed = @((Find role definition list --name $role --scope $groupScope).permissions)
     if ($allowed.Count -ne 1 -or $allowed[0].actions -or (Compare-Object @($allowed[0].dataActions) $may)) {
@@ -266,42 +231,21 @@ if ($Publisher) {
     Write-Host '  this Mac may publish, and no other'
 }
 
-Step 'What GitHub Actions deploys with'
-$title = 'Folium web deploy'
-$registration = @(Find ad app list --display-name $title) | Where-Object displayName -eq $title | Select-Object -First 1
-if (-not $registration) { $registration = az ad app create --display-name $title -o json | ConvertFrom-Json }
-$principal = Find ad sp show --id $registration.appId
-if (-not $principal) { $principal = az ad sp create --id $registration.appId -o json | ConvertFrom-Json }
+if ($Staging) { return } # Octopus puts versions there. See octopus.ps1.
 
+Step 'What GitHub Actions deploys with'
 # GitHub names the repository in its tokens with or without the ids of the owner and the repository. Only main is trusted.
 $repository = gh api "repos/$GitHubRepository" | ConvertFrom-Json
 $owner, $short = $GitHubRepository.Split('/')
-$trusted = @(Find ad app federated-credential list --id $registration.id).subject
-$subjects = [ordered]@{
-    'main'     = "repo:${GitHubRepository}:ref:refs/heads/main"
-    'main-ids' = "repo:$owner@$($repository.owner.id)/$short@$($repository.id):ref:refs/heads/main"
-}
-foreach ($subject in $subjects.GetEnumerator()) {
-    if ($trusted -contains $subject.Value) { continue }
-    WithJsonFile @{ name = $subject.Key; issuer = 'https://token.actions.githubusercontent.com'; subject = $subject.Value; audiences = @('api://AzureADTokenExchange') } {
-        param($file) az ad app federated-credential create --id $registration.id --parameters "@$file" -o none
-    }
-}
-Grant $principal.id 'Contributor' $site.id
-# Changing an app also needs the right to join its environment. Bibliotaph's setup made this role, which allows nothing else.
-$join = 'Container Apps environment join'
-if (-not (Find role definition list --name $join)) {
-    WithJsonFile @{
-        Name = $join; Description = 'Deploy a container app into an existing environment.'
-        Actions = @('Microsoft.App/managedEnvironments/join/action', 'Microsoft.App/managedEnvironments/read')
-        AssignableScopes = @("/subscriptions/$(az account show --query id -o tsv)")
-    } { param($file) az role definition create --role-definition "@$file" -o none }
-}
-Grant $principal.id $join $environment.id
+$registration = Get-Registration 'Folium web deploy' 'https://token.actions.githubusercontent.com' ([ordered]@{
+        'main'     = "repo:${GitHubRepository}:ref:refs/heads/main"
+        'main-ids' = "repo:$owner@$($repository.owner.id)/$short@$($repository.id):ref:refs/heads/main"
+    })
+Grant-Deploy $registration.Principal $site.id $environment.id
 
 $account = Find account show
 $settings = [ordered]@{
-    AZURE_CLIENT_ID = $registration.appId; AZURE_TENANT_ID = $account.tenantId; AZURE_SUBSCRIPTION_ID = $account.id
+    AZURE_CLIENT_ID = $registration.Client; AZURE_TENANT_ID = $account.tenantId; AZURE_SUBSCRIPTION_ID = $account.id
     AZURE_RESOURCE_GROUP = $ResourceGroup; AZURE_CONTAINER_APP = $App
 }
 foreach ($setting in $settings.GetEnumerator()) { gh variable set $setting.Key --body $setting.Value -R $GitHubRepository }

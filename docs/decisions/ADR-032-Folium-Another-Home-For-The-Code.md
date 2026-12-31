@@ -1,7 +1,7 @@
 # ADR 032 · Trying Entire, Buildkite and Octopus Deploy
 
 **29 December 2026** · Under ADR 011 and 029
-**Status** · Dave asked for "a new repo/build/deployment setup with Folium as a test", and approved the first phase on 29 December 2026, 8:15 PM Pacific: "Let's go with A, but can we have GitHub ONLY do the Mac tests?" Phase 4 needed a yes of its own, and Dave gave it early: "switch now" (29 December, 10:36 PM Pacific), after reading that changes merge on GitHub until Entire takes over. Everything else below is a default.
+**Status** · Dave asked for "a new repo/build/deployment setup with Folium as a test", and approved the first phase on 29 December 2026, 8:15 PM Pacific: "Let's go with A, but can we have GitHub ONLY do the Mac tests?" Phase 4 needed a yes of its own, and Dave gave it early: "switch now" (29 December, 10:36 PM Pacific), after reading that changes merge on GitHub until Entire takes over. On 30 December, 8:07 PM Pacific, Dave asked for the part with Octopus and shortened the comparison: "we're not productionized with Folium, so let's not wait a whole week, okay?" Everything else below is a default.
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. This is about code, checks and the site. No photo, catalog or drive is involved, and what the guard allows does not change.
 
@@ -19,7 +19,7 @@ GitHub's repository stays public. Its Macs are free only then, and Folium used a
 ## Phases
 
 1. **Copy.** GitHub copies `main` and the branches of open pull requests to Entire. GitHub still decides and deploys.
-2. **Buildkite beside GitHub.** Both check the same changes until their verdicts have agreed for 20 changes and 7 nights.
+2. **Buildkite beside GitHub.** Both check the same changes. Buildkite takes over once every difference between their verdicts is explained and a fault made on purpose has failed on both.
 3. **Octopus Deploy.** First to a staging site, then to the live one.
 4. **Entire decides.** Moved forward by Dave to 29 December. Changes merge there and the copy turns around. GitHub loses everything but the Macs when phases 2 and 3 have proven the rest.
 5. **Dave chooses** what stays.
@@ -42,7 +42,7 @@ Never merge on both sides at the same time. If `main` has moved on both, nothing
 
 `.github/workflows/entire.yml` runs after each push to `main`, when somebody asks, and on a schedule that GitHub keeps badly, with `tools/copy_out.py`. Not for each pull request: only `pull_request_target` could do that with these rights, and GitHub blocks it in public repositories since 2 December 2026. Allowing it again would be a weaker setting for a few minutes' gain.
 
-- **It only adds,** on both sides. The tool never forces and never deletes. Only the tool holds to that. Entire's rule "Block force pushes" would do it there too, and Dave chose "Not now" (card, 29 December 2026, 8:31 PM Pacific). A branch that was rewritten on GitHub stays on Entire as it was, and the run says so.
+- **It only adds,** on both sides. The tool never forces and never deletes. Only the tool holds to that. Entire's rule "Block force pushes" does it for `main` there too, since Dave turned it on (30 December 2026, 7:58 PM Pacific). "Block direct pushes" has to stay off, because it would stop the copy. A branch that was rewritten on GitHub stays on Entire as it was, and the run says so.
 - **No secret is stored.** GitHub vouches for the job, and Entire answers with a token that ends after 45 minutes. The service account `github-copy` may write to `folium` alone, and only this file on `main` can sign in as it. Its binding names `repository=munkycdev/folium` and `workflow_ref=munkycdev/folium/.github/workflows/entire.yml@refs/heads/main`, read back from Entire on 29 December.
 - **The program that speaks to Entire is pinned** by version and checksum. Entire's own action would do the same, but it would run other people's code in a job that can sign in.
 - **It may write to `main` on GitHub**, with the token that GitHub gives this one job. Only the file on `main` runs, nothing of a branch, and branches of other people's copies are left out.
@@ -50,20 +50,37 @@ Never merge on both sides at the same time. If `main` has moved on both, nothing
 
 ## Buildkite beside GitHub
 
-`.buildkite/` holds the two Linux jobs of `.github/workflows`, step by step the same: `checks.sh` with the guard from the base revision, and `site.sh` with Azurite, the image and a browser. The pipeline is `munkyc/folium`.
+`.buildkite/` holds the two Linux jobs of `.github/workflows`: `checks.sh` with the guard from the base revision, and `site.sh` with Azurite, the image and a browser. The pipeline is `munkyc/folium`.
 
-- **It decides nothing yet.** It writes no verdict to GitHub, holds no secret, keeps no image and does not build forks.
+- **It decides nothing yet.** It writes no verdict to GitHub, holds no secret and does not build forks.
+- **They agreed, but for one gap.** On 30 December every run of both was compared, job by job: 26 commits. The Linux jobs agreed on each. The jobs for the site differed on three (08b848f, 921f819, 0df100f): GitHub failed and Buildkite passed, because a new question to the site had been added to `web.yml` and not to `site.sh`. It is there now. Two copies of one check drift apart, which is a reason to end this phase soon. Until then a change to one of them changes the other.
+- **A fault made on purpose failed on both** (ff8f0d0, 30 December): a code that was taken back still opened its album, and an invite code was read wrongly. Both Linux jobs and both jobs for the site refused it.
 - **The guard's sandbox needs a container of its own.** Buildkite runs each job in a container that refuses `pivot_root`, so every case of the guard failed there, as it should when it can't shut the engine in. `checks.sh` starts another container on the same machine without that filter (`seccomp=unconfined`). It gets no other right, and the checks run in it as an ordinary user. The guard is unchanged. The machine is new for each job.
 - **A branch is judged together with `main`**, like a pull request on GitHub. If the two conflict, it fails and says so. The scripts and the list of steps come from the merge too, and the first step tells the jobs which commit of `main` to take, so that all judge the same.
 - **Before it decides anything**, `guard/README.md` has to name `.buildkite/` beside `checks.yml` as what starts the guard, for whoever reviews a change.
 - **It still reads the code from GitHub**, whose pull requests start it. Its link to Entire comes next. Then Entire can refuse a merge whose checks have not passed. Until then whoever merges looks, as before.
 - What it downloads is pinned: images by digest, the installer of Rust by checksum.
 
+## Octopus Deploy, first for a staging site
+
+`web/infra/octopus.ps1` makes everything once: a second small site in Azure, a registry for the images, and the project in Octopus. The live site is not part of it, and GitHub goes on rolling it out.
+
+After each merge the step *To Octopus* hands over what the step *The site* has just tried: the image, with the scripts that put it live. If `web/` is the same as in the last release there is no new one. Octopus puts a release on the staging site by itself, asks the site for what nobody may see, and goes back if an answer is wrong. The step waits for that, so a rollout that failed shows on Buildkite.
+
+- **The scripts are ours,** `rollout.sh` and `probe.sh`, and not Octopus's own step for Container Apps, which would also write the settings. One of them shuts guests out in an emergency.
+- **One image, never built twice.** Its checksum is taken where it was tried. The rollout stops if the registry has another one.
+- **No secret is stored.** Buildkite vouches for the job, and Octopus believes only the step `release` on `main`. Azure can't tell branches of Buildkite apart, only pipelines, so Buildkite gets no access to Azure at all. Octopus vouches for its deployment to Azure, which believes only this project and this environment, and lets it change the staging site and add images.
+- **The staging site sleeps** while nobody asks for it, has storage of its own and one drawn album, whose codes are no secret. Together with the registry it costs about $5 a month.
+- **The live site comes next,** as a second environment with a sign-in of its own, after a few releases on the staging site and a bad one that went back. GitHub's rollout is turned off first, so that never two put versions there.
+
+`web/infra/try_release.py` tries the release and the way back with stand-ins. `octopus.ps1` was tried twice in a row against stand-ins for Azure and Octopus: the second run made nothing new. The larger `setup.ps1` asks Azure for the same as before for the live site, compared command by command.
+
 ## Not proven
+
+- Everything about Octopus with the real Azure and the real Octopus: the sign-ins, the rights of the roles, and whether a sleeping site counts as ready for `rollout.sh`.
 
 - Whether Claude's cloud sessions can push to Entire. Entire has no sign-in without a secret for them, so they would need a stored one, for at most a year. Their machines reach Entire's server. The way over GitHub works without it.
 - What Entire writes when `main` can't simply move forward: which kind of commit, and under which address. Step 2 avoids it.
 - Buildkite's link to Entire, which is a preview.
-- That both say the same for 20 changes and 7 nights, and that a fault made on purpose fails on both.
 
 **The way back** is to merge on GitHub again. Both sides have the same `main`, and the copy follows whichever is ahead. To end the trial, remove the workflow and the service account too.

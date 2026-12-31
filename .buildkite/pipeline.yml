@@ -1,5 +1,5 @@
-# Folium's Linux checks and those of its site, beside .github/workflows until both have agreed long enough (ADR 032).
-# Synthetic data only. No secrets, nothing is published, and no verdict of this is a condition for a merge yet.
+# Folium's Linux checks and those of its site, beside .github/workflows until Buildkite takes over (ADR 032). A change to one changes the other.
+# Synthetic data only, no secrets, and no verdict of this is a condition for a merge yet. On main the site goes to Octopus Deploy.
 env:
   MAIN_AT: "${MAIN_AT:-}" # the commit of main that every job merges with, found by the first step
 
@@ -15,5 +15,16 @@ steps:
     command: bash .buildkite/site.sh
     agents: { queue: linux-medium }
     timeout_in_minutes: 15
-    artifact_paths: "shots/*"
+    artifact_paths: ["shots/*", "release/*"]
     if_changed: ["web/**", "crates/folium-domain/src/fixtures/guests/**", ".github/workflows/web.yml", ".buildkite/**"]
+
+  # Octopus believes a job by the key of its step and its branch, so neither can change without web/infra/octopus.ps1.
+  - label: "To Octopus"
+    key: release
+    if: build.branch == "main"
+    depends_on: [checks, site]
+    command: bash .buildkite/release.sh
+    agents: { queue: linux-medium }
+    timeout_in_minutes: 50
+    concurrency_group: folium/site
+    concurrency: 1

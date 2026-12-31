@@ -343,7 +343,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   sessions can push there, which needs a stored secret.
   Phase 2 began the same evening: `.buildkite/` runs the Linux checks and those of the site on Buildkite as well, and decides nothing. The guard's sandbox
   works there in a container of its own, because Buildkite's refuses `pivot_root`. The guard is unchanged. Both jobs passed there, and a webhook starts them for each change.
-  **NOT VERIFIED:** that both agree for 20 changes and 7 nights, and that a fault made on purpose fails on both.
+  On 30 December every run of both was compared. The Linux jobs always agreed. Those of the site differed on three commits, because a new question had not been copied
+  to Buildkite. It is there now, and a fault made on purpose failed on both. Dave does not want to wait for a week of nights, so Buildkite can take over next.
+  Phase 3 is written (ADR 032, *Octopus Deploy*): `web/infra/octopus.ps1` makes a staging site and the project in Octopus, and Buildkite hands each new version of the site over.
+  **NOT VERIFIED:** any of it with the real Azure and Octopus. Dave has to run the script once. The live site is not part of it.
   Dave moved the switch forward ("switch now", 29 December, 10:36 PM Pacific): changes merge on Entire now, and `entire.yml` brings `main` back to GitHub,
   whose checks a change needs as before (ADR 032, *Where changes merge*). The change of the switch merged on GitHub, because it changes a workflow, and Entire
   followed to the same commit. A trial went into `main` there before its last checks had passed. They passed later, and GitHub's `main` had not moved.

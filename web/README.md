@@ -41,3 +41,4 @@ $env:KEY = 'mac.key'; node tests/look.mjs http://localhost:5088 pictures
 | `infra/setup.ps1 -Albums` | makes the private storage for albums, which the site can read and add to, and nothing else |
 | `infra/setup.ps1 -Publisher KEY` | lets one Mac publish. With `-Until NUMBER` it takes over from the Mac before, whose last entry had that number. The new Mac can neither show nor close what the other one has shared, so close those albums first |
 | `infra/setup.ps1 -CloseGuests` | shuts all guests out at once, for a Mac that is lost. `-OpenGuests` takes it back |
+| `infra/octopus.ps1 -Server ADDRESS` | makes the staging site and what Octopus Deploy needs to put each version there (ADR 032). The live site is not part of it yet |
