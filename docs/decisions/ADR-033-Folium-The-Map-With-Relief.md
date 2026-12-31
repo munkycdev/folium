@@ -48,6 +48,7 @@ The map *Folium* as it was made in MapTiler's editor: relief, hill shading, cont
 
 - Swift tests on every computer: the pins from a projection and a net of heights, the names of pieces, what each answer of MapTiler does, that the key is taken out, and what Folium does when the page is slow, wrong or gone.
 - **The rehearsal of the installed app** on a Mac of GitHub uses a made up MapTiler with a mountain, contours, names and a red ring around the top. The colours of the style have to be there, and the pin of a photo has to stand in the middle of the ring: at first, turned and tilted with a mouse, and from straight above. The page says what it has drawn. A picture of the window is looked at too, but GitHub's virtual Macs show a page with three dimensions as a white area. So the screen itself was looked at on Dave's Mac. The page tries every way out that we know, and a server on the same Mac has to hear nothing.
+- The rehearsal also makes the map as large as the window and looks for the ring under the pin there (ADR 025, *The larger map*).
 - **The window checks of Places** run without the other program. A stand-in obeys the same orders, with a camera and a mountain of its own. The expected places of pins and marks were computed apart from both.
 
 ## The guard
@@ -56,7 +57,7 @@ It allows WebKit in the one file of FoliumRelief and nowhere else, ExtensionKit 
 
 ## Later
 
-A larger map: the strip is 224 to 430 points high. Searching for a place. The direction of a photo.
+Searching for a place. The direction of a photo.
 
 ## The challenge and the review
 

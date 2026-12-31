@@ -326,11 +326,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **The bare map** (30 December, replaced by the next entry): Dave chose that Folium draws the custom map itself from MapTiler's data, and
   that the first version has no roads, hills or names. The service takes the colours of land and water from Dave's style, reads the squares of
   map data and draws them into the same pictures as before (ADR 025, *The bare map*). It still goes online only to MapTiler. The guard's
-  checksums of the two files it knows have changed, and what it allows has not. **NOT VERIFIED:** the map in the app with a real key.
+  checksums of the two files it knows have changed, and what it allows has not.
 - **The map with relief**, on `claude/map-with-relief` (ADR 033): Dave wanted to tilt the map and see contours, and chose raised mountains in a
   closed-off part. MapLibre draws Dave's style in a program of its own, which has neither a photo nor the key. Folium takes the hand, asks for
   the pieces and places the pins on the ground. The bare map's drawing is gone. The guard allows a web view in one file, which it knows by its
-  checksum, with the page and the engine. **NOT VERIFIED:** the map in the app with a real key.
+  checksum, with the page and the engine. Dave used it with the real key in the installed app on 30 December: "it works!".
 - **Sharp pictures of RAW files**, on `claude/large-raw-pictures` (ADR 031), which Dave chose on 29 December. Some RAW files hold only a small
   picture. Folium develops its own when somebody looks at such a photo large, keeps it, and shows every pixel at actual size. Eight new
   window checks (`docs/acceptance/soft.json`), seven tests with the program that develops, one review and one look at the repairs.
@@ -349,7 +349,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   followed to the same commit. A trial went into `main` there before its last checks had passed. They passed later, and GitHub's `main` had not moved.
   The first real merge on Entire was on 30 December (76236db): within a minute GitHub's `main` had the same commit and its checks had started.
   Next in this trial: Buildkite's own link to Entire, so that Entire refuses a merge without passed checks.
-- **Next.** Dave sees the map with relief with the real key.
+- **The larger map**, on `claude/larger-map` (ADR 025, *The larger map*), which Dave chose on 30 December. A button gives the whole window to the
+  map, and Escape or the same button brings the page back. It stays the same map, with its place, turn and tilt. Ten new window checks were written
+  first, and the rehearsal of the installed app looks at the real page in the large size.
+- **Next.** Dave chooses what comes after the larger map: stars and keywords of Lightroom, suggested tags, or the real archive drive.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

@@ -50,6 +50,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 - **Pins that would cover each other:** a label may stand up to 44 points above or below its place, with a line to it. Without room even there, the places share one label, *Lake Crescent + 2 · 24*. A click on it comes closer until they stand apart. It chooses nothing. Places that a closer map would not take apart, such as a town and what is near it, open a menu with their names instead.
 - **The map opens where most photos of the view are**, in an area as far as a day trip reaches (75 km). After that no filter moves it. It moves by itself only to a place that was just chosen, in the inspector, below the map or by going back, and that it does not show. It stays as it was while Folium runs.
 - It zooms with +, −, a pinch or a double click. The third button shows all places with photos of the view, across the date line if that is shorter. It moves by dragging. Scrolling belongs to the page, as in the mockup, and the arrow keys to the photos.
+- **The larger map** (Dave, 30 December 2026: "A larger map"). See *The larger map* below.
 - **Below the map** stand the two places with the most photos that it does not show. A chosen place that was moved off the map comes first there, and a click leads back to it. The mockup always names the same two.
 - **The days** are the latest six with photos of the view, or those around a chosen day. Each has twelve bars of two hours, so that no hour is left out. The mockup has ten between 7:00 and 22:00. The bars grow with the number of photos up to the busiest one shown. While a day is chosen, the others say 0. A chosen day takes the place of a chosen month, because both are the date of the view.
 - **Photos of which Folium does not know it** are counted beside the credit, as *Not known for 3 photos*: those that nobody has read for this yet and those that could not be understood. They are never part of *No GPS*.
@@ -58,6 +59,18 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 - The preview of a month in the timeline names no places yet.
 - **The map that Folium draws**: coasts, large lakes and borders from Natural Earth (public domain), in the colours of the mockup's illustration, with the names of large towns from the list. It says *Offline map* and whom the names are from. The names of towns appear from zoom 5 on. Roads, rivers, small lakes, contour lines, the north arrow, the names of seas and parks and the dotted route of the mockup are left out, most of them because there is no such data in the app. So close in there is little more than land and the pins. Far out the world is drawn again beside itself, as online maps do, and each pin stands on it once.
 - In the inspector: the small map with the pin, the name and the region, and the position on hover. A click goes to Places. Without a position it says so and offers the whole day, which photos with a position do not need. **It always is the offline map**, because otherwise each photo that is selected would be reported to MapTiler.
+
+### The larger map
+
+On the page the map is a strip, 224 to 430 points high. *Larger map*, in its upper left corner, gives it the whole window. *Smaller map* at the same place, or Escape, brings the page back. The mockup has no such button. What follows was chosen without Dave:
+
+- **It is the same map.** The middle, the zoom, the turn and the tilt stay, and more of the area comes into view around it. It never begins anew.
+- Everything else goes, as in Focus: the header, both bars at the left, the days, the photos and the buttons of the window. A window whose map is large cannot be moved, because a drag at its upper edge moves the map.
+- **A click on a place chooses it and the map stays large.** At the lower edge a button then says *Show 11 photos* and leads back to the page, where they are. Somebody who presses Escape instead finds them there too.
+- **No key reaches the photos**, because none is on the screen. So no key can rate or flag one by mistake. Command-K leads back to the page and to the search, and Command-[ to where somebody was before.
+- When MapTiler stops working, the reason stands at the lower edge. The names of GeoNames, MapTiler and OpenStreetMap stay visible.
+- It ends with the page. Whoever comes back to Places, or opens Folium again, finds the small one. A card that is put in ends it as well, and its question shows.
+- **With the map of MapTiler it asks for more.** A window of 1400 × 860 took 30 to 45 more pieces than the strip, one of 2560 × 1400 70 to 95 more (measured with a made up map). What was fetched for the strip is not fetched again.
 
 ## 5. MapTiler
 
@@ -89,6 +102,8 @@ Correcting or adding a position or a name by hand, positions that only Apple Pho
 | You photograph in a park or on a beach of a large town | Names the town | Fewer pins, and no name of the park | Easy |
 | You choose a place and then *Include by time* | Also shows photos without GPS from within an hour | The clock of a camera can be wrong, so a photo from elsewhere can be among them | One click takes it back |
 | Many places lie close together | Gives them one label with the sum | A click comes closer and does not choose | Easy |
+| You enlarge the map and choose a place | Keeps the map large and offers *Show 11 photos* | The photos are one click away, and not beside the map | Easy |
+| You enlarge MapTiler's map | Asks for 30 to 95 more pieces, by the size of the window | Your free plan has 100,000 a month | Easy |
 | A photo has no position | Lists it among those that cannot be decided in an album *not in Forks* | | Easy |
 | You enter your key for MapTiler | Asks it for what the map shows | **MapTiler learns where you look**, and the map opens where most of your photos were taken | *Use offline map* or *Remove key* |
 | An edited version has lost its position | Takes over the stars and not the place | It leaves an album of that place | Easy |
