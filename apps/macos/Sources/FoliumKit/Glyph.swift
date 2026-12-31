@@ -18,6 +18,8 @@ public enum Glyph: String, CaseIterable, Sendable {
     case filter = "M3 5h18l-7 8v6l-4 2v-8z"
     case compare = "M3 4h7v16H3zM14 4h7v16h-7z"
     case focus = "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M9 12h6"
+    case enlarge = "M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"
+    case reduce = "M20 10h-6V4M4 14h6v6M14 10l7-7M10 14l-7 7"
     case share = "M6 9H4v12h16V9h-2M12 15V2M7 7l5-5 5 5"
     case map = "M3 5l6-3 6 3 6-3v17l-6 3-6-3-6 3zM9 2v17M15 5v17"
     case north = "M12 2l4.5 10L12 22 7.5 12zM7.5 12h9"

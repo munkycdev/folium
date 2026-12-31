@@ -328,7 +328,7 @@ private struct WorldMap: View {
 
     /// Gives the whole window to the map, and takes it back.
     private var larger: some View {
-        Button { navigator.toggleLargeMap() } label: { MapPill(sign: .focus, title: navigator.isMapLarge ? "Smaller map" : "Larger map") }
+        Button { navigator.toggleLargeMap() } label: { MapPill(sign: navigator.isMapLarge ? .reduce : .enlarge, title: navigator.isMapLarge ? "Smaller map" : "Larger map") }
             .buttonStyle(Undimmed())
             .help(navigator.isMapLarge ? "Back to the page · Esc" : "Fill the window with the map")
             .part("map-large")
