@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [after, again]
+        kind: [busy, calm]
     runs-on: macos-26-intel
     timeout-minutes: 100
     steps:
@@ -46,18 +46,15 @@ jobs:
           path: target
           key: libraries-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'Cargo.toml', '.cargo/config.toml') }}
       - run: cd tools && python3 -B -c "import app; app.build(True)" && swift build --package-path ../apps/macos --product FoliumApp 2>&1 | tail -3
-      - name: The new check
-        run: |
-          for n in 1 2 3; do python3 -B tools/look.py --only search-after-leaving search search-at-once || true; done
       - name: Many times, on a Mac that is busy
         if: matrix.kind != 'before'
         run: |
-          for n in $(seq $(( $(sysctl -n hw.ncpu) * 2 ))); do yes > /dev/null & done
+          [ ${{ matrix.kind }} = calm ] || for n in $(seq $(( $(sysctl -n hw.ncpu) * 2 ))); do yes > /dev/null & done
           end=$((SECONDS + 2400)); round=0; bad=0
           while [ $SECONDS -lt $end ] && [ $round -lt 120 ]; do
             round=$((round + 1))
-            python3 -B tools/look.py --only stamp > out.txt 2>&1 || bad=$((bad + 1))
-            echo "round $round, bad $bad"; if [ $bad != ${was:-0} ]; then cat out.txt; fi; was=$bad
+            python3 -B tools/look.py --only sort-many > out.txt 2>&1 || bad=$((bad + 1))
+            echo "round $round, bad $bad"; if [ $bad != ${was:-0} ]; then cat out.txt; cat /tmp/said.txt; fi; was=$bad; [ $round != 1 ] || head -60 /tmp/said.txt; rm -f /tmp/said.txt
           done
-          kill $(jobs -p)
+          kill $(jobs -p) || true
           [ $bad = 0 ]

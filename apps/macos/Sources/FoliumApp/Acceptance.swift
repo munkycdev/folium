@@ -180,7 +180,10 @@ struct Acceptance {
             case "click": await click(words[0], words.dropFirst().first)
             case "double-click":
                 await click(words[0], nil, count: 2)
-            case "key": await press(words[0], words.dropFirst().first)
+            case "key":
+                if words[0] == "return" { Self.tell("before return") }
+                await press(words[0], words.dropFirst().first)
+                if words[0] == "return" { Self.tell("after return, order \(models.library.view.order)") }
             // As if the finger stayed on it.
             case "hold": await press(words[0], nil, times: 6)
             // Faster than any window can answer: Command and a key, or a slash, and then text.
@@ -191,6 +194,10 @@ struct Acceptance {
                     post(String(character), nil, .keyUp)
                 }
                 try? await Task.sleep(for: .milliseconds(300))
+            case "type" where Self.menu != nil:
+                Self.tell("before \(words[0])")
+                await press(words[0], nil)
+                Self.tell("after \(words[0])")
             case "type":
                 // Nobody types before the field has the cursor. `at-once` is for what comes sooner.
                 for _ in 0..<40 where !(NSApp.keyWindow?.firstResponder is NSText) {
@@ -298,7 +305,8 @@ struct Acceptance {
         other.isReleasedWhenClosed = false
         other.makeKeyAndOrderFront(nil)
         for _ in 0..<40 where !other.isKeyWindow { try? await Task.sleep(for: .milliseconds(50)) }
-        if !other.isKeyWindow { problem("the other window never had the keys") }
+        // In these words tools/look.py knows that another app was in the way, and tries again.
+        if !other.isKeyWindow { problem(NSApp.isActive ? "the other window never had the keys" : "NOT VERIFIED: Folium was not in front") }
         window.makeKeyAndOrderFront(nil)
         for _ in 0..<40 where !window.isKeyWindow { try? await Task.sleep(for: .milliseconds(50)) }
         other.close()
@@ -369,7 +377,19 @@ struct Acceptance {
     /// The menu that opened last.
     private static var menu: NSMenu?
 
+    /// Temporary: what the menu has highlighted.
+    private static func tell(_ words: String) {
+        print("FOLIUM-FOCUS", String(format: "%.3f", ProcessInfo.processInfo.systemUptime), words, "highlighted:", menu?.highlightedItem?.title ?? "nothing", "of", menu?.items.count ?? -1)
+        fflush(stdout)
+    }
+
     private static func watchMenus() {
+        for name in [NSMenu.didBeginTrackingNotification, NSMenu.didEndTrackingNotification, NSMenu.didAddItemNotification, NSMenu.didRemoveItemNotification, NSMenu.didChangeItemNotification, NSMenu.willSendActionNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { note in
+                nonisolated(unsafe) let one = note.object as? NSMenu
+                MainActor.assumeIsolated { if one === menu, menu != nil { tell("\(name.rawValue)") } }
+            }
+        }
         NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
             // AppKit says so on the main thread, and nobody else is about to use the menu.
             nonisolated(unsafe) let opened = note.object as? NSMenu

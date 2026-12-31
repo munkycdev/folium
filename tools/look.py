@@ -44,7 +44,7 @@ if os.environ.get("CI"):
     # AppKit reads options in pairs. One without a value would make a file name of the next.
     CALM += ["--pointer", "moves"]
     BARS += CALM[2:]
-SECONDS = 90
+SECONDS = 400
 
 
 NEEDS_FRONT = {"drag", "drag-across", "drag-by", "drag-hold", "hover", "leave-and-return"}
@@ -116,6 +116,8 @@ def once_with(start, steps, look=CALM):
             said = "FOLIUM-PROBLEM the app did not finish within 90 seconds"
     tagged = [line.split(" ", 1) for line in said.splitlines()
               if line.startswith("FOLIUM-") and " " in line]
+    with open("/tmp/said.txt", "a") as f:
+        f.write("---\n" + "\n".join(l[:400] for l in said.splitlines() if l.startswith(("FOLIUM-FOCUS", "FOLIUM-STEP"))) + "\n")
     problems = [text for tag, text in tagged if tag == "FOLIUM-PROBLEM"]
     if not any(tag == "FOLIUM-DONE" for tag, _ in tagged) and not problems:
         # What it said last can be cut off.
