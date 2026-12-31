@@ -10,7 +10,8 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 | Job | Today | At the end |
 | --- | --- | --- |
 | Code, reviews and merges | Entire, by way of GitHub's pull requests | Entire |
-| Linux checks, checks of the site, its image | GitHub | Buildkite |
+| Linux checks | Buildkite | Buildkite |
+| Checks of the site, its image | Both | Buildkite |
 | Putting the site live, and back | GitHub | Octopus Deploy |
 | Checks on a Mac | GitHub | GitHub, and nothing else there |
 
@@ -31,7 +32,7 @@ A job of GitHub stops when its replacement is proven, not before. No check gets 
 On Entire, since the switch. No check was dropped for it: a change needs the verdicts of both, GitHub's Macs and Buildkite.
 
 1. Push the branch to GitHub and open a pull request there. It starts GitHub's checks and Buildkite. The branch reaches Entire once you start `entire.yml` as in step 5. Claude's cloud sessions can't push to Entire themselves. Never rewrite a pushed branch: Entire would keep the old commits. Take a new name instead.
-2. If `main` has moved since, merge it into the branch and push that. Then wait until the checks of the last commit have passed, on GitHub and on Buildkite, and its reviews are settled. Buildkite's verdict stands beside GitHub's own as `buildkite`: `gh api repos/munkycdev/folium/commits/COMMIT/status`. **If it is missing, Buildkite has not passed.** The last run of the night there has to have passed too, as with the Macs (ADR 011). So `main` on Entire moves forward to exactly the commit that was checked, and Entire writes no commit of its own.
+2. If `main` has moved since, merge it into the branch and push that. Then wait until the checks of the last commit have passed, on GitHub and on Buildkite, and its reviews are settled. Buildkite's verdict stands beside GitHub's own as `buildkite`: `gh api repos/munkycdev/folium/commits/COMMIT/status`. **If it is missing, Buildkite has not passed.** So `main` on Entire moves forward to exactly the commit that was checked, and Entire writes no commit of its own.
 3. **Does it change a file in `.github/workflows`? Then merge it on GitHub**, as before, and start `entire.yml`. GitHub gives the job no right to such files, so a merge on Entire could get stuck there. Look before you merge anywhere: `git diff --name-only origin/main...BRANCH -- .github/workflows`.
 4. Everything else merges on Entire. Open the branch as a change (`trail_create` with `repo` and `branch`), and merge it with the number of that last commit (`change_merge` with `head_sha`, and `delete_branch` false). **Open it onto `main` only, never onto the branch of another open change.** Entire takes such a pair for a stack and merges both into `main`, as a trial on 29 December showed.
 5. Start `entire.yml` on `main` by hand and wait for it: `gh api -X POST repos/munkycdev/folium/actions/workflows/entire.yml/dispatches -f ref=main`. It brings `main` to GitHub and starts the checks after a merge, and the rollout if the site changed. Read their results, because GitHub tells nobody when they fail. Don't leave it to the schedule: GitHub ran none of the half-hourly copies in their first six hours, and starts the nightly run 7 to 11 hours late.
@@ -52,15 +53,17 @@ Never merge on both sides at the same time. If `main` has moved on both, nothing
 
 `.buildkite/` holds what runs on Linux: `checks.sh` with the guard from the base revision, the same with the word `helper` for the program that develops photos, and `site.sh` with Azurite, the image and a browser. The pipeline is `munkyc/folium`.
 
-- **It decides since 30 December** about the app's Linux checks. Dave did not want to wait for a week of nights. GitHub no longer runs them. Buildkite writes one verdict for each build to the commit on GitHub, holds no secret and does not build forks.
-- **GitHub runs the Macs,** and on Linux only two short jobs that choose and stop those (`plan` and `night`), and the copy.
+- **It decides since 30 December** about the app's Linux checks. Dave did not want to wait for a week of nights. GitHub no longer runs them. Buildkite holds no secret and does not build forks.
+- **Two verdicts reach the commit on GitHub:** `buildkite` for each build, and `buildkite/night` for each night and each full run of `main` that somebody starts. GitHub's job `night` reads the second one and stops merges while it is red. A rollout that failed shows in the first one only.
+- **A build that somebody starts by hand checks everything,** whatever has changed.
+- **GitHub runs the Macs,** two short jobs that choose those and stop merges after a bad night (`plan` and `night`), the copy, and the site for now.
 - **The site is checked on both** until Octopus rolls out the live one, because GitHub's rollout waits for GitHub's own check.
 - **Each run also uses the ordinary disk,** which only the nights did on GitHub.
 - **They agreed, but for one gap.** On 30 December every run of both was compared, job by job: 25 commits. The Linux jobs agreed on each. The jobs for the site differed on three (08b848f, 921f819, 0df100f): GitHub failed and Buildkite passed, because a new question to the site had been added to `web.yml` and not to `site.sh`. It is there now. Two copies of one check drift apart, so until the one for the site ends, a change to one changes the other.
 - **A fault made on purpose failed on both** (ff8f0d0, 30 December): a code that was taken back still opened its album, and an invite code was read wrongly. Both Linux jobs and both jobs for the site refused it.
 - **The guard's sandbox needs a container of its own.** Buildkite runs each job in a container that refuses `pivot_root`, so every case of the guard failed there, as it should when it can't shut the engine in. `checks.sh` starts another container on the same machine without that filter (`seccomp=unconfined`). It gets no other right, and the checks run in it as an ordinary user. The guard is unchanged. The machine is new for each job.
 - **A branch is judged together with `main`**, like a pull request on GitHub. If the two conflict, it fails and says so. The scripts and the list of steps come from the merge too, and the first step tells the jobs which commit of `main` to take, so that all judge the same.
-- **`.buildkite/` starts the guard,** so whoever reviews a change to it looks at it like at the guard (`guard/README.md`). Its first step, which merges with `main` and chooses the steps, is in the settings of the pipeline on Buildkite.
+- **`.buildkite/` starts the guard,** so whoever reviews a change to it looks at it like at the guard (`guard/README.md`). The settings of the pipeline on Buildkite hold its first step, which merges with `main` and chooses the steps, and what sends the verdicts. So no change can leave those out for itself. A build named `main` stops there if its commit is not on `main`.
 - **It still reads the code from GitHub**, whose pull requests start it. With its link to Entire, Entire could refuse a merge whose checks have not passed. Until then whoever merges looks, as before.
 - What it downloads is pinned: images by digest, the installer of Rust by checksum.
 
@@ -72,7 +75,7 @@ After each merge the step *To Octopus* hands over what the step *The site* has j
 
 - **The scripts are ours,** `rollout.sh` and `probe.sh`, and not Octopus's own step for Container Apps, which would also write the settings. One of them shuts guests out in an emergency.
 - **One image, never built twice.** Its checksum is taken where it was tried. The rollout stops if the registry has another one.
-- **No secret is stored.** Buildkite vouches for the job, and Octopus believes only the step `release` of a build that is named `main` and that a push or the nightly schedule started. Somebody who starts or repeats a whole build by hand gets a refusal, because such a build can carry the name with any commit. Azure can't tell branches of Buildkite apart, only pipelines, so Buildkite gets no access to Azure at all. Octopus vouches for its deployment to Azure, which believes only this project and this environment, and lets it change the staging site and add images.
+- **No secret is stored.** Buildkite vouches for the job, and Octopus believes only the step `release` of a build that is named `main` and that a push started. A build that somebody starts by hand can carry the name with any commit, so it makes no release, and neither does a night. Azure can't tell branches of Buildkite apart, only pipelines, so Buildkite gets no access to Azure at all. Octopus vouches for its deployment to Azure, which believes only this project and this environment, and lets it change the staging site and add images.
 - **The staging site sleeps** while nobody asks for it, has storage of its own and one drawn album, whose codes are no secret. Together with the registry it costs about $5 a month.
 - **The live site comes next,** as a second environment with a sign-in of its own, after a few releases on the staging site and a bad one that went back. GitHub's rollout is turned off first, so that never two put versions there.
 

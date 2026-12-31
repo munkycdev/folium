@@ -171,7 +171,7 @@ $subject = "${Pipeline}:ref:refs/heads/main:commit:*:step:release"
 # A build can also be started by hand or by another pipeline, with main as its name and any commit. Those don't count.
 $identity = @{
     ServiceAccountId = $user.Id; Name = 'The step release on main'; Issuer = 'https://agent.buildkite.com'; Subject = $subject
-    ClaimConditions  = @(@{ Claim = 'build_source'; Values = @('webhook', 'schedule') })
+    ClaimConditions  = @(@{ Claim = 'build_source'; Values = @('webhook') })
 }
 $there = @($known.OidcIdentities) | Where-Object Name -eq $identity.Name
 if ($there) { Octopus PUT "serviceaccounts/$($user.Id)/oidcidentities/$($there.Id)/v1" ($identity + @{ Id = $there.Id }) | Out-Null }

@@ -27,14 +27,29 @@ concurrency:
 jobs:
   night:
     # While the last full run of main has failed, only its repair may merge (ADR 011). Its branch is
-    # called claude/repair-*, and afterwards a full run of main is started by hand. GitHub calls a
+    # called claude/repair-*, and afterwards a full run of main is started by hand, there and on Buildkite. GitHub calls a
     # run that reached its time limit cancelled, so a cancelled run counts as failed too.
     if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'claude/repair-')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: read
+      contents: read
+      statuses: read
     steps:
+      - name: The last night on Buildkite has passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: repos/${{ github.repository }}
+        run: |
+          # The settings of its pipeline send this verdict for each night, and for each full run of main that somebody starts.
+          commits=$(gh api "$REPO/commits?sha=main&per_page=100" --jq '.[].sha')
+          for commit in $commits; do
+            last=$(gh api "$REPO/commits/$commit/status?per_page=100" --jq '.statuses[] | select(.context == "buildkite/night") | "\(.state) \(.target_url)"')
+            if [ -n "$last" ]; then break; fi
+          done
+          echo "${last:-none}"
+          case "$last" in ""|success*) ;; *) echo "Repair main first."; exit 1 ;; esac
       - name: The last full run of main has passed
         env:
           GH_TOKEN: ${{ github.token }}

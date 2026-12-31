@@ -1,11 +1,8 @@
 # Folium's Linux checks, and those of its site beside .github/workflows/web.yml: a change to one of these two changes the other (ADR 032).
-# A change merges only after this has passed for its last commit. Synthetic data only, no secrets. On main the site goes to Octopus Deploy.
+# A change merges only after this has passed for its last commit. The settings of the pipeline hold its first step and what sends the verdict to GitHub.
+# Synthetic data only, no secrets. On main the site goes to Octopus Deploy.
 env:
   MAIN_AT: "${MAIN_AT:-}" # the commit of main that every job merges with, found by the first step
-
-# The verdict on the whole build, which GitHub shows beside its own checks. Without one the build has not passed.
-notify:
-  - github_commit_status: { context: buildkite }
 
 steps:
   - label: "Linux checks"
@@ -35,7 +32,7 @@ steps:
   # Octopus believes a job by the key of its step and its branch, so neither can change without web/infra/octopus.ps1.
   - label: "To Octopus"
     key: release
-    if: build.branch == "main"
+    if: build.branch == "main" && build.source == "webhook" # not at night, and not when somebody starts a full run
     depends_on: [checks, site]
     command: bash .buildkite/release.sh
     agents: { queue: linux-medium }
