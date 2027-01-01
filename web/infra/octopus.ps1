@@ -80,6 +80,14 @@ if (-not (Test-Path $probe)) {
         foreach ($size in 'small', 'large') { Copy-Item "$repository/crates/folium-domain/src/fixtures/guests/guest.jpg" (Join-Path $AlbumFolder "drawn.$size.jpg") }
     }
     & "$PSScriptRoot/setup.ps1" -Staging -ResourceGroup $ResourceGroup -App $App -Publisher (Get-Content $public)
+    # A right that was just granted takes Azure some minutes to know everywhere. Until then the site has no storage and says 503.
+    for ($attempt = 1; ; $attempt++) {
+        $answer = (Invoke-WebRequest "$address/a/nobody" -SkipHttpErrorCheck).StatusCode
+        if ($answer -eq 403) { break }
+        if ($attempt -ge 60) { throw "The site still can't read its storage after 15 minutes ($answer). Its log says why: az containerapp logs show -n $App -g $ResourceGroup --tail 50" }
+        if ($attempt % 4 -eq 1) { Write-Host '  waiting until the site may read its storage...' }
+        Start-Sleep -Seconds 15
+    }
     dotnet run "$repository/web/tools/test-album.cs" publish $AlbumFolder $address
 }
 $album = (Get-Content $probe -Raw).Trim()
