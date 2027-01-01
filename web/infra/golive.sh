@@ -6,8 +6,8 @@ set -euo pipefail
 # gives its containers no access to one.
 home=$(mktemp -d)
 mkdir "$home/bin" "$home/docker"
-box=
-trap 'rm -rf "$home"; [ -z "$box" ] || docker rm --force "$box" > /dev/null' EXIT
+box= holds=
+trap 'rm -rf "$home"; [ -z "$box$holds" ] || docker rm --force $box $holds > /dev/null' EXIT
 fetch() { docker pull --quiet "$1" > /dev/null; } # by itself, because Octopus shows its progress as errors
 cli=mcr.microsoft.com/azure-cli:2.94.1@sha256:32a819682322c5479caff119b47bf5d74ee2c745f779220b719046560c37903a
 fetch "$cli"
@@ -26,7 +26,6 @@ if [ "$ADDS_IMAGE" = yes ]; then
   fetch "$copier"
   holds=$(docker create "$copier")
   docker cp --quiet "$holds:/ko-app/crane" "$home/bin/crane" # one program that needs nothing else, so it runs here
-  docker rm "$holds" > /dev/null
   az acr login --name "${REGISTRY%%.*}" --expose-token --query accessToken -o tsv \
     | crane auth login "$REGISTRY" --username 00000000-0000-0000-0000-000000000000 --password-stdin
   pushed=$(crane push image.tar "$REGISTRY/folium-web:$VERSION")

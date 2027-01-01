@@ -95,6 +95,7 @@ jobs:
         shell: bash # so that a failure of the first of two programs counts
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          ONTO: ${{ github.event.pull_request.base.ref }}
           EVENT: ${{ github.event_name }}
         run: |
           if [ "$EVENT" = push ] || [ "$EVENT" = repository_dispatch ]; then
@@ -106,6 +107,8 @@ jobs:
             since=(--since "$BASE")
           fi
           python3 -B tools/reach.py "${since[@]}" | tee -a "$GITHUB_OUTPUT"
+          # On top of another branch a change brings that one along, and nothing runs again when it turns to main.
+          if [ "$ONTO" != main ]; then echo "installed=true" | tee -a "$GITHUB_OUTPUT"; fi
 
   app:
     needs: plan
@@ -194,9 +197,9 @@ jobs:
   open:
     # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
     # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
-    # Not for a change that can't reach the installed app. Only a clear no of `plan` counts.
+    # Not for a change that can't reach the installed app. Only a clear no of `plan` counts, so this also runs if `plan` failed.
     needs: plan
-    if: ${{ !contains(fromJSON('["push", "repository_dispatch"]'), github.event_name) && needs.plan.outputs.installed != 'false' }}
+    if: ${{ !cancelled() && !contains(fromJSON('["push", "repository_dispatch"]'), github.event_name) && needs.plan.outputs.installed != 'false' }}
     runs-on: macos-26
     timeout-minutes: 75
     steps:
