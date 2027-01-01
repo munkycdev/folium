@@ -32,6 +32,7 @@ mod shared;
 #[cfg(test)]
 mod shared_tests;
 mod sources;
+mod tags;
 
 use drive::Drive;
 use folium_catalog::{KnownCopy, SqliteCatalog};

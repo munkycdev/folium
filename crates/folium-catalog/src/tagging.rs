@@ -1,0 +1,440 @@
+//! Tags that a model suggests (ADR 034). What it said lies beside the catalog with the small pictures
+//! and can be made again. What the photographer said about it is in the catalog.
+
+use crate::browse::PHOTO;
+use crate::{Filter, Order, Result, SqliteCatalog, failed};
+use folium_domain::{MOST_TAGS, same_tag, tidy_tags};
+use rusqlite::{Connection, OptionalExtension, params};
+use std::collections::{HashMap, VecDeque};
+
+/// What is known in this session.
+#[derive(Default)]
+pub(crate) struct State {
+    /// Whether the photographer wants them at all.
+    on: bool,
+    /// Whether the words of all looks were put in order.
+    is_read: bool,
+    /// The number of each tag, by what it has in common with its other spellings.
+    numbers: HashMap<String, i64>,
+    /// The next photos to look at.
+    queue: VecDeque<i64>,
+}
+
+/// A picture that the model has not seen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PictureToSee {
+    /// The file it shows.
+    pub asset: i64,
+    /// The picture of the original, as a JPEG. Never that of an edit.
+    pub jpeg: Vec<u8>,
+}
+
+/// How a look ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Seen {
+    /// These words came, perhaps none.
+    Words(Vec<String>),
+    /// The model does not talk about what is in the picture.
+    Refused,
+}
+
+/// One look at a picture.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TagLook {
+    /// The file.
+    pub asset: i64,
+    /// Which model, system and instructions.
+    pub model: String,
+    /// The longer side of the picture that it saw.
+    pub side: u32,
+    /// What came of it.
+    pub seen: Seen,
+}
+
+/// A suggested tag.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SuggestedTag {
+    /// As it would be kept: in the photographer's own spelling, if there is one.
+    pub tag: String,
+    /// For how many of the photos that were asked about.
+    pub photos: u64,
+}
+
+/// How far the looking is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TagProgress {
+    /// Photos that were looked at.
+    pub seen: u64,
+    /// Photos that wait for it.
+    pub waiting: u64,
+}
+
+/// A look that still fits its file.
+const LOOKED: &str = "EXISTS (SELECT 1 FROM assets a JOIN thumbnails.looks l
+     ON l.asset_id = a.id AND l.sha256 = a.sha256 WHERE a.photo_id = c.id)";
+/// It is in the library and has a picture.
+const SHOWN: &str = "c.lead_id IS NULL AND c.departed IS NULL
+     AND EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id AND a.thumbnail = 1)";
+/// Nobody said no to the tag `w` for the photo `s.photo_id`.
+const NOT_REFUSED: &str = "NOT EXISTS (SELECT 1 FROM captures m
+     JOIN tag_answers n ON n.capture_id = m.id
+     WHERE (m.id = a.photo_id OR m.lead_id = a.photo_id)
+         AND n.answer = 'no' AND folium_tag(n.word) = w.same)";
+/// All that were refused. For a search this is faster than to ask about each photo.
+const REFUSED: &str = "SELECT coalesce(m.lead_id, m.id), folium_tag(n.word)
+     FROM tag_answers n JOIN captures m ON m.id = n.capture_id WHERE n.answer = 'no'";
+/// The photo has it as a keyword already.
+const KEPT: &str = "EXISTS (SELECT 1 FROM captures m
+     JOIN capture_keywords h ON h.capture_id = m.id AND h.present
+     JOIN keywords k ON k.id = h.keyword_id
+     WHERE (m.id = a.photo_id OR m.lead_id = a.photo_id) AND folium_tag(k.name) = w.same)";
+/// How many photos are picked at once as the next.
+const AHEAD: i64 = 50;
+
+fn list(photos: &[i64]) -> String {
+    format!("[{}]", photos.iter().map(i64::to_string).collect::<Vec<_>>().join(","))
+}
+
+/// Gives a photo what was said about the suggestions of another one up to a time, if there is one, unless
+/// something was said about the same one since. The other keeps its own. Doing it again changes nothing.
+pub(crate) fn hand_on(db: &Connection, from: i64, to: i64, until: Option<i64>) -> Result<()> {
+    db.prepare_cached(
+        // With `max`, SQLite takes the other columns from the row that has it.
+        "INSERT INTO tag_answers (capture_id, word, answer, changed_at)
+         SELECT t.id, h.word, h.answer, max(h.changed_at)
+         FROM captures f JOIN tag_answers h ON h.capture_id = f.id
+         CROSS JOIN captures t
+         WHERE (f.id = ?1 OR f.lead_id = ?1) AND (t.id = ?2 OR t.lead_id = ?2)
+         GROUP BY t.id, h.word
+         HAVING (?3 IS NULL OR max(h.changed_at) <= ?3) AND max(h.changed_at) > coalesce(
+             (SELECT max(o.changed_at) FROM captures u
+              JOIN tag_answers o ON o.capture_id = u.id AND o.word = h.word
+              WHERE u.id = ?2 OR u.lead_id = ?2), 0)
+         ON CONFLICT (capture_id, word) DO UPDATE
+         SET answer = excluded.answer, changed_at = excluded.changed_at",
+    )
+    .and_then(|mut s| s.execute(params![from, to, until]))
+    .map(drop)
+    .map_err(failed)
+}
+
+/// Puts the tags of one file in order for searching.
+fn note(db: &Connection, state: &mut State, asset: i64, words: &str) -> Result<()> {
+    for (at, tag) in tidy_tags(words.lines()).into_iter().enumerate() {
+        let same = same_tag(&tag);
+        let number = if let Some(number) = state.numbers.get(&same) {
+            // One of something is the better name for a tag.
+            db.prepare_cached(
+                "UPDATE temp.tags SET name = ?2 WHERE id = ?1 AND length(name) > length(?2)",
+            )
+            .and_then(|mut s| s.execute(params![number, tag]))
+            .map_err(failed)?;
+            *number
+        } else {
+            db.prepare_cached("INSERT INTO temp.tags (name, same) VALUES (?1, ?2)")
+                .and_then(|mut s| s.insert([&tag, &same]))
+                .map_err(failed)
+                .inspect(|number| _ = state.numbers.insert(same, *number))?
+        };
+        db.prepare_cached(
+            "INSERT INTO temp.tagged (tag, asset_id, at, stands) VALUES (?1, ?2, ?3, 1)
+             ON CONFLICT (tag, asset_id) DO UPDATE SET at = excluded.at, stands = 1",
+        )
+        .and_then(|mut s| s.execute(params![number, asset, at as i64]))
+        .map_err(failed)?;
+    }
+    Ok(())
+}
+
+impl SqliteCatalog {
+    /// Shows suggestions and lets a search find them, or neither. Nothing is lost by turning it off.
+    pub fn show_suggested_tags(&mut self, on: bool) -> Result<()> {
+        let before = self.db.total_changes();
+        if on && !self.tagging.is_read {
+            let tx = self.db.transaction().map_err(failed)?;
+            tx.execute_batch(
+                "CREATE TEMP TABLE IF NOT EXISTS tags (
+                     id INTEGER PRIMARY KEY, name TEXT NOT NULL, same TEXT NOT NULL UNIQUE) STRICT;
+                 CREATE TEMP TABLE IF NOT EXISTS tagged (
+                     tag INTEGER NOT NULL, asset_id INTEGER NOT NULL, at INTEGER NOT NULL,
+                     stands INTEGER NOT NULL, PRIMARY KEY (tag, asset_id)) STRICT, WITHOUT ROWID;
+                 CREATE INDEX IF NOT EXISTS temp.tagged_by_asset ON tagged (asset_id);",
+            )
+            .map_err(failed)?;
+            {
+                // A look at another catalog's file, or at other bytes, does not count.
+                let mut looks = tx
+                    .prepare(
+                        "SELECT l.asset_id, l.words FROM thumbnails.looks l JOIN assets a
+                         ON a.id = l.asset_id AND a.sha256 = l.sha256 WHERE l.words <> ''",
+                    )
+                    .map_err(failed)?;
+                let mut looks = looks.query([]).map_err(failed)?;
+                while let Some(look) = looks.next().map_err(failed)? {
+                    let asset = look.get(0).map_err(failed)?;
+                    let words: String = look.get(1).map_err(failed)?;
+                    note(&tx, &mut self.tagging, asset, &words)?;
+                }
+            }
+            tx.commit().map_err(failed)?;
+            self.tagging.is_read = true;
+        }
+        self.thumbnail_changes += self.db.total_changes() - before;
+        self.tagging.on = on;
+        Ok(())
+    }
+
+    /// The next picture for the model: of the `visible` photos first, then the latest. `None` if it has
+    /// seen all there are.
+    pub fn next_to_see(&mut self, visible: &[i64]) -> Result<Option<PictureToSee>> {
+        for photo in visible {
+            if let Some(picture) = self.unseen(*photo)? {
+                return Ok(Some(picture));
+            }
+        }
+        loop {
+            while let Some(&photo) = self.tagging.queue.front() {
+                // It stays at the front until a look is stored, because a look can fail.
+                if let Some(picture) = self.unseen(photo)? {
+                    return Ok(Some(picture));
+                }
+                self.tagging.queue.pop_front();
+            }
+            let next = self.all(
+                &format!(
+                    "SELECT c.id FROM captures c WHERE {SHOWN} AND {PHOTO} AND NOT {LOOKED}
+                     ORDER BY c.captured DESC, c.id DESC LIMIT {AHEAD}"
+                ),
+                [],
+                |r| r.get(0),
+            )?;
+            if next.is_empty() {
+                return Ok(None);
+            }
+            self.tagging.queue = next.into();
+        }
+    }
+
+    /// The picture that the grid shows of a photo, as it came from its file, if the model has not seen it.
+    fn unseen(&self, photo: i64) -> Result<Option<PictureToSee>> {
+        self.db
+            .prepare_cached(&format!(
+                "SELECT a.id, coalesce(v.jpeg, p.jpeg)
+                 FROM captures c JOIN assets a ON a.photo_id = c.id
+                 JOIN thumbnails.pictures p ON p.asset_id = a.id AND p.sha256 = a.sha256
+                 LEFT JOIN thumbnails.previews v ON v.asset_id = a.id AND v.sha256 = a.sha256
+                 WHERE c.id = ?1 AND c.departed IS NULL AND NOT {LOOKED}
+                 ORDER BY a.kind = 4, a.kind DESC, a.departed IS NOT NULL LIMIT 1"
+            ))
+            .and_then(|mut s| {
+                s.query_row([photo], |r| Ok(PictureToSee { asset: r.get(0)?, jpeg: r.get(1)? }))
+                    .optional()
+            })
+            .map_err(failed)
+    }
+
+    /// Keeps what a model said. `revision` tells of it after the next `release`, because this happens
+    /// about once a second for hours.
+    pub fn store_look(&mut self, look: &TagLook) -> Result<()> {
+        let (refused, words) = match &look.seen {
+            Seen::Refused => (true, String::new()),
+            // Without what it may have said about a person.
+            Seen::Words(words) => (false, tidy_tags(words.iter().map(String::as_str)).join("\n")),
+        };
+        let before = self.db.total_changes();
+        let tx = self.db.transaction().map_err(failed)?;
+        tx.execute(
+            "INSERT INTO thumbnails.looks (asset_id, sha256, model, side, refused, words)
+             SELECT id, sha256, ?2, ?3, ?4, ?5 FROM assets WHERE id = ?1
+             ON CONFLICT DO UPDATE SET sha256 = excluded.sha256, model = excluded.model,
+                 side = excluded.side, refused = excluded.refused, words = excluded.words,
+                 looked_at = unixepoch()",
+            params![look.asset, look.model, look.side, refused, words],
+        )
+        .map_err(failed)?;
+        if self.tagging.is_read {
+            tx.execute("UPDATE temp.tagged SET stands = 0 WHERE asset_id = ?1", [look.asset])
+                .map_err(failed)?;
+            note(&tx, &mut self.tagging, look.asset, &words)?;
+        }
+        tx.commit().map_err(failed)?;
+        self.held_changes += self.db.total_changes() - before;
+        Ok(())
+    }
+
+    /// How far the looking is.
+    pub fn tag_progress(&self) -> Result<TagProgress> {
+        self.db
+            .prepare_cached(&format!(
+                "SELECT count(*) FILTER (WHERE seen), count(*) FILTER (WHERE NOT seen)
+                 FROM (SELECT {LOOKED} AS seen FROM captures c WHERE {SHOWN} AND {PHOTO})"
+            ))
+            .and_then(|mut s| {
+                s.query_row([], |r| Ok(TagProgress { seen: r.get(0)?, waiting: r.get(1)? }))
+            })
+            .map_err(failed)
+    }
+
+    /// What is suggested for a photo, in the order of the model. For several, what more than half of them
+    /// have, the most frequent first. Not what the photographer has or refused.
+    pub fn suggested_tags(&self, photos: &[i64]) -> Result<Vec<SuggestedTag>> {
+        if !self.tagging.on || photos.is_empty() {
+            return Ok(Vec::new());
+        }
+        let found = self.all(
+            &format!(
+                "SELECT w.name, w.same, count(DISTINCT a.photo_id) AS photos, min(s.at)
+                 FROM json_each(?1) j CROSS JOIN captures q ON q.id = j.value
+                 CROSS JOIN assets a ON a.photo_id = coalesce(q.lead_id, q.id)
+                 CROSS JOIN temp.tagged s ON s.asset_id = a.id AND s.stands
+                 CROSS JOIN temp.tags w ON w.id = s.tag
+                 WHERE {NOT_REFUSED} AND NOT {KEPT}
+                 GROUP BY w.id HAVING photos * 2 > ?2
+                 ORDER BY photos DESC, min(s.at), w.name LIMIT {MOST_TAGS}"
+            ),
+            params![list(photos), photos.len() as i64],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get(2)?)),
+        )?;
+        let known = self.spellings()?;
+        Ok(found
+            .into_iter()
+            .map(|(name, same, photos)| SuggestedTag { tag: spelled(&known, &name, &same), photos })
+            .collect())
+    }
+
+    /// The photographer's spelling of each keyword in use, by what it has in common with others.
+    fn spellings(&self) -> Result<HashMap<String, String>> {
+        let mut known = HashMap::new();
+        for name in self.known_keywords()? {
+            known.entry(same_tag(&name)).or_insert(name);
+        }
+        Ok(known)
+    }
+
+    /// Makes a suggestion a keyword of those of the photos that it was made for. Returns these.
+    pub fn keep_suggested_tag(&mut self, photos: &[i64], tag: &str) -> Result<Vec<i64>> {
+        if !self.tagging.on {
+            return Ok(Vec::new());
+        }
+        let these: Vec<i64> = self.all(
+            &format!(
+                "SELECT DISTINCT a.photo_id FROM json_each(?1) j
+                 CROSS JOIN captures q ON q.id = j.value
+                 CROSS JOIN assets a ON a.photo_id = coalesce(q.lead_id, q.id)
+                 CROSS JOIN temp.tagged s ON s.asset_id = a.id AND s.stands
+                 CROSS JOIN temp.tags w ON w.id = s.tag
+                 WHERE w.same = folium_tag(?2) AND {NOT_REFUSED} ORDER BY a.photo_id"
+            ),
+            params![list(photos), tag],
+            |r| r.get(0),
+        )?;
+        self.set_keyword(&these, tag, true)
+    }
+
+    /// Says that photos must not get this suggestion (again), or takes that back. All files of a photo
+    /// get the answer. Returns the photos for which it is new.
+    pub fn refuse_suggested_tag(
+        &mut self,
+        photos: &[i64],
+        tag: &str,
+        no: bool,
+    ) -> Result<Vec<i64>> {
+        let word = tag.trim().to_lowercase();
+        let answer = if no { "no" } else { "none" };
+        let tx = self.db.transaction().map_err(failed)?;
+        let mut changed = Vec::new();
+        for photo in photos {
+            let rows = tx
+                .prepare_cached(
+                    "INSERT INTO tag_answers (capture_id, word, answer)
+                     SELECT m.id, ?2, ?3 FROM captures q
+                     JOIN captures m ON coalesce(m.lead_id, m.id) = coalesce(q.lead_id, q.id)
+                     LEFT JOIN tag_answers o ON o.capture_id = m.id AND o.word = ?2
+                     WHERE q.id = ?1 AND coalesce(o.answer, 'none') <> ?3
+                     ON CONFLICT (capture_id, word) DO UPDATE
+                     SET answer = excluded.answer, changed_at = unixepoch()",
+                )
+                .and_then(|mut s| s.execute(params![photo, word, answer]))
+                .map_err(failed)?;
+            if rows > 0 {
+                changed.push(*photo);
+            }
+        }
+        tx.commit().map_err(failed)?;
+        Ok(changed)
+    }
+
+    /// The tags that a word of a search means: those that have it whole, or those that begin with it.
+    fn meant(&self, word: &str) -> Result<Vec<(i64, String, String)>> {
+        if !self.tagging.on {
+            return Ok(Vec::new());
+        }
+        let same = same_tag(word);
+        let tags: Vec<(i64, String, String)> =
+            self.all("SELECT id, name, same FROM temp.tags", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?;
+        let having = |fits: &dyn Fn(&str) -> bool| -> Vec<_> {
+            let has = |(_, name, _): &&(i64, String, String)| name.split([' ', '-']).any(fits);
+            tags.iter().filter(has).cloned().collect()
+        };
+        let whole = having(&|part| same_tag(part) == same);
+        Ok(if whole.is_empty() { having(&|part| part.starts_with(word)) } else { whole })
+    }
+
+    /// The condition under which a word of a search finds a photo by a suggestion.
+    pub(crate) fn suggested_for(&self, word: &str) -> Result<Option<String>> {
+        let tags = self.meant(word)?;
+        if tags.is_empty() {
+            return Ok(None);
+        }
+        let tags = tags.iter().map(|(id, ..)| id.to_string()).collect::<Vec<_>>().join(", ");
+        Ok(Some(format!(
+            "c.id IN (SELECT a.photo_id FROM temp.tagged s CROSS JOIN assets a ON a.id = s.asset_id
+                 CROSS JOIN temp.tags w ON w.id = s.tag
+                 WHERE s.tag IN ({tags}) AND s.stands AND (a.photo_id, w.same) NOT IN ({REFUSED}))"
+        )))
+    }
+
+    /// The photos that a search finds only because of suggestions. A Smart Album would not have them.
+    pub fn only_suggested(&mut self, filter: &Filter) -> Result<Vec<i64>> {
+        if !self.tagging.on {
+            return Ok(Vec::new());
+        }
+        let all = self.captures(filter, Order::Newest, 0, u32::MAX)?;
+        self.tagging.on = false;
+        let sure = self.captures(filter, Order::Newest, 0, u32::MAX);
+        self.tagging.on = true;
+        let sure: std::collections::HashSet<i64> = sure?.into_iter().collect();
+        Ok(all.into_iter().filter(|photo| !sure.contains(photo)).collect())
+    }
+
+    /// Keeps the suggestions by which a search finds photos that it would not find otherwise. Returns each
+    /// keyword with the photos that are new to it.
+    pub fn keep_found(&mut self, filter: &Filter) -> Result<Vec<(String, Vec<i64>)>> {
+        let photos = self.only_suggested(filter)?;
+        let words = filter.name.clone().unwrap_or_default().to_lowercase();
+        let known = self.spellings()?;
+        let mut kept = Vec::new();
+        for word in words.split_whitespace() {
+            for (_, name, same) in self.meant(word)? {
+                let tag = spelled(&known, &name, &same);
+                let new = self.keep_suggested_tag(&photos, &tag)?;
+                if !new.is_empty() {
+                    kept.push((tag, new));
+                }
+            }
+        }
+        Ok(kept)
+    }
+}
+
+/// A tag as the photographer writes it, or with a capital.
+fn spelled(known: &HashMap<String, String>, name: &str, same: &str) -> String {
+    known.get(same).cloned().unwrap_or_else(|| {
+        let mut letters = name.chars();
+        letters
+            .next()
+            .map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+    })
+}

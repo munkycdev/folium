@@ -47,6 +47,16 @@ pub(crate) fn attach(db: &Connection, catalog: Option<&Path>) -> Result<()> {
                  sha256  TEXT NOT NULL,
                  jpeg    BLOB,
                  large   BLOB
+             ) STRICT;
+             -- What a model said about the picture of a file (ADR 034), one word on a line.
+             CREATE TABLE IF NOT EXISTS thumbnails.looks (
+                 asset_id  INTEGER PRIMARY KEY,
+                 sha256    TEXT NOT NULL,
+                 model     TEXT NOT NULL,
+                 side      INTEGER NOT NULL,
+                 looked_at INTEGER NOT NULL DEFAULT (unixepoch()),
+                 refused   INTEGER NOT NULL,
+                 words     TEXT NOT NULL
              ) STRICT;",
         )
     };

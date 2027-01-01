@@ -31,6 +31,9 @@ mod scans;
 pub mod shared;
 #[cfg(feature = "synthetic")]
 mod synthetic;
+mod tagging;
+#[cfg(test)]
+mod tagging_tests;
 mod text;
 mod thumbnails;
 mod unsaved;
@@ -57,6 +60,7 @@ pub use previews::NextPreview;
 pub use recovery::{Condition, PossiblePoint, RecoveryPoint, is_damage};
 pub use renditions::{Finished, Kept, Store};
 pub use scans::ScanReport;
+pub use tagging::{PictureToSee, Seen, SuggestedTag, TagLook, TagProgress};
 pub use thumbnails::ThumbnailJob;
 pub use unsaved::Unsaved;
 
@@ -90,6 +94,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/016_edits.sql"),
     include_str!("../migrations/017_places.sql"),
     include_str!("../migrations/018_folder.sql"),
+    include_str!("../migrations/019_tag_answers.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.
@@ -133,6 +138,13 @@ fn add_functions(db: &Connection) -> rusqlite::Result<()> {
             let path = call.get::<String>(0)?;
             Ok(path.rsplit('/').next().unwrap_or(&path).to_ascii_uppercase())
         },
+    )?;
+    // What two tags have in common that are the same but for capitals and a plural.
+    db.create_scalar_function(
+        "folium_tag",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |call| Ok(folium_domain::same_tag(&call.get::<String>(0)?)),
     )
 }
 
@@ -147,6 +159,7 @@ pub struct SqliteCatalog {
     /// Changes that the window is told about later, together with others.
     held_changes: u64,
     previews: previews::Progress,
+    tagging: tagging::State,
     renditions: renditions::Store,
     /// Edits whose finished picture was found to be damaged.
     damaged: RefCell<BTreeSet<i64>>,
@@ -255,6 +268,7 @@ impl SqliteCatalog {
             thumbnail_changes: 0,
             held_changes: 0,
             previews: previews::Progress::default(),
+            tagging: tagging::State::default(),
             renditions: renditions::Store::beside(None),
             damaged: RefCell::default(),
         })

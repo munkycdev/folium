@@ -511,6 +511,7 @@ impl Conditions {
             ));
             self.bind(&format!(":small{n}"), beginning);
         }
+        found.extend(catalog.suggested_for(&word)?);
         for column in ["camera", "lens"] {
             let mut names = Vec::new();
             for (i, name) in catalog.names_of(column)?.iter().enumerate() {

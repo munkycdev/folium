@@ -19,6 +19,7 @@ mod media;
 mod path;
 mod position;
 mod rules;
+mod tags;
 mod words;
 
 pub use consent::{
@@ -44,4 +45,5 @@ pub use rules::{
     Answer, Bounds, CaptureFacts, Criterion, FileFacts, PlaceFacts, Reason, Rule, RuleError,
     YearDay,
 };
+pub use tags::{MOST_TAGS, same_tag, tidy_tags};
 pub use words::{name_words, plain_words, wanted_words};
