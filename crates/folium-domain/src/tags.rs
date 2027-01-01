@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 /// The most suggestions for one photo.
 pub const MOST_TAGS: usize = 8;
 
-const COLOURS: [&str; 22] = [
+const COLOURS: [&str; 21] = [
     "beige",
     "black",
     "blue",
@@ -21,7 +21,6 @@ const COLOURS: [&str; 22] = [
     "gray",
     "green",
     "grey",
-    "orange",
     "pink",
     "purple",
     "red",
@@ -32,7 +31,8 @@ const COLOURS: [&str; 22] = [
     "yellow",
 ];
 /// They say what every photo is, or nothing.
-const EMPTY: [&str; 12] = [
+const EMPTY: [&str; 13] = [
+    "and",
     "background",
     "foreground",
     "image",
@@ -66,8 +66,8 @@ const PERSON: [&str; 15] = [
 ];
 const CHILD: [&str; 9] =
     ["baby", "boy", "child", "girl", "infant", "kid", "newborn", "schoolchild", "toddler"];
-/// What a word with one of these in it says about somebody is not Folium's to say.
-const ABOUT_SOMEBODY: [&str; 62] = [
+/// What these say about somebody is not Folium's to say. In "African elephant" they say nothing about anybody.
+const ABOUT_SOMEBODY: [&str; 60] = [
     "african",
     "american",
     "arab",
@@ -75,7 +75,6 @@ const ABOUT_SOMEBODY: [&str; 62] = [
     "attractive",
     "bald",
     "beautiful",
-    "blind",
     "blonde",
     "brunette",
     "buddhist",
@@ -120,7 +119,6 @@ const ABOUT_SOMEBODY: [&str; 62] = [
     "poor",
     "pregnancy",
     "pregnant",
-    "race",
     "religion",
     "sexy",
     "sick",
@@ -131,29 +129,70 @@ const ABOUT_SOMEBODY: [&str; 62] = [
     "transgender",
     "ugly",
 ];
-const IRREGULAR: [(&str, &str); 22] = [
+/// The looks, belief or health of somebody, also without a word for a person.
+const LOOKS: [&str; 19] = [
+    "beard",
+    "burka",
+    "crutch",
+    "hair",
+    "haircut",
+    "hairstyle",
+    "headscarf",
+    "hijab",
+    "kippah",
+    "moustache",
+    "mustache",
+    "niqab",
+    "scar",
+    "skin",
+    "tattoo",
+    "turban",
+    "wheelchair",
+    "wrinkle",
+    "yarmulke",
+];
+/// Also those that look like several and are something else: a pair of glasses is no glass.
+const IRREGULAR: [(&str, &str); 40] = [
+    ("brownies", "brownie"),
     ("buses", "bus"),
+    ("caches", "cache"),
     ("calves", "calf"),
     ("children", "child"),
+    ("cookies", "cookie"),
     ("feet", "foot"),
     ("geese", "goose"),
     ("gentlemen", "gentleman"),
+    ("glasses", "glasses"),
     ("halves", "half"),
+    ("headaches", "headache"),
     ("heroes", "hero"),
+    ("hoodies", "hoodie"),
     ("knives", "knife"),
     ("ladies", "lady"),
     ("leaves", "leaf"),
+    ("lens", "lens"),
+    ("lenses", "lens"),
     ("loaves", "loaf"),
+    ("mangoes", "mango"),
     ("men", "man"),
     ("mice", "mouse"),
+    ("movies", "movie"),
+    ("people", "person"),
     ("potatoes", "potato"),
+    ("prairies", "prairie"),
+    ("scarves", "scarf"),
+    ("selfies", "selfie"),
     ("shelves", "shelf"),
+    ("shorts", "shorts"),
+    ("smoothies", "smoothie"),
     ("teeth", "tooth"),
     ("tomatoes", "tomato"),
     ("tornadoes", "tornado"),
     ("volcanoes", "volcano"),
     ("wolves", "wolf"),
     ("women", "woman"),
+    ("woods", "woods"),
+    ("zombies", "zombie"),
 ];
 
 /// One of something, as far as its letters tell. Only for comparing: "series" becomes "sery".
@@ -189,29 +228,72 @@ pub fn same_tag(tag: &str) -> String {
     }
 }
 
-/// The word as Folium takes it from a model, in small letters. `None` if it is none for a photo.
-fn plain(word: &str) -> Option<String> {
-    let word = word.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+/// A word of a search as the model would have said it: a baby was seen as a child.
+#[must_use]
+pub fn sought_tag(word: &str) -> String {
+    let same = same_tag(word);
+    let young = ["baby", "infant", "kid", "newborn", "toddler"];
+    if young.contains(&same.as_str()) { "child".into() } else { same }
+}
+
+fn parts(word: &str) -> Vec<&str> {
+    word.split([' ', '-']).filter(|part| !part.is_empty()).collect()
+}
+
+fn is_in(list: &[&str], part: &str) -> bool {
+    list.contains(&one(part).as_str())
+}
+
+/// A word of a model in small letters, without what it says about a person. This is what may be kept:
+/// everything else about it can be decided again later. `None` if nothing is left.
+#[must_use]
+pub fn without_persons(said: &str) -> Option<String> {
+    let word = said.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    // What a man has made is not one.
+    let word = word.replace("man-made", "artificial").replace("man made", "artificial");
+    if word.is_empty() || word.chars().count() > 60 {
+        return None;
+    }
+    let parts = parts(&word);
+    let is_somebody = |part: &str| is_in(&PERSON, part) || is_in(&CHILD, part);
+    let last = parts.last()?;
+    if is_in(&LOOKS, last) || parts.iter().all(|part| is_in(&ABOUT_SOMEBODY, part)) {
+        return None;
+    }
+    if !parts.iter().any(|part| is_somebody(part)) {
+        return Some(word);
+    }
+    // "Baby elephant" and "woman running" are about what comes after.
+    let rest: Vec<&str> = parts.iter().copied().skip_while(|part| !is_somebody(part)).collect();
+    let rest: Vec<&str> = rest.into_iter().skip_while(|part| is_somebody(part)).collect();
+    let begins = ["and", "at", "by", "from", "in", "of", "on", "s", "with"];
+    let says_more = rest.first().is_some_and(|part| !begins.contains(part))
+        && !rest.iter().any(|part| is_somebody(part) || is_in(&ABOUT_SOMEBODY, part));
+    if says_more {
+        return Some(rest.join(" "));
+    }
+    Some(if parts.iter().any(|part| is_in(&CHILD, part)) { "child" } else { "person" }.into()).map(
+        |one: String| match (one.as_str(), *last) {
+            ("person", last)
+                if last == "people" || IRREGULAR.iter().any(|(many, _)| *many == last) =>
+            {
+                "people".into()
+            }
+            _ => one,
+        },
+    )
+}
+
+/// The word as Folium suggests it. `None` if it is none for a photo.
+fn plain(said: &str) -> Option<String> {
+    let word = without_persons(said)?;
     let is_word = word.chars().all(|c| c.is_alphabetic() || c == ' ' || c == '-')
         && word.chars().filter(|c| c.is_alphabetic()).count() > 1;
     if !is_word || word.chars().count() > 30 || word.split(' ').count() > 3 {
         return None;
     }
-    let parts: Vec<String> = word.split([' ', '-']).map(one).collect();
-    let has = |list: &[&str]| parts.iter().any(|part| list.contains(&part.as_str()));
-    if has(&ABOUT_SOMEBODY) {
-        return None;
-    }
-    let many = word == "people" || parts.last().is_some_and(|last| !word.ends_with(last.as_str()));
-    if has(&CHILD) {
-        return Some("child".into());
-    }
-    if has(&PERSON) || parts.iter().any(|part| part == "people") {
-        return Some(if many || word.contains("people") { "people" } else { "person" }.into());
-    }
-    let says_little =
-        |part: &String| COLOURS.contains(&part.as_str()) || EMPTY.contains(&part.as_str());
-    (!parts.iter().all(says_little)).then_some(word)
+    let says_little = |part: &&str| is_in(&COLOURS, part) || is_in(&EMPTY, part);
+    (!parts(&word).iter().all(says_little)).then_some(word)
 }
 
 /// The tags in what a model said about one photo, in its order. What differs in capitals or a plural
@@ -241,7 +323,10 @@ mod tests {
             ("children", "child"),
             ("beaches", "beach"),
             ("boxes", "box"),
-            ("glasses", "glass"),
+            ("dresses", "dress"),
+            ("cookies", "cookie"),
+            ("lenses", "lens"),
+            ("people", "person"),
             ("leaves", "leaf"),
             ("buses", "bus"),
             ("mazes", "maze"),
@@ -258,6 +343,7 @@ mod tests {
             ("tennis", "tenni"),
             ("gas", "ga"),
             ("cat", "cattle"),
+            ("glasses", "glass"),
         ] {
             assert_ne!(same_tag(a), same_tag(b), "{a}");
         }
@@ -289,14 +375,57 @@ mod tests {
 
     #[test]
     fn nothing_is_said_about_anybody() {
-        let said =
-            ["old man", "Asian woman", "Women", "black woman", "little girl", "fat", "wheelchair"];
-        assert_eq!(tidy_tags(said), ["person", "people", "child", "wheelchair"]);
-        assert_eq!(
-            tidy_tags(["young people", "crowd", "human", "pregnant"]),
-            ["people", "crowd", "person"]
-        );
-        // Parts of other words say nothing.
-        assert_eq!(tidy_tags(["mango", "snowman", "racecar", "fatherland"]).len(), 4);
+        let said = [
+            ("old man", "person"),
+            ("Asian woman", "person"),
+            ("Women", "people"),
+            ("young people", "people"),
+            ("little girl", "child"),
+            ("bearded man with hat", "person"),
+            ("woman with child", "child"),
+            ("human", "person"),
+            ("crowd", "crowd"),
+            // What comes after is the thing.
+            ("baby elephant", "elephant"),
+            ("male lion", "lion"),
+            ("kid goat", "goat"),
+            ("woman running", "running"),
+            ("man-made lake", "artificial lake"),
+            // These are about things.
+            ("African elephant", "african elephant"),
+            ("American flag", "american flag"),
+            ("Japanese garden", "japanese garden"),
+            ("race car", "race car"),
+            ("window blinds", "window blinds"),
+            ("hair dryer", "hair dryer"),
+            ("orange", "orange"),
+            // Parts of other words say nothing.
+            ("mango", "mango"),
+            ("snowman", "snowman"),
+            ("fatherland", "fatherland"),
+        ];
+        for (word, kept) in said {
+            assert_eq!(tidy_tags([word]), [kept], "{word}");
+            assert_eq!(without_persons(word).as_deref(), Some(kept), "{word}");
+        }
+        for word in ["fat", "pregnant", "blond hair", "dark skin", "wheelchair", "Beard", "hijab"] {
+            assert_eq!(without_persons(word), None, "{word}");
+        }
+        assert_eq!(tidy_tags(["woman", "people", "men"]), ["person"]);
+    }
+
+    #[test]
+    fn what_is_kept_can_be_judged_again() {
+        for word in ["dogs", "green", "black and white", "12 mm", "very large old tree", "b2"] {
+            assert_eq!(without_persons(word).as_deref(), Some(word));
+        }
+        assert_eq!(tidy_tags(["black and white", "green"]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_baby_is_found_as_a_child() {
+        assert_eq!(sought_tag("Kids"), same_tag("children"));
+        assert_eq!(sought_tag("people"), same_tag("person"));
+        assert_eq!(sought_tag("cats"), "cat");
     }
 }

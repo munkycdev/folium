@@ -50,7 +50,7 @@ struct TaggingModelTests {
         #expect(await model.step() == .seconds(2) && stand.seen == model.looks)
         await library.find("dog")
         #expect(library.total == stand.seen)
-        #expect(await library.onlySuggested() == stand.seen)
+        #expect(await library.onlySuggested()?.photos == UInt32(stand.seen))
         await model.turn(on: false)
         #expect(library.total == 0 && model.state == .off)
         #expect(!settings.bool(forKey: TaggingModel.setting))
@@ -85,17 +85,19 @@ struct TaggingModelTests {
         let (model, library, stand, _) = try await made()
         library.select(0)
         let first = try #require(library.selection)
-        stand.said.withLock { $0.sights = [.later, .later, .later, .refused, .words([])] }
+        stand.said.withLock { $0.sights = [.later, .later, .later, .refused, .failed, .words([])] }
         #expect(await model.step() == .seconds(5) && model.state == .troubled)
         #expect(await model.step() == .seconds(10))
         #expect(await model.step() == .seconds(20) && model.looks == 0)
         // The next one is another photo.
         #expect(await model.step() == .zero && model.looks == 1)
+        // One that the model cannot do costs no wait.
+        #expect(await model.step() == .zero && model.looks == 1)
         stand.said.withLock { $0.sights.append(.later) }
         #expect(await model.step() == .zero)
         #expect(await model.step() == .seconds(5))
         await lookAtAll(model)
-        #expect(model.state == .finished && model.progress?.waiting == 1)
+        #expect(model.state == .finished && model.progress?.waiting == 2)
         #expect(try library.folium.suggestedTags(captures: [first]).isEmpty)
     }
 
@@ -131,8 +133,33 @@ struct TaggingModelTests {
         await library.find("dog")
         await library.keepFoundTags()
         #expect(library.notice?.text == "Tagged \(stand.seen) items")
-        #expect(await library.onlySuggested() == 0 && library.total == stand.seen)
+        #expect(await library.onlySuggested()?.photos == 0 && library.total == stand.seen)
         await library.undoLast()
-        #expect(await library.onlySuggested() == stand.seen)
+        #expect(await library.onlySuggested()?.photos == UInt32(stand.seen))
+    }
+
+    @Test func theSwitchEndsALongWait() async throws {
+        let (model, _, stand, _) = try await made()
+        stand.said.withLock { $0.sights = Array(repeating: .later, count: 2) }
+        let running = Task { await model.run() }
+        while model.state != .troubled { try await Task.sleep(for: .milliseconds(5)) }
+        let start = ContinuousClock.now
+        await model.turn(on: false)
+        await model.turn(on: true)
+        while stand.seen < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        // The wait after a failure is five seconds.
+        #expect(start.duration(to: .now) < .seconds(4))
+        running.cancel()
+        await running.value
+    }
+
+    @Test func aFirstLookSuggestsNothingWhateverTheSettingSays() async throws {
+        settings.set(true, forKey: TaggingModel.setting)
+        let library = try await LibraryModelTests().library()
+        let (stand, mac) = (Stand(), Mac())
+        let model = TaggingModel(library: library, tagger: stand, settings: settings, isAllowed: false) { mac.state }
+        await model.run()
+        await model.turn(on: true)
+        #expect(!model.isOn && stand.seen == 0)
     }
 }

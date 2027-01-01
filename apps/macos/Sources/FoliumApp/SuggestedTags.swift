@@ -10,9 +10,8 @@ extension TaggingModel {
         let isChecked = Acceptance.requested != nil || Showcase.requested != nil || Snapshot.isRequested
         if isFirstLook || isChecked {
             // It is off until a check turns it on, and the state of the Mac under the check says nothing.
-            return TaggingModel(library: library, tagger: PretendTagger.shared, settings: Snapshot.settings, isOnAtFirst: false) {
-                PretendTagger.shared.mac
-            }
+            return TaggingModel(library: library, tagger: PretendTagger.shared, settings: Snapshot.settings, isOnAtFirst: false,
+                                isAllowed: !isFirstLook) { PretendTagger.shared.mac }
         }
         return TaggingModel(library: library, tagger: BuiltInTagger(), settings: Snapshot.settings) {
             let now = ProcessInfo.processInfo
@@ -85,28 +84,43 @@ struct SuggestedTags: View {
                 }
                 .padding(.top, 4)
                 Flow {
-                    ForEach(tags, id: \.tag) { one in
-                        Button { Task { await library.keepSuggestedTags([one.tag]) } } label: {
-                            SuggestedChip(word: one.tag, count: count > 1 ? Int(one.photos) : nil)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button("Keep “\(one.tag)”") { Task { await library.keepSuggestedTags([one.tag]) } }
-                            Button("Not This One") { Task { await library.refuseSuggestedTag(one.tag) } }
-                            Divider()
-                            Button("Find “\(one.tag)”") { Task { await library.find(one.tag) } }
-                        }
-                        .help("Click to make it a keyword. Right-click for more.")
-                        .accessibilityLabel("Suggested: \(one.tag)" + (count > 1 ? ", for \(one.photos) of \(count) photos" : ""))
-                        .accessibilityHint("Makes it a keyword")
-                        .accessibilityAction(named: "Not This One") { Task { await library.refuseSuggestedTag(one.tag) } }
-                        .part("suggested-" + one.tag)
-                    }
+                    ForEach(tags, id: \.tag) { SuggestedTag(library: library, tag: $0.tag, photos: Int($0.photos), selected: count) }
                 }
             }
         }
         .task(id: reason) { await tagging.readSuggestions() }
     }
+}
+
+/// One suggestion, with what can be done with it.
+private struct SuggestedTag: View {
+    let library: LibraryModel
+    let tag: String
+    let photos: Int
+    let selected: Int
+
+    private var spoken: String {
+        selected > 1 ? "Suggested: \(tag), for \(photos) of \(selected) photos" : "Suggested: \(tag)"
+    }
+
+    var body: some View {
+        Button(action: keep) { SuggestedChip(word: tag, count: selected > 1 ? photos : nil) }
+            .buttonStyle(.plain)
+            .contextMenu {
+                Button("Keep “\(tag)”", action: keep)
+                Button("Not This One", action: refuse)
+                Divider()
+                Button("Find “\(tag)”") { Task { await library.find(tag) } }
+            }
+            .help("Click to make it a keyword. Right-click for more.")
+            .accessibilityLabel(spoken)
+            .accessibilityHint("Makes it a keyword")
+            .accessibilityAction(named: "Not This One", refuse)
+            .part("suggested-" + tag)
+    }
+
+    private func keep() { Task { await library.keepSuggestedTags([tag]) } }
+    private func refuse() { Task { await library.refuseSuggestedTag(tag) } }
 }
 
 /// Like a keyword, but nobody has said yes to it.
@@ -166,10 +180,14 @@ struct SuggestedTagsDialog: View {
         Finish(title: "Done", sign: .check, action: close).padding(.top, 36)
     }
 
+    private var left: Int { Int(tagging.progress?.waiting ?? 0) }
+
     /// What Folium does now, and what it waits for.
     private var said: (title: String, more: String?) {
         switch tagging.state {
-        case .off, .looking: ("Looking at your photos", "One at a time, the latest first, while Folium is open and the Mac is plugged in.")
+        case .off, .looking: ("Looking at your photos", "One at a time, the latest first, while Folium is open and the Mac is awake and plugged in.")
+        case .finished where left > 0:
+            ("All but \(counted(left, "photo")) looked at", "The AI gave no answer for the rest. Folium tries again later.")
         case .finished: ("All photos looked at", "New photos follow by themselves.")
         case .unplugged: ("Waits until the Mac is plugged in", nil)
         case .savingPower: ("Waits while Low Power Mode is on", nil)
@@ -187,21 +205,26 @@ struct SuggestedTagsDialog: View {
 /// Says in the dialog for a Smart Album which photos it would not have, and keeps the tags by which it would.
 struct OnlySuggestedNote: View {
     let library: LibraryModel
-    @State private var photos = 0
+    @State private var found: FoundBySuggestion?
+
+    private var photos: Int { Int(found?.photos ?? 0) }
+    /// All of them by name, because one click makes all of them keywords.
+    private var tags: [String] { found?.tags ?? [] }
+    private var names: String { tags.map { "“\($0)”" }.formatted(.list(type: .and)) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if photos > 0 {
-                Text("\(counted(photos, "of these has", "of these have")) the word only as a suggested tag. A Smart Album goes by keywords, so it would leave \(photos == 1 ? "it" : "them") out.")
+            if photos > 0, !tags.isEmpty {
+                Text("\(counted(photos, "of these has", "of these have")) the word only as a suggested tag. A Smart Album goes by keywords, so \(photos == 1 ? "it stays" : "they stay") out until you keep \(names).")
                     .font(.ui(12)).foregroundStyle(Palette.copper).fixedSize(horizontal: false, vertical: true)
                     .part("only-suggested")
-                Button("Keep the tags first") { Task { await library.keepFoundTags() } }
+                Button(tags.count == 1 ? "Keep the tag first" : "Keep these \(tags.count) tags first") { Task { await library.keepFoundTags() } }
                     .buttonStyle(.folium)
                     .part("keep-found-tags")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, photos > 0 ? 12 : 0)
-        .task(id: "\(library.revision ?? 0)") { photos = await library.onlySuggested() }
+        .task(id: "\(library.revision ?? 0)") { found = await library.onlySuggested() }
     }
 }

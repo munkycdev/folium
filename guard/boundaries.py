@@ -157,6 +157,9 @@ CLOSED = (SUGGESTING, PLUG)
 SPECIAL.update({SUGGESTING: ("FoundationModels",), PLUG: ("IOKit",)})
 # The model of the same framework that runs on Apple's servers. No file may name it, and none is exempt.
 CLOUD = re.compile(r"PrivateCloud\w*|private-cloud-compute", re.I)
+# These words stand in one file each and nowhere else, not even in a comment or in a folder that is skipped otherwise. So
+# no way to write an import can hide one.
+NAMED = {"FoundationModels": SUGGESTING, "IOKit": PLUG}
 # Every other file makes no address but that of a file, and reads from no address but in the places of READERS.
 NETWORK = re.compile(
     r"\b(URLSession|URLRequest|URLProtocol|URLComponents|URLConnection|NSURL|NSURL(?!s?ession)\w+|CFURL\w*|CFNetwork\w*|CFHTTP\w*|"
@@ -297,7 +300,6 @@ def check(tree, policy):
                 found += scan(path, code, NETWORK, "reaches the network")
                 found += [f for f in scan(path, code, READ, "reads from an address")
                           if not f.endswith(tuple(": " + name for name in READERS.get(path, ("-",))))]
-            found += scan(path, code, CLOUD, "asks a model on Apple's servers")
             if path in CLOSED and hashlib.sha256(read(tree, path).encode()).hexdigest() != policy["closed"].get(path):
                 found.append(path + ": uses what no other file may and is not the file that was checked")
             for name in IMPORT.findall(code):
@@ -305,6 +307,14 @@ def check(tree, policy):
                     found.append("%s: import not allowed: %s" % (path, name))
             if os.path.basename(path).startswith("Package"):
                 found += scan(path, code, PACKAGE, "brings in other code")
+    for base, dirs, names in os.walk(tree):
+        dirs[:] = sorted(d for d in dirs if d not in (".git", ".build") and os.path.join(base, d) != os.path.join(tree, "target"))
+        for name in sorted(names):
+            if name.endswith(".swift"):
+                path = os.path.relpath(os.path.join(base, name), tree)
+                text = read(tree, path)
+                found += scan(path, text, CLOUD, "names a model on Apple's servers")
+                found += ["%s: import not allowed: %s" % (path, word) for word, home in NAMED.items() if word in text and path != home]
     for name in sorted(os.listdir(os.path.join(tree, BUNDLE))) if os.path.isdir(os.path.join(tree, BUNDLE)) else ():
         if not name.endswith((".entitlements", ".plist")):
             continue
@@ -408,10 +418,14 @@ MUTATIONS = [
      edit("apps/macos/X.swift", lambda _: "import FoundationModels\n")),
     ("the file with the model asks something else", "uses what no other file may and is not the file that was checked",
      edit(SUGGESTING, lambda s: s.replace("Give keywords for this photo.", "Who is in this photo?"))),
-    ("the file with the model asks Apple's servers", "asks a model on Apple's servers: PrivateCloudComputeLanguageModel",
+    ("the file with the model asks Apple's servers", "names a model on Apple's servers: PrivateCloudComputeLanguageModel",
      edit(SUGGESTING, lambda s: s.replace("LanguageModelSession(", "LanguageModelSession(model: PrivateCloudComputeLanguageModel(), "))),
-    ("another file names the model on Apple's servers", "asks a model on Apple's servers: PrivateCloudComputeLanguageModel",
-     edit("apps/macos/X.swift", lambda _: "let m = PrivateCloudComputeLanguageModel()\n")),
+    ("another file names the model on Apple's servers", "names a model on Apple's servers: PrivateCloudComputeLanguageModel",
+     edit("apps/macos/X.swift", lambda _: "let m = /* // */ PrivateCloudComputeLanguageModel()\n")),
+    ("a file in a skipped folder names the model on Apple's servers", "names a model on Apple's servers: PrivateCloudComputeLanguageModel",
+     edit("apps/macos/Sources/FoliumApp/design/X.swift", lambda _: "let m = PrivateCloudComputeLanguageModel()\n")),
+    ("another file hides that it asks the model of macOS", "import not allowed: FoundationModels",
+     edit("apps/macos/Sources/FoliumApp/Generated/X.swift", lambda _: "import /* x */ `FoundationModels`\n")),
     ("the file with the model goes online", "reaches the network: URLSession",
      edit(SUGGESTING, lambda s: s + "\nlet s = URLSession.shared\n")),
     ("the file with the model makes a file", "makes a file: fopen",

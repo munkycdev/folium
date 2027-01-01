@@ -5,7 +5,7 @@ use crate::edits::{edited, shows};
 use crate::located::BY_TIME;
 use crate::unsaved::NEVER_SAVED;
 use crate::{Result, SqliteCatalog, failed, rules};
-use folium_domain::{Criterion, MediaKind, Rule, VolumeId, YearDay, wanted_words};
+use folium_domain::{Criterion, MediaKind, Rule, VolumeId, YearDay, same_tag, wanted_words};
 use rusqlite::{Row, ToSql};
 
 /// Narrows what is shown. The default shows everything.
@@ -497,11 +497,20 @@ impl Conditions {
             self.files(&format!("instr(upper(a.name), upper(:word{n})) > 0"), false);
         }
         found.push(self.sql.split_off(start).trim_start().trim_start_matches("AND ").to_owned());
+        // "Dogs" finds the keyword "Dog" too.
+        let mut also = Vec::new();
+        for (i, name) in catalog.keywords_for(&word.to_lowercase())?.into_iter().enumerate() {
+            let value = format!(":also{n}_{i}");
+            self.bind(&value, name);
+            also.push(value);
+        }
+        let also = also.join(", ");
         found.push(format!(
             "c.id IN (SELECT coalesce(m.lead_id, m.id) FROM keywords k
                  JOIN capture_keywords h ON h.keyword_id = k.id AND h.present
                  JOIN captures m ON m.id = h.capture_id
-                 WHERE instr(upper(k.name), upper(:word{n})) > 0)"
+                 WHERE instr(upper(k.name), upper(:word{n})) > 0
+                     OR k.name IN ({also}))"
         ));
         self.bind(&format!(":word{n}"), word.to_owned());
         let word = word.to_lowercase();
@@ -721,6 +730,18 @@ impl SqliteCatalog {
         conditions.fetch(self, &sql, |r| r.get(0))
     }
 
+    /// The keywords in use that a word of a search means: with these letters in them, or with the same word in
+    /// another number.
+    fn keywords_for(&self, word: &str) -> Result<Vec<String>> {
+        let same = same_tag(word);
+        let mut names = self.known_keywords()?;
+        names.retain(|name| {
+            let name = name.to_lowercase();
+            name.contains(word) || name.split([' ', '-']).any(|part| same_tag(part) == same)
+        });
+        Ok(names)
+    }
+
     /// The rule that finds what a search finds, as far as the names in the catalog go today.
     /// `None` for a search without words.
     pub fn search_rule(&self, text: &str) -> Result<Option<Rule>> {
@@ -729,7 +750,14 @@ impl SqliteCatalog {
             let mut any = vec![Criterion::Name(word.to_owned())];
             let word = word.to_lowercase();
             let has = |name: &String| name.to_lowercase().contains(&word);
-            any.extend(self.known_keywords()?.into_iter().filter(has).map(Criterion::Keyword));
+            let mut keywords = self.keywords_for(&word)?;
+            // An album can wait for a tag that is only suggested so far.
+            for tag in self.suggested_keywords(&word)? {
+                if !keywords.iter().any(|known| same_tag(known) == same_tag(&tag)) {
+                    keywords.push(tag);
+                }
+            }
+            any.extend(keywords.into_iter().map(Criterion::Keyword));
             any.extend(self.names_of("camera")?.into_iter().filter(has).map(Criterion::Camera));
             any.extend(self.names_of("lens")?.into_iter().filter(has).map(Criterion::Lens));
             let beginning = format!("{word}*");

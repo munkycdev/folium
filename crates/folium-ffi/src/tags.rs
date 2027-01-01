@@ -2,7 +2,8 @@
 
 use crate::library::LibraryFilter;
 use crate::{Folium, FoliumError, count, refused};
-use folium_catalog::{Seen, TagLook};
+use folium_catalog::{Seen, TagAnswer, TagLook};
+use std::time::Duration;
 
 /// A suggested tag.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -30,6 +31,26 @@ pub struct TaggingProgress {
     pub seen: u32,
     /// Photos that wait for it.
     pub waiting: u32,
+}
+
+/// What the photographer said about a tag of a photo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SuggestionAnswer {
+    /// The suggestion is wrong here.
+    NotThisOne,
+    /// It was a keyword and was taken off.
+    TakenOff,
+    /// Either was taken back.
+    Nothing,
+}
+
+/// What a search finds only because of suggestions.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct FoundBySuggestion {
+    /// How many photos.
+    pub photos: u32,
+    /// The keywords they would get.
+    pub tags: Vec<String>,
 }
 
 /// A keyword and the photos that are new to it.
@@ -66,13 +87,18 @@ impl Folium {
 
     /// Says that photos must not get this suggestion, or takes that back. Returns the photos for which
     /// it is new.
-    pub fn refuse_suggested_tag(
+    pub fn answer_suggested_tag(
         &self,
         captures: Vec<i64>,
         tag: String,
-        no: bool,
+        answer: SuggestionAnswer,
     ) -> Result<Vec<i64>, FoliumError> {
-        self.engine().catalog_mut().refuse_suggested_tag(&captures, &tag, no).map_err(refused)
+        let answer = match answer {
+            SuggestionAnswer::NotThisOne => TagAnswer::NotThisOne,
+            SuggestionAnswer::TakenOff => TagAnswer::TakenOff,
+            SuggestionAnswer::Nothing => TagAnswer::Nothing,
+        };
+        self.engine().catalog_mut().answer_suggested_tag(&captures, &tag, answer).map_err(refused)
     }
 
     /// The next picture for the model: of the `visible` photos first, then of the latest.
@@ -95,9 +121,10 @@ impl Folium {
         self.engine().catalog_mut().store_look(&look).map_err(refused)
     }
 
-    /// Leaves a picture out until the next start, because the model fails at it again and again.
-    pub fn put_off_tagging(&self, asset: i64) -> Result<(), FoliumError> {
-        self.engine().catalog_mut().put_off_look(asset).map_err(refused)
+    /// Leaves a picture out for a while, because the model fails at it.
+    pub fn put_off_tagging(&self, asset: i64, minutes: u32) -> Result<(), FoliumError> {
+        let pause = Duration::from_secs(u64::from(minutes) * 60);
+        self.engine().catalog_mut().put_off_look(asset, pause).map_err(refused)
     }
 
     /// Lets `library_revision` tell of what was stored.
@@ -112,10 +139,10 @@ impl Folium {
         Ok(TaggingProgress { seen: number(now.seen), waiting: number(now.waiting) })
     }
 
-    /// How many photos a search finds only because of suggestions. A Smart Album would not have them.
-    pub fn only_suggested(&self, filter: LibraryFilter) -> Result<u32, FoliumError> {
-        let photos = self.engine().catalog_mut().only_suggested(&filter.into()).map_err(refused)?;
-        Ok(count(photos.len()))
+    /// The photos that a search finds only because of suggestions. A Smart Album would not have them.
+    pub fn only_suggested(&self, filter: LibraryFilter) -> Result<FoundBySuggestion, FoliumError> {
+        let only = self.engine().catalog_mut().only_suggested(&filter.into()).map_err(refused)?;
+        Ok(FoundBySuggestion { photos: count(only.photos.len()), tags: only.tags })
     }
 
     /// Keeps the suggestions by which a search finds such photos.

@@ -6,6 +6,8 @@ public enum Sight: Equatable, Sendable {
     case words([String])
     /// It does not talk about what is in the picture.
     case refused
+    /// It cannot do this one. Another picture may go well.
+    case failed
     /// It was busy, loading or failed. That says nothing about the picture.
     case later
 }

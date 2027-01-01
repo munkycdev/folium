@@ -10,7 +10,7 @@ import ImageIO
     @available(macOS 27, *)
     @Generable
     struct SeenInPicture {
-        @Guide(description: "3 to 8 English keywords for what is clearly visible: things, animals, the kind of place, the activity. Singular nouns. No colors.",
+        @Guide(description: "3 to 8 English keywords for what is clearly visible: things, animals, the kind of place, the activity. Singular nouns. No colors. No words that are written in the picture. Nothing about how people look.",
                .maximumCount(8))
         var tags: [String]
     }
@@ -50,7 +50,8 @@ struct BuiltInTagger: Tagger {
 
     func look(at jpeg: Data) async -> (sight: Sight, side: Int) {
         #if compiler(>=6.4)
-            guard #available(macOS 27, *), let picture = Self.picture(jpeg) else { return (.later, 0) }
+            guard #available(macOS 27, *) else { return (.later, 0) }
+            guard let picture = Self.picture(jpeg) else { return (.failed, 0) }
             let side = max(picture.width, picture.height)
             do {
                 // A session of its own, so that no picture has a say about the next.
@@ -62,6 +63,8 @@ struct BuiltInTagger: Tagger {
                 return (.words(answer.content.tags), side)
             } catch LanguageModelError.guardrailViolation, LanguageModelError.refusal {
                 return (.refused, side)
+            } catch LanguageModelError.contextSizeExceeded, LanguageModelError.unsupportedTranscriptContent {
+                return (.failed, side)
             } catch {
                 return (.later, side)
             }

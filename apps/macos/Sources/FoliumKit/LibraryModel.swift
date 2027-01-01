@@ -992,13 +992,13 @@ public final class LibraryModel {
                 let done = try changes.map { change in
                     let changed = try folium.setKeyword(captures: photos, name: change.name, on: change.on)
                     // Who takes a keyword off does not want it back as a suggestion.
-                    let refused = change.on ? [] : try folium.refuseSuggestedTag(captures: changed, tag: change.name, no: true)
+                    let refused = change.on ? [] : try folium.answerSuggestedTag(captures: changed, tag: change.name, answer: .takenOff)
                     return (change, changed, refused)
                 }
                 return Change(title: title, photo: photos.count == 1 ? photos[0] : nil) { folium in
                     for (change, changed, refused) in done where !changed.isEmpty {
                         _ = try folium.setKeyword(captures: changed, name: change.name, on: !change.on)
-                        _ = try folium.refuseSuggestedTag(captures: refused, tag: change.name, no: false)
+                        if !refused.isEmpty { _ = try folium.answerSuggestedTag(captures: refused, tag: change.name, answer: .nothing) }
                     }
                 }
             }
@@ -1027,19 +1027,20 @@ public final class LibraryModel {
         guard !photos.isEmpty else { return }
         await inTurn {
             await self.change("“\(tag)” is not suggested for \(photos.count == 1 ? "this photo" : "these photos") any more") { folium in
-                let refused = try folium.refuseSuggestedTag(captures: photos, tag: tag, no: true)
+                let refused = try folium.answerSuggestedTag(captures: photos, tag: tag, answer: .notThisOne)
                 return Change(title: "Undo Not This One", photo: photos.count == 1 ? photos[0] : nil) {
-                    _ = try $0.refuseSuggestedTag(captures: refused, tag: tag, no: false)
+                    _ = try $0.answerSuggestedTag(captures: refused, tag: tag, answer: .nothing)
                 }
             }
         }
     }
 
-    /// How many of the photos that are shown were found only by a suggestion. A Smart Album would not have them.
-    public func onlySuggested() async -> Int {
-        guard !view.search.isEmpty else { return 0 }
+    /// The photos that are shown and were found only by a suggestion, and the keywords they would need. A Smart Album would
+    /// not have them.
+    public func onlySuggested() async -> FoundBySuggestion? {
+        guard !view.search.isEmpty else { return nil }
         let (folium, filter) = (folium, view.filter)
-        return await Task.detached { (try? folium.onlySuggested(filter: filter)).map(Int.init) ?? 0 }.value
+        return await Task.detached { try? folium.onlySuggested(filter: filter) }.value
     }
 
     /// Makes keywords of the suggestions by which the search found photos.

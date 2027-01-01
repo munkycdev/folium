@@ -42,6 +42,8 @@ public final class TaggingModel {
     private let library: LibraryModel
     private let tagger: any Tagger
     private let settings: UserDefaults
+    /// Nothing is looked at or suggested without this, whatever the setting says.
+    private let isAllowed: Bool
     private let mac: @MainActor () -> MacState
     private var folium: Folium { library.folium }
     /// Whether the library has the switch as it is.
@@ -54,25 +56,34 @@ public final class TaggingModel {
     /// How often the model failed at a picture, and how often one after the other.
     private var failures: [Int64: Int] = [:]
     private var failedInARow = 0
+    /// The wait for the next step. Somebody who uses the switch does not wait for it.
+    private var rest: Task<Void, any Error>?
 
     /// Each time the window reads its numbers again, so this is rare.
     private static let tellsEvery = Duration.seconds(60)
     private static let asksAgainAfter = Duration.seconds(30)
+    private static let asksAnywayAfter = Duration.seconds(3600)
     private static let tries = 3
+    /// Until a picture has another turn, in minutes: one that the model cannot do, and one where it may have been busy.
+    private static let pauses: (failed: UInt32, later: UInt32) = (24 * 60, 60)
 
     /// `isOnAtFirst` holds until somebody uses the switch.
-    public init(library: LibraryModel, tagger: any Tagger, settings: UserDefaults, isOnAtFirst: Bool = true,
+    public init(library: LibraryModel, tagger: any Tagger, settings: UserDefaults, isOnAtFirst: Bool = true, isAllowed: Bool = true,
                 mac: @escaping @MainActor () -> MacState) {
-        (self.library, self.tagger, self.settings, self.mac) = (library, tagger, settings, mac)
-        isOn = settings.object(forKey: Self.setting) as? Bool ?? isOnAtFirst
+        (self.library, self.tagger, self.settings, self.isAllowed, self.mac) = (library, tagger, settings, isAllowed, mac)
+        isOn = isAllowed && (settings.object(forKey: Self.setting) as? Bool ?? isOnAtFirst)
     }
 
     /// Looks at pictures until the task is cancelled.
     public func run() async {
+        guard isAllowed else { return }
         while !Task.isCancelled {
             let pause = await step()
             await tell(now: pause > .seconds(1))
-            if pause > .zero { try? await Task.sleep(for: pause) }
+            guard pause > .zero, !Task.isCancelled else { continue }
+            let rest = Task { try await Task.sleep(for: pause) }
+            self.rest = rest
+            await withTaskCancellationHandler { _ = try? await rest.value } onCancel: { rest.cancel() }
         }
         // The next window starts with what this one has found.
         if hasNews { folium.tellOfTags() }
@@ -80,20 +91,24 @@ public final class TaggingModel {
 
     /// Turns suggestions on or off. The words are kept.
     public func turn(on: Bool) async {
+        guard isAllowed else { return }
         settings.set(on, forKey: Self.setting)
         isOn = on
-        finished = nil
-        if !on { state = .off }
+        (finished, failedInARow) = (nil, 0)
+        state = on ? .looking : .off
         await show()
         await readSuggestions()
+        rest?.cancel()
     }
 
     /// Lets the library show suggestions, or not. Reading them takes a moment with many photos.
     private func show() async {
         guard isShown != isOn else { return }
         let (folium, on) = (folium, isOn)
+        let done: Void? = await Task.detached { try? folium.showSuggestedTags(on: on) }.value
+        // If the library could not do it, the next step asks again.
+        guard done != nil else { return }
         isShown = on
-        await Task.detached { try? folium.showSuggestedTags(on: on) }.value
         // The library is the same, but a search finds something else in it.
         if !library.view.search.isEmpty { await library.reload() }
         await readProgress()
@@ -116,8 +131,10 @@ public final class TaggingModel {
             return .seconds(5)
         }
         let (revision, pictures) = (folium.libraryRevision(), library.picturesMade)
-        if let finished, (finished.revision, finished.pictures) == (revision, pictures) || finished.at.duration(to: .now) < Self.asksAgainAfter {
-            return .seconds(2)
+        if let finished {
+            let (isSame, since) = ((finished.revision, finished.pictures) == (revision, pictures), finished.at.duration(to: .now))
+            // Also with nothing new, because some pictures may have another turn.
+            if since < (isSame ? Self.asksAnywayAfter : Self.asksAgainAfter) { return .seconds(2) }
         }
         let folium = folium
         let visible = library.selection.map { [$0] + library.visibleCaptures } ?? library.visibleCaptures
@@ -132,10 +149,15 @@ public final class TaggingModel {
         let (sight, side) = await tagger.look(at: picture.jpeg)
         let words: [String]?
         switch sight {
+        case .failed:
+            try? folium.putOffTagging(asset: picture.asset, minutes: Self.pauses.failed)
+            return .zero
         case .later:
             failures[picture.asset, default: 0] += 1
             // It may be this picture, and the others should not wait for it.
-            if failures[picture.asset] == Self.tries { try? folium.putOffTagging(asset: picture.asset) }
+            if failures[picture.asset, default: 0] >= Self.tries {
+                try? folium.putOffTagging(asset: picture.asset, minutes: Self.pauses.later)
+            }
             return wait()
         case .words(let said): words = said
         case .refused: words = nil

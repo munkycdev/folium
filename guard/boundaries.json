@@ -31,7 +31,7 @@
     "apps/macos/Tests/FoliumKitTests/SiteTests.swift": "80829ecd134995e0bb1261666ed9e0b82154af7a46e46b66985d0c0c8ed9b2e3"
   },
   "closed": {
-    "apps/macos/Sources/FoliumApp/Suggesting.swift": "d62df23d3c2e1b5926c6d1dac5a29ceeb2fb58f67ad361a2c1ceaa1711e02de9",
+    "apps/macos/Sources/FoliumApp/Suggesting.swift": "84a96ca15eb566611ad902445b0191862084569defca5a165f9f5039c3221436",
     "apps/macos/Sources/FoliumApp/Plug.swift": "221dd423451891ec1fd304d740dfba9c41adc3d186b51b4ec10eef2135c229e2"
   },
   "page": {
