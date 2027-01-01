@@ -133,6 +133,13 @@ def is_apart(path):
     return path.startswith("web/") or path == ".github/workflows/web.yml" or path.endswith(".md") and (path.startswith("docs/") or "/" not in path)
 
 
+def reaches_installed(paths):
+    """Whether the app as it is installed has to be tried. Words, the scripts that set up the site, the copy to Entire and
+    what runs on Buildkite can't change it (Dave, 1 January 2027). The site's own code can: that trial shares an album with it."""
+    return any(not (path.startswith(("web/infra/", ".buildkite/")) or path in ("tools/copy_out.py", ".github/workflows/entire.yml")
+                    or path.endswith(".md") and is_apart(path)) for path in paths)
+
+
 def specs():
     found = {}
     for path in sorted(glob.glob(os.path.join(TREE, SPECS, "*.json"))):
@@ -248,6 +255,12 @@ def self_test():
     for path, wanted in (("develop/Cargo.lock", True), ("develop/src/helper.sb", True), ("guard/helper.py", True), ("guard/boundaries.py", False),
                          ("rust-toolchain.toml", True), ("Cargo.lock", False), (explore, False)):
         expect("the helper after " + path, reaches_helper([path]), wanted)
+    for path, wanted in (("STATE.md", False), ("docs/decisions/ADR-001.md", False), ("web/infra/octopus.ps1", False), (".buildkite/site.sh", False),
+                         ("tools/copy_out.py", False), (".github/workflows/entire.yml", False), ("web/src/Folium.Web/Program.cs", True),
+                         (".github/workflows/checks.yml", True), (".github/workflows/web.yml", True), ("tools/bundle.py", True), ("tools/reach.py", True),
+                         ("guard/README.md", True), ("crates/folium-domain/src/lib.rs", True), ("anything-new", True)):
+        expect("the installed app after " + path, reaches_installed([path]), wanted)
+        expect("the installed app after STATE.md and " + path, reaches_installed(["STATE.md", path]), wanted)
     for names in (None, set(), few):
         whole, (parts, _) = units(found, names), plan(names, found)
         shared = [unit for part in parts for unit in share(whole, part)]
@@ -277,6 +290,7 @@ def main():
     print("parts=" + json.dumps(parts))
     print("options=" + options)
     print("helper=" + json.dumps(args.all or reaches_helper(paths)))
+    print("installed=" + json.dumps(args.all or reaches_installed(paths)))
 
 
 if __name__ == "__main__":

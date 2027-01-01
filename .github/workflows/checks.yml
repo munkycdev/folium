@@ -84,6 +84,7 @@ jobs:
       parts: ${{ steps.reach.outputs.parts }}
       options: ${{ steps.reach.outputs.options }}
       helper: ${{ steps.reach.outputs.helper }}
+      installed: ${{ steps.reach.outputs.installed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -193,7 +194,9 @@ jobs:
   open:
     # A Mac with Apple's processor, like the one that Folium is for. GitHub's Macs with an Intel processor hang as
     # soon as any program asks for the icon of a folder, and so the folder dialog of macOS never shows there.
-    if: ${{ !contains(fromJSON('["push", "repository_dispatch"]'), github.event_name) }}
+    # Not for a change that can't reach the installed app. Only a clear no of `plan` counts.
+    needs: plan
+    if: ${{ !contains(fromJSON('["push", "repository_dispatch"]'), github.event_name) && needs.plan.outputs.installed != 'false' }}
     runs-on: macos-26
     timeout-minutes: 75
     steps:
