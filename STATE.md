@@ -356,7 +356,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   to Buildkite. It is there now, and a fault made on purpose failed on both. Dave does not want to wait for a week of nights, so Buildkite took over the app's Linux checks
   the same day, and GitHub no longer runs them. The site is checked on both until Octopus rolls out the live one.
   Phase 3 is written (ADR 032, *Octopus Deploy*): `web/infra/octopus.ps1` makes a staging site and the project in Octopus, and Buildkite hands each new version of the site over.
-  A separate Claude reviewed it and its repairs are in. **NOT VERIFIED:** any of it with the real Azure and Octopus. Dave has to run the script once. The live site is not part of it.
+  A separate Claude reviewed it and its repairs are in. Dave ran the script on 31 December. Azure made everything of the staging site, but the site could not
+  read its storage for 18 hours: the storage never heard of the new role, although role and assignment were right. Dave saved the same role again on 1 January, and the site could read
+  within two minutes. That Azure lost it is our reading of this, not something Azure says. The script now waits for the site and saves the role again by itself after five minutes, tried with
+  stand-ins. **NOT VERIFIED:** the rest with the real Azure and Octopus. The live site is not part of it.
   Dave moved the switch forward ("switch now", 29 December, 10:36 PM Pacific): changes merge on Entire now, and `entire.yml` brings `main` back to GitHub,
   whose checks a change needs as before (ADR 032, *Where changes merge*). The change of the switch merged on GitHub, because it changes a workflow, and Entire
   followed to the same commit. A trial went into `main` there before its last checks had passed. They passed later, and GitHub's `main` had not moved.

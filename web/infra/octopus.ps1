@@ -86,6 +86,15 @@ if (-not (Test-Path $probe)) {
         if ($answer -eq 403) { break }
         if ($attempt -ge 60) { throw "The site still can't read its storage after 15 minutes ($answer). Its log says why: az containerapp logs show -n $App -g $ResourceGroup --tail 50" }
         if ($attempt % 4 -eq 1) { Write-Host '  waiting until the site may read its storage...' }
+        if ($attempt -eq 20) {
+            # On 31 December 2026 the storage never heard of the new role, although everything in Azure was right. After 18 hours
+            # the same role was saved again with other words, and the site could read two minutes later.
+            Write-Host '  saving the role again, with the same rights'
+            $given = Find role assignment list --assignee $site.identity.principalId --all | Where-Object roleDefinitionName -like 'Folium albums, *'
+            $role = Find role definition list --name $given.roleDefinitionName --scope (Find group show -n $ResourceGroup).id
+            $role.description = "Read files and add new ones. Not replace, change or remove any. Saved again $(Get-Date -Format 'yyyy-MM-dd HH:mm')."
+            WithJsonFile $role { param($file) az role definition update --role-definition "@$file" -o none }
+        }
         Start-Sleep -Seconds 15
     }
     dotnet run "$repository/web/tools/test-album.cs" publish $AlbumFolder $address
