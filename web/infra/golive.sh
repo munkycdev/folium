@@ -11,7 +11,7 @@ trap 'rm -rf "$home"; [ -z "$box$holds" ] || docker rm --force $box $holds > /de
 fetch() { docker pull --quiet "$1" > /dev/null; } # by itself, because Octopus shows its progress as errors
 cli=mcr.microsoft.com/azure-cli:2.94.1@sha256:32a819682322c5479caff119b47bf5d74ee2c745f779220b719046560c37903a
 fetch "$cli"
-box=$(docker run --detach --entrypoint sleep "$cli" 3600)
+box=$(docker run --detach --env AZURE_CORE_DISABLE_PROGRESS_BAR=true --entrypoint sleep "$cli" 3600)
 printf '#!/usr/bin/env bash\nexec docker exec -i %q az "$@"\n' "$box" > "$home/bin/az"
 chmod +x "$home/bin/az"
 export PATH="$home/bin:$PATH" APP GROUP DOCKER_CONFIG="$home/docker"

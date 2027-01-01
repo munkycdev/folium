@@ -363,7 +363,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   worked. Two faults showed only there. Buildkite may not read a release's own list of its steps, so it asks the lifecycle now. And Docker on Octopus's machine gives its containers
   no access to a folder there. The first repair of that took `/tmp` for the cause and was wrong: release 1.0.79 stopped at the same place. The same error came here with a Docker that maps
   users (`--userns-remap`), and there the rollout now gets past it: it shares no folder any more. Nothing had touched the staging site by then. The same merge was the first on Entire that changed `web/`, and GitHub rolled the live site out as before.
-  `octopus.ps1 -Live` makes the live site the second environment, tried only against stand-ins. **NOT VERIFIED:** a rollout by Octopus. GitHub still rolls out the live site.
+  `octopus.ps1 -Live` makes the live site the second environment, tried only against stand-ins. GitHub still rolls out the live site.
+  **Octopus put its first version on the staging site** on 1 January, 3:09 PM Pacific (release 1.0.83, 9a753dc): it started, and all questions had the right answers. **NOT VERIFIED:** a bad version that goes back there. `bad` in `Project.AddsImage` makes one.
   Changes that can't reach the installed app don't wait for GitHub's scarce Macs any more (Dave, 1 January: "From now on"; ADR 011). `tools/reach.py` decides that, and the nights still try the app.
   Dave moved the switch forward ("switch now", 29 December, 10:36 PM Pacific): changes merge on Entire now, and `entire.yml` brings `main` back to GitHub,
   whose checks a change needs as before (ADR 032, *Where changes merge*). The change of the switch merged on GitHub, because it changes a workflow, and Entire
