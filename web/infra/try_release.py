@@ -154,18 +154,23 @@ class Release(unittest.TestCase):
 # In place of Docker: `az` says what runs, and `crane` says what it was given.
 DOCKER = r'''#!/usr/bin/env bash
 echo "docker $*" >> "$NOTES"
-# Octopus's machine hides its /tmp from Docker, which sees only the folder of the release.
-all=("$@")
-for i in "${!all[@]}"; do
-  [ "${all[i]}" = -v ] || continue
-  case ${all[i+1]} in "$FOLDER":* | "$FOLDER"/*) ;; *) echo "Permission denied: ${all[i+1]}" >&2; exit 1 ;; esac
-done
+# A container on Octopus's machine can't use a folder of ours: twice it ended with "Permission denied" there.
+case " $* " in *" -v "* | *" --volume "* | *" --mount "*) echo "Permission denied" >&2; exit 1 ;; esac
+case "$1 $2" in
+  "run --detach") echo box; exit ;;
+  "create "*) echo holds; exit ;;
+  "cp "*)
+    [ "$3" = holds:/ko-app/crane ] || exit 1
+    printf '#!/usr/bin/env bash\necho "crane $*" >> "$NOTES"\ncase "$1" in auth) [ "$(cat)" = registry-token ] ;; push) [ -e "$2" ] && echo "reg.example/folium-web@$PUSHED" ;; esac\n' > "$4"
+    chmod +x "$4"; exit ;;
+  "rm --force") [ "$3" = box ] && touch "$FOLDER/removed"; exit ;;
+  "exec -i") [ "$3" = box ] || exit 1 ;;
+esac
 case "$*" in
+  *"cat > /token") [ "$(cat)" = Project.Azure.OpenIdConnect.Jwt ] ;;
   *latestReadyRevisionName*) echo r1 ;;
   *"revision show"*) cat "$FOLDER/runs" ;;
   *"acr login"*) echo registry-token ;;
-  *"auth login"*) [ "$(cat)" = registry-token ] ;;
-  *"crane"*push*) echo "reg.example/folium-web@$PUSHED" ;;
 esac
 '''
 
@@ -181,6 +186,7 @@ class GoLive(unittest.TestCase):
             put("tools/docker", DOCKER)
             put("tools/curl", "#!/usr/bin/env bash\ntrue\n")
             put("digest", "sha256:new\n")
+            put("image.tar", "")
             put("runs", runs)
             put("rollout.sh", 'echo "rollout $1" >> "$NOTES"; echo "$1" > "$FOLDER/runs"; case " $BAD " in *" start:$1 "*) exit 1 ;; esac\n')
             put("probe.sh", 'echo "probe $*" >> "$NOTES"; case " $BAD " in *" open:$(cat "$FOLDER/runs") "*) exit 1 ;; esac\n')
@@ -192,11 +198,11 @@ class GoLive(unittest.TestCase):
             notes = os.path.join(folder, "notes")
             done = subprocess.run([os.path.join(folder, "tools/octopus")], capture_output=True, text=True, timeout=60, cwd="/", env={
                 **os.environ, "PATH": os.path.join(folder, "tools") + ":" + os.environ["PATH"], "FOLDER": folder, "NOTES": notes, "BAD": " ".join(bad), "PUSHED": pushed, "ADDS": adds})
-            self.assertEqual([name for name in os.listdir(folder) if name.startswith("sign-in")], [], "the sign-in stays behind")
+            self.assertIn("removed", os.listdir(folder), "the sign-in stays behind")
             with open(notes) as file:
                 lines = file.read().splitlines()
             with open(os.path.join(folder, "runs")) as file:
-                return done, [line for line in lines if not line.startswith("docker")], lines, file.read().strip()
+                return done, [line for line in lines if not line.startswith(("docker", "crane"))], lines, file.read().strip()
 
     NEW, OLD = "reg.example/folium-web@sha256:new", "ghcr.io/old:1"
 
@@ -204,7 +210,7 @@ class GoLive(unittest.TestCase):
         done, steps, all_steps, runs = self.run_it()
         self.assertEqual((done.returncode, runs), (0, self.NEW), done.stderr)
         self.assertEqual(steps, ["rollout " + self.NEW, "probe https://site.example a/b GOOD GONE"])
-        self.assertIn("--federated-token @/home/me/token", "\n".join(all_steps))
+        self.assertIn("--federated-token @/token", "\n".join(all_steps))
         self.assertNotIn("OpenIdConnect", "\n".join(all_steps))
 
     def test_a_version_that_opens_a_door_or_does_not_start_goes_back(self):
