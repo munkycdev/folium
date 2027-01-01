@@ -360,8 +360,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   read its storage for 18 hours: the storage never heard of the new role, although role and assignment were right. Dave saved the same role again on 1 January, and the site could read
   within two minutes. That Azure lost it is our reading of this, not something Azure says. The script now waits for the site and saves the role again by itself after five minutes, tried with
   stand-ins. Dave's second run went to the end, and the merge of 1 January (c353b2e) made release 1.0.75. Buildkite's sign-in, the package and the release
-  worked. Two faults showed only there, and both are repaired: Buildkite may not read a release's own list of its steps, so it asks the lifecycle, and Docker on Octopus's machine doesn't see
-  `/tmp`, so the sign-in lies beside the release. Nothing had touched the staging site by then. The same merge was the first on Entire that changed `web/`, and GitHub rolled the live site out as before.
+  worked. Two faults showed only there. Buildkite may not read a release's own list of its steps, so it asks the lifecycle now. And Docker on Octopus's machine gives its containers
+  no access to a folder there. The first repair of that took `/tmp` for the cause and was wrong: release 1.0.79 stopped at the same place. The same error came here with a Docker that maps
+  users (`--userns-remap`), and there the rollout now gets past it: it shares no folder any more. Nothing had touched the staging site by then. The same merge was the first on Entire that changed `web/`, and GitHub rolled the live site out as before.
   `octopus.ps1 -Live` makes the live site the second environment, tried only against stand-ins. **NOT VERIFIED:** a rollout by Octopus. GitHub still rolls out the live site.
   Changes that can't reach the installed app don't wait for GitHub's scarce Macs any more (Dave, 1 January: "From now on"; ADR 011). `tools/reach.py` decides that, and the nights still try the app.
   Dave moved the switch forward ("switch now", 29 December, 10:36 PM Pacific): changes merge on Entire now, and `entire.yml` brings `main` back to GitHub,

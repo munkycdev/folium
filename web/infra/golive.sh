@@ -2,29 +2,34 @@
 # Puts the image that lies beside this file on a site, asks the site what nobody may see, and goes back if an answer is wrong.
 # Its settings stay, so guests who were shut out stay out. octopus.sh says which site, and who signs in. It needs Docker.
 set -euo pipefail
-here=$PWD
-home=$(mktemp -d "$here/sign-in-XXXXXX") # the sign-in ends with it. Not in /tmp, which Octopus's machine hides from Docker
-trap 'rm -rf "$home"' EXIT
-mkdir "$home/bin" "$home/azure" "$home/docker"
-tool() { # NAME, IMAGE, and the way in
-  docker pull --quiet "${2##* }" > /dev/null # by itself, because Octopus shows its progress as errors
-  printf '#!/usr/bin/env bash\nexec docker run --rm -i --user %q -v %q:/home/me -e HOME=/home/me -e AZURE_CONFIG_DIR=/home/me/azure -e DOCKER_CONFIG=/home/me/docker -v %q:/release:ro %s "$@"\n' \
-    "$(id -u):$(id -g)" "$home" "$here" "$2" > "$home/bin/$1"
-  chmod +x "$home/bin/$1"
-}
-tool az "--entrypoint az mcr.microsoft.com/azure-cli:2.94.1@sha256:32a819682322c5479caff119b47bf5d74ee2c745f779220b719046560c37903a"
-tool crane "gcr.io/go-containerregistry/crane@sha256:a7c3de7971100561a150ba68fd3f4beff59555320f7273acaedcfa58fa59a5c7"
-export PATH="$home/bin:$PATH" APP GROUP
+# The sign-in stays in a container and ends with it. Nothing is shared with a folder here, because Docker on Octopus's machine
+# gives its containers no access to one.
+home=$(mktemp -d)
+mkdir "$home/bin" "$home/docker"
+box=
+trap 'rm -rf "$home"; [ -z "$box" ] || docker rm --force "$box" > /dev/null' EXIT
+fetch() { docker pull --quiet "$1" > /dev/null; } # by itself, because Octopus shows its progress as errors
+cli=mcr.microsoft.com/azure-cli:2.94.1@sha256:32a819682322c5479caff119b47bf5d74ee2c745f779220b719046560c37903a
+fetch "$cli"
+box=$(docker run --detach --entrypoint sleep "$cli" 3600)
+printf '#!/usr/bin/env bash\nexec docker exec -i %q az "$@"\n' "$box" > "$home/bin/az"
+chmod +x "$home/bin/az"
+export PATH="$home/bin:$PATH" APP GROUP DOCKER_CONFIG="$home/docker"
 
-(umask 077 && printf %s "$TOKEN" > "$home/token") # not on a command line, where every program could read it
-az login --service-principal --username "$CLIENT" --tenant "$TENANT" --federated-token @/home/me/token -o none
+printf %s "$TOKEN" | docker exec -i "$box" sh -c 'umask 077 && cat > /token' # not on a command line, where every program could read it
+az login --service-principal --username "$CLIENT" --tenant "$TENANT" --federated-token @/token -o none
 az account set --subscription "$SUBSCRIPTION"
 
 image="$REGISTRY/folium-web@$(cat digest)"
 if [ "$ADDS_IMAGE" = yes ]; then
+  copier=gcr.io/go-containerregistry/crane@sha256:a7c3de7971100561a150ba68fd3f4beff59555320f7273acaedcfa58fa59a5c7
+  fetch "$copier"
+  holds=$(docker create "$copier")
+  docker cp --quiet "$holds:/ko-app/crane" "$home/bin/crane" # one program that needs nothing else, so it runs here
+  docker rm "$holds" > /dev/null
   az acr login --name "${REGISTRY%%.*}" --expose-token --query accessToken -o tsv \
     | crane auth login "$REGISTRY" --username 00000000-0000-0000-0000-000000000000 --password-stdin
-  pushed=$(crane push /release/image.tar "$REGISTRY/folium-web:$VERSION")
+  pushed=$(crane push image.tar "$REGISTRY/folium-web:$VERSION")
   [ "$pushed" = "$image" ] || { echo "The registry has $pushed, and the checks tried $image."; exit 1; }
 fi
 
