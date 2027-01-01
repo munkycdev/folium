@@ -185,6 +185,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **The first full run shared by three Macs** passed 371 of 372. `catalog/timeline-renewed` had passed before only because
   the check before it left the pointer on the timeline. It points there itself now, and each check starts with the
   pointer in the menu bar. Each Mac compiled Greycard for 25 minutes first, so that is kept from now on.
+- **Two window checks failed on a slow Mac** in the full run of 30 December. `shared/new-share` looked for a message that had gone again after 2.4 seconds: 3 of 40 times on a
+  busy Mac before, and 0 of 40 now that a check can hold such a message. `explore/suggestion-menu` lost the movement of the pointer once. It did not happen again in 40 tries, so its
+  repair, moving the pointer again as a person would, is **NOT VERIFIED** against that failure.
 - **Merged on 27 December, 12:25 AM Pacific**, pull requests 21 and 22, after a second full run in which all 372 window
   checks passed. With Greycard kept, a part takes 34 to 40 minutes.
 - **The first full run of `main`**, started by hand because GitHub had not started the one at 1 AM, passed all window
@@ -331,11 +334,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **The bare map** (30 December, replaced by the next entry): Dave chose that Folium draws the custom map itself from MapTiler's data, and
   that the first version has no roads, hills or names. The service takes the colours of land and water from Dave's style, reads the squares of
   map data and draws them into the same pictures as before (ADR 025, *The bare map*). It still goes online only to MapTiler. The guard's
-  checksums of the two files it knows have changed, and what it allows has not. **NOT VERIFIED:** the map in the app with a real key.
+  checksums of the two files it knows have changed, and what it allows has not.
 - **The map with relief**, on `claude/map-with-relief` (ADR 033): Dave wanted to tilt the map and see contours, and chose raised mountains in a
   closed-off part. MapLibre draws Dave's style in a program of its own, which has neither a photo nor the key. Folium takes the hand, asks for
   the pieces and places the pins on the ground. The bare map's drawing is gone. The guard allows a web view in one file, which it knows by its
-  checksum, with the page and the engine. **NOT VERIFIED:** the map in the app with a real key.
+  checksum, with the page and the engine. Dave used it with the real key in the installed app on 30 December: "it works!".
 - **Sharp pictures of RAW files**, on `claude/large-raw-pictures` (ADR 031), which Dave chose on 29 December. Some RAW files hold only a small
   picture. Folium develops its own when somebody looks at such a photo large, keeps it, and shows every pixel at actual size. Eight new
   window checks (`docs/acceptance/soft.json`), seven tests with the program that develops, one review and one look at the repairs.
@@ -359,7 +362,21 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   followed to the same commit. A trial went into `main` there before its last checks had passed. They passed later, and GitHub's `main` had not moved.
   The first real merge on Entire was on 30 December (76236db): within a minute GitHub's `main` had the same commit and its checks had started.
   Next in this trial: Buildkite's own link to Entire, so that Entire refuses a merge without passed checks.
-- **Next.** Dave sees the map with relief with the real key.
+- **The search field lost the keys**, found by the full run of main of 31 December (`first-look/stamp`, 1 of 509 checks) and repaired on
+  `claude/repair-search-keys`. Folium takes the focus from the search field once when its window opens, because macOS puts it there by itself. That
+  moment could come much later: the first time Folium's window got the keys back from another one. Whoever was typing a search then went on with
+  shortcuts, which can rate or reject a photo. Seen again in 1 of 228 repeats on busy Macs, with this cause in the log. The new check `catalog/search-after-leaving` fails without the repair.
+  The checks of this change met a second fault, in a test only: `itGoesOnPastTheEndOfAPageDuringAScan` read the drive while the reader behind an import still
+  held it, so it read nothing. Made slow on purpose, it failed in the same way, and passes now that it waits for that reader.
+  The next full run failed once in `catalog/sort`, as on 30 December. About 3,000 repeats on busy Macs failed 7 times, for three causes, none of them in Folium: when the Mac stood
+  still in the middle of a click, macOS took it for a held button and closed the menu; the tool that clicks and types looked before the menu had faded and done what was chosen; and
+  by all signs another program that started or ended closed the menu (the last event was number 21, macOS's own notice about programs). The tool now opens a menu again after the first and the third and says so, never when Folium
+  closed it, and waits for the menu to end. After that 1 of about 960 repeats on Macs with twice as much to do as they can still failed, cause unknown. The log of a check now says
+  whether the menu was closed or a letter chose nothing. It also tries again when macOS refuses to make the disk image for a first look, which it did in 8 of 140 repeats on busy Macs.
+- **The larger map**, merged on 30 December (ADR 025, *The larger map*), which Dave chose on 30 December. A button gives the whole window to the
+  map, and Escape or the same button brings the page back. It stays the same map, with its place, turn and tilt. Twelve new window checks, ten of them
+  written before the code, and the rehearsal of the installed app looks at the real page in the large size.
+- **Next.** Dave chooses what comes after the larger map: stars and keywords of Lightroom, suggested tags, or the real archive drive.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

@@ -18,6 +18,9 @@ enum Parts {
     /// window only looks as if it had come to rest.
     private(set) static var underway = 0
 
+    /// What stays only for a moment can be gone before a slow Mac has looked. A check can keep it until its next `wait`.
+    fileprivate(set) static var kept: Set<String> = []
+
     @MainActor static func whileUnderway(_ work: @MainActor () async -> Void) async {
         underway += 1
         defer { underway -= 1 }
@@ -115,6 +118,8 @@ struct Acceptance {
         await settle()
         // Whether nothing was done since the window came to rest.
         var isAtRest = true
+        var clicked: String?
+        var typesIntoMenu: String?
         for step in steps {
             guard let name = step.first as? String else { continue }
             // If macOS ends the app, the last of these lines says where. So none may wait in a buffer.
@@ -135,7 +140,10 @@ struct Acceptance {
                 print("FOLIUM-LOOK \(window.windowNumber)")
                 fflush(stdout)
                 try? await Task.sleep(for: .seconds(3))
-            case "wait": await settle()
+            case "wait":
+                Parts.kept = []
+                await settle()
+            case "keep": Parts.kept.insert(words[0])
             // Somebody else looks at the running programs meanwhile.
             case "stay": try? await Task.sleep(for: .seconds(numbers[0]))
             case "wait-for-mark":
@@ -156,8 +164,10 @@ struct Acceptance {
             // Nobody types into a menu before it is there. On a slow Mac that takes a moment, and what
             // is typed too early goes to the window.
             case "wait-for-menu":
-                for _ in 0..<50 where Self.menu == nil { try? await Task.sleep(for: .milliseconds(100)) }
-                if Self.menu == nil { problem("no menu has opened") }
+                for _ in 0..<50 where !Self.isMenuOpen && !Self.wasClosedByOthers { try? await Task.sleep(for: .milliseconds(100)) }
+                if let clicked { await openAgain(clicked) }
+                if !Self.isMenuOpen { problem(Self.menu == nil ? "no menu has opened" : "the menu has closed again") }
+                typesIntoMenu = clicked
                 try? await Task.sleep(for: .milliseconds(200))
             case "wait-for-drive":
                 let (importer, library) = (models.importer, models.library)
@@ -171,10 +181,16 @@ struct Acceptance {
                     try? await Task.sleep(for: .milliseconds(100))
                 }
                 await settle()
-            case "click": await click(words[0], words.dropFirst().first)
+            case "click":
+                (clicked, typesIntoMenu) = (words[0], nil)
+                await click(words[0], words.dropFirst().first)
             case "double-click":
                 await click(words[0], nil, count: 2)
-            case "key": await press(words[0], words.dropFirst().first)
+            case "key":
+                let choosesInMenu = Self.isMenuOpen
+                typesIntoMenu = nil
+                await press(words[0], words.dropFirst().first)
+                if choosesInMenu, ["return", "escape"].contains(words[0]) { await menuEnds() }
             // As if the finger stayed on it.
             case "hold": await press(words[0], nil, times: 6)
             // Faster than any window can answer: Command and a key, or a slash, and then text.
@@ -185,13 +201,25 @@ struct Acceptance {
                     post(String(character), nil, .keyUp)
                 }
                 try? await Task.sleep(for: .milliseconds(300))
+            // Into the menu that `wait-for-menu` has waited for. No text field gets a cursor there.
+            case "type" where typesIntoMenu != nil:
+                if let part = typesIntoMenu { await openAgain(part) }
+                typesIntoMenu = nil
+                for character in words[0] { await press(String(character), nil) }
+                // The check then fails by itself. This says why.
+                if !Self.isMenuOpen { print("FOLIUM-NOTE the menu was closed after \(words[0]), with event \(Self.closing)") }
+                else if Self.menu?.highlightedItem == nil { print("FOLIUM-NOTE \(words[0]) has chosen nothing in the menu") }
             case "type":
                 // Nobody types before the field has the cursor. `at-once` is for what comes sooner.
                 for _ in 0..<40 where !(NSApp.keyWindow?.firstResponder is NSText) {
                     try? await Task.sleep(for: .milliseconds(50))
                 }
                 for character in words[0] { await press(String(character), nil) }
+            case "leave-and-return": await leaveAndReturn()
             case "drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]))
+            // With the real pointer, where one is lent. Only that can move a window.
+            case "hand-drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]), byHand: true)
+            case "wheel": await wheel(words[0], Int(numbers[0]), numbers[1], numbers[2])
             case "drag-across": await drag(words[0], (numbers[0], 0.5), (numbers[1], 0.5))
             case "drag-hold": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]), letsGo: false)
             case "turn": await turn(words[0], numbers[0], numbers[1])
@@ -199,7 +227,7 @@ struct Acceptance {
                 let width = Parts.frames[words[0]]?.width ?? 1
                 await drag(words[0], (0.5, 0.5), (0.5 + numbers[0] / width, 0.5))
             case "let-go": if let place = await point(words[0], 0.5, numbers[0]) { await mouse(.leftMouseUp, place) }
-            case "hover": await hover(words[0], numbers[0])
+            case "hover": await hover(words[0], numbers[0], until: words.dropFirst().first)
             case "choose": await choose(words[1], from: words[0], .control)
             case "right-choose": await choose(words[1], from: words[0], byRightClick: true)
             case "pick": await choose(words[1], from: words[0])
@@ -282,6 +310,20 @@ struct Acceptance {
 
     // MARK: Events
 
+    /// Another window takes the keys for a moment, as every other app does.
+    private func leaveAndReturn() async {
+        let other = NSWindow(contentRect: CGRect(x: 40, y: 40, width: 120, height: 60), styleMask: .titled, backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false
+        other.makeKeyAndOrderFront(nil)
+        for _ in 0..<40 where !other.isKeyWindow { try? await Task.sleep(for: .milliseconds(50)) }
+        // In these words tools/look.py knows that another app was in the way, and tries again.
+        if !other.isKeyWindow { problem(NSApp.isActive ? "the other window never had the keys" : "NOT VERIFIED: Folium was not in front") }
+        window.makeKeyAndOrderFront(nil)
+        for _ in 0..<40 where !window.isKeyWindow { try? await Task.sleep(for: .milliseconds(50)) }
+        other.close()
+        try? await Task.sleep(for: .milliseconds(200))
+    }
+
     private func point(_ part: String, _ x: Double, _ y: Double) async -> NSPoint? {
         // Nobody clicks what is not there yet.
         for _ in 0..<20 where Parts.frames[part] == nil { try? await Task.sleep(for: .milliseconds(100)) }
@@ -306,13 +348,13 @@ struct Acceptance {
         try? await Task.sleep(for: .milliseconds(30))
     }
 
-    private func click(_ part: String, _ modifier: String?, count: Int = 1) async {
+    private func click(_ part: String, _ modifier: String?, count: Int = 1, tries: Int = 3) async {
         guard var place = await point(part, 0.5, 0.5) else { return }
         // SwiftUI can miss a click for which no pointer has moved, above all after a menu. Where a real
         // pointer is lent, it does every plain click and every double click, as a person would.
         let byHand = (Hand.isLent || Self.menu != nil) && modifier == nil
         if byHand {
-            Self.menu = nil
+            (Self.menu, Self.isMenuOpen, Self.closing) = (nil, false, 0)
             let rest = NSEvent.mouseLocation
             if Hand.isLent {
                 await Hand.go(to: window.convertPoint(toScreen: place))
@@ -325,6 +367,7 @@ struct Acceptance {
                 }
             }
             await mouse(.mouseMoved, place, byHand: true)
+            let began = ContinuousClock.now
             for click in 1...count {
                 for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                     if Hand.isLent {
@@ -333,7 +376,18 @@ struct Acceptance {
                     } else { await mouse(kind, place, count: click, byHand: true) }
                 }
             }
+            let held = ContinuousClock.now - began
             if Hand.isLent && Self.menu == nil { await Hand.go(to: rest) }
+            // When a Mac stands still between the two halves of a click, macOS takes it for a button that was held, and
+            // closes the menu as soon as it is let go. A person sees that and clicks again. A menu that closes after a quick
+            // click is a fault of Folium, and stays closed.
+            if Self.menu != nil {
+                try? await Task.sleep(for: .milliseconds(200))
+                if !Self.isMenuOpen, held > .milliseconds(400), tries > 1 {
+                    print("FOLIUM-NOTE the click on \(part) took \(held), its menu has closed again, and it is done once more")
+                    return await click(part, modifier, count: count, tries: tries - 1)
+                }
+            }
         } else {
             for click in 1...count {
                 await mouse(.leftMouseDown, place, flags(modifier), count: click)
@@ -345,13 +399,40 @@ struct Acceptance {
 
     /// The menu that opened last.
     private static var menu: NSMenu?
+    private static var isMenuOpen = false
+    /// Whether the last menu closed because another program started or ended, or came to the front. macOS says that with
+    /// event 21, which has no name in AppKit, and closes every menu.
+    private static var wasClosedByOthers: Bool { closing == 21 }
+    private static var closing: UInt = 0
+
+    /// Opens a menu again that another program has closed, as a person would. One that Folium closes stays closed.
+    private func openAgain(_ part: String) async {
+        for _ in 0..<3 where !Self.isMenuOpen && Self.wasClosedByOthers {
+            print("FOLIUM-NOTE the menu of \(part) has closed with event 21, by all signs because of another program, and it is opened once more")
+            await click(part, nil)
+            for _ in 0..<50 where !Self.isMenuOpen { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    /// A menu first fades and only then does what was chosen. On a slow Mac the window has come to rest before that.
+    private func menuEnds() async {
+        for _ in 0..<100 where Self.isMenuOpen { try? await Task.sleep(for: .milliseconds(50)) }
+        try? await Task.sleep(for: .milliseconds(100))
+    }
 
     private static func watchMenus() {
         NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
             // AppKit says so on the main thread, and nobody else is about to use the menu.
             nonisolated(unsafe) let opened = note.object as? NSMenu
             // The menu bar says so too, for keys and by itself.
-            MainActor.assumeIsolated { if opened !== NSApp.mainMenu { menu = opened } }
+            MainActor.assumeIsolated { if opened !== NSApp.mainMenu { (menu, isMenuOpen, closing) = (opened, true, 0) } }
+        }
+        NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { note in
+            nonisolated(unsafe) let closed = note.object as? NSMenu
+            MainActor.assumeIsolated {
+                if closed === menu { (isMenuOpen, closing) = (false, NSApp.currentEvent?.type.rawValue ?? 0) }
+            }
         }
     }
 
@@ -361,7 +442,7 @@ struct Acceptance {
                         byRightClick: Bool = false) async {
         guard let place = await point(part, 0.5, 0.5) else { return }
         guard !byRightClick || Hand.isLent else { return problem("NOT VERIFIED: a right click needs a real pointer") }
-        Self.menu = nil
+        (Self.menu, Self.isMenuOpen, Self.closing) = (nil, false, 0)
         // A click with Control is a right click to macOS. SwiftUI opens no menu for the first right
         // click that an app makes for itself, only for the second one at the same place.
         if byRightClick {
@@ -383,15 +464,24 @@ struct Acceptance {
         menu.performActionForItem(at: entry)
     }
 
-    private func drag(_ part: String, _ from: (Double, Double), _ to: (Double, Double), letsGo: Bool = true) async {
+    private func drag(_ part: String, _ from: (Double, Double), _ to: (Double, Double), letsGo: Bool = true, byHand: Bool = false) async {
         guard let start = await point(part, from.0, from.1), let end = await point(part, to.0, to.1) else { return }
-        await mouse(.leftMouseDown, start)
+        if byHand && Hand.isLent { await Hand.go(to: window.convertPoint(toScreen: start)) }
+        await mouse(.leftMouseDown, start, byHand: byHand)
         for step in 1...8 {
             let share = Double(step) / 8
             await mouse(.leftMouseDragged, NSPoint(x: start.x + (end.x - start.x) * share,
-                                                   y: start.y + (end.y - start.y) * share))
+                                                   y: start.y + (end.y - start.y) * share), byHand: byHand)
         }
-        if letsGo { await mouse(.leftMouseUp, end) }
+        if letsGo { await mouse(.leftMouseUp, end, byHand: byHand) }
+    }
+
+    /// Turns the wheel of a mouse by so many lines over a point of a part, given as shares of it.
+    private func wheel(_ part: String, _ lines: Int, _ across: Double, _ down: Double) async {
+        guard Hand.isLent else { return problem("NOT VERIFIED: only a real pointer has a wheel") }
+        guard let place = await point(part, across, down) else { return }
+        await Hand.go(to: window.convertPoint(toScreen: place))
+        await Hand.press(.scrollWheel, at: window.convertPoint(toScreen: place), count: lines) { false }
     }
 
     /// A drag with the right button from the upper left of a part, where no place of the made up library lies, so many points across and down.
@@ -493,11 +583,18 @@ struct Acceptance {
         CGWarpMouseCursorPosition(CGPoint(x: point.x, y: main.frame.height - point.y))
     }
 
-    private func hover(_ part: String, _ height: Double) async {
+    /// SwiftUI can miss a pointer that moves before it has placed everything. A person moves it again until `shown` is there.
+    private func hover(_ part: String, _ height: Double, until shown: String?) async {
         bringUnderPointer()
         if let place = await point(part, 0.5, height) { movePointer(to: place) }
         for nudge in [0.0, 0.01, 0.0] {
             if let place = await point(part, 0.5, height + nudge) { await mouse(.mouseMoved, place) }
+        }
+        guard let shown else { return }
+        for look in 0..<50 where Parts.frames[shown] == nil {
+            try? await Task.sleep(for: .milliseconds(100))
+            guard Parts.frames[shown] == nil, let place = await point(part, 0.5, height + (look.isMultiple(of: 2) ? 0.02 : 0)) else { continue }
+            await mouse(.mouseMoved, place)
         }
     }
 
@@ -596,6 +693,8 @@ struct Acceptance {
                 .compactMap { try? library.folium.libraryDetails(capture: $0).files.first?.name }.sorted(),
             "notice": models.notice?.text ?? "",
             "focused": navigator.isFocused,
+            "map-is-large": navigator.isMapLarge,
+            "window-left": Int(window.frame.minX), "window-low": Int(window.frame.minY), "window-can-move": window.isMovable,
             "texts": buttons.texts.sorted(),
             "named-buttons": buttons.named,
             "unnamed-buttons": buttons.unnamed.count,
@@ -668,6 +767,7 @@ struct Acceptance {
         state["map-key"] = models.map.hasKey
         state["map-drawn"] = models.map.isDrawn
         if let view = models.places.relief { (state["map-turn"], state["map-tilt-now"]) = (Int(view.turn.rounded()), Int(view.tilt.rounded())) }
+        state["maps-begun"] = PaintedRelief.begun
         state["map-asked"] = PaintedMap.asked.withLock { $0 }
         for album in models.albums.albums {
             state["in-\(album.name)"] = models.albums.counts[album.id].map { Int($0.photos) }

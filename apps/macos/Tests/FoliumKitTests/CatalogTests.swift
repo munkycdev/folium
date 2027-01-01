@@ -507,6 +507,36 @@ struct CatalogTests {
         #expect(navigator.hasTimeline && model.view.order == .newest)
     }
 
+    @Test func theLargeMapEndsWithItsPage() async throws {
+        let model = try await library()
+        let navigator = Navigator(library: model)
+        navigator.toggleLargeMap()
+        #expect(!navigator.isMapLarge, "there is no map in the Catalog")
+        navigator.open(ExplorePage.places)
+        navigator.toggleLargeMap()
+        #expect(navigator.isMapLarge && navigator.isBare && !navigator.isFocused)
+        #expect(navigator.escape() && !navigator.isMapLarge && navigator.page == .places)
+        navigator.toggleLargeMap()
+        navigator.ask(about: "a card")
+        #expect(!navigator.isMapLarge && navigator.desk == .importing)
+        await navigator.goBack()
+        #expect(navigator.page == .places && !navigator.isMapLarge)
+        navigator.toggleLargeMap()
+        await navigator.goForward()
+        #expect(!navigator.isMapLarge && navigator.desk == .importing)
+        await navigator.goBack()
+        navigator.toggleFocus()
+        navigator.toggleLargeMap()
+        #expect(!navigator.isMapLarge, "Focus shows no map")
+        navigator.toggleFocus()
+        await navigator.show(.section(.all))
+        await navigator.steer()
+        #expect(navigator.steersTimeline)
+        navigator.open(ExplorePage.places)
+        navigator.toggleLargeMap()
+        #expect(navigator.escape() && !navigator.isMapLarge, "the timeline of the Catalog takes no Escape here")
+    }
+
     @Test func compareFindsTwoPhotos() async throws {
         let model = try await library()
         let navigator = Navigator(library: model)

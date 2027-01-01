@@ -27,7 +27,7 @@ struct PhotoDesk<Head: View>: View {
     var body: some View {
         HStack(spacing: 0) {
             main
-            if navigator.showsInspector && !navigator.isFocused { InspectorPanel(models: models, asking: $asking) }
+            if navigator.showsInspector && !navigator.isBare { InspectorPanel(models: models, asking: $asking) }
         }
     }
 
@@ -38,7 +38,7 @@ struct PhotoDesk<Head: View>: View {
 
     private var main: some View {
         VStack(spacing: 0) {
-            if !navigator.isFocused {
+            if !navigator.isBare {
                 if navigator.showsFilters { FilterBar(models: models) }
                 notices
                 if hasChips { FilterChips(models: models, asking: $asking) }
@@ -47,9 +47,9 @@ struct PhotoDesk<Head: View>: View {
                 PhotoGrid(models: models, asking: $asking) { head }
                 if navigator.hasTimeline { TimelineStrip(models: models, asking: $asking) }
             }
-            .padding(.top, navigator.isFocused ? 0 : navigator.showsFilters || hasChips ? 10 : 12)
+            .padding(.top, navigator.isBare ? 0 : navigator.showsFilters || hasChips ? 10 : 12)
             .frame(maxHeight: .infinity)
-            if !navigator.isFocused { ActionBar(models: models, asking: $asking) }
+            if !navigator.isBare { ActionBar(models: models, asking: $asking) }
         }
         .background(navigator.isFocused ? Palette.focus : Palette.canvas)
         .part("main")
@@ -407,9 +407,11 @@ struct PhotoGrid<Head: View>: View {
 
     private var isExploring: Bool { navigator.module == .explore }
     private var isFocused: Bool { navigator.isFocused }
+    /// The page above the photos has the whole place then, and no photo is shown.
+    private var isMapLarge: Bool { navigator.isMapLarge }
     private var gap: CGFloat { navigator.layout == .adaptive ? CGFloat(Arrangement.gap) : 10 }
     private var margins: (leading: CGFloat, trailing: CGFloat) {
-        (isFocused ? 5 : 18, navigator.hasTimeline ? 8 : isFocused ? 5 : 18)
+        isMapLarge ? (0, 0) : (isFocused ? 5 : 18, navigator.hasTimeline ? 8 : isFocused ? 5 : 18)
     }
     private var width: CGFloat { max(1, space - margins.leading - margins.trailing) }
 
@@ -431,17 +433,19 @@ struct PhotoGrid<Head: View>: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 9) {
                     if !isFocused { top }
-                    if library.total == 0 { empty } else { photos(arrangement) }
+                    if isMapLarge { EmptyView() } else if library.total == 0 { empty } else { photos(arrangement) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, margins.leading)
                 .padding(.trailing, margins.trailing)
                 .padding(.top, isFocused ? 5 : 0)
-                .padding(.bottom, 14)
+                .padding(.bottom, isMapLarge ? 0 : 14)
                 .id("page")
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { space = $0 }
             }
-            .scrollIndicators(navigator.hasTimeline ? .hidden : .automatic)
+            .scrollIndicators(navigator.hasTimeline || isMapLarge ? .hidden : .automatic)
+            .scrollDisabled(isMapLarge)
+            .onChange(of: isMapLarge) { scroller.scrollTo("page", anchor: .top) }
             .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.05) { shown in
                 guard let first = shown.min(), let last = shown.max() else { return }
                 let more = arrangement.map { $0.rows.isEmpty ? 1 : $0.rows[$0.row(of: last)].count } ?? 1
@@ -472,8 +476,8 @@ struct PhotoGrid<Head: View>: View {
 
     @ViewBuilder private var top: some View {
         if isExploring {
-            head.padding(.bottom, 10)
-            ResultsTitle(models: models)
+            head.padding(.bottom, isMapLarge ? 0 : 10)
+            if !isMapLarge { ResultsTitle(models: models) }
         } else {
             if library.scope == .section(.lightbox) { LightboxBar(models: models, asking: $asking).padding(.bottom, 2.4) }
             if library.scope == .section(.departed), library.total > 0 {

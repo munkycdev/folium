@@ -12,6 +12,7 @@ import time
 ASKED = "FOLIUM-HAND "
 RIGHT = {3, 4}
 CLICK_COUNT = 1  # kCGMouseEventClickState
+WHEEL, LINES = 22, 1  # kCGEventScrollWheel, kCGScrollEventUnitLine
 
 
 class Point(ctypes.Structure):
@@ -22,6 +23,8 @@ def system():
     graphics = ctypes.CDLL(ctypes.util.find_library("ApplicationServices"))
     graphics.CGEventCreateMouseEvent.restype = ctypes.c_void_p
     graphics.CGEventCreateMouseEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, Point, ctypes.c_uint32]
+    graphics.CGEventCreateScrollWheelEvent2.restype = ctypes.c_void_p
+    graphics.CGEventCreateScrollWheelEvent2.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_int32, ctypes.c_int32, ctypes.c_int32]
     graphics.CGEventSetIntegerValueField.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int64]
     graphics.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
     graphics.CFRelease.argtypes = [ctypes.c_void_p]
@@ -83,10 +86,10 @@ def lend(app, said, done, seconds):
                 if line.startswith(ASKED):
                     kind, x, y, count = line[len(ASKED):].split()
                     # Quartz and AppKit number these events alike.
-                    event = graphics.CGEventCreateMouseEvent(None, int(kind), Point(float(x), float(y)),
+                    event = graphics.CGEventCreateScrollWheelEvent2(None, LINES, 1, int(count), 0, 0) if int(kind) == WHEEL else graphics.CGEventCreateMouseEvent(None, int(kind), Point(float(x), float(y)),
                                                              int(int(kind) in RIGHT))
                     # macOS does not count the clicks of made events by itself.
-                    if int(count) > 1:
+                    if int(count) > 1 and int(kind) != WHEEL:
                         graphics.CGEventSetIntegerValueField(event, CLICK_COUNT, int(count))
                     graphics.CGEventPost(0, event)
                     graphics.CFRelease(event)

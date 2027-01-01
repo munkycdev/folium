@@ -167,3 +167,27 @@ that a screen is not finished before it has been used.
 
 Four of them came from both. The second one read no test and still found the wrong advice after a loss, which would have
 brought back an old catalog. The window checks and the first trial on GitHub's Mac had not finished when they read.
+
+## The larger map, 30 December 2026
+
+| Review | What it found | What came of it |
+| --- | --- | --- |
+| One, at the end, by reading | 5: an Escape that did nothing after the timeline was used, pins up to 24 points off a peak on a large map, a wheel without effect, a check that could not show what it said, a coarser picture on a 5K display | 4 repaired, the last written down in ADR 025 |
+| One look at the repairs | 1: the wheel would have moved the map under the list of a card's photos | Repaired |
+
+The second one had been there since the map with relief and only grew with the size. No check could see it, because the made up mountain
+stands in the middle, where the net of heights has a point.
+
+### The search field that lost the keys, 31 December 2026
+
+An ordinary repair, so one reviewer who had not written it.
+
+| Look | Findings | What became of them |
+|---|---|---|
+| One, at the end, by reading | 2: the new check needs a start at which the window had the keys first, and it failed instead of trying again when another app was in front | The first was measured by running the check several times without the repair, the second repaired |
+
+Left as it was, because no photo is selected then: the very first click, straight into the field while another app is in front, can still lose the field.
+The nightly full run found this fault, not the checks of any change. It had been there since the first window.
+
+The repair of the tool that clicks for the window checks, on the same day, had one reviewer too. The reviewer found that a second click could hide a menu that
+Folium itself closes. Now the tool clicks again only after a click that took too long, and says so in the log.

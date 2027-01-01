@@ -13,6 +13,7 @@ struct PlacesPage: View {
     private var places: PlacesModel { models.places }
     private var filters: GridFilters { library.view.filters }
     private var online: OnlineMap { models.map }
+    private var isLarge: Bool { models.navigator.isMapLarge }
 
     /// What went wrong with the map of MapTiler. While that map works, only what is wrong with the key.
     private var problem: String? {
@@ -27,8 +28,42 @@ struct PlacesPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            WorldMap(places: places, online: online, library: library, chosen: filters.place) { choose(.at($0.place)) } settings: { asking = .map }
-                .frame(height: min(max(height * 0.34, 224), 430))
+            // It stays the same map in both sizes, because another one would begin anew.
+            WorldMap(places: places, online: online, navigator: models.navigator, library: library, chosen: filters.place) { choose(.at($0.place)) } settings: { asking = .map }
+                .overlay(alignment: .bottom) { if isLarge { largeFoot } }
+                .frame(height: isLarge ? height : min(max(height * 0.34, 224), 430))
+            if !isLarge { below }
+        }
+        .padding(.bottom, isLarge ? 0 : -7)
+        .task(id: Question(view: library.view, revision: library.revision)) { await places.load(library.view) }
+    }
+
+    /// What stands below the map of the page, as far as it matters while the map has the window.
+    private var largeFoot: some View {
+        VStack(spacing: 8) {
+            if let problem {
+                Text(problem).font(.ui(12)).foregroundStyle(Palette.copper).lineLimit(2)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Color(0x151E1A).opacity(0.95), in: .rect(cornerRadius: 6))
+                    .part("map-problem")
+            }
+            if filters.finding(on: .places) != nil {
+                Button { models.navigator.toggleLargeMap() } label: {
+                    MapPill(sign: .adaptive, title: "Show \(counted(library.total, "photo"))")
+                }
+                .buttonStyle(Undimmed())
+                .help("Back to the page with these photos")
+                .part("map-photos")
+            }
+            credit
+                .padding(.horizontal, 7)
+                .background(Color(0x151E1A).opacity(0.95), in: .rect(cornerRadius: 4))
+        }
+        .padding(.bottom, 7)
+    }
+
+    private var below: some View {
+        VStack(alignment: .leading, spacing: 0) {
             if let problem {
                 Text(problem)
                     .font(.ui(12)).foregroundStyle(Palette.copper).lineLimit(1)
@@ -41,8 +76,6 @@ struct PlacesPage: View {
             foot.padding(.top, 6)
             if places.nearInTime > 0, filters.place != nil { note.padding(.top, 12) }
         }
-        .padding(.bottom, -7)
-        .task(id: Question(view: library.view, revision: library.revision)) { await places.load(library.view) }
     }
 
     /// The same choice again takes it back.
@@ -77,14 +110,18 @@ struct PlacesPage: View {
 
     // MARK: What is not on the map
 
+    private var credit: some View {
+        Text(online.isDrawn ? "MapTiler · Folium · Names from GeoNames" : "Offline map · Names from GeoNames")
+            .font(.ui(12)).foregroundStyle(Palette.quiet)
+            .frame(height: 16.8)
+            .help("Names of places from GeoNames (geonames.org), CC BY 4.0. Coasts, lakes and borders from Natural Earth. "
+                  + (online.isDrawn ? "MapTiler learns the area that the map shows, and no photo, name or tag." : "Nothing is sent or asked for."))
+            .part("map-credit")
+    }
+
     private var foot: some View {
         HStack(spacing: 6) {
-            Text(online.isDrawn ? "MapTiler · Folium · Names from GeoNames" : "Offline map · Names from GeoNames")
-                .font(.ui(12)).foregroundStyle(Palette.quiet)
-                .frame(height: 16.8)
-                .help("Names of places from GeoNames (geonames.org), CC BY 4.0. Coasts, lakes and borders from Natural Earth. "
-                      + (online.isDrawn ? "MapTiler learns the area that the map shows, and no photo, name or tag." : "Nothing is sent or asked for."))
-                .part("map-credit")
+            credit
             if places.unknown > 0 {
                 Text("· Not known for \(counted(places.unknown, "photo"))")
                     .font(.ui(12)).foregroundStyle(Palette.copper)
@@ -212,6 +249,7 @@ private struct DayColumn: View {
 private struct WorldMap: View {
     let places: PlacesModel
     let online: OnlineMap
+    let navigator: Navigator
     let library: LibraryModel
     let chosen: Int64?
     let choose: (MapPin) -> Void
@@ -249,9 +287,10 @@ private struct WorldMap: View {
             }
             if online.isDrawn { MapCredits().frame(maxHeight: .infinity, alignment: .bottom) }
             buttons.frame(maxWidth: .infinity, alignment: .trailing).padding(10).padding(.top, online.isDrawn ? 40 : 0)
+            larger.padding(10)
             choice.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: online.isDrawn ? .topTrailing : .bottomTrailing).padding(10)
         }
-        .clipShape(.rect(cornerRadius: 11))
+        .clipShape(.rect(cornerRadius: navigator.isMapLarge ? 0 : 11))
         .onGeometryChange(for: CGSize.self) { $0.size } action: {
             size = $0
             places.place(in: $0)
@@ -280,21 +319,19 @@ private struct WorldMap: View {
     /// Leads to the choice between the two maps.
     private var choice: some View {
         Button(action: settings) {
-            HStack(spacing: 7) {
-                Icon(.map, 14)
-                Text(online.isOn && !online.isDrawn ? "Loading Folium…" : !online.isOn && online.problem != nil ? "Retry Folium" : "Folium · MapTiler").font(.ui(12)).fixedSize()
-                Icon(.open, 12)
-            }
-            .foregroundStyle(Palette.ivory)
-            .padding(.horizontal, 11)
-            .frame(height: 32.8)
-            .background(Color(0x171C19).opacity(0.93), in: .capsule)
-            .overlay { Capsule().strokeBorder(.white.opacity(0.196)) }
-            .contentShape(.capsule)
+            MapPill(sign: .map, title: online.isOn && !online.isDrawn ? "Loading Folium…" : !online.isOn && online.problem != nil ? "Retry Folium" : "Folium · MapTiler", leadsOn: true)
         }
         .buttonStyle(Undimmed())
         .help("Map settings")
         .part("map-settings")
+    }
+
+    /// Gives the whole window to the map, and takes it back.
+    private var larger: some View {
+        Button { navigator.toggleLargeMap() } label: { MapPill(sign: navigator.isMapLarge ? .reduce : .enlarge, title: navigator.isMapLarge ? "Smaller map" : "Larger map") }
+            .buttonStyle(Undimmed())
+            .help(navigator.isMapLarge ? "Back to the page · Esc" : "Fill the window with the map")
+            .part("map-large")
     }
 
     private var drag: some Gesture {
@@ -352,6 +389,27 @@ private struct WorldMap: View {
         .help(help.isEmpty ? name : name + ". " + help)
         .accessibilityLabel(name)
         .part(part)
+    }
+}
+
+/// What a button on the map looks like if it has words.
+private struct MapPill: View {
+    let sign: Glyph
+    let title: String
+    var leadsOn = false
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Icon(sign, 14)
+            Text(title).font(.ui(12)).fixedSize()
+            if leadsOn { Icon(.open, 12) }
+        }
+        .foregroundStyle(Palette.ivory)
+        .padding(.horizontal, 11)
+        .frame(height: 32.8)
+        .background(Color(0x171C19).opacity(0.93), in: .capsule)
+        .overlay { Capsule().strokeBorder(.white.opacity(0.196)) }
+        .contentShape(.capsule)
     }
 }
 

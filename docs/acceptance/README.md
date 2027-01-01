@@ -12,7 +12,7 @@ that could not be done, because the screen was locked or another app was in fron
 The step `card` puts the sample card in, takes a card out or brings the one of the trip back `emptied`, and `source` lets a source have a photo `back` that was deleted there, or `all` of them, and `album-error` lets a change to an
 album fail, because nobody clicks for that. `choose` opens the menu of a
 part with Control and a click, and does what one of its entries does, and `pick` does so with a
-button that has a menu. `hold` presses a key and stays on it. `at-once` types faster than any window can answer, and `wait-for-menu` waits until a menu is open. `catch` waits for a part that stays only for a moment, and the next step sees the window as it is then. `drag-to`
+button that has a menu. `hold` presses a key and stays on it. `at-once` types faster than any window can answer, `leave-and-return` lets another window have the keys for a moment, and `wait-for-menu` waits until a menu is open. `catch` waits for a part that stays only for a moment, and the next step sees the window as it is then. `keep` before it holds such a part until the next `wait`, because a slow Mac can miss it. `drag-to`
 drags one part onto another. macOS gives a drop to whatever window lies there, so the window
 first moves to a free place. Without one, or while somebody uses the Mac, the result is
 `NOT VERIFIED`. `drive` connects or removes the archive drive. `export-folder` lets the folder for exports be `gone`, `full`, on another disk (`other-disk`) or `good` again, and the fact `exports` lists the names in it. `helper` lets the program that develops photos `stop`, stop each time it starts (`broken`), or work again (`repaired`), and `wait-for-edits` waits until the pictures of chosen versions are finished. `drive-changes` counts everything but reading that was ever asked of the drive. The fact `in-NAME` is how many photos an album holds, and `first-photo` is the
@@ -33,7 +33,7 @@ screen on GitHub's Mac showed that it is.
 | --- | --- |
 | Catalog | `catalog.json`: 65 positions, 18 colours, 126 checks of what clicks and keys do |
 | Explore | `explore.json`: 60 positions, 11 colours, 30 checks of what clicks and keys do |
-| Places | `places.json`: 10 positions, 5 colours, 38 checks of what clicks, keys and drags do. For the map of MapTiler they use painted squares. The land is drawn by Folium, so it has the colours of the mockup and not its lines |
+| Places | `places.json`: 10 positions, 5 colours, 58 checks of what clicks, keys and drags do. For the map of MapTiler they use painted squares. The land is drawn by Folium, so it has the colours of the mockup and not its lines |
 | Import | `import.json`: 5 positions, 2 colours, 13 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 23 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
 | A card without the drive | `trip.json`: 11 checks that its photos can be seen and rated, and that Folium says which card to keep. They use the page Import and the Catalog, so their places are checked there |
 | Choosing items from a card | `choosing.json`: 1 position, 14 checks that its photos stand under their days and what clicks and keys choose. The mockup has no such dialog |
@@ -86,7 +86,7 @@ that it does not exist.
 | Taking back several changes | Checked: `take-back`, `undo-steps`, `undo-button`, `albums/undo-album`, `albums/undo-last` |
 | Quick Look | Checked: `quick-look`, `quick-look-place`, `quick-look-keys`, `sharp`. It shows the large preview until Z asks for the original |
 | Pinned views | Checked: `pin` |
-| Search for names, keywords, cameras, lenses, dates and kinds | Checked: `search`, `search-words`, `tag`, engine tests |
+| Search for names, keywords, cameras, lenses, dates and kinds | Checked: `search`, `search-words`, `search-after-leaving`, `tag`, engine tests |
 | Search for places | Checked: `places/search`, engine tests |
 | Filters for format, camera, rating and archive | Built |
 | Filters by colour label | Missing. The mockup's swatches are left out |
@@ -118,7 +118,8 @@ that it does not exist.
 | Time, seasons, time of day, cameras, lenses, keywords | Checked: `timeline-look`, `timeline-choose`, `seasons`, `hours`, `gear`, `subjects` |
 | Photos of this day in other years | Checked: `anniversary` |
 | Places on a map | Checked: `places/pins`, `choose`, `together`, `one-spot`, `pale`, `way-back`, `world`, `outside`. The map is drawn by Folium and needs no network |
-| Dave's MapTiler map | Checked with painted squares: `places/online-*`, and Swift tests. With a real key **NOT VERIFIED** |
+| Dave's MapTiler map | Checked with painted squares: `places/online-*`, and Swift tests. Dave used it with the real key on 30 December 2026 |
+| A map in the whole window | Checked: `places/large*`, and with the real page by `tools/bundle.py --try --with-map` |
 | A way to items without a position | Checked: `places/no-gps`, `inspector-none` |
 | People and pets, trips, colours | Missing. Each page says why: `honest` |
 | Combining filters, and saving them as a rule | Checked: `combine`, `smart-album` |
