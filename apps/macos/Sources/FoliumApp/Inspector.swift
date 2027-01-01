@@ -304,6 +304,7 @@ private struct SeveralTab: View {
                 }
                 SuggestedTags(models: models)
             }
+            .readsSuggestions(models)
         }
         VStack(spacing: 19) {
             Button { Task { await models.navigator.toggleCompare() } } label: { Signed("Compare first two", .compare) }
@@ -443,6 +444,7 @@ private struct DetailsTab: View {
             }
             SuggestedTags(models: models)
         }
+        .readsSuggestions(models)
     }
 
     /// What is left speaks for the photo. The files say for themselves what is gone.

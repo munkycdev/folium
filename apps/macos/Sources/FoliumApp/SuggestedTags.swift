@@ -54,22 +54,17 @@ final class PretendTagger: Tagger {
     }
 }
 
-/// What the model suggests for the selected photos, below their keywords.
+/// What the model suggests for the selected photos, below their keywords. Nothing at all without a suggestion, so that
+/// what stands below does not move.
 struct SuggestedTags: View {
     let models: Models
 
     private var library: LibraryModel { models.library }
-    private var tagging: TaggingModel { models.tagging }
-
-    /// A look at a picture changes what one photo has. For many photos the next word to the window is soon enough.
-    private var reason: String {
-        "\(library.selected.hashValue) \(library.revision ?? 0) \(library.selected.count == 1 ? tagging.looks : 0) \(tagging.isOn)"
-    }
 
     var body: some View {
-        let (tags, count) = (tagging.shown, library.selected.count)
-        VStack(alignment: .leading, spacing: 8) {
-            if !tags.isEmpty {
+        let (tags, count) = (models.tagging.shown, library.selected.count)
+        if !tags.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("Suggested").font(.ui(12)).foregroundStyle(Palette.quiet).accessibilityAddTraits(.isHeader)
                     Spacer()
@@ -88,8 +83,28 @@ struct SuggestedTags: View {
                 }
             }
         }
-        .task(id: reason) { await tagging.readSuggestions() }
     }
+}
+
+/// Keeps what is suggested for the selected photos up to date.
+private struct ReadsSuggestions: ViewModifier {
+    let models: Models
+
+    /// A look at a picture changes what one photo has. For many photos the next word to the window is soon enough.
+    private var reason: String {
+        let (library, tagging) = (models.library, models.tagging)
+        let looks = library.selected.count == 1 ? tagging.looks : 0
+        return "\(library.selected.hashValue) \(library.revision ?? 0) \(looks) \(tagging.isOn)"
+    }
+
+    func body(content: Content) -> some View {
+        content.task(id: reason) { await models.tagging.readSuggestions() }
+    }
+}
+
+extension View {
+    /// For the block that has `SuggestedTags`, which is not there before something is suggested.
+    func readsSuggestions(_ models: Models) -> some View { modifier(ReadsSuggestions(models: models)) }
 }
 
 /// One suggestion, with what can be done with it.
