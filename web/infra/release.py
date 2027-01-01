@@ -108,7 +108,9 @@ def release_of(octopus: Octopus, package: str, tree: str, place: int) -> dict:
 def wait(octopus: Octopus, release: dict) -> None:
     """Until the release is on every environment that Octopus puts it on by itself."""
     until, said = time.monotonic() + LIMIT, None
-    phases = octopus.at("GET", "releases/%s/progression" % release["Id"])["Phases"]
+    # Not the release's own list of its steps, which only those may read who may also see tenants.
+    project = next(one for one in octopus.at("GET", "projects/all") if one["Name"] == PROJECT)
+    phases = octopus.at("GET", "lifecycles/" + project["LifecycleId"])["Phases"]
     wanted = [place for phase in phases for place in phase["AutomaticDeploymentTargets"]]
     if not wanted:
         raise SystemExit("Octopus puts nothing anywhere by itself, so nobody knows whether this version works.")

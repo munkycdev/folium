@@ -359,8 +359,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   A separate Claude reviewed it and its repairs are in. Dave ran the script on 31 December. Azure made everything of the staging site, but the site could not
   read its storage for 18 hours: the storage never heard of the new role, although role and assignment were right. Dave saved the same role again on 1 January, and the site could read
   within two minutes. That Azure lost it is our reading of this, not something Azure says. The script now waits for the site and saves the role again by itself after five minutes, tried with
-  stand-ins. Dave's second run went to the end, and Buildkite knows where Octopus is. The merge of this change makes the first release.
-  **NOT VERIFIED:** a rollout by Octopus. The live site is not part of it.
+  stand-ins. Dave's second run went to the end, and the merge of 1 January (c353b2e) made release 1.0.75. Buildkite's sign-in, the package and the release
+  worked. Two faults showed only there, and both are repaired: Buildkite may not read a release's own list of its steps, so it asks the lifecycle, and Docker on Octopus's machine doesn't see
+  `/tmp`, so the sign-in lies beside the release. Nothing had touched the staging site by then. The same merge was the first on Entire that changed `web/`, and GitHub rolled the live site out as before.
+  `octopus.ps1 -Live` makes the live site the second environment, tried only against stand-ins. **NOT VERIFIED:** a rollout by Octopus. GitHub still rolls out the live site.
   Dave moved the switch forward ("switch now", 29 December, 10:36 PM Pacific): changes merge on Entire now, and `entire.yml` brings `main` back to GitHub,
   whose checks a change needs as before (ADR 032, *Where changes merge*). The change of the switch merged on GitHub, because it changes a workflow, and Entire
   followed to the same commit. A trial went into `main` there before its last checks had passed. They passed later, and GitHub's `main` had not moved.

@@ -41,12 +41,14 @@ class Pretend(http.server.BaseHTTPRequestHandler):
             has["stumbles"] -= 1
             return self.answer(503, {})
         if path == "/api/Spaces-1/projects/all":
-            return self.answer(200, [{"Id": "Projects-9", "Name": "Another"}, {"Id": "Projects-1", "Name": "Folium site"}])
+            return self.answer(200, [{"Id": "Projects-9", "Name": "Another"}, {"Id": "Projects-1", "Name": "Folium site", "LifecycleId": "Lifecycles-2"}])
         if path == "/api/Spaces-1/projects/Projects-1/releases?take=1":
             return self.answer(200, {"Items": has["releases"][-1:]})
         if path == "/api/Spaces-1/environments/all":
             return self.answer(200, [{"Id": "E-1", "Name": "Staging"}, {"Id": "E-2", "Name": "Production"}])
-        if re.fullmatch(r"/api/Spaces-1/releases/R-\d+/progression", path):
+        if path.endswith("/progression"):
+            return self.answer(403, {"ErrorMessage": "Missing permission: TenantView"})  # as the real one said
+        if path == "/api/Spaces-1/lifecycles/Lifecycles-2":
             return self.answer(200, {"Phases": [{"AutomaticDeploymentTargets": [place]} for place in has["automatic"]]})
         if re.fullmatch(r"/api/Spaces-1/releases/R-\d+/deployments\?take=100", path):
             if len(has["turns"]) > 1:
@@ -145,6 +147,12 @@ class Release(unittest.TestCase):
 # In place of Docker: `az` says what runs, and `crane` says what it was given.
 DOCKER = r'''#!/usr/bin/env bash
 echo "docker $*" >> "$NOTES"
+# Octopus's machine hides its /tmp from Docker, which sees only the folder of the release.
+all=("$@")
+for i in "${!all[@]}"; do
+  [ "${all[i]}" = -v ] || continue
+  case ${all[i+1]} in "$FOLDER":* | "$FOLDER"/*) ;; *) echo "Permission denied: ${all[i+1]}" >&2; exit 1 ;; esac
+done
 case "$*" in
   *latestReadyRevisionName*) echo r1 ;;
   *"revision show"*) cat "$FOLDER/runs" ;;
@@ -177,6 +185,7 @@ class GoLive(unittest.TestCase):
             notes = os.path.join(folder, "notes")
             done = subprocess.run([os.path.join(folder, "tools/octopus")], capture_output=True, text=True, timeout=60, cwd="/", env={
                 **os.environ, "PATH": os.path.join(folder, "tools") + ":" + os.environ["PATH"], "FOLDER": folder, "NOTES": notes, "BAD": " ".join(bad), "PUSHED": pushed, "ADDS": adds})
+            self.assertEqual([name for name in os.listdir(folder) if name.startswith("sign-in")], [], "the sign-in stays behind")
             with open(notes) as file:
                 lines = file.read().splitlines()
             with open(os.path.join(folder, "runs")) as file:
