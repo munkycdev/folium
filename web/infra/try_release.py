@@ -162,7 +162,7 @@ case "$1 $2" in
   "cp "*)
     case " $BAD " in *" copy "*) exit 1 ;; esac
     [ "$3" = holds:/ko-app/crane ] || exit 1
-    printf '#!/usr/bin/env bash\necho "crane $*" >> "$NOTES"\ncase "$1" in auth) [ "$(cat)" = registry-token ] ;; push) [ -e "$2" ] && echo "reg.example/folium-web@$PUSHED" ;; esac\n' > "$4"
+    printf '#!/usr/bin/env bash\necho "crane $*" >> "$NOTES"\ncase "$1" in auth) [ "$(cat)" = registry-token ] ;; push) [ -e "$2" ] && echo "reg.example/folium-web@$PUSHED" ;; mutate) echo "reg.example/folium-web@sha256:bad" ;; esac\n' > "$4"
     chmod +x "$4"; exit ;;
   "rm --force") for one in "${@:3}"; do sed -i "/^$one$/d" "$FOLDER/left"; done; exit ;;
   "exec -i") [ "$3" = box ] || exit 1 ;;
@@ -223,6 +223,13 @@ class GoLive(unittest.TestCase):
             self.assertEqual((done.returncode, runs), (1, self.OLD))
             self.assertEqual(steps[-2:], ["rollout " + self.OLD, "probe https://site.example a/b GOOD GONE"])
             self.assertIn("is back", done.stdout)
+
+    def test_a_bad_version_can_be_asked_for(self):
+        bad = "reg.example/folium-web@sha256:bad"
+        done, steps, all_steps, runs = self.run_it(adds="bad", bad=["open:" + bad])
+        self.assertEqual((done.returncode, runs), (1, self.OLD))
+        self.assertEqual([step for step in steps if step.startswith("rollout")], ["rollout " + bad, "rollout " + self.OLD])
+        self.assertIn("crane mutate %s --env AllowedHosts=nobody.invalid --tag reg.example/folium-web:Octopus.Release.Number-bad" % self.NEW, all_steps)
 
     def test_a_way_back_that_fails_is_said(self):
         done, _, _, _ = self.run_it(bad=["open:" + self.NEW, "open:" + self.OLD])

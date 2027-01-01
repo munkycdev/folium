@@ -21,7 +21,7 @@ az login --service-principal --username "$CLIENT" --tenant "$TENANT" --federated
 az account set --subscription "$SUBSCRIPTION"
 
 image="$REGISTRY/folium-web@$(cat digest)"
-if [ "$ADDS_IMAGE" = yes ]; then
+if [ "$ADDS_IMAGE" != no ]; then
   copier=gcr.io/go-containerregistry/crane@sha256:a7c3de7971100561a150ba68fd3f4beff59555320f7273acaedcfa58fa59a5c7
   fetch "$copier"
   holds=$(docker create "$copier")
@@ -30,6 +30,8 @@ if [ "$ADDS_IMAGE" = yes ]; then
     | crane auth login "$REGISTRY" --username 00000000-0000-0000-0000-000000000000 --password-stdin
   pushed=$(crane push image.tar "$REGISTRY/folium-web:$VERSION")
   [ "$pushed" = "$image" ] || { echo "The registry has $pushed, and the checks tried $image."; exit 1; }
+  # To see now and then that a bad version goes back: the same one, but it starts and then answers nobody. Only for staging.
+  if [ "$ADDS_IMAGE" = bad ]; then image=$(crane mutate "$image" --env AllowedHosts=nobody.invalid --tag "$REGISTRY/folium-web:$VERSION-bad"); fi
 fi
 
 # What answers now, which is not what was asked for last if that did not start.
