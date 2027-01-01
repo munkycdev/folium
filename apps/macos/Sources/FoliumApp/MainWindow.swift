@@ -587,6 +587,7 @@ struct HeaderBar: View {
                 Button(library.pin == nil ? "Pin this view" : "Unpin this view") {
                     Task { await library.togglePin(named: models.pinName) }
                 }
+                if !models.isFirstLook { Button("Suggested tags…") { asking = .suggestedTags } }
                 Button("Guide and shortcuts") { asking = .help }
                 Divider()
                 Button("\(models.lastChange.title ?? "Nothing to Take Back")  ⌘Z") { Task { await models.takeBack() } }

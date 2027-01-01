@@ -419,6 +419,7 @@ private struct AlbumDialog: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Palette.well, in: .rect(cornerRadius: 7))
             .padding(.top, 15)
+            OnlySuggestedNote(library: library)
             Field(name: "Name", prompt: "Album name", text: $name) { save(rule) }.padding(.top, 15)
             Finish(title: "Save smart album", sign: .sparkle) { save(rule) }
                 .overlay(alignment: .leading) {

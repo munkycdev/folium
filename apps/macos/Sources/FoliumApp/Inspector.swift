@@ -302,6 +302,7 @@ private struct SeveralTab: View {
                 } else {
                     Text("No keywords yet").font(.ui(12)).foregroundStyle(Palette.quiet)
                 }
+                SuggestedTags(models: models)
             }
         }
         VStack(spacing: 19) {
@@ -440,6 +441,7 @@ private struct DetailsTab: View {
                     }
                 }
             }
+            SuggestedTags(models: models)
         }
     }
 
