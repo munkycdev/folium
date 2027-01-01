@@ -489,30 +489,32 @@ impl SqliteCatalog {
         if photos.is_empty() {
             return Ok(OnlySuggested::default());
         }
-        let known = self.spellings()?;
-        let mut tags = Vec::new();
+        let mut meant = Vec::new();
         for word in filter.name.clone().unwrap_or_default().to_lowercase().split_whitespace() {
-            for (number, name, same) in self.meant(word)? {
-                let tag = spelled(&known, &name, &same);
-                if !tags.contains(&tag) && self.would_keep(&photos, number)? {
-                    tags.push(tag);
-                }
+            meant.extend(self.meant(word)?);
+        }
+        let numbers: Vec<i64> = meant.iter().map(|(number, ..)| *number).collect();
+        // Those that at least one of the photos would get as a keyword.
+        let new: Vec<i64> = self.all(
+            &format!(
+                "SELECT DISTINCT s.tag FROM json_each(?1) j
+                 CROSS JOIN assets a ON a.photo_id = j.value
+                 CROSS JOIN temp.tagged s ON s.asset_id = a.id AND s.stands
+                 CROSS JOIN temp.tags w ON w.id = s.tag
+                 WHERE s.tag IN (SELECT value FROM json_each(?2)) AND {NOT_REFUSED} AND NOT {KEPT}"
+            ),
+            params![list(&photos), list(&numbers)],
+            |r| r.get(0),
+        )?;
+        let known = self.spellings()?;
+        let mut tags: Vec<String> = Vec::new();
+        for (_, name, same) in meant.iter().filter(|(number, ..)| new.contains(number)) {
+            let tag = spelled(&known, name, same);
+            if !tags.contains(&tag) {
+                tags.push(tag);
             }
         }
         Ok(OnlySuggested { photos, tags })
-    }
-
-    /// Whether any of these photos would get a tag as a keyword.
-    fn would_keep(&self, photos: &[i64], number: i64) -> Result<bool> {
-        self.db
-            .prepare_cached(&format!(
-                "SELECT EXISTS (SELECT 1 FROM temp.tagged s CROSS JOIN assets a ON a.id = s.asset_id
-                     CROSS JOIN temp.tags w ON w.id = s.tag
-                     WHERE s.tag = ?2 AND s.stands AND {NOT_REFUSED} AND NOT {KEPT}
-                         AND a.photo_id IN (SELECT value FROM json_each(?1)))"
-            ))
-            .and_then(|mut s| s.query_row(params![list(photos), number], |r| r.get(0)))
-            .map_err(failed)
     }
 
     fn found_by_suggestion(&mut self, filter: &Filter) -> Result<Vec<i64>> {
