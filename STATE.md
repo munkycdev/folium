@@ -363,6 +363,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   worked. Two faults showed only there, and both are repaired: Buildkite may not read a release's own list of its steps, so it asks the lifecycle, and Docker on Octopus's machine doesn't see
   `/tmp`, so the sign-in lies beside the release. Nothing had touched the staging site by then. The same merge was the first on Entire that changed `web/`, and GitHub rolled the live site out as before.
   `octopus.ps1 -Live` makes the live site the second environment, tried only against stand-ins. **NOT VERIFIED:** a rollout by Octopus. GitHub still rolls out the live site.
+  Changes that can't reach the installed app don't wait for GitHub's scarce Macs any more (Dave, 1 January: "From now on"; ADR 011). `tools/reach.py` decides that, and the nights still try the app.
   Dave moved the switch forward ("switch now", 29 December, 10:36 PM Pacific): changes merge on Entire now, and `entire.yml` brings `main` back to GitHub,
   whose checks a change needs as before (ADR 032, *Where changes merge*). The change of the switch merged on GitHub, because it changes a workflow, and Entire
   followed to the same commit. A trial went into `main` there before its last checks had passed. They passed later, and GitHub's `main` had not moved.
