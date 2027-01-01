@@ -47,7 +47,7 @@ const EMPTY: [&str; 13] = [
     "unknown",
 ];
 /// Folium says that somebody is there, and nothing else about them. This is what these become.
-const PERSON: [&str; 15] = [
+const PERSON: [&str; 16] = [
     "adult",
     "elder",
     "female",
@@ -62,12 +62,86 @@ const PERSON: [&str; 15] = [
     "senior",
     "teen",
     "teenager",
+    "user",
     "woman",
 ];
 const CHILD: [&str; 9] =
     ["baby", "boy", "child", "girl", "infant", "kid", "newborn", "schoolchild", "toddler"];
+/// Words for people and for parts of them that may stay, but without what is said about them.
+const PEOPLE: [&str; 42] = [
+    "arm",
+    "artist",
+    "athlete",
+    "audience",
+    "back",
+    "belly",
+    "body",
+    "bride",
+    "chest",
+    "couple",
+    "crowd",
+    "dancer",
+    "driver",
+    "face",
+    "family",
+    "father",
+    "friend",
+    "groom",
+    "group",
+    "hand",
+    "head",
+    "leg",
+    "model",
+    "mother",
+    "neck",
+    "parent",
+    "passenger",
+    "patient",
+    "player",
+    "protester",
+    "runner",
+    "sibling",
+    "soldier",
+    "stomach",
+    "student",
+    "swimmer",
+    "team",
+    "tourist",
+    "traveler",
+    "tribe",
+    "visitor",
+    "worker",
+];
+/// Nothing but somebody can be this, so it is never kept.
+const ONLY_OF_SOMEBODY: [&str; 25] = [
+    "bearded",
+    "chubby",
+    "disabled",
+    "drunk",
+    "elderly",
+    "ethnic",
+    "ethnicity",
+    "gay",
+    "gender",
+    "handicapped",
+    "handsome",
+    "homeless",
+    "homosexual",
+    "immigrant",
+    "lesbian",
+    "nude",
+    "nudity",
+    "obese",
+    "obesity",
+    "overweight",
+    "pregnancy",
+    "pregnant",
+    "sexy",
+    "terrorist",
+    "transgender",
+];
 /// What these say about somebody is not Folium's to say. In "African elephant" they say nothing about anybody.
-const ABOUT_SOMEBODY: [&str; 60] = [
+const ABOUT_SOMEBODY: [&str; 36] = [
     "african",
     "american",
     "arab",
@@ -81,52 +155,28 @@ const ABOUT_SOMEBODY: [&str; 60] = [
     "caucasian",
     "chinese",
     "christian",
-    "chubby",
     "criminal",
-    "disabled",
-    "drunk",
-    "elderly",
-    "ethnic",
-    "ethnicity",
     "european",
     "fat",
-    "gay",
-    "gender",
-    "handicapped",
-    "handsome",
     "hindu",
     "hispanic",
-    "homeless",
-    "homosexual",
     "illness",
-    "immigrant",
     "indian",
     "japanese",
     "jewish",
     "korean",
     "latina",
     "latino",
-    "lesbian",
     "mexican",
     "muslim",
     "naked",
-    "nude",
-    "nudity",
-    "obese",
-    "obesity",
     "oriental",
-    "overweight",
     "poor",
-    "pregnancy",
-    "pregnant",
     "religion",
-    "sexy",
     "sick",
     "sikh",
     "skinny",
     "slim",
-    "terrorist",
-    "transgender",
     "ugly",
 ];
 /// The looks, belief or health of somebody, also without a word for a person.
@@ -250,25 +300,42 @@ fn is_in(list: &[&str], part: &str) -> bool {
 pub fn without_persons(said: &str) -> Option<String> {
     let word = said.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
     // What a man has made is not one.
-    let word = word.replace("man-made", "artificial").replace("man made", "artificial");
+    let made = ["man-made", "man made", "human-made", "human made", "manmade"];
+    let word = made
+        .iter()
+        .find_map(|made| word.strip_prefix(made))
+        .filter(|rest| rest.is_empty() || rest.starts_with(' '))
+        .map_or_else(|| word.clone(), |rest| "artificial".to_owned() + rest);
     if word.is_empty() || word.chars().count() > 60 {
         return None;
     }
     let parts = parts(&word);
     let is_somebody = |part: &str| is_in(&PERSON, part) || is_in(&CHILD, part);
+    let is_about = |part: &str| is_in(&ABOUT_SOMEBODY, part) || is_in(&ONLY_OF_SOMEBODY, part);
     let last = parts.last()?;
-    if is_in(&LOOKS, last) || parts.iter().all(|part| is_in(&ABOUT_SOMEBODY, part)) {
-        return None;
-    }
     if !parts.iter().any(|part| is_somebody(part)) {
-        return Some(word);
+        // A hair dryer is a thing.
+        let is_thing = parts.len() == 2 && !is_in(&LOOKS, last) && !is_in(&PEOPLE, last);
+        if parts.iter().any(|part| is_in(&LOOKS, part)) && !is_thing {
+            return None;
+        }
+        let of_people = parts.iter().any(|part| is_in(&PEOPLE, part));
+        let goes = |part: &str| is_in(&ONLY_OF_SOMEBODY, part) || of_people && is_about(part);
+        let stays: Vec<&str> = parts.iter().copied().filter(|part| !goes(part)).collect();
+        return if stays.iter().all(|part| is_about(part)) {
+            None
+        } else if stays.len() == parts.len() {
+            Some(word)
+        } else {
+            Some(stays.join(" "))
+        };
     }
     // "Baby elephant" and "woman running" are about what comes after.
     let rest: Vec<&str> = parts.iter().copied().skip_while(|part| !is_somebody(part)).collect();
     let rest: Vec<&str> = rest.into_iter().skip_while(|part| is_somebody(part)).collect();
     let begins = ["and", "at", "by", "from", "in", "of", "on", "s", "with"];
     let says_more = rest.first().is_some_and(|part| !begins.contains(part))
-        && !rest.iter().any(|part| is_somebody(part) || is_in(&ABOUT_SOMEBODY, part));
+        && !rest.iter().any(|part| is_somebody(part) || is_about(part) || is_in(&LOOKS, part));
     if says_more {
         return Some(rest.join(" "));
     }
@@ -391,6 +458,20 @@ mod tests {
             ("kid goat", "goat"),
             ("woman running", "running"),
             ("man-made lake", "artificial lake"),
+            ("human-made structure", "artificial structure"),
+            // Nor about people without a word for one.
+            ("elderly couple", "couple"),
+            ("Asian family", "family"),
+            ("gay couple", "couple"),
+            ("muslim family", "family"),
+            ("pregnant bride", "bride"),
+            ("overweight tourist", "tourist"),
+            ("african tribe", "tribe"),
+            ("bald head", "head"),
+            ("bearded face", "face"),
+            ("homeless shelter", "shelter"),
+            ("wheelchair user", "person"),
+            ("woman wearing hijab outdoors", "person"),
             // These are about things.
             ("African elephant", "african elephant"),
             ("American flag", "american flag"),
@@ -398,6 +479,8 @@ mod tests {
             ("race car", "race car"),
             ("window blinds", "window blinds"),
             ("hair dryer", "hair dryer"),
+            ("bald eagle", "bald eagle"),
+            ("buddhist temple", "buddhist temple"),
             ("orange", "orange"),
             // Parts of other words say nothing.
             ("mango", "mango"),
@@ -408,7 +491,9 @@ mod tests {
             assert_eq!(tidy_tags([word]), [kept], "{word}");
             assert_eq!(without_persons(word).as_deref(), Some(kept), "{word}");
         }
-        for word in ["fat", "pregnant", "blond hair", "dark skin", "wheelchair", "Beard", "hijab"] {
+        let none = ["fat", "pregnant", "blond hair", "dark skin", "wheelchair", "Beard", "hijab"];
+        for word in none.into_iter().chain(["wearing hijab outdoors", "hair on head", "tattoo arm"])
+        {
             assert_eq!(without_persons(word), None, "{word}");
         }
         assert_eq!(tidy_tags(["woman", "people", "men"]), ["person"]);

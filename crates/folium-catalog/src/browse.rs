@@ -5,7 +5,9 @@ use crate::edits::{edited, shows};
 use crate::located::BY_TIME;
 use crate::unsaved::NEVER_SAVED;
 use crate::{Result, SqliteCatalog, failed, rules};
-use folium_domain::{Criterion, MediaKind, Rule, VolumeId, YearDay, same_tag, wanted_words};
+use folium_domain::{
+    Criterion, MediaKind, Rule, VolumeId, YearDay, same_tag, sought_tag, wanted_words,
+};
 use rusqlite::{Row, ToSql};
 
 /// Narrows what is shown. The default shows everything.
@@ -733,11 +735,12 @@ impl SqliteCatalog {
     /// The keywords in use that a word of a search means: with these letters in them, or with the same word in
     /// another number.
     fn keywords_for(&self, word: &str) -> Result<Vec<String>> {
-        let same = same_tag(word);
+        // "Kids" means "Child" too, because a search for suggestions does so.
+        let same = [same_tag(word), sought_tag(word)];
         let mut names = self.known_keywords()?;
         names.retain(|name| {
             let name = name.to_lowercase();
-            name.contains(word) || name.split([' ', '-']).any(|part| same_tag(part) == same)
+            name.contains(word) || name.split([' ', '-']).any(|part| same.contains(&same_tag(part)))
         });
         Ok(names)
     }

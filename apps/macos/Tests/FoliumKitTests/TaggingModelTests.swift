@@ -101,6 +101,14 @@ struct TaggingModelTests {
         #expect(try library.folium.suggestedTags(captures: [first]).isEmpty)
     }
 
+    @Test func picturesThatFailOneAfterTheOtherDoNotMakeTheWaitsLonger() async throws {
+        let (model, _, stand, _) = try await made()
+        stand.said.withLock { $0.sights = Array(repeating: .later, count: 4) + [.failed] }
+        var waits: [Duration] = []
+        for _ in 0..<4 { waits.append(await model.step()) }
+        #expect(waits == [.seconds(5), .seconds(10), .seconds(20), .seconds(5)])
+    }
+
     @Test func aSuggestionIsKeptRefusedAndTakenBack() async throws {
         let (model, library, _, _) = try await made()
         await lookAtAll(model)

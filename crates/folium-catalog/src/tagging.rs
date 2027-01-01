@@ -374,10 +374,20 @@ impl SqliteCatalog {
             .collect())
     }
 
-    /// The photographer's spelling of each keyword in use, by what it has in common with others.
+    /// The photographer's spelling of each keyword in use, by what it has in common with others. Then that of the
+    /// Smart Albums, because one that waits for "Palm trees" would never have a photo with "Palm tree".
     fn spellings(&self) -> Result<HashMap<String, String>> {
         let mut known = HashMap::new();
         for name in self.known_keywords()? {
+            known.entry(same_tag(&name)).or_insert(name);
+        }
+        let awaited: Vec<String> = self.all(
+            "SELECT text FROM rule_parts WHERE part = 'keyword'
+             AND rule_id IN (SELECT max(id) FROM rules GROUP BY collection_id) ORDER BY id",
+            [],
+            |r| r.get(0),
+        )?;
+        for name in awaited {
             known.entry(same_tag(&name)).or_insert(name);
         }
         Ok(known)
@@ -474,11 +484,9 @@ impl SqliteCatalog {
         )))
     }
 
-    /// The tags that have a word of a search whole, as they would be kept. A rule can wait for them.
+    /// The tags that a word of a search means, as they would be kept. A rule can wait for them.
     pub(crate) fn suggested_keywords(&self, word: &str) -> Result<Vec<String>> {
-        let same = sought_tag(word);
-        let mut tags = self.meant(word)?;
-        tags.retain(|(_, name, _)| name.split([' ', '-']).any(|part| same_tag(part) == same));
+        let tags = self.meant(word)?;
         let known = self.spellings()?;
         Ok(tags.iter().map(|(_, name, same)| spelled(&known, name, same)).collect())
     }

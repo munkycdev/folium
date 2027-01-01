@@ -10,7 +10,7 @@ import ImageIO
     @available(macOS 27, *)
     @Generable
     struct SeenInPicture {
-        @Guide(description: "3 to 8 English keywords for what is clearly visible: things, animals, the kind of place, the activity. Singular nouns. No colors. No words that are written in the picture. Nothing about how people look.",
+        @Guide(description: "3 to 8 English keywords for what is clearly visible: things, animals, the kind of place, the activity. Singular nouns. No colors. Nothing about how people look.",
                .maximumCount(8))
         var tags: [String]
     }

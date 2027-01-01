@@ -53,6 +53,6 @@
       "expect": {"title": "Dogs", "total": {"fewer-by-at-least": 40}, "part:cell-0": true}},
     {"id": "names", "says": "Every part that can be clicked has a name for VoiceOver",
       "do": [["click", "cell-1"], ["tagger", "on"], ["wait-for-tags"], ["wait"]],
-      "expect": {"unnamed-buttons": 0, "named-buttons": {"at-least": 3}}}
+      "expect": {"part:suggested-Dog": true, "part:keep-all-tags": true, "unnamed-buttons": 0, "named-buttons": {"at-least": 3}}}
   ]
 }

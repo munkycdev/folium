@@ -143,6 +143,8 @@ public final class TaggingModel {
         guard let picture else {
             (state, finished) = (.finished, (revision, pictures, .now))
             await tell(now: true)
+            // Also without news: a new picture that the model cannot do is none.
+            await readProgress()
             return .seconds(2)
         }
         (state, finished) = (.looking, nil)
@@ -157,6 +159,9 @@ public final class TaggingModel {
             // It may be this picture, and the others should not wait for it.
             if failures[picture.asset, default: 0] >= Self.tries {
                 try? folium.putOffTagging(asset: picture.asset, minutes: Self.pauses.later)
+                let pause = wait()
+                failedInARow = 0
+                return pause
             }
             return wait()
         case .words(let said): words = said

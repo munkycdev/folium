@@ -306,6 +306,35 @@ fn a_search_in_the_plural_leads_to_an_album_that_has_the_photos() {
 }
 
 #[test]
+fn an_album_has_what_is_kept_later_whatever_the_search_and_the_number() {
+    for (text, before, later, chip) in [
+        ("mount", "mountain", "sea", "Mountain"),
+        ("palm", "palm trees", "palm tree", "Palm trees"),
+    ] {
+        let (mut catalog, all) = with(&[("1.JPG", &[before]), ("2.JPG", &[])]);
+        let rule = catalog.search_rule(text).unwrap().unwrap();
+        let album = catalog.create_smart_album("Later", &rule, None).unwrap();
+        see(&mut catalog, all[1], &[later]);
+        assert_eq!(tags(&catalog, &[all[0]]), [chip]);
+        catalog.keep_suggested_tag(&[all[0]], chip).unwrap();
+        let archive = folium_domain::VolumeId::new("x");
+        assert_eq!(
+            catalog.judge(album, all[0], &archive).unwrap(),
+            folium_domain::Answer::Yes,
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn a_kept_child_is_found_by_kids_without_suggestions() {
+    let (mut catalog, all) = with(&[("1.JPG", &["baby"])]);
+    catalog.keep_found(&words("kids")).unwrap();
+    catalog.show_suggested_tags(false).unwrap();
+    assert_eq!(found(&catalog, "kids"), [all[0]]);
+}
+
+#[test]
 fn what_is_kept_says_its_names_first() {
     let (mut catalog, all) =
         with(&[("1.JPG", &["cat"]), ("2.JPG", &["castle", "dog"]), ("3.JPG", &["cattle", "cat"])]);
