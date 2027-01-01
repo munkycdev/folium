@@ -59,7 +59,7 @@ AREAS = [
      r"Comparison|Zoom|Arrangement|PhotoDrag|Poster|Videos|(catalog|ffi)/src/lib\.rs|media\.rs|text\.rs|words\.rs|/Wording|Notice|Toast|MainWindow|Dialogs\.swift|Folders", "catalog"),
     (r"Poster|Overlays|previews|card_pictures|ffi/src/library\.rs", "movies"),
     (r"Shares|src/shared|guest_picture|domain/src/(entry|invite)|SiteLink|FoliumSite|FoliumSend", "shared"),
-    (r"[Tt]agging|/tags\.rs|Suggesting|Plug\.swift", "tags"),
+    (r"[Tt]agging|Tagger|/tags\.rs|Suggesting|Plug\.swift", "tags"),
     (r"Explore|Facet", "explore"),
     (r"first_look|FirstLook|folium-reader|/drive\.rs", "first-look"),
     (r"/own\.rs|catalog/src/folder\.rs|[Oo]wnFolder|OwnShowcase|FolderAccess|PretendFolders|folium-reader/src/folder|/Home\.swift|FoliumApp\.swift", "own own-start"),
