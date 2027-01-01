@@ -149,6 +149,14 @@ SEALED = (ONLINE, ONLINE_TEST, PIECE, STYLE, PAGE, PAGE_TEST, SITE, SAYINGS, SIT
 SPECIAL = {PAGE: ("WebKit", "ExtensionKit", "ExtensionFoundation"), "apps/macos/Sources/FoliumApp/ReliefHost.swift": ("ExtensionKit", "ExtensionFoundation"),
            ONLINE: ("FoundationNetworking",), ONLINE_TEST: ("FoundationNetworking",),
            SITE: ("FoundationNetworking",), SITE_TEST: ("FoundationNetworking",), "apps/macos/Sources/FoliumSite/PublisherKey.swift": ("CryptoKit",)}
+# The one file that may show a picture to the AI built into macOS (Dave, 1 January 2027, "from now on", ADR 034), and the one
+# that asks macOS whether the Mac is plugged in. boundaries.json keeps the content of both, and they are looked through like
+# every other file as well.
+SUGGESTING, PLUG = "apps/macos/Sources/FoliumApp/Suggesting.swift", "apps/macos/Sources/FoliumApp/Plug.swift"
+CLOSED = (SUGGESTING, PLUG)
+SPECIAL.update({SUGGESTING: ("FoundationModels",), PLUG: ("IOKit",)})
+# The model of the same framework that runs on Apple's servers. No file may name it, and none is exempt.
+CLOUD = re.compile(r"PrivateCloud\w*|private-cloud-compute", re.I)
 # Every other file makes no address but that of a file, and reads from no address but in the places of READERS.
 NETWORK = re.compile(
     r"\b(URLSession|URLRequest|URLProtocol|URLComponents|URLConnection|NSURL|NSURL(?!s?ession)\w+|CFURL\w*|CFNetwork\w*|CFHTTP\w*|"
@@ -289,6 +297,9 @@ def check(tree, policy):
                 found += scan(path, code, NETWORK, "reaches the network")
                 found += [f for f in scan(path, code, READ, "reads from an address")
                           if not f.endswith(tuple(": " + name for name in READERS.get(path, ("-",))))]
+            found += scan(path, code, CLOUD, "asks a model on Apple's servers")
+            if path in CLOSED and hashlib.sha256(read(tree, path).encode()).hexdigest() != policy["closed"].get(path):
+                found.append(path + ": uses what no other file may and is not the file that was checked")
             for name in IMPORT.findall(code):
                 if name not in policy["imports"] and name not in SPECIAL.get(path, ()):
                     found.append("%s: import not allowed: %s" % (path, name))
@@ -393,6 +404,24 @@ MUTATIONS = [
      edit(SITE, lambda s: s.replace("completionHandler(nil)", "completionHandler(request)"))),
     ("something new can be sent to the site", "not the file that was checked",
      edit(SAYINGS, lambda s: s.replace("    case look\n", "    case look\n    case original(Data)\n", 1))),
+    ("another file asks the model of macOS", "import not allowed: FoundationModels",
+     edit("apps/macos/X.swift", lambda _: "import FoundationModels\n")),
+    ("the file with the model asks something else", "uses what no other file may and is not the file that was checked",
+     edit(SUGGESTING, lambda s: s.replace("Give keywords for this photo.", "Who is in this photo?"))),
+    ("the file with the model asks Apple's servers", "asks a model on Apple's servers: PrivateCloudComputeLanguageModel",
+     edit(SUGGESTING, lambda s: s.replace("LanguageModelSession(", "LanguageModelSession(model: PrivateCloudComputeLanguageModel(), "))),
+    ("another file names the model on Apple's servers", "asks a model on Apple's servers: PrivateCloudComputeLanguageModel",
+     edit("apps/macos/X.swift", lambda _: "let m = PrivateCloudComputeLanguageModel()\n")),
+    ("the file with the model goes online", "reaches the network: URLSession",
+     edit(SUGGESTING, lambda s: s + "\nlet s = URLSession.shared\n")),
+    ("the file with the model makes a file", "makes a file: fopen",
+     edit(SUGGESTING, lambda s: s + "\nlet f = fopen(path, \"w\")\n")),
+    ("another file talks to the hardware", "import not allowed: IOKit",
+     edit("apps/macos/X.swift", lambda _: "import IOKit.ps\n")),
+    ("the file that asks for the plug does more", PLUG + ": uses what no other file may and is not the file that was checked",
+     edit(PLUG, lambda s: s + "\nlet port = IOServiceGetMatchingService(kIOMainPortDefault, nil)\n")),
+    ("the installed app asks for Apple's servers", "has not the rights that were agreed on",
+     edit(BUNDLE + "Folium.entitlements", lambda s: s.replace("<dict>", "<dict><key>com.apple.developer.private-cloud-compute</key><true/>"))),
     ("another file makes keys", "import not allowed: CryptoKit",
      edit("apps/macos/X.swift", lambda _: "import CryptoKit\n")),
     ("the test that stands in goes online", "not the file that was checked",

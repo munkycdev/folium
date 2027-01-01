@@ -35,6 +35,11 @@ A run passes only if all of these hold:
   to `folium.munkyc.dev` only, for `SiteForms.swift` with the five things that can be asked there, and for their test (ADR 030). In the installed app only the
   two services with these files can go online (ADR 028 and 030), and the part that shows the map, whose page may ask nobody (ADR 033). `boundaries.py` says which program of the bundle has which rights, `tools/bundle.py` signs by that and compares the result,
   and `Package.swift`, which says what each is built from, is kept by its checksum.
+- **One file may show a picture to the AI built into macOS** (`Suggesting.swift`, ADR 034). Dave agreed on 1 January 2027, "from
+  now on": the model on this Mac, never the one on Apple's servers, also with the photos in folders that Dave picks. The
+  file is kept by its checksum and is looked through like every other one. No file may name the class that asks Apple's
+  servers, and the right that macOS wants for it is not among those of the bundle. `Plug.swift`, which asks whether the Mac is
+  plugged in, is kept in the same way. That the model of macOS itself keeps the picture on the Mac is Apple's word.
 - **One crate makes new files outside of Folium's own folder** (`folium-export`, ADR 026). Dave agreed on
   27 December 2026: new JPEGs only, in a folder that was just picked, never on the archive drive or at a source.
   Its source is kept by its checksum in `boundaries.json`. Everywhere else `boundaries.py` refuses the known ways

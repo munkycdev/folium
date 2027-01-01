@@ -25,6 +25,8 @@ enum Asking: Equatable {
     case identical, undated
     /// Which map the page Places shows.
     case map
+    /// Whether the AI of macOS looks at the photos (ADR 034).
+    case suggestedTags
     /// Shared albums (ADR 030).
     case share(Sharing)
     /// When these photos were taken. `fromList` leads back to the undated photos.
@@ -130,6 +132,7 @@ struct Dialog: View {
         case .addDate(let photos, let fromList):
             AddDateDialog(models: models, photos: photos) { self.asking = fromList ? .undated : nil }
         case .map: MapSettingsDialog(map: models.map, close: close)
+        case .suggestedTags: SuggestedTagsDialog(tagging: models.tagging, close: close)
         case .help: Guide(archive: models.isFirstLook ? Guide.firstLook : models.home.isFolder ? Guide.folder : nil, close: close)
         }
     }

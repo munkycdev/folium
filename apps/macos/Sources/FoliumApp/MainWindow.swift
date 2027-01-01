@@ -15,6 +15,7 @@ struct Models {
     let places: PlacesModel
     let map: OnlineMap
     let player: MoviePlayer
+    let tagging: TaggingModel
     /// The folder of somebody's own that Folium shows, in the installed app.
     var own: OwnFolder?
     @MainActor var home: Home { Home(library.folium) }
@@ -248,6 +249,7 @@ private struct Upkeep: ViewModifier {
             }
             // A scene says itself which photos have a large picture. Otherwise a slow Mac has more.
             .task { await models.library.follow(makesPreviews: Showcase.requested == nil) }
+            .task(priority: .utility) { await models.tagging.run() }
             .onChange(of: models.navigator.module, initial: true) { _, module in
                 if module != .edit { models.edit.close() }
                 // The photo stays, also if an import takes it out of the view meanwhile.

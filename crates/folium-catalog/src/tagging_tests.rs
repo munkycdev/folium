@@ -1,4 +1,4 @@
-//! SuggestedTag tags (ADR 034).
+//! Suggested tags (ADR 034).
 
 use crate::browse::kind_bit;
 use crate::{Filter, Seen, SqliteCatalog, SuggestedTag, TagLook, TagProgress};
@@ -169,6 +169,23 @@ fn the_latest_photos_come_first_and_each_once() {
 }
 
 #[test]
+fn a_picture_that_is_put_off_does_not_hold_up_the_others() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let a = add(&mut catalog, "a.JPG", "2026-01-01T10:00:00");
+    let b = add(&mut catalog, "b.JPG", "2026-01-02T10:00:00");
+    let next = |catalog: &mut SqliteCatalog, visible: &[i64]| {
+        catalog.next_to_see(visible).unwrap().map(|p| p.asset)
+    };
+    assert_eq!(next(&mut catalog, &[]), Some(b));
+    catalog.put_off_look(b).unwrap();
+    assert_eq!(next(&mut catalog, &[b]), Some(a));
+    see(&mut catalog, a, &["dog"]);
+    assert_eq!(next(&mut catalog, &[b]), None);
+    // It still counts as one that was not looked at.
+    assert_eq!(catalog.tag_progress().unwrap(), TagProgress { seen: 1, waiting: 1 });
+}
+
+#[test]
 fn a_pair_is_one_photo_and_each_file_keeps_its_own_words() {
     let (mut catalog, all) = with(&[("a.JPG", &["dog"])]);
     let (jpeg, raw) = (all[0], add(&mut catalog, "a.RAF", "2026-01-01T10:00:00"));
@@ -197,9 +214,8 @@ fn a_new_version_takes_over_what_was_refused() {
 
 #[test]
 fn the_words_are_there_after_a_restart_and_not_for_other_bytes() {
-    let folder = std::env::temp_dir().join(format!("folium-suggestions-{}", std::process::id()));
-    std::fs::create_dir_all(&folder).unwrap();
-    let path = folder.join("catalog.sqlite");
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("catalog.sqlite");
     let mut catalog = SqliteCatalog::open(&path).unwrap();
     catalog.show_suggested_tags(true).unwrap();
     let a = add(&mut catalog, "a.JPG", "2026-01-01T10:00:00");
@@ -222,8 +238,9 @@ fn the_words_are_there_after_a_restart_and_not_for_other_bytes() {
     assert_eq!(catalog.tag_progress().unwrap().seen, 1);
     // Recovery points hold what was said and not what the model said.
     catalog.refuse_suggested_tag(&[a], "dog", true).unwrap();
-    let point = catalog.save_recovery_point(&folder).unwrap();
-    let mut restored = SqliteCatalog::restore(&point.path, &folder.join("new.sqlite")).unwrap();
+    let point = catalog.save_recovery_point(folder.path()).unwrap();
+    let mut restored =
+        SqliteCatalog::restore(&point.path, &folder.path().join("new.sqlite")).unwrap();
     restored.show_suggested_tags(true).unwrap();
     see(&mut restored, a, &["dog", "sea"]);
     assert_eq!(tags(&restored, &[a]), ["Sea"]);

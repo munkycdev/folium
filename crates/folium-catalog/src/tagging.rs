@@ -5,7 +5,7 @@ use crate::browse::PHOTO;
 use crate::{Filter, Order, Result, SqliteCatalog, failed};
 use folium_domain::{MOST_TAGS, same_tag, tidy_tags};
 use rusqlite::{Connection, OptionalExtension, params};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// What is known in this session.
 #[derive(Default)]
@@ -18,6 +18,8 @@ pub(crate) struct State {
     numbers: HashMap<String, i64>,
     /// The next photos to look at.
     queue: VecDeque<i64>,
+    /// Photos that the model failed at. They have another turn after the next start.
+    put_off: HashSet<i64>,
 }
 
 /// A picture that the model has not seen.
@@ -192,6 +194,7 @@ impl SqliteCatalog {
                 return Ok(Some(picture));
             }
         }
+        let put_off: Vec<i64> = self.tagging.put_off.iter().copied().collect();
         loop {
             while let Some(&photo) = self.tagging.queue.front() {
                 // It stays at the front until a look is stored, because a look can fail.
@@ -203,9 +206,10 @@ impl SqliteCatalog {
             let next = self.all(
                 &format!(
                     "SELECT c.id FROM captures c WHERE {SHOWN} AND {PHOTO} AND NOT {LOOKED}
+                         AND c.id NOT IN (SELECT value FROM json_each(?1))
                      ORDER BY c.captured DESC, c.id DESC LIMIT {AHEAD}"
                 ),
-                [],
+                [&list(&put_off)],
                 |r| r.get(0),
             )?;
             if next.is_empty() {
@@ -217,6 +221,9 @@ impl SqliteCatalog {
 
     /// The picture that the grid shows of a photo, as it came from its file, if the model has not seen it.
     fn unseen(&self, photo: i64) -> Result<Option<PictureToSee>> {
+        if self.tagging.put_off.contains(&photo) {
+            return Ok(None);
+        }
         self.db
             .prepare_cached(&format!(
                 "SELECT a.id, coalesce(v.jpeg, p.jpeg)
@@ -231,6 +238,15 @@ impl SqliteCatalog {
                     .optional()
             })
             .map_err(failed)
+    }
+
+    /// Leaves a picture out until the next start, because the model fails at it again and again. Nothing is
+    /// kept about it.
+    pub fn put_off_look(&mut self, asset: i64) -> Result<()> {
+        let photos: Vec<i64> =
+            self.all("SELECT photo_id FROM assets WHERE id = ?1", [asset], |r| r.get(0))?;
+        self.tagging.put_off.extend(photos);
+        Ok(())
     }
 
     /// Keeps what a model said. `revision` tells of it after the next `release`, because this happens
@@ -405,7 +421,7 @@ impl SqliteCatalog {
         self.tagging.on = false;
         let sure = self.captures(filter, Order::Newest, 0, u32::MAX);
         self.tagging.on = true;
-        let sure: std::collections::HashSet<i64> = sure?.into_iter().collect();
+        let sure: HashSet<i64> = sure?.into_iter().collect();
         Ok(all.into_iter().filter(|photo| !sure.contains(photo)).collect())
     }
 

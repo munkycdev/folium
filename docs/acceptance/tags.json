@@ -1,0 +1,52 @@
+{
+  "screen": "library",
+  "window": [1400, 860],
+  "parts": {
+    "header": [0, 0, 1400, 60]
+  },
+  "text": [],
+  "colours": {
+    "header": [560, 8, "#202421"]
+  },
+  "checks": [
+    {"id": "look", "says": "What the model suggests stands below the keywords of a photo, apart from them",
+      "do": [["click", "cell-0"], ["tagger", "on"], ["wait-for-tags"], ["wait"]],
+      "expect": {"suggested": ["Dog 1", "Sea 1", "Palm trees 1"], "part:suggested-Dog": true, "part:keep-all-tags": true, "text:No keywords yet": true, "tags-unseen": 0, "tags-seen": {"at-least": 80}}},
+    {"id": "keep", "says": "A click makes a suggestion a keyword, and Command-Z takes that back",
+      "do": [["click", "cell-0"], ["tagger", "on"], ["wait-for-tags"], ["wait"], ["click", "suggested-Dog"], ["wait"], ["expect", {"suggested": ["Sea 1", "Palm trees 1"], "text:No keywords yet": false, "notice": "Tagged 1 item"}], ["key", "z", "command"], ["wait"]],
+      "expect": {"suggested": ["Dog 1", "Sea 1", "Palm trees 1"], "text:No keywords yet": true}},
+    {"id": "keep-all", "says": "Keep all makes keywords of all of them at once, and one step takes them back",
+      "do": [["click", "cell-0"], ["tagger", "on"], ["wait-for-tags"], ["wait"], ["click", "keep-all-tags"], ["wait"], ["expect", {"suggested": [], "part:keep-all-tags": false, "text:No keywords yet": false}], ["key", "z", "command"], ["wait"]],
+      "expect": {"suggested": ["Dog 1", "Sea 1", "Palm trees 1"]}},
+    {"id": "not-this-one", "says": "The menu of a suggestion refuses it for this photo, a search no longer finds the photo by it, and Command-Z brings it back",
+      "do": [["click", "cell-0"], ["tagger", "on"], ["wait-for-tags"], ["wait"], ["choose", "suggested-Dog", "Not This One"], ["wait"], ["expect", {"suggested": ["Sea 1", "Palm trees 1"], "text:No keywords yet": true}], ["key", "z", "command"], ["wait"]],
+      "expect": {"suggested": ["Dog 1", "Sea 1", "Palm trees 1"]}},
+    {"id": "menu-find", "says": "The menu of a suggestion finds the photos that have it",
+      "do": [["click", "cell-0"], ["tagger", "on"], ["wait-for-tags"], ["wait"], ["choose", "suggested-Dog", "Find “Dog”"], ["wait"]],
+      "expect": {"total": {"fewer-by-at-least": 1}}},
+    {"id": "several", "says": "Several photos show what most of them have, and a click gives it to those it was suggested for",
+      "do": [["click", "cell-0"], ["click", "cell-3", "shift"], ["tagger", "on"], ["wait-for-tags"], ["wait"], ["expect", {"selected": 4, "suggested": ["Sea 4", "Palm trees 4"]}], ["click", "suggested-Sea"], ["wait"]],
+      "expect": {"suggested": ["Palm trees 4"], "notice": "Tagged 4 items"}},
+    {"id": "search", "says": "A search finds photos by what was suggested, and says nothing when all were looked at",
+      "do": [["click", "cell-0"], ["tagger", "on"], ["wait-for-tags"], ["wait"], ["key", "k", "command"], ["type", "dog"], ["wait"]],
+      "expect": {"total": {"fewer-by-at-least": 40}, "part:cell-0": true, "part:search-unseen": false}},
+    {"id": "search-before", "says": "While photos wait to be looked at, a search says how many",
+      "do": [["tagger", "unplugged"], ["wait"], ["key", "k", "command"], ["type", "dog"], ["wait"]],
+      "expect": {"total": 0, "part:search-unseen": true, "text:not looked at for tags yet": true, "tags-seen": 0}},
+    {"id": "off", "says": "Nothing is suggested or found until it is on, and turning it off in its dialog hides everything again",
+      "do": [["click", "cell-0"], ["wait"], ["expect", {"suggested": [], "part:keep-all-tags": false}], ["click", "cell-0"], ["tagger", "on"], ["wait-for-tags"], ["wait"], ["pick", "view-options", "Suggested tags…"], ["wait"], ["expect", {"part:dialog": true, "text:All photos looked at": true, "text:New photos follow by themselves": true}], ["click", "suggest-switch"], ["wait"], ["expect", {"part:suggest-state": false}], ["click", "dialog-done"], ["wait"], ["expect", {"part:dialog": false, "suggested": []}], ["key", "k", "command"], ["type", "dog"], ["wait"]],
+      "expect": {"total": 0, "part:search-unseen": false}},
+    {"id": "waits", "says": "The dialog says why Folium waits",
+      "do": [["tagger", "unplugged"], ["wait"], ["pick", "view-options", "Suggested tags…"], ["wait"], ["stay", 2]],
+      "expect": {"text:Waits until the Mac is plugged in": true, "part:suggest-progress": true, "tags-seen": 0}},
+    {"id": "switched-off", "says": "The dialog says what is missing, and a search mentions nothing",
+      "do": [["tagger", "switched-off"], ["wait"], ["pick", "view-options", "Suggested tags…"], ["wait"], ["stay", 2], ["expect", {"text:Apple Intelligence is switched off": true}], ["key", "escape"], ["wait"], ["key", "k", "command"], ["type", "dog"], ["wait"]],
+      "expect": {"part:search-unseen": false}},
+    {"id": "album", "says": "Who saves a search as a Smart Album learns which photos have the word only as a suggestion, and can keep the tags first",
+      "do": [["click", "cell-0"], ["tagger", "on"], ["wait-for-tags"], ["wait"], ["key", "k", "command"], ["type", "dog"], ["wait"], ["click", "save-smart-album"], ["wait"], ["expect", {"part:only-suggested": true}], ["click", "keep-found-tags"], ["wait"], ["expect", {"part:only-suggested": false, "part:keep-found-tags": false}], ["type", "Dogs"], ["key", "return"], ["wait"]],
+      "expect": {"title": "Dogs", "total": {"fewer-by-at-least": 40}, "part:cell-0": true}},
+    {"id": "names", "says": "Every part that can be clicked has a name for VoiceOver",
+      "do": [["click", "cell-0"], ["tagger", "on"], ["wait-for-tags"], ["wait"]],
+      "expect": {"unnamed-buttons": 0, "named-buttons": {"at-least": 3}}}
+  ]
+}

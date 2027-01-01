@@ -243,6 +243,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     report("store a state and undo it", &steps);
     tags(&mut catalog, captures)?;
+    drop(catalog);
+    let mut catalog = SqliteCatalog::open(&path)?;
+    let started = Instant::now();
+    catalog.show_suggested_tags(true)?;
+    report("put all suggestions in order", &[started.elapsed()]);
     let started = Instant::now();
     let point = catalog.save_recovery_point(dir.path())?;
     report("save and check a recovery point", &[started.elapsed()]);

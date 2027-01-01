@@ -95,6 +95,11 @@ impl Folium {
         self.engine().catalog_mut().store_look(&look).map_err(refused)
     }
 
+    /// Leaves a picture out until the next start, because the model fails at it again and again.
+    pub fn put_off_tagging(&self, asset: i64) -> Result<(), FoliumError> {
+        self.engine().catalog_mut().put_off_look(asset).map_err(refused)
+    }
+
     /// Lets `library_revision` tell of what was stored.
     pub fn tell_of_tags(&self) {
         self.engine().catalog_mut().release();
