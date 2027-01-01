@@ -81,7 +81,12 @@ func careful(_ image: CGImage) async throws -> [String] {
 func seconds(_ d: Duration) -> Double { ms(d) / 1000 }
 
 @MainActor @Observable final class Look {
-    var rows: [Row] = [], line = "", quickTime = 0.0, carefulTime = 0.0, running = false, asked = 0
+    var rows: [Row] = []
+    var line = ""
+    var quickTime = 0.0
+    var carefulTime = 0.0
+    var running = false
+    var asked = 0
     var ready: String? { if case .available = SystemLanguageModel.default.availability { nil } else { "The careful way is not available: \(SystemLanguageModel.default.availability)" } }
 
     func run(_ folder: URL?) async {
@@ -176,11 +181,13 @@ struct Page: View {
 }
 
 @main struct Start {
-    static func main() async {
+    // Not async: the window would then run inside a job of the main queue, and nothing else there would ever get its turn.
+    @MainActor static func main() {
         // What is only in a cloud stays there: reading it fails, and nothing is fetched.
         guard setiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_PROCESS, IOPOL_MATERIALIZE_DATALESS_FILES_OFF) == 0 else { exit(1) }
         // For the trial with made up files, without a window: look --print FOLDER
         if let at = CommandLine.arguments.firstIndex(of: "--print"), CommandLine.arguments.count > at + 1 {
+            Task {
             let found = photos(in: URL(fileURLWithPath: CommandLine.arguments[at + 1]), limit: 60)
             print("FOUND \(found.chosen.count) of \(found.all), other \(found.other), cloud \(found.cloud)")
             for url in found.chosen {
@@ -189,7 +196,10 @@ struct Page: View {
                 do { b = try await careful(image) } catch { b = ["no answer"] }
                 print("\(url.lastPathComponent) | \(image.width)x\(image.height) | \(a.joined(separator: ", ")) | \(b.joined(separator: ", "))")
             }
-        } else { await MainActor.run { Looking.main() } }
+            exit(0)
+            }
+            dispatchMain()
+        } else { Looking.main() }
     }
 }
 
