@@ -12,7 +12,7 @@
     Afterwards nothing needs a stored secret: Buildkite signs in to Octopus with a token of the running job, and only a build of
     main can. Octopus signs in to Azure the same way, and may change the staging site and add images, nothing else.
 
-    With -Live it does the same for the live site, with a sign-in of its own that may change only that site. Before that it
+    With -Live it does the same for the live site, with a sign-in of its own that may change only that site. At the end it
     takes away the variable that GitHub's rollout needs. The live site keeps its version until the next release.
 
     In Azure this makes a second small site that sleeps while nobody asks for it, its own storage with one drawn album, and a
@@ -135,21 +135,8 @@ Connect-Registry $site $App $ResourceGroup
 Write-Host "  $($images.loginServer)"
 
 if ($Live) {
-    Step 'The live site, which GitHub lets go first'
     $liveSite = Find containerapp show -n $LiveApp -g $LiveGroup
     if (-not $liveSite.identity.principalId) { throw "$LiveApp is not there, or has no storage for albums yet. See setup.ps1." }
-    # Without this variable the job `live` of web.yml does nothing. So never two put a version there.
-    if ((gh variable list -R $GitHubRepository --json name | ConvertFrom-Json).name -contains 'AZURE_CONTAINER_APP') {
-        gh variable delete AZURE_CONTAINER_APP -R $GitHubRepository
-        Write-Host '  GitHub puts no version live any more'
-    }
-    for ($attempt = 1; gh run list -R $GitHubRepository --workflow web.yml --branch main --limit 20 --json status --jq '.[] | select(.status != "completed") | .status'; $attempt++) {
-        if ($attempt -ge 80) { throw 'A rollout by GitHub has been going on for 20 minutes. Look at it there, then run this again.' }
-        if ($attempt % 4 -eq 1) { Write-Host '  waiting until GitHub has finished the rollout that it began...' }
-        Start-Sleep -Seconds 15
-    }
-    Connect-Registry $liveSite $LiveApp $LiveGroup
-    Write-Host "  $LiveAddress"
 }
 
 Step 'What Octopus deploys'
@@ -160,12 +147,6 @@ $lifecycle = Need "$in/lifecycles" 'Folium site' @{
 }
 if ($Live) {
     $second = Need "$in/environments" 'Live' @{ Description = 'folium.munkyc.dev. A version comes here by itself once staging has passed.' }
-    $lifecycle = Need -Renew "$in/lifecycles" 'Folium site' @{
-        Description = 'Staging at once, and the live site as soon as staging has passed.'
-        Phases      = @(foreach ($one in $staging, $second) {
-                @{ Name = $one.Name; AutomaticDeploymentTargets = @($one.Id); OptionalDeploymentTargets = @(); MinimumEnvironmentsBeforePromotion = 0; IsOptionalPhase = $false }
-            })
-    }
 }
 $group = Need "$in/projectgroups" 'Folium'
 $project = Need "$in/projects" 'Folium site' @{
@@ -255,6 +236,43 @@ $given = @((Octopus GET "$in/teams/$($team.Id)/scopeduserroles?take=100").Items)
 foreach ($one in $roles) {
     if ($given.UserRoleId -contains $one.Role.Id) { continue }
     Octopus POST "$in/scopeduserroles" @{ TeamId = $team.Id; UserRoleId = $one.Role.Id; SpaceId = $in; ProjectIds = $one.Projects; ProjectGroupIds = @(); EnvironmentIds = @(); TenantIds = @() } | Out-Null
+}
+
+if ($Live) {
+    Step 'The live site, from GitHub to Octopus'
+    # Last, when Octopus has all it needs for it. If anything fails on the way, GitHub goes on putting versions live.
+    $taken, $done = $null, $false
+    try {
+        # Without this variable the job `live` of web.yml does nothing. So never two put a version there.
+        $taken = (gh variable list -R $GitHubRepository --json name,value | ConvertFrom-Json) | Where-Object name -eq 'AZURE_CONTAINER_APP'
+        if ($taken) { gh variable delete AZURE_CONTAINER_APP -R $GitHubRepository }
+        for ($attempt = 1; gh run list -R $GitHubRepository --workflow web.yml --branch main --limit 20 --json status --jq '.[] | select(.status != "completed") | .status'; $attempt++) {
+            if ($attempt -ge 80) { throw 'A rollout by GitHub has been going on for 20 minutes. Look at it there, then run this again.' }
+            if ($attempt % 4 -eq 1) { Write-Host '  waiting until GitHub has finished the rollout that it began...' }
+            Start-Sleep -Seconds 15
+        }
+        # A release keeps the values of the moment it was made. One from before this run has none for the live site, so it must not go on to it.
+        for ($attempt = 1; @((Octopus GET "$in/tasks?project=$($project.Id)&active=true&take=1").Items).Count; $attempt++) {
+            if ($attempt -ge 80) { throw 'Octopus has been busy with a release for 20 minutes. Look at it there, then run this again.' }
+            if ($attempt % 4 -eq 1) { Write-Host '  waiting until Octopus has finished the release that it began...' }
+            Start-Sleep -Seconds 15
+        }
+        Connect-Registry $liveSite $LiveApp $LiveGroup
+        Need -Renew "$in/lifecycles" 'Folium site' @{
+            Description = 'Staging at once, and the live site as soon as staging has passed.'
+            Phases      = @(foreach ($one in $staging, $second) {
+                    @{ Name = $one.Name; AutomaticDeploymentTargets = @($one.Id); OptionalDeploymentTargets = @(); MinimumEnvironmentsBeforePromotion = 0; IsOptionalPhase = $false }
+                })
+        } | Out-Null
+        $done = $true
+        Write-Host "  The next release goes to $LiveAddress too, and GitHub puts no version there any more"
+    }
+    finally {
+        if ($taken -and -not $done) {
+            gh variable set AZURE_CONTAINER_APP -R $GitHubRepository --body $taken.value
+            Write-Host '  That did not work, so GitHub goes on putting versions live'
+        }
+    }
 }
 
 Write-Host "`nDone. Tell Claude these two lines, which are not secret:" -ForegroundColor Green

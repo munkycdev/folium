@@ -80,10 +80,14 @@ def add(octopus: Octopus, package: str) -> None:
         print(name, "is there already")
 
 
-def release_of(octopus: Octopus, package: str, tree: str, place: int) -> dict:
-    project = next((p for p in octopus.at("GET", "projects/all") if p["Name"] == PROJECT), None)
-    if not project:
-        raise SystemExit("Octopus has no project %s, or this job may not see it." % PROJECT)
+def targets(octopus: Octopus, project: dict) -> list[str]:
+    """Where Octopus puts a release that is made now, by itself."""
+    # Not the release's own list of its steps, which only those may read who may also see tenants.
+    phases = octopus.at("GET", "lifecycles/" + project["LifecycleId"])["Phases"]
+    return [place for phase in phases for place in phase["AutomaticDeploymentTargets"]]
+
+
+def release_of(octopus: Octopus, project: dict, package: str, tree: str, place: int) -> dict:
     mark = "Content of web/: " + tree
     newest = "projects/%s/releases?take=1" % project["Id"]
     last = next(iter(octopus.at("GET", newest)["Items"]), None)
@@ -97,7 +101,8 @@ def release_of(octopus: Octopus, package: str, tree: str, place: int) -> dict:
     add(octopus, package)
     octopus.at("POST", "releases/create/v1", {
         "SpaceId": octopus.space, "SpaceIdOrName": octopus.space, "ProjectName": PROJECT, "ReleaseVersion": version, "PackageVersion": version,
-        "ReleaseNotes": "%s\n\nPlace on main: %d\n\nCommit: %s\n\n%s" % (mark, place, os.environ.get("COMMIT", "unknown"), os.environ.get("BUILD", ""))})
+        "ReleaseNotes": "%s\n\nPlace on main: %d\n\nGoes to: %s\n\nCommit: %s\n\n%s" % (
+            mark, place, " ".join(targets(octopus, project)), os.environ.get("COMMIT", "unknown"), os.environ.get("BUILD", ""))})
     print("Made release", version)
     made = next(iter(octopus.at("GET", newest)["Items"]), None)
     if not made or made["Version"] != version:
@@ -105,13 +110,12 @@ def release_of(octopus: Octopus, package: str, tree: str, place: int) -> dict:
     return made
 
 
-def wait(octopus: Octopus, release: dict) -> None:
+def wait(octopus: Octopus, project: dict, release: dict) -> None:
     """Until the release is on every environment that Octopus puts it on by itself."""
     until, said = time.monotonic() + LIMIT, None
-    # Not the release's own list of its steps, which only those may read who may also see tenants.
-    project = next(one for one in octopus.at("GET", "projects/all") if one["Name"] == PROJECT)
-    phases = octopus.at("GET", "lifecycles/" + project["LifecycleId"])["Phases"]
-    wanted = [place for phase in phases for place in phase["AutomaticDeploymentTargets"]]
+    # An older release doesn't go to an environment that came after it, so it says itself where it was to go.
+    noted = re.search(r"Goes to:(.*)", release.get("ReleaseNotes") or "")
+    wanted = noted[1].split() if noted else targets(octopus, project)
     if not wanted:
         raise SystemExit("Octopus puts nothing anywhere by itself, so nobody knows whether this version works.")
     names = {one["Id"]: one["Name"] for one in octopus.at("GET", "environments/all")}
@@ -136,7 +140,10 @@ def wait(octopus: Octopus, release: dict) -> None:
 def main() -> None:
     package, tree, place = sys.argv[1:]
     octopus = Octopus(os.environ["OCTOPUS_URL"], os.environ["OCTOPUS_ACCOUNT"], os.environ["TOKEN"], os.environ.get("OCTOPUS_SPACE", "Spaces-1"))
-    wait(octopus, release_of(octopus, package, tree, int(place)))
+    project = next((one for one in octopus.at("GET", "projects/all") if one["Name"] == PROJECT), None)
+    if not project:
+        raise SystemExit("Octopus has no project %s, or this job may not see it." % PROJECT)
+    wait(octopus, project, release_of(octopus, project, package, tree, int(place)))
 
 
 if __name__ == "__main__":

@@ -130,7 +130,14 @@ class Release(unittest.TestCase):
         self.assertIn("still not there", late.stderr)
         self.assertIn("Production: not yet", late.stdout)
         self.has["automatic"] = []
-        self.assertNotEqual(self.run_it().returncode, 0)
+        self.assertIn("nothing anywhere", self.run_it("1.0.8", "bbb").stderr)
+
+    def test_a_release_is_not_waited_for_where_it_was_never_to_go(self):
+        self.assertEqual(self.run_it().returncode, 0)
+        self.has["automatic"] = ["E-1", "E-2"]  # the live site came after it
+        again = self.run_it("1.0.8", limit="0.3")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertIn("still not there", self.run_it("1.0.9", "bbb", limit="0.3").stderr)
 
     def test_a_package_from_an_earlier_try_is_used_and_not_replaced(self):
         self.has["packages"]["folium-site.1.0.7.tar.gz"] = b"first"
