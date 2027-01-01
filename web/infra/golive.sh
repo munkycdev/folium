@@ -3,10 +3,11 @@
 # Its settings stay, so guests who were shut out stay out. octopus.sh says which site, and who signs in. It needs Docker.
 set -euo pipefail
 here=$PWD
-home=$(mktemp -d) # the sign-in ends with it
+home=$(mktemp -d "$here/sign-in-XXXXXX") # the sign-in ends with it. Not in /tmp, which Octopus's machine hides from Docker
 trap 'rm -rf "$home"' EXIT
 mkdir "$home/bin" "$home/azure" "$home/docker"
 tool() { # NAME, IMAGE, and the way in
+  docker pull --quiet "${2##* }" > /dev/null # by itself, because Octopus shows its progress as errors
   printf '#!/usr/bin/env bash\nexec docker run --rm -i --user %q -v %q:/home/me -e HOME=/home/me -e AZURE_CONFIG_DIR=/home/me/azure -e DOCKER_CONFIG=/home/me/docker -v %q:/release:ro %s "$@"\n' \
     "$(id -u):$(id -g)" "$home" "$here" "$2" > "$home/bin/$1"
   chmod +x "$home/bin/$1"

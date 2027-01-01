@@ -238,6 +238,11 @@ if ($Publisher) {
 
 if ($Staging) { return } # Octopus puts versions there. See octopus.ps1.
 
+if (@($site.properties.configuration.registries).server -contains "$(Get-OwnName 'crfolium').azurecr.io") {
+    Write-Host "`n  Octopus puts versions live, so GitHub gets nothing (octopus.ps1 -Live)"
+    return
+}
+
 Step 'What GitHub Actions deploys with'
 # GitHub names the repository in its tokens with or without the ids of the owner and the repository. Only main is trusted.
 $repository = gh api "repos/$GitHubRepository" | ConvertFrom-Json
