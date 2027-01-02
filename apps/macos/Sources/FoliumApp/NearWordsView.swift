@@ -30,11 +30,15 @@ struct NearWordsChip<Chip: View>: View {
     @ViewBuilder private var content: some View {
         let near = library.nearShown
         if !near.isEmpty {
+            // Which words stood in matters more than the sentence behind it, which gives way first.
             chip(near.said, "near") { Task { await library.narrow { $0.widening = .off } } }
+                .help(near.said)
+                .layoutPriority(1)
             if library.view.widening == nil {
-                Text("Nothing here had all of these words").font(.ui(12)).lineLimit(1).layoutPriority(-1).padding(.leading, 6)
+                Text("Nothing here had all of these words").font(.ui(12)).lineLimit(1).padding(.leading, 6)
                     .help("These photos have a word that is near in meaning.")
                     .part("near-note")
+                    .layoutPriority(-1)
             }
             if library.matchesGone > 0 {
                 Button { Task { await models.navigator.show(library.view.amongGone) } } label: {
