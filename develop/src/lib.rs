@@ -2,6 +2,7 @@
 //! the photo is (ADR 021 and 023).
 
 mod adjustments;
+pub mod lens;
 mod masks;
 mod photo;
 mod small;
