@@ -69,6 +69,7 @@ struct MaskPanel: View {
         }
         .buttonStyle(Undimmed())
         .help(help)
+        .accessibilityHint("Drawing it needs a pointer")
         .accessibilityAddTraits(isOn ? .isSelected : [])
         .part(part)
     }
@@ -138,6 +139,7 @@ struct MaskLayer: View {
     private struct Hold { let start: CGPoint, grip: EditModel.MaskGrip? }
     @State private var hold: Hold?
     @State private var pointer: CGPoint?
+    @State private var room = CGSize.zero
 
     /// How far the handle that turns stands off.
     private static let away: CGFloat = 56
@@ -145,25 +147,29 @@ struct MaskLayer: View {
     var body: some View {
         let isShape = edit.masking.work == .shape && edit.masking.waiting == nil
         ZStack(alignment: .topLeading) {
-            if let after = edit.after, let mask = edit.veiled, after.veiled == mask, let image = after.veilImage {
-                Image(decorative: image, scale: 1).resizable().interpolation(.high)
+            if let after = edit.after, let mask = edit.veiled, after.veiled == mask, !after.veil.isEmpty {
+                Veil(shown: after).equatable()
                     .frame(width: frame.width, height: frame.height)
                     .offset(x: frame.minX, y: frame.minY)
                     .allowsHitTesting(false)
                     .part("mask-veil")
             }
             Color.clear
-            if let way = edit.photoPlace {
+            if let way = edit.photoWay {
+                let away = away(way)
                 // A new mask is the open one from the first movement on, and the same drag goes on.
                 let draws = !isShape || hold?.grip?.isNew == true
                 if let mask = edit.mask, let shape = mask.shape {
-                    Outline(shape: shape, way: way, frame: frame, away: away(way)).opacity(isShape ? 1 : 0.4)
-                    if isShape && !draws { handles(shape, way) }
+                    Outline(shape: shape, way: way, frame: frame, away: away).opacity(isShape ? 1 : 0.4)
+                    if isShape && !draws { handles(shape, way, away) }
                 }
                 if draws { area(way) }
             }
         }
         .coordinateSpace(.named("mask"))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
+        // A key that is let go in another program is never heard of.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in edit.masking.movesPhoto = false }
         .clipped()
         .contentShape(.rect)
         // At the actual size the photo below is what moves.
@@ -179,14 +185,23 @@ struct MaskLayer: View {
         .accessibilityAction(named: "Move to the right") { edit.nudgeMask(right: 1, down: 0) }
     }
 
-    private func onPhoto(_ at: CGPoint, _ way: PhotoPlace) -> Place {
+    private func onPhoto(_ at: CGPoint, _ way: PhotoWay) -> Place {
         way.onPhoto(CGPoint(x: (at.x - frame.minX) / frame.width, y: (at.y - frame.minY) / frame.height))
     }
 
-    private func away(_ way: PhotoPlace) -> Int { Int(Self.away / max(0.001, way.length(100_000, width: frame.width)) * 100_000) }
+    /// Where there is no room for it, the handle stands on the other side of a gradient, or inside of an oval.
+    private func away(_ way: PhotoWay) -> Int {
+        if let away = hold?.grip?.away { return away }
+        guard let shape = edit.mask?.shape else { return 0 }
+        let off = Int(Self.away / max(0.001, way.length(100_000, width: frame.width)) * 100_000)
+        let at = Outline(shape: shape, way: way, frame: frame, away: off).place(.turn)
+        if CGRect(origin: .zero, size: room).insetBy(dx: 8, dy: 8).contains(at) { return off }
+        if case .oval(_, let half, _, _) = shape { return -half.x / 2 }
+        return -off
+    }
 
     /// Where a new mask is drawn, or painted.
-    private func area(_ way: PhotoPlace) -> some View {
+    private func area(_ way: PhotoWay) -> some View {
         Color.clear.contentShape(.rect)
             .overlay(alignment: .topLeading) {
                 if edit.masking.waiting == nil, edit.masking.work != .shape, let pointer {
@@ -214,7 +229,7 @@ struct MaskLayer: View {
 
     private static var keys: NSEvent.ModifierFlags { NSApp.currentEvent?.modifierFlags ?? [] }
 
-    private func drag(_ way: PhotoPlace, _ take: @escaping (Place) -> EditModel.MaskGrip?) -> some Gesture {
+    private func drag(_ way: PhotoWay, _ take: @escaping (Place) -> EditModel.MaskGrip?) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named("mask")).onChanged { drag in
             // A drag that SwiftUI has ended by itself leaves its hold behind.
             if hold?.start != drag.startLocation { hold = Hold(start: drag.startLocation, grip: take(onPhoto(drag.startLocation, way))) }
@@ -227,8 +242,8 @@ struct MaskLayer: View {
         }
     }
 
-    @ViewBuilder private func handles(_ shape: Adjustments.Mask.Shape, _ way: PhotoPlace) -> some View {
-        let outline = Outline(shape: shape, way: way, frame: frame, away: away(way))
+    @ViewBuilder private func handles(_ shape: Adjustments.Mask.Shape, _ way: PhotoWay, _ away: Int) -> some View {
+        let outline = Outline(shape: shape, way: way, frame: frame, away: away)
         switch shape {
         case .line:
             // The whole line can be taken, not only its dot.
@@ -256,15 +271,16 @@ struct MaskLayer: View {
         }
     }
 
-    private func take(_ handle: MaskHandle, _ way: PhotoPlace) -> some Gesture {
-        drag(way) { edit.takeMask(handle, at: $0, away: away(way)) }
+    private func take(_ handle: MaskHandle, _ way: PhotoWay) -> some Gesture {
+        let away = away(way)
+        return drag(way) { edit.takeMask(handle, at: $0, away: away) }
     }
 }
 
 /// The lines of a gradient or an oval on the picture.
 private struct Outline: View {
     let shape: Adjustments.Mask.Shape
-    let way: PhotoPlace
+    let way: PhotoWay
     let frame: CGRect
     let away: Int
 
@@ -318,6 +334,17 @@ private struct Outline: View {
             path.stroke(.black.opacity(0.4), lineWidth: 3)
             path.stroke(Palette.ivory, style: StrokeStyle(lineWidth: dash.isEmpty ? 1.5 : 1, dash: dash))
         }
+    }
+}
+
+/// The veil of one picture. It is made anew only with another one, and not each time the pointer moves.
+private struct Veil: View, Equatable {
+    let shown: EditModel.Shown
+
+    nonisolated static func == (one: Veil, other: Veil) -> Bool { one.shown.id == other.shown.id }
+
+    var body: some View {
+        if let image = shown.veilImage { Image(decorative: image, scale: 1).resizable().interpolation(.high) }
     }
 }
 

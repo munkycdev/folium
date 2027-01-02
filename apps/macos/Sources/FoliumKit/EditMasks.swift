@@ -51,9 +51,9 @@ extension EditModel {
 
     /// How a place on the picture leads to the photo. Nil before there is a picture, and if another program
     /// has corrected its perspective.
-    public var photoPlace: PhotoPlace? {
+    public var photoWay: PhotoWay? {
         guard let after, !after.isWhole, after.set.framed(as: values) == after.set else { return nil }
-        return PhotoPlace(after.picture.frame.place)
+        return PhotoWay(after.picture.frame.place)
     }
 
     /// How many masks of another program the photo has, and how many more there can be.
@@ -72,7 +72,7 @@ extension EditModel {
     }
 
     /// Whether the photo shows the open mask, or waits for a new one.
-    public var showsMask: Bool { isReady && stage == .after && !isCropping && (mask != nil || masking.waiting != nil) }
+    public var showsMask: Bool { isReady && stage == .after && !isCropping && !isDark && (mask != nil || masking.waiting != nil) }
 
     private var isHoldingMask: Bool { if case .mask = hand { true } else { false } }
 
@@ -177,6 +177,8 @@ extension EditModel {
         let kind: Kind
         /// Whether it draws a mask that there was not before.
         public var isNew: Bool { if case .new = kind { true } else { false } }
+        /// How far the handle that turns stood off when it was taken. It stays on its side.
+        public var away: Int? { if case .handle(_, _, let away) = kind { away } else { nil } }
     }
 
     /// The hand begins to draw the mask that is waited for.
@@ -197,7 +199,9 @@ extension EditModel {
     public func startStroke(at place: Adjustments.Mask.Place, isOpposite: Bool = false) -> MaskGrip? {
         endNudge()
         guard state == .ready, let mask, masking.work != .shape else { return nil }
-        let painted = values.masks.flatMap(\.strokes).reduce(0) { $0 + (masking.strokes[$1]?.points.count ?? 0) / 2 }
+        endStroke()
+        // A copy of a mask has the same strokes.
+        let painted = Set(values.masks.flatMap(\.strokes)).reduce(0) { $0 + (masking.strokes[$1]?.points.count ?? 0) / 2 }
         guard painted + Stroke.most <= Stroke.mostOfAll else {
             say("There is no more room for strokes on this photo. Take a painted mask away first.")
             return nil
@@ -251,9 +255,12 @@ extension EditModel {
 
     public func letGo(_ grip: MaskGrip) { letGo(on: grip.page) }
 
-    /// The stroke under the hand gets its final form, before anything is stored.
-    func endStroke() {
-        guard let id = masking.live, let drawn = masking.strokes[id] else { return }
+    /// The photo is shown another way, and its handles go in the middle of a drag.
+    func letGoOfMask() { if isHoldingMask { letGo() } }
+
+    /// The stroke under the hand gets its final form, before anything is stored. False if there is none.
+    @discardableResult func endStroke() -> Bool {
+        guard let id = masking.live, let drawn = masking.strokes[id] else { return false }
         masking.live = nil
         let new = Int64.number()
         var stroke = drawn
@@ -263,12 +270,28 @@ extension EditModel {
         for mask in values.masks.indices {
             values.masks[mask].strokes = values.masks[mask].strokes.map { $0 == id ? new : $0 }
         }
+        return true
+    }
+
+    /// What the hand does to a mask by now goes onto what came back from the catalog, and nothing else of it.
+    func keepHeld(_ id: Int64, of newer: Adjustments) {
+        guard var mask = newer.masks.first(where: { $0.id == id }) else { return }
+        let index = values.masks.firstIndex { $0.id == id }
+        if let live = masking.live {
+            mask = index.map { values.masks[$0] } ?? mask
+            mask.strokes = (index == nil ? [] : mask.strokes) + [live]
+        } else if let index {
+            let shape = mask.shape
+            mask = values.masks[index]
+            mask.shape = shape
+        }
+        if let index { values.masks[index] = mask } else { values.masks.append(mask) }
     }
 
     /// Moves the open gradient or oval by a hundredth of the width. A key that is held is one step.
     public func nudgeMask(right: Int, down: Int, isRepeated: Bool = false) {
         if !isRepeated { endNudge() }
-        guard state == .ready, !isMoving || nudging != nil, let mask, let shape = mask.shape, let place = photoPlace else { return }
+        guard state == .ready, !isMoving || nudging != nil, let mask, let shape = mask.shape, let place = photoWay else { return }
         // Left is where the eye says it is, also on a photo that was turned.
         let (from, to) = (place.onPhoto(.zero), place.onPhoto(CGPoint(x: Double(right) / 1000, y: Double(down) / 1000)))
         let (x, y) = (Double(to.x - from.x), Double(to.y - from.y))

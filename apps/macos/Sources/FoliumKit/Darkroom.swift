@@ -131,7 +131,7 @@ public struct Developed: Equatable, Sendable {
         let crop: [Double]
         /// The same if nobody had set a crop or chosen a shape. Some cameras frame a RAW file themselves.
         let own: [Double]
-        /// How a place on the picture leads to the photo as it was held. See `PhotoPlace`.
+        /// How a place on the picture leads to the photo as it was held. See `PhotoWay`.
         var place: [Double]?
         /// How many masks of another program it has.
         var others = 0

@@ -31,12 +31,12 @@ struct MaskTests {
 
     /// A photo that was turned to the left, where up on the screen is its right.
     @Test func placesGoToThePhotoAndBack() throws {
-        let way = try #require(PhotoPlace([0, -0.6, 0.8, 0.9, 0, 0.1]))
+        let way = try #require(PhotoWay([0, -0.6, 0.8, 0.9, 0, 0.1]))
         #expect(way.onPhoto(CGPoint(x: 0.5, y: 0.5)) == Place(50_000, 55_000))
         let back = way.onPicture(Place(50_000, 55_000))
         #expect(abs(back.x - 0.5) < 1e-9 && abs(back.y - 0.5) < 1e-9)
         #expect(abs(way.length(9_000, width: 400) - 40) < 1e-9)
-        #expect(PhotoPlace(nil) == nil && PhotoPlace([0, 0, 0, 0, 0, 0]) == nil)
+        #expect(PhotoWay(nil) == nil && PhotoWay([0, 0, 0, 0, 0, 0]) == nil)
     }
 
     @Test func aGradientIsTakenByItsLines() {
@@ -48,6 +48,16 @@ struct MaskTests {
         // The handle goes from the left to the top: a quarter to the right.
         #expect(line.dragged(.turn, by: Place(5_000, -5_000), away: 5_000) == .line(from: Place(15_000, 15_000), to: Place(5_000, 15_000)))
         #expect(line.dragged(.turn, by: Place(100, 1_000), away: 5_000, isHeld: true).place(of: .turn, away: 5_000) == line.dragged(.turn, by: Place(171, 1_294), away: 5_000).place(of: .turn, away: 5_000))
+    }
+
+    /// Where there is no room beside it, the handle stands on the other side, or inside.
+    @Test func theOtherHandleTurnsTheSameWay() {
+        let line = Mask.Shape.line(from: Place(10_000, 10_000), to: Place(10_000, 20_000))
+        #expect(line.place(of: .turn, away: -5_000) == Place(15_000, 15_000))
+        #expect(line.dragged(.turn, by: Place(-5_000, 5_000), away: -5_000) == line.dragged(.turn, by: Place(5_000, -5_000), away: 5_000))
+        let oval = Mask.Shape.oval(middle: Place(50_000, 30_000), half: Place(20_000, 10_000), angle: 0, soft: 40)
+        #expect(oval.place(of: .turn, away: -10_000) == Place(60_000, 30_000))
+        #expect(oval.dragged(.turn, by: Place(-10_000, 10_000), away: -10_000) == .oval(middle: Place(50_000, 30_000), half: Place(20_000, 10_000), angle: 900, soft: 40))
     }
 
     @Test func anOvalIsTakenByItsEdges() {
@@ -89,7 +99,7 @@ extension EditModelTests {
         return veil.reduce(0) { $0 + Double($1) } / Double(veil.count) / 255
     }
 
-    private func at(_ x: Double, _ y: Double) throws -> Place { try #require(edit.photoPlace).onPhoto(CGPoint(x: x, y: y)) }
+    private func at(_ x: Double, _ y: Double) throws -> Place { try #require(edit.photoWay).onPhoto(CGPoint(x: x, y: y)) }
 
     private func stored() throws -> Adjustments? {
         try folium.editDraft(asset: edit.file!.asset).edit.flatMap { Adjustments(format: $0.state.format, text: $0.state.adjustments) }
@@ -256,5 +266,88 @@ extension EditModelTests {
         edit.change { $0.contrast = 1 }
         try await settle()
         #expect(edit.state == .ready && abs(brightness(edit.after) - bright) < 2)
+    }
+
+    private func paint(_ from: Place, _ to: Place, pause: Int = 0) async throws {
+        let grip = try #require(edit.startStroke(at: from))
+        edit.pull(grip, to: to)
+        try await Task.sleep(for: .milliseconds(pause))
+        edit.letGo(grip)
+    }
+
+    /// Whoever rests before the finger is lifted gets the sharp picture, too.
+    @Test func aStrokeThatRestsGetsItsExactPicture() async throws {
+        try await open()
+        edit.startBrush()
+        edit.masking.brush.size = 98
+        try await settle()
+        let (from, to) = (try at(0.15, 0.5), try at(0.85, 0.5))
+        try await paint(from, to, pause: 600)
+        try await settle()
+        #expect(edit.after?.isExact == true && edit.after?.set == edit.values)
+        #expect(Int((covered * 10).rounded()) == 2, "the window check expects it: \(covered)")
+    }
+
+    /// What was undone stays undone when the next stroke is faster than the catalog.
+    @Test func aStrokeRightAfterUndoBringsNothingBack() async throws {
+        try await open()
+        edit.startBrush()
+        try await settle()
+        let places = try (1...4).map { (try at(0.2, Double($0) / 5), try at(0.8, Double($0) / 5)) }
+        try await paint(places[0].0, places[0].1)
+        try await settle()
+        try await paint(places[1].0, places[1].1)
+        try await settle()
+        let first = edit.values.masks[0].strokes[0]
+        edit.undo()
+        let grip = try #require(edit.startStroke(at: places[2].0))
+        for _ in 0..<50 { try await Task.sleep(for: .milliseconds(5)) }
+        edit.pull(grip, to: places[2].1)
+        edit.letGo(grip)
+        try await settle()
+        #expect(edit.values.masks[0].strokes.count == 2 && edit.values.masks[0].strokes[0] == first)
+        #expect(try stored() == edit.values)
+    }
+
+    /// A key can take the handles away in the middle of a drag.
+    @Test func theActualSizeEndsAStroke() async throws {
+        try await open()
+        edit.startBrush()
+        try await settle()
+        edit.frame = CGSize(width: 100, height: 100)
+        let (from, to) = (try at(0.2, 0.5), try at(0.8, 0.5))
+        let grip = try #require(edit.startStroke(at: from))
+        edit.pull(grip, to: to)
+        edit.toggleClose()
+        #expect(!edit.isMoving && edit.zoom.isOn && edit.masking.live == nil)
+        edit.toggleClose()
+        try await settle()
+        let kept = try stored()
+        #expect(edit.canUndo && kept == edit.values && edit.values.masks[0].strokes.count == 1)
+        edit.isDark = true
+        #expect(!edit.showsMask)
+    }
+
+    @Test func theVeilComesAlsoWhileThePictureIsMade() async throws {
+        try await open()
+        try await drawGradient()
+        let id = try #require(edit.mask).id
+        for wait in [0, 5, 20, 60] {
+            edit.showVeil(false)
+            edit.change { $0[mask: id].values.exposure -= 20 }
+            try await Task.sleep(for: .milliseconds(wait))
+            edit.showVeil(true)
+            try await settle()
+            #expect(edit.after?.veiled == id && edit.after?.isExact == true, "\(wait)")
+        }
+        // The numbers of the window check that takes a gradient off a place.
+        edit.masking.brush.size = 98
+        edit.work(.takeAway)
+        let (from, to) = (try at(0.5, 0.05), try at(0.5, 0.4))
+        try await paint(from, to)
+        try await settle()
+        let veil = try #require(edit.after?.picture.veil)
+        let upper = veil.prefix(veil.count / 2).reduce(0) { $0 + Double($1) } / Double(veil.count / 2) / 25.5
+        #expect(Int(upper.rounded()) == 8, "\(upper)")
     }
 }

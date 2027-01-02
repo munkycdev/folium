@@ -119,7 +119,7 @@ extension Adjustments.Mask: Codable {
 // MARK: - Places
 
 /// How shares of a picture lead to the photo as it was held, and back. The helper says it with each picture.
-public struct PhotoPlace: Equatable, Sendable {
+public struct PhotoWay: Equatable, Sendable {
     let way: [Double]
     private static let whole = 100_000.0
 
@@ -182,7 +182,8 @@ extension Adjustments.Mask.Shape {
         return (Double(middle.x) + right * cos(turn) - down * sin(turn), Double(middle.y) + right * sin(turn) + down * cos(turn))
     }
 
-    /// Where a handle is. The one that turns stands off by `away`.
+    /// Where a handle is. The one that turns stands off by `away`, on the other side of a gradient or inside of an
+    /// oval if that is below 0.
     public func place(of handle: MaskHandle, away: Int) -> Place {
         switch self {
         case .line(let from, let to):
@@ -203,7 +204,7 @@ extension Adjustments.Mask.Shape {
             case .left: (-w, 0.0)
             case .bottom: (0.0, h)
             case .top: (0.0, -h)
-            case .turn: (w + Double(away), 0.0)
+            case .turn: (max(w + Double(away), w / 4), 0.0)
             default: (0.0, 0.0)
             }
             let (x, y) = Self.turned(middle, angle, at.0, at.1)
@@ -230,7 +231,7 @@ extension Adjustments.Mask.Shape {
                 let moved = { (p: Place) in Self.place(Double(p.x) + right / length * far, Double(p.y) + down / length * far) }
                 return handle == .from ? .line(from: moved(from), to: to) : .line(from: from, to: moved(to))
             case .turn:
-                let angle = Self.step(atan2(at.y - Double(middle.y), at.x - Double(middle.x)) - .pi / 2, isHeld)
+                let angle = Self.step(atan2(at.y - Double(middle.y), at.x - Double(middle.x)) - (away < 0 ? -.pi : .pi) / 2, isHeld)
                 let (x, y) = (cos(angle) * length / 2, sin(angle) * length / 2)
                 return .line(from: Self.place(Double(middle.x) - x, Double(middle.y) - y), to: Self.place(Double(middle.x) + x, Double(middle.y) + y))
             default:

@@ -107,6 +107,7 @@ public final class EditModel {
     public var isDark = false {
         didSet {
             guard isDark else { return }
+            letGoOfMask()
             endCropping()
             zoom.end()
         }
@@ -450,9 +451,7 @@ public final class EditModel {
             let newer = values
             values = set
             if let held { values[held] = newer[held] }
-            if case .mask(let id) = hand, let mask = newer.masks.first(where: { $0.id == id }) {
-                if let index = values.masks.firstIndex(where: { $0.id == id }) { values.masks[index] = mask } else { values.masks.append(mask) }
-            }
+            if case .mask(let id) = hand { keepHeld(id, of: newer) }
             if case .curve(let channel) = hand { values.curves[channel] = newer.curves[channel] }
             if held == .angle { (leansFrom, values.crop) = (set.crop, fitted(set.crop, values)) }
             // A frame that was drawn on a photo that stood another way is not worth anything now.
@@ -469,7 +468,9 @@ public final class EditModel {
 
     /// Stores the values if they are new.
     private func commit() {
-        endStroke()
+        let endsStroke = endStroke()
+        // Its new number has no picture yet.
+        defer { if endsStroke { sketch() } }
         guard let asset = file?.asset, values != kept else { return rest() }
         guard state == .ready else {
             if state == .stopped { unsaved[asset] = values }
@@ -750,7 +751,8 @@ public final class EditModel {
             await darkroom.know(strokes(of: set))
             guard let made = try await darkroom.settle(set, over: stored(for: set), longSide: side, veil: veil) else { return }
             let shown = await Shown.of(made, set, isExact: true, side, veiled: veil)
-            if mine == generation, set == values, !isCropping { show(shown) }
+            // The veil may have been switched on meanwhile.
+            if mine == generation, set == values, !isCropping, veiled == nil || veiled == veil { show(shown) }
         // The frame is set on a sketch that takes its time. It is never kept.
         case .whole:
             let set = values

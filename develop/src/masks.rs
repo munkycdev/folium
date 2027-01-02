@@ -153,8 +153,9 @@ struct Layer {
     cut: Vec<u8>,
 }
 
-/// So many steps back need no stroke to be painted again. Each takes up to 6 MB.
-const STEPS: usize = 12;
+/// So many steps back need no stroke to be painted again. Each takes 6 MB, and 12 MB for an upright photo,
+/// so only the mask that is painted keeps them.
+const STEPS: usize = 6;
 
 /// What was painted on one mask so far.
 struct Plane {
@@ -163,7 +164,7 @@ struct Plane {
     /// What the first strokes did, and how many these were, for the last few states.
     past: Vec<(usize, Layer)>,
     /// The last stroke alone. It can still grow.
-    last: Raster,
+    last: Option<Raster>,
     /// All of them.
     now: Layer,
     /// The same as two masks in a row, because the engine has one brush that paints and takes away at
@@ -174,10 +175,15 @@ struct Plane {
 
 impl Plane {
     fn new(aspect: f32) -> Self {
-        let last = Raster::new(aspect);
-        let now = Layer::from(&last);
-        let paint = Arc::new(Raster::new(aspect));
-        Self { aspect, strokes: Vec::new(), past: Vec::new(), last, now, paint, cut: None }
+        let paint = Raster::new(aspect);
+        let now = Layer::from(&paint);
+        let paint = Arc::new(paint);
+        Self { aspect, strokes: Vec::new(), past: Vec::new(), last: None, now, paint, cut: None }
+    }
+
+    /// Keeps only what a picture needs, while another mask is painted.
+    fn rest(&mut self) {
+        (self.past, self.last) = (Vec::new(), None);
     }
 
     fn bring_to(&mut self, strokes: &[brush::Stroke]) {
@@ -187,7 +193,8 @@ impl Plane {
         let same = self.strokes.iter().zip(strokes).take_while(|(a, b)| a == b).count();
         let all = 0..self.now.paint.len();
         let mut changed = all.clone();
-        if same + 1 == strokes.len() && strokes.len() == self.strokes.len() {
+        let has_below = self.last.is_some() && self.past.last().is_some_and(|p| p.0 == same);
+        if same + 1 == strokes.len() && strokes.len() == self.strokes.len() && has_below {
             changed = self.grown(&self.strokes[same], &strokes[same]).unwrap_or(all);
         } else {
             if same == self.strokes.len() {
@@ -199,6 +206,7 @@ impl Plane {
             if count == strokes.len() {
                 // Only a step back leads here, and the next one does not need this state.
                 self.now = self.past.pop().map_or_else(|| Layer::new(self.aspect), |p| p.1);
+                self.last = None;
                 return self.finish(strokes);
             }
             let others = &strokes[count..strokes.len() - 1];
@@ -207,12 +215,14 @@ impl Plane {
                 Layer::of(others, self.aspect).iter().for_each(|above| layer.add(above));
                 self.past.push((strokes.len() - 1, layer));
             }
-            self.last = Raster::new(self.aspect);
+            self.last = Some(Raster::new(self.aspect));
             self.past.drain(..self.past.len().saturating_sub(STEPS));
         }
-        if let (Some(last), Some((_, below))) = (strokes.last(), self.past.last()) {
-            self.last.update(std::slice::from_ref(last));
-            let above = (self.last.data(), self.last.cut());
+        if let (Some(stroke), Some(last), Some((_, below))) =
+            (strokes.last(), &mut self.last, self.past.last())
+        {
+            last.update(std::slice::from_ref(stroke));
+            let above = (last.data(), last.cut());
             self.now.lay(below, above, changed);
         }
         self.finish(strokes);
@@ -302,6 +312,18 @@ impl Layer {
 #[derive(Default)]
 pub(crate) struct Planes(HashMap<u64, Plane>);
 
+impl Planes {
+    /// What is painted on a mask. Only the one that changed last keeps its steps.
+    fn of(&mut self, mask: u64, strokes: &[brush::Stroke], aspect: f32) -> &Plane {
+        if self.0.get(&mask).is_none_or(|plane| plane.strokes != strokes) {
+            self.0.iter_mut().filter(|(id, _)| **id != mask).for_each(|(_, plane)| plane.rest());
+        }
+        let plane = self.0.entry(mask).or_insert_with(|| Plane::new(aspect));
+        plane.bring_to(strokes);
+        plane
+    }
+}
+
 /// How the strokes come into a picture.
 pub(crate) enum Painted<'a> {
     /// From what is painted already, quickly.
@@ -361,8 +383,7 @@ impl Ready {
                     parts.push(Component { shape: Shape::Brush { strokes }, ..Default::default() })
                 }
                 Painted::Planes(planes) => {
-                    let plane = planes.0.entry(mask.id).or_insert_with(|| Plane::new(aspect));
-                    plane.bring_to(&strokes);
+                    let plane = planes.of(mask.id, &strokes, aspect);
                     // Without a shape nothing is below.
                     let cut = plane.cut.clone().filter(|_| !parts.is_empty());
                     let layers = cut.map(|cut| (Mode::Subtract, cut));
@@ -469,5 +490,58 @@ impl Set {
             };
         }
         look
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stroke(number: u32, points: u32) -> brush::Stroke {
+        let op = if number % 3 == 2 { Op::Subtract } else { Op::Add };
+        let mut made = brush::Stroke::new(op, 0.03 + (number % 5) as f32 * 0.01, 0.5, 0.8);
+        let at = |v: u32| (v % 97) as f32 / 97.0;
+        made.points =
+            (0..points).map(|p| [at(number * 31 + p * 7), at(number * 17 + p * 3) * 0.6]).collect();
+        made
+    }
+
+    /// Whatever way leads to some strokes, what they painted is what they paint from the beginning.
+    #[test]
+    fn every_way_leads_to_the_same_plane() {
+        // Numbers that look random and are the same in each run.
+        let mut seed = 7_u32;
+        let mut random = move |below: u32| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 16) % below
+        };
+        let mut plane = Plane::new(0.3);
+        let (mut strokes, mut next, mut saved) = (Vec::new(), 0, Vec::new());
+        for step in 0..45 {
+            match random(7) {
+                0 | 1 => (0..=random(3)).for_each(|_| {
+                    next += 1;
+                    strokes.push((next, 2));
+                }),
+                2 => strokes.truncate(strokes.len().saturating_sub(1 + random(2) as usize)),
+                3 if !strokes.is_empty() => {
+                    next += 1;
+                    *strokes.last_mut().unwrap() = (next, 3);
+                }
+                4 if !strokes.is_empty() => strokes.last_mut().unwrap().1 += 1 + random(3),
+                5 => std::mem::swap(&mut saved, &mut strokes),
+                6 => plane.rest(),
+                _ => {}
+            }
+            let all: Vec<_> = strokes.iter().map(|s| stroke(s.0, s.1)).collect();
+            plane.bring_to(&all);
+            let mut fresh = Plane::new(0.3);
+            fresh.bring_to(&all);
+            let far = |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max();
+            let most =
+                far(&plane.now.paint, &fresh.now.paint).max(far(&plane.now.cut, &fresh.now.cut));
+            assert!(most <= Some(6), "step {step}: {most:?} with {strokes:?}");
+            assert!(plane.past.len() <= STEPS);
+        }
     }
 }

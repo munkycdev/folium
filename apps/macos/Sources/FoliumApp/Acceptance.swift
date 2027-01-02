@@ -904,15 +904,22 @@ struct Acceptance {
         state["edit-brush-size"] = masking.brush.size
         if case .oval(_, let half, _, _) = mask?.shape { state["edit-mask-width"] = half.x }
         if let shape = mask?.shape {
-            // It was drawn with its middle in that of the photo.
-            let middle = shape.place(of: .middle, away: 0)
-            state["edit-mask-place-moved"] = edit.photoPlace.map { abs($0.onPicture(middle).x - 0.5) + abs($0.onPicture(middle).y - 0.5) > 0.015 }
+            // In hundredths of the picture.
+            let middle = edit.photoWay.map { $0.onPicture(shape.place(of: .middle, away: 0)) }
+            state["edit-mask-across"] = middle.map { Int(($0.x * 100).rounded()) }
+            state["edit-mask-down"] = middle.map { Int(($0.y * 100).rounded()) }
         }
         state["edit-zoom-middle"] = Int((edit.zoom.middle.x * 100).rounded())
         guard let picture = edit.after?.picture, !picture.pixels.isEmpty else { return }
-        // How many tenths of the picture the veil covers.
-        let veil = picture.veil
-        if !veil.isEmpty { state["edit-mask-covers"] = Int((Double(veil.withUnsafeBytes { $0.reduce(0) { $0 + Int($1) } }) / Double(veil.count) / 25.5).rounded()) }
+        // How many tenths of the picture the veil covers, and of its upper and its lower half.
+        let veil = picture.veil, middle = picture.height / 2 * picture.width
+        if veil.count > middle {
+            let tenths = { (part: Range<Int>) in
+                Int((Double(veil.withUnsafeBytes { $0[part].reduce(0) { $0 + Int($1) } }) / Double(max(1, part.count)) / 25.5).rounded())
+            }
+            state["edit-mask-covers"] = tenths(0..<veil.count)
+            state["edit-mask-halves"] = [tenths(0..<middle), tenths(middle..<veil.count)]
+        }
         let half = picture.height / 2 * picture.width * 3
         let (upper, lower) = picture.pixels.withUnsafeBytes { pixels in
             (pixels[..<half].reduce(0) { $0 + Int($1) } / max(1, half), pixels[half...].reduce(0) { $0 + Int($1) } / max(1, pixels.count - half))
