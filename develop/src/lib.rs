@@ -5,5 +5,7 @@ mod adjustments;
 mod photo;
 pub mod talk;
 
-pub use adjustments::{Adjustments, Crop, FORMAT, Ratio};
+pub use adjustments::{
+    Adjustments, Before, Crop, Curves, FORMAT, Grading, Range, Ranges, Ratio, Shade,
+};
 pub use photo::{Developed, Failure, Frame, Photo, RELEASE, View};

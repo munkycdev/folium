@@ -1,7 +1,7 @@
 //! The conversation with the helper. `guard/helper.py` has it with the program in its sandbox.
 
 use folium_develop::talk::*;
-use folium_develop::{Adjustments, Failure};
+use folium_develop::{Adjustments, Before, Failure};
 use std::io::{self, Cursor, PipeReader, PipeWriter};
 use std::thread::{JoinHandle, spawn};
 
@@ -38,7 +38,7 @@ fn photo(side: u32) -> Vec<u8> {
 
 fn look(exposure: i32) -> Look {
     let adjustments = Adjustments { exposure, ..Default::default() };
-    Look { adjustments, before: None, long_side: None, whole: false, fine: false }
+    Look { adjustments, before: None, long_side: None, whole: false, fine: false, part: None }
 }
 
 #[test]
@@ -59,7 +59,8 @@ fn it_answers_each_request_with_its_number_and_ends_with_folium() {
     assert!(pixels[0] > 105, "brighter than 90: {}", pixels[0]);
     assert!(instructions.contains("exposure") && release == folium_develop::RELEASE);
     let adjustments = look(100).adjustments;
-    helper.ask(Want::Describe { adjustments, before: Some(instructions.clone()) }, &[]);
+    let before = Before { instructions: instructions.clone(), adjustments: adjustments.clone() };
+    helper.ask(Want::Describe { adjustments, before: Some(before) }, &[]);
     assert_eq!(helper.answer(), (5, Got::Described { instructions, release }, vec![]));
     drop(helper.to);
     assert!(helper.serving.join().unwrap().is_ok());

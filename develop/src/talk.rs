@@ -1,7 +1,7 @@
 //! How Folium and the helper talk: over two pipes, in messages of two parts. The first part is
 //! JSON and says how long the second one is, which holds a photo or pixels.
 
-use crate::{Adjustments, Developed, Failure, Frame, Photo, View};
+use crate::{Adjustments, Before, Developed, Failure, Frame, Photo, View};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::io::{self, ErrorKind, Read, Write};
 use std::sync::Mutex;
@@ -33,8 +33,8 @@ pub enum Want {
     Describe {
         /// What the sliders say.
         adjustments: Adjustments,
-        /// The instructions stored last, if there are any.
-        before: Option<String>,
+        /// What was stored last, if there is anything.
+        before: Option<Before>,
     },
     /// Show these values quickly. If more of these wait, only the last one is answered with a
     /// picture.
@@ -51,8 +51,8 @@ pub enum Want {
 pub struct Look {
     /// What the sliders say.
     pub adjustments: Adjustments,
-    /// The instructions stored last, if there are any.
-    pub before: Option<String>,
+    /// What was stored last, if there is anything.
+    pub before: Option<Before>,
     /// The longest side in pixels, or full size.
     pub long_side: Option<u32>,
     /// All of the photo, also what the crop takes away.
@@ -61,6 +61,10 @@ pub struct Look {
     /// A quick picture with all its pixels, also if it takes longer.
     #[serde(default)]
     pub fine: bool,
+    /// Only this part of what the crop leaves, at its actual size: from the left, from the top, across
+    /// and down, in shares of it. For a picture that is settled.
+    #[serde(default)]
+    pub part: Option<[f32; 4]>,
 }
 
 /// What comes back.
@@ -166,7 +170,7 @@ pub fn serve(mut from: impl Read + Send + 'static, to: impl Write + Send) -> io:
 /// What is left to the other thread.
 enum Job {
     Open(Box<Option<Photo>>),
-    Make { number: u64, look: Look, is_final: bool },
+    Make { number: u64, look: Box<Look>, is_final: bool },
 }
 
 fn develop_quickly(
@@ -199,10 +203,10 @@ fn develop_quickly(
                 (got, Vec::new())
             }
             Want::Describe { adjustments, before } => {
-                (describe(open.as_ref(), adjustments, before.as_deref()), Vec::new())
+                (describe(open.as_ref(), adjustments, before.as_ref()), Vec::new())
             }
             Want::Settle(look) | Want::Finish(look) => {
-                let _ = jobs.send(Job::Make { number, look, is_final });
+                let _ = jobs.send(Job::Make { number, look: Box::new(look), is_final });
                 continue;
             }
         };
@@ -222,7 +226,7 @@ fn develop_exactly(waiting: Receiver<Job>, to: &Mutex<impl Write>) -> io::Result
                 reply(to, number, (Got::PassedOver, Vec::new()))?;
             }
             Job::Make { number, look, .. } => {
-                reply(to, number, picture(open.as_mut(), look, Photo::develop))?;
+                reply(to, number, picture(open.as_mut(), *look, Photo::develop))?;
             }
         }
     }
@@ -234,7 +238,7 @@ fn reply(to: &Mutex<impl Write>, number: u64, (got, pixels): (Got, Vec<u8>)) -> 
     send(&mut *to, &Answer { number, got }, &pixels)
 }
 
-fn describe(open: Option<&Photo>, set: Adjustments, before: Option<&str>) -> Got {
+fn describe(open: Option<&Photo>, set: Adjustments, before: Option<&Before>) -> Got {
     let nothing = || Failure::NotDeveloped("no photo is open".into());
     match open.ok_or_else(nothing).and_then(|photo| photo.instructions(set, before)) {
         Ok(instructions) => Got::Described { instructions, release: crate::RELEASE.into() },
@@ -254,8 +258,9 @@ fn try_picture(
     develop: Develop,
 ) -> Result<(Got, Vec<u8>), Failure> {
     let photo = open.ok_or_else(|| Failure::NotDeveloped("no photo is open".into()))?;
-    let instructions = photo.instructions(look.adjustments, look.before.as_deref())?;
-    let view = View { long_side: look.long_side, whole: look.whole, fine: look.fine };
+    let instructions = photo.instructions(look.adjustments, look.before.as_ref())?;
+    let view =
+        View { long_side: look.long_side, whole: look.whole, fine: look.fine, part: look.part };
     let picture = develop(photo, &instructions, view)?;
     let release = crate::RELEASE.into();
     let Developed { width, height, frame, .. } = picture;

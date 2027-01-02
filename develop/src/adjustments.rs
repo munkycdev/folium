@@ -4,18 +4,20 @@
 //! read back from the engine (ADR 023), so that no rounding moves one that nobody touched.
 
 use greycard_core::TempTint;
+use greycard_edit::curve::identity;
 use greycard_edit::geometry::{self, Aspect, Geometry};
+use greycard_edit::grading;
 use greycard_edit::white::LocalWhite;
 use greycard_edit::{Edit, WhiteBalance};
 use serde::{Deserialize, Serialize};
 
 /// The latest version of these values (ADR 035). Folium stores each state with the lowest one that can
 /// say it. A value that changes its meaning needs another name.
-pub const FORMAT: u32 = 2;
+pub const FORMAT: u32 = 3;
 
 /// Every value is nothing by default. A picture then stays as it is, and a RAW file is developed
-/// the way the engine starts one, with its sharpening and the corrections of the lens.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// the way the engine starts one, with its sharpening.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Adjustments {
     /// In hundredths of a stop, up to two stops either way.
@@ -40,6 +42,86 @@ pub struct Adjustments {
     pub angle: i32,
     /// The part that is left. Nothing is the largest of its shape around the middle.
     pub crop: Option<Crop>,
+    /// Where white begins.
+    pub whites: i32,
+    /// Where black ends.
+    pub blacks: i32,
+    /// Brightness by brightness.
+    pub curves: Curves,
+    /// The colours one by one.
+    pub ranges: Ranges,
+    /// A colour for the dark, the middle and the bright parts.
+    pub grading: Grading,
+    /// Below zero less than the engine starts a RAW file with, above zero more, for every file.
+    pub sharpness: i32,
+    /// How strongly noise is taken away, 1 to 100 and for RAW files only. Zero leaves it to the engine.
+    pub noise: i32,
+}
+
+/// Curves through points from 0 to 1000, each further right than the one before. One without points is a
+/// straight line.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Curves {
+    /// For all colours, after their own.
+    pub all: Vec<[i32; 2]>,
+    /// For red alone.
+    pub red: Vec<[i32; 2]>,
+    /// For green alone.
+    pub green: Vec<[i32; 2]>,
+    /// For blue alone.
+    pub blue: Vec<[i32; 2]>,
+}
+
+/// What happens to one colour and those near it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Range {
+    /// Towards the colours beside it.
+    pub hue: i32,
+    /// -100 has no colour.
+    pub saturation: i32,
+    /// Darker or brighter, by up to a stop.
+    pub brightness: i32,
+}
+
+/// Eight colours, in the order of the rainbow.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[allow(missing_docs)]
+pub struct Ranges {
+    pub red: Range,
+    pub orange: Range,
+    pub yellow: Range,
+    pub green: Range,
+    pub aqua: Range,
+    pub blue: Range,
+    pub purple: Range,
+    pub magenta: Range,
+}
+
+/// A colour that is laid over a part of the brightness.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Shade {
+    /// Around the circle, 0 to 359 degrees.
+    pub hue: i32,
+    /// 0 to 100.
+    pub strength: i32,
+}
+
+/// Colour grading. Without any strength it does nothing, whatever the rest says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Grading {
+    /// The dark parts.
+    pub shadows: Shade,
+    /// What is between.
+    pub midtones: Shade,
+    /// The bright parts.
+    pub highlights: Shade,
+    /// Above zero more of the picture counts as bright.
+    pub balance: i32,
 }
 
 /// A part of the photo as it stands after its quarter turns, in hundred-thousandths of its width and
@@ -73,6 +155,15 @@ pub enum Ratio {
     Free,
 }
 
+/// A stored state: the instructions, and the values that led to them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Before {
+    /// For the engine.
+    pub instructions: String,
+    /// What the sliders said.
+    pub adjustments: Adjustments,
+}
+
 /// A crop counts in parts of this.
 const WHOLE: f32 = 100_000.0;
 
@@ -92,6 +183,11 @@ impl Adjustments {
             turns: self.turns % 4,
             angle: self.angle.clamp(-150, 150),
             crop: self.crop.filter(|c| c.w > 0 && c.h > 0),
+            whites: within(self.whites),
+            blacks: within(self.blacks),
+            sharpness: within(self.sharpness),
+            noise: self.noise.clamp(0, 100),
+            ..self
         }
     }
 
@@ -107,9 +203,37 @@ impl Adjustments {
         // Two stops either way, which is all that the engine takes.
         edit.light.tone.highlights = share(set.highlights) * 2.0;
         edit.light.tone.shadows = share(set.shadows) * 2.0;
+        edit.light.tone.whites = share(set.whites) * 2.0;
+        // Further the engine does not go.
+        edit.light.tone.blacks = share(set.blacks) * 0.3;
+        edit.curves.enabled = true;
+        for (points, line) in [
+            (&set.curves.all, &mut edit.curves.rgb),
+            (&set.curves.red, &mut edit.curves.red),
+            (&set.curves.green, &mut edit.curves.green),
+            (&set.curves.blue, &mut edit.curves.blue),
+        ] {
+            *line = curve(points);
+        }
+        edit.mixer.enabled = true;
+        for (band, range) in set.ranges.all().into_iter().enumerate() {
+            edit.mixer.hue[band] = share(range.hue.clamp(-100, 100)) * 30.0;
+            edit.mixer.saturation[band] = share(range.saturation.clamp(-100, 100));
+            edit.mixer.luminance[band] = share(range.brightness.clamp(-100, 100));
+        }
+        edit.grading = set.grading.wheels();
         edit.color.enabled = true;
         edit.color.saturation = share(set.saturation);
-        edit.white_balance = white(set, light);
+        if set.sharpness != 0 {
+            sharpen(set.sharpness, edit);
+        }
+        if set.noise != 0 {
+            edit.noise.enabled = true;
+            edit.noise.profiled = true;
+            // Half way is the engine's own strength.
+            edit.noise.strength = (set.noise as f32 / 50.0).max(0.1);
+        }
+        edit.white_balance = white(&set, light);
         edit.geometry.aspect = match set.ratio {
             Ratio::AsShot if set.crop.is_some() => Aspect::Original,
             Ratio::AsShot | Ratio::Free => Aspect::Free,
@@ -127,6 +251,53 @@ impl Adjustments {
             within(&edit.geometry, geometry::Crop { x, y, w, h }, (width, height))
         });
     }
+}
+
+impl Ranges {
+    fn all(self) -> [Range; 8] {
+        let Self { red, orange, yellow, green, aqua, blue, purple, magenta } = self;
+        [red, orange, yellow, green, aqua, blue, purple, magenta]
+    }
+}
+
+impl Grading {
+    fn wheels(self) -> grading::Grading {
+        let wheel = |shade: Shade| grading::Wheel {
+            hue: shade.hue.rem_euclid(360) as f32,
+            saturation: shade.strength.clamp(0, 100) as f32 / 100.0,
+        };
+        let (shadows, midtones, highlights) =
+            (wheel(self.shadows), wheel(self.midtones), wheel(self.highlights));
+        if [shadows, midtones, highlights].iter().all(|w| w.saturation == 0.0) {
+            return grading::Grading::default();
+        }
+        let balance = self.balance.clamp(-100, 100) as f32 / 100.0;
+        grading::Grading { enabled: true, shadows, midtones, highlights, balance }
+    }
+}
+
+/// Below zero the sharpening of a RAW file goes back step by step, above zero the finished picture is
+/// sharpened as well. `edit` is as the engine starts the photo, and a picture starts without either.
+fn sharpen(value: i32, edit: &mut Edit) {
+    let share = value as f32 / 100.0;
+    if value > 0 {
+        edit.output_sharpen.enabled = true;
+        edit.output_sharpen.amount = share * 1.5;
+    } else {
+        edit.sharpen.iterations = (edit.sharpen.iterations as f32 * (1.0 + share)).round() as u32;
+        edit.sharpen.enabled &= edit.sharpen.iterations > 0;
+    }
+}
+
+/// The line of the engine through these points, or a straight one if they are not in order.
+fn curve(points: &[[i32; 2]]) -> Vec<[f32; 2]> {
+    let is_good = (2..=16).contains(&points.len())
+        && points.iter().flatten().all(|v| (0..=1000).contains(v))
+        && points.windows(2).all(|two| two[0][0] < two[1][0]);
+    if !is_good {
+        return identity();
+    }
+    points.iter().map(|p| p.map(|v| v as f32 / 1000.0)).collect()
 }
 
 /// The crop, drawn in by a hair where rounding has moved it beyond the photo. The engine goes exactly to
@@ -156,7 +327,7 @@ const MIRED: f64 = 70.0;
 /// Distance from the line of natural light at the end of the slider.
 const DUV: f64 = 0.03;
 
-fn white(set: Adjustments, light: Option<TempTint>) -> WhiteBalance {
+fn white(set: &Adjustments, light: Option<TempTint>) -> WhiteBalance {
     if (set.temperature, set.tint) == (0, 0) {
         return WhiteBalance::AsShot;
     }

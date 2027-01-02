@@ -1,6 +1,6 @@
 //! One open photo.
 
-use crate::Adjustments;
+use crate::{Adjustments, Before};
 use greycard_core::color::apply3;
 use greycard_core::decode::{Decoder, RawlerDecoder};
 use greycard_core::picture::decode_picture;
@@ -71,6 +71,9 @@ pub struct View {
     pub whole: bool,
     /// A sketch with all the pixels that were asked for, also if it takes longer than a step.
     pub fine: bool,
+    /// Only this part of what the crop leaves, at its actual size: from the left, from the top, across
+    /// and down, in shares of it.
+    pub part: Option<[f32; 4]>,
 }
 
 /// A photo in memory, ready to be developed again and again.
@@ -149,20 +152,33 @@ impl Photo {
     }
 
     /// The instructions of the engine for these values, as text to store. `before` is what was
-    /// stored last. What Folium does not know in it goes on unchanged.
-    pub fn instructions(&self, set: Adjustments, before: Option<&str>) -> Result<String, Failure> {
+    /// stored last, with the values that led to it. What Folium does not know in it goes on unchanged.
+    pub fn instructions(
+        &self,
+        set: Adjustments,
+        before: Option<&Before>,
+    ) -> Result<String, Failure> {
         let unknown = |e: serde_json::Error| Failure::UnknownInstructions(e.to_string());
+        let start = &self.shot.start;
         let mut edit = match before {
-            Some(text) => read(text)?,
-            None => self.shot.start.clone(),
+            Some(before) => read(&before.instructions)?,
+            None => start.clone(),
         };
+        // Who never touched these keeps them, also if another release of the engine starts otherwise.
+        if before.is_some_and(|b| (b.adjustments.sharpness, set.sharpness) != (0, 0)) {
+            edit.sharpen = start.sharpen;
+            edit.output_sharpen = start.output_sharpen;
+        }
+        if before.is_some_and(|b| (b.adjustments.noise, set.noise) != (0, 0)) {
+            edit.noise = start.noise.clone();
+        }
         let light = match &self.shot.facts.input {
             InputKind::Raw { white, .. } => *white,
             InputKind::Picture { .. } => None,
         };
         set.lay_over(&mut edit, self.shot.size(), light);
         let mut text = serde_json::to_value(&edit).map_err(unknown)?;
-        if let Some(before) = before {
+        if let Some(Before { instructions: before, .. }) = before {
             let known = serde_json::to_value(read(before)?).map_err(unknown)?;
             keep_unknown(&mut text, serde_json::from_str(before).map_err(unknown)?, &known);
         }
@@ -174,7 +190,22 @@ impl Photo {
         let mut edit = read(instructions)?;
         let (geometry, frame) = self.shot.decided(&edit.geometry, view.whole);
         edit.geometry = geometry;
-        let settings = settings(view.long_side);
+        let [x, y, w, h] = frame.crop;
+        let framed = (w * frame.photo.0 as f32).max(h * frame.photo.1 as f32);
+        if let Some([left, top, across, down]) = view.part {
+            edit.geometry.crop =
+                Some(Crop { x: x + left * w, y: y + top * h, w: across * w, h: down * h });
+            edit.geometry.decided = true;
+        } else if let Some(side) = view.long_side {
+            // Sharpening is for the pixels of the finished picture. A small one would show too much of it.
+            let share = side as f32 / framed;
+            if share < 0.5 {
+                edit.output_sharpen.amount = 0.0;
+            } else if share < 1.0 {
+                edit.output_sharpen.radius *= share;
+            }
+        }
+        let settings = settings(view.long_side.filter(|_| view.part.is_none()));
         let purpose = Purpose::Export(Box::new(settings.clone()));
         let (picture, input) = walked(&self.shot, &edit, &purpose, &mut self.kept)?;
         made(

@@ -33,7 +33,7 @@ fn main() {
     let mut photo = Photo::open(&file, true).expect("a RAW file");
     println!("open                      {:>8.1?}", started.elapsed());
     let mut time = |set: Adjustments, long_side, is_sketch| -> Duration {
-        let view = View { long_side, whole: false, fine: false };
+        let view = View { long_side, whole: false, fine: false, part: None };
         let started = Instant::now();
         let instructions = photo.instructions(set, None).expect("instructions");
         let made = if is_sketch {
@@ -46,7 +46,7 @@ fn main() {
     };
     let none = Adjustments::default();
     for side in [1600, 1200, 800] {
-        println!("\n{side} across: the first     {:>8.1?}", time(none, Some(side), true));
+        println!("\n{side} across: the first     {:>8.1?}", time(none.clone(), Some(side), true));
         for (name, slider) in SLIDERS {
             let mut times: Vec<_> =
                 (1..=20).map(|v| time(slider(v * 4), Some(side), true)).collect();
@@ -56,7 +56,7 @@ fn main() {
     }
     println!();
     let warm = Adjustments { temperature: 40, ..Default::default() };
-    for (name, set) in [("finished", none), ("again", SLIDERS[0].1(50)), ("warmer", warm)] {
+    for (name, set) in [("finished", none.clone()), ("again", SLIDERS[0].1(50)), ("warmer", warm)] {
         println!("{name:10} 2560 across   {:>8.1?}", time(set, Some(2560), false));
     }
     println!("finished   in full size  {:>8.1?}", time(none, None, false));
