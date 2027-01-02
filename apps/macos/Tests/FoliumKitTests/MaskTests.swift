@@ -309,6 +309,46 @@ extension EditModelTests {
         #expect(try stored() == edit.values)
     }
 
+    @Test func quickStrokesAfterUndoBringNothingBackEither() async throws {
+        try await open()
+        edit.startBrush()
+        try await settle()
+        let places = try (1...4).map { (try at(0.2, Double($0) / 5), try at(0.8, Double($0) / 5)) }
+        for (from, to) in places.prefix(2) {
+            try await paint(from, to)
+            try await settle()
+        }
+        let first = edit.values.masks[0].strokes[0]
+        edit.undo()
+        for (from, to) in places.suffix(2) {
+            let grip = try #require(edit.startStroke(at: from))
+            edit.pull(grip, to: to)
+            edit.letGo(grip)
+        }
+        try await settle()
+        #expect(edit.values.masks[0].strokes.count == 3 && edit.values.masks[0].strokes[0] == first && !edit.isMoving && edit.masking.live == nil)
+        #expect(try stored() == edit.values && edit.after?.set == edit.values)
+    }
+
+    /// While a slider is held there is no veil, and after it there is.
+    @Test func theVeilComesBackAfterASliderThatRested() async throws {
+        try await open()
+        try await drawGradient()
+        let id = try #require(edit.mask).id
+        edit.move(.contrast, to: 30)
+        try await Task.sleep(for: .milliseconds(500))
+        edit.letGo()
+        try await settle()
+        #expect(edit.after?.veiled == id && edit.after?.isExact == true)
+        edit.showVeil(true)
+        edit.stage = .split
+        edit.change { $0.contrast = 10 }
+        try await settle()
+        edit.stage = .after
+        try await settle()
+        #expect(edit.after?.veiled == id && edit.after?.isExact == true)
+    }
+
     /// A key can take the handles away in the middle of a drag.
     @Test func theActualSizeEndsAStroke() async throws {
         try await open()

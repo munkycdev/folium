@@ -98,6 +98,7 @@ public final class EditModel {
                 endCropping()
                 zoom.end()
             }
+            sketch()
             rest()
         }
     }
@@ -436,7 +437,9 @@ public final class EditModel {
         if isUndo { croppingSteps -= 1 } else if !isRedo || canRedo { croppingSteps += 1 }
         let place = croppingSteps
         let mine = steps
+        (masking.fresh, masking.waitsForStep) = ([], masking.waitsForStep + 1)
         stand { [self] in
+            defer { stepIsDone() }
             let isOpen = version != nil && version == draft?.edit?.version && unsaved[asset] == nil
             // What could not be stored is no step of the catalog. Undo leads to what is stored.
             let isStep = !isOpen && !(isUndo && unsaved[asset] != nil)
@@ -468,9 +471,9 @@ public final class EditModel {
 
     /// Stores the values if they are new.
     private func commit() {
-        let endsStroke = endStroke()
-        // Its new number has no picture yet.
-        defer { if endsStroke { sketch() } }
+        endStroke()
+        // Without the hand a stroke has another number and a veil may come back. Neither has a picture yet.
+        defer { sketch() }
         guard let asset = file?.asset, values != kept else { return rest() }
         guard state == .ready else {
             if state == .stopped { unsaved[asset] = values }

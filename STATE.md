@@ -411,7 +411,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Curve, colors and detail** (the second half of ADR 035), on `claude/edit-light-and-color`. Four more groups in the panel of Edit, and the actual size with Z.
   The stored text gets format 3 only if one of them is used. 14 window checks, 13 of them written before the page. **UI NOT VERIFIED** yet.
   **Skipped:** the noise of a real camera, and the speed of the actual size with Dave's RAW files.
-- **Next.** Masks, which need a design of their own, then own presets and the round trip to another editor.
+- **Masks** (ADR 036), on `claude/edit-masks`. Gradients, ovals and a brush, each with nine sliders of its own. What is painted is stored once, in a table
+  of its own (migration 020), and format 4 is used only if there is a mask. Four looks by separate Claudes, all repaired. 17 window checks, written before the
+  page. **UI NOT VERIFIED** yet. **Skipped:** a real trackpad, VoiceOver, and the speed of painting on Dave's RAW files.
+- **Next.** Own presets (ADR 037), then the round trip to another editor.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

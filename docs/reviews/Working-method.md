@@ -230,3 +230,14 @@ did not see, because it began with a fresh photo and not with a stored crop.
 | Two at the end, one on what is stored and the engine, one on the page | 9: with sharpening the photo looked up to 70% too rough while any slider moved, a window that moves to another screen kept the wrong actual size, the actual size stayed on after the helper had stopped, and one window check would have passed with the part missing | Repaired, each with a test where Linux can run one |
 
 No stored edit of today is lost or looks different: six of them, made with the code before this change, gave the same text and the same pixels.
+
+## Masks in Edit, 2 January 2027
+
+| Look | What it found | What came of it |
+|---|---|---|
+| The design, before the code | 9: painting would have stood still after some dozens of strokes, and a photo that was painted a lot would have made the catalog 100 MB larger | All in ADR 036 |
+| Two at the end, one on what is stored and the engine, one on the page | 12 faults and 5 window checks that could not pass: the picture stayed soft after a stroke that rested, a stroke right after *Undo* brought the undone one back, each painted mask of an upright photo took 390 MB of memory, and the handle that turns an oval could lie outside of the window | Repaired, each with a test where Linux can run one |
+| One look at the repairs | 2, both repairs that went only half the way: the same soft picture after a slider, and the same undone stroke after one that is quicker than the catalog | Repaired, each with a test, and not reviewed again |
+
+Nothing that is stored could be lost in any of them. Both half repairs had a test that passed, because each test did only what the reviewer had described.
+A test of a repair has to try its cause in the other places where it can be, and not only the steps of the report.

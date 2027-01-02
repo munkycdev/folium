@@ -40,6 +40,9 @@ extension EditModel {
         var stored: Set<Int64> = []
         /// The stroke under the hand, which is not thinned yet, and how much of it there is.
         var live: Int64?
+        /// The strokes since the last *Undo*, and how many of these steps the catalog has not answered yet. A stroke
+        /// that ends sooner is stored after that.
+        var fresh: [Int64] = [], waitsForStep = 0, ended: MaskGrip?
         var count: Int { live.flatMap { strokes[$0]?.points.count } ?? 0 }
 
         /// Closes everything for another photo. The brush and the strokes stay.
@@ -212,7 +215,8 @@ extension EditModel {
         let id = Int64.number()
         masking.strokes[id] = PaintedStroke(id: id, radius: Int32(brush.radius), softness: Int32(brush.softness), strength: Int32(brush.strength),
                                             takesAway: takesAway != mask.isInverted, points: [Int32(place.x), Int32(place.y)])
-        masking.live = id
+        (masking.live, masking.ended) = (id, nil)
+        masking.fresh.append(id)
         hand = .mask(mask.id)
         values[mask: mask.id].strokes.append(id)
         seeChanges()
@@ -253,7 +257,18 @@ extension EditModel {
         sketch()
     }
 
-    public func letGo(_ grip: MaskGrip) { letGo(on: grip.page) }
+    public func letGo(_ grip: MaskGrip) {
+        if case .stroke = grip.kind, masking.waitsForStep > 0, hand != nil, grip.page == generation { return masking.ended = grip }
+        letGo(on: grip.page)
+    }
+
+    /// The catalog has answered an *Undo* or something like it.
+    func stepIsDone() {
+        masking.waitsForStep -= 1
+        guard masking.waitsForStep == 0, let grip = masking.ended else { return }
+        masking.ended = nil
+        letGo(grip)
+    }
 
     /// The photo is shown another way, and its handles go in the middle of a drag.
     func letGoOfMask() { if isHoldingMask { letGo() } }
@@ -267,6 +282,7 @@ extension EditModel {
         (stroke.id, stroke.points) = (new, Stroke.thinned(drawn.points, within: Double(drawn.radius) / 20))
         masking.strokes[new] = stroke
         masking.strokes[id] = nil
+        masking.fresh = masking.fresh.map { $0 == id ? new : $0 }
         for mask in values.masks.indices {
             values.masks[mask].strokes = values.masks[mask].strokes.map { $0 == id ? new : $0 }
         }
@@ -277,9 +293,10 @@ extension EditModel {
     func keepHeld(_ id: Int64, of newer: Adjustments) {
         guard var mask = newer.masks.first(where: { $0.id == id }) else { return }
         let index = values.masks.firstIndex { $0.id == id }
-        if let live = masking.live {
+        if masking.live != nil {
+            let new = mask.strokes.filter(masking.fresh.contains)
             mask = index.map { values.masks[$0] } ?? mask
-            mask.strokes = (index == nil ? [] : mask.strokes) + [live]
+            mask.strokes = (index == nil ? [] : mask.strokes) + new
         } else if let index {
             let shape = mask.shape
             mask = values.masks[index]
