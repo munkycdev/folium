@@ -94,6 +94,12 @@ $in = 'Spaces-1' # the first one of every Octopus, which .buildkite/release.sh e
 $found = Octopus GET "spaces/$in"
 $issuer = (Invoke-RestMethod "$url/.well-known/openid-configuration").issuer
 Write-Host "  $url, space $($found.Name)"
+$before = @(Octopus GET "$in/projects/all") | ForEach-Object { $_ } | Where-Object Name -eq 'Folium site'
+$had = $before ? @((Octopus GET "$in/projects/$($before.Id)/variables").Variables) : @()
+# Both sites have to look for an image in the same place.
+if (-not $Live -and ($had | Where-Object { $_.Name -eq 'Project.Site' -and $_.Value -eq $LiveAddress })) { throw 'Octopus has the live site already, so run this with -Live.' }
+# Before anything changes, because a wrong token ends this.
+$imageKey = $NewImageKey -or -not ($had | Where-Object Name -eq 'Project.RegistryKey') ? (Read-ImageKey) : $null
 
 Step 'The staging site'
 $repository = Resolve-Path "$PSScriptRoot/../.."
@@ -187,16 +193,20 @@ $wanted = @(foreach ($place in $places) {
 $variables = Octopus GET "$in/projects/$($project.Id)/variables"
 $others = @($variables.Variables | Where-Object { $there = $_; -not ($wanted | Where-Object { $_.Name -eq $there.Name -and @($there.Scope.Environment) -contains $_.Scope.Environment[0] }) })
 # Octopus never gives the key back, and keeps the one it has if it is sent without a value.
-$held = $others | Where-Object Name -eq 'Project.RegistryKey'
-if ($NewImageKey -or -not $held) {
+if ($imageKey) {
     $others = @($others | Where-Object Name -ne 'Project.RegistryKey')
     $wanted += @{
-        Name = 'Project.RegistryKey'; Description = "GitHub's token that adds images, and nothing else"; Value = Read-ImageKey; Type = 'Sensitive'; IsSensitive = $true; IsEditable = $true
+        Name = 'Project.RegistryKey'; Description = "GitHub's token that adds images, and nothing else"; Value = $imageKey; Type = 'Sensitive'; IsSensitive = $true; IsEditable = $true
         Scope = @{ Environment = @($staging.Id) }
     }
 }
 $variables.Variables = $others + $wanted
 Octopus PUT "$in/projects/$($project.Id)/variables" $variables | Out-Null
+if ($imageKey) {
+    # A release keeps the values of the moment it was made, so one that failed with the old token gets the new one too.
+    $newest = @((Octopus GET "$in/projects/$($project.Id)/releases?take=1").Items)[0]
+    if ($newest) { Octopus POST "$in/releases/$($newest.Id)/snapshot-variables" @{} | Out-Null }
+}
 
 $pool = @(Octopus GET "$in/workerpools/all") | ForEach-Object { $_ } | Where-Object Name -eq 'Hosted Ubuntu'
 if (-not $pool) { throw 'This Octopus has no pool Hosted Ubuntu.' }
