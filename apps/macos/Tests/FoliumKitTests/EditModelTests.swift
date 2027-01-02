@@ -803,6 +803,56 @@ struct EditModelTests {
         #expect(edit.values.isPlain)
     }
 
+    /// Nothing here waits for the catalog before the next key.
+    @Test func escapeWaitsForTheStepsBeforeIt() async throws {
+        try await open()
+        func lean(_ angle: Int) { edit.move(.angle, to: angle); edit.letGo() }
+        func begin() async throws { edit.startCropping(); try await settle() }
+        lean(40)
+        try await begin()
+        edit.redo()
+        edit.reset()
+        edit.cancelCropping()
+        try await settle()
+        #expect(edit.values.isPlain && !edit.isCropping, "there was nothing to do again, and it was taken back on purpose")
+
+        lean(40)
+        try await settle()
+        edit.redo()
+        edit.startCropping()
+        edit.undo()
+        edit.redo()
+        edit.cancelCropping()
+        try await settle()
+        #expect(edit.values.angle == 40)
+
+        lean(70)
+        edit.undo()
+        edit.startCropping()
+        edit.redo()
+        edit.cancelCropping()
+        try await settle()
+        #expect(edit.values.angle == 40, "the crop began after the step back")
+
+        edit.change { $0.exposure = 20 }
+        edit.save()
+        try await settle()
+        try await begin()
+        edit.open(try #require(edit.versions.first))
+        lean(90)
+        edit.cancelCropping()
+        try await settle()
+        #expect(edit.values.angle == 40 && edit.values.exposure == 20, "that version was open already")
+
+        try await begin()
+        try draw(.bottomRight, -0.2, -0.2)
+        edit.letGo()
+        edit.cancelCropping()
+        try await open(pair)
+        try await open()
+        #expect(edit.values.crop == nil && edit.values.angle == 40, "another photo opened at once")
+    }
+
     @Test func aFrameIsKnownBeforeItsPictureAndDrawnOnlyOverIt() async throws {
         try await open()
         for angle in [0, 70, -120] {
