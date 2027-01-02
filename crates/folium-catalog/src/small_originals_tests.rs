@@ -136,8 +136,9 @@ fn they_and_the_previews_leave_each_other_room() {
 fn none_is_kept_in_memory_when_their_file_cannot_be_used() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("catalog.db");
-    std::fs::create_dir(dir.path().join("catalog.thumbnails")).unwrap();
-    assert!(!SqliteCatalog::open(&file).unwrap().has_room_for_small(1 << 40).unwrap());
-    let other = dir.path().join("other.db");
-    assert!(SqliteCatalog::open(&other).unwrap().has_room_for_small(1 << 40).unwrap());
+    let catalog = SqliteCatalog::open(&file).unwrap();
+    assert!(catalog.has_room_for_small(1 << 40).unwrap());
+    // As `attach` does it then.
+    catalog.db.execute_batch("DETACH thumbnails; ATTACH ':memory:' AS thumbnails").unwrap();
+    assert!(!catalog.has_room_for_small(1 << 40).unwrap());
 }
