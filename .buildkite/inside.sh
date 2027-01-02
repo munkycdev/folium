@@ -6,8 +6,12 @@ if [ "$(id -u)" = 0 ]; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   apt-get install -y -qq --no-install-recommends build-essential ca-certificates curl git libfontconfig1-dev pkg-config python3 strace > /tmp/apt 2>&1 || { cat /tmp/apt; exit 1; }
-  curl -fsS --retry 5 --retry-all-errors -o /tmp/rustup-init https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init
-  echo "dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13  /tmp/rustup-init" | sha256sum --check --quiet
+  case $(uname -m) in # Dave's Mac is an aarch64
+    x86_64) sum=dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13 ;;
+    aarch64) sum=62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125 ;;
+  esac
+  curl -fsS --retry 5 --retry-all-errors -o /tmp/rustup-init "https://static.rust-lang.org/rustup/archive/1.29.4/$(uname -m)-unknown-linux-gnu/rustup-init"
+  echo "$sum  /tmp/rustup-init" | sha256sum --check --quiet
   chmod 755 /tmp/rustup-init
   useradd --create-home builder
   chown -R builder: .
