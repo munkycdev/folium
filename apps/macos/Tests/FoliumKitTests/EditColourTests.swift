@@ -194,7 +194,7 @@ extension EditModelTests {
             edit.rest()
             try await settle()
             let part = try #require(edit.closeUp)
-            #expect(edit.isCloseExact && difference(part, all) < 0.5)
+            #expect(edit.isCloseExact && difference(part, all) < 0.1)
         }
     }
 

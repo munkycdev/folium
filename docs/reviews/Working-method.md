@@ -221,3 +221,12 @@ reading words in a picture changed nothing in the trial with the real model and 
 The builder's own test drew thousands of frames on leaning photos and asked only whether they stay on the photo. A frame that never moves passes that. A test
 of a movement has to ask whether something moves. And the repair of one reviewer's smallest finding made the largest new fault, which the test written for it
 did not see, because it began with a fresh photo and not with a stored crop.
+
+## Curve, colors and detail in Edit, 1 January 2027
+
+| Look | What it found | What came of it |
+|---|---|---|
+| The design, before the code | Part of the ten points of ADR 035 | In ADR 035 |
+| Two at the end, one on what is stored and the engine, one on the page | 9: with sharpening the photo looked up to 70% too rough while any slider moved, a window that moves to another screen kept the wrong actual size, the actual size stayed on after the helper had stopped, and one window check would have passed with the part missing | Repaired, each with a test where Linux can run one |
+
+No stored edit of today is lost or looks different: six of them, made with the code before this change, gave the same text and the same pixels.
