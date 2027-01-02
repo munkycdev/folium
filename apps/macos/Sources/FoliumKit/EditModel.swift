@@ -92,8 +92,11 @@ public final class EditModel {
     public private(set) var before: Shown?
     /// What each preset does to this photo.
     public private(set) var looks: [Preset.ID: Shown] = [:]
+    /// The preset that was saved last, which the page brings into sight.
+    public internal(set) var savedPreset: Int64?
     /// Those that could not be made.
     private var failedLooks: Set<Preset.ID> = []
+    private var failedLooksOf: Int64?
     /// The presets of one's own, also those that were put away.
     public internal(set) var ownPresets: [OwnPreset] = []
     public var stage = Stage.after {
@@ -210,6 +213,8 @@ public final class EditModel {
         let isInHaste = state == .opening
         let mine = begin(.opening)
         self.photo = photo
+        // Opened again, the same photo does not try those once more that may have stopped the helper.
+        if photo != failedLooksOf { (failedLooks, failedLooksOf) = ([], photo) }
         stopFinishing()
         // Whoever holds an arrow key passes photos without opening each of them.
         if isInHaste { try? await Task.sleep(for: .milliseconds(120)) }
@@ -612,11 +617,11 @@ public final class EditModel {
     }
 
     /// Changes the presets of one's own, and says so.
-    func changePresets(_ done: String?, _ back: Change? = nil, _ work: @escaping @Sendable (Folium) throws -> Void) {
+    func changePresets<Done: Sendable>(_ work: @escaping @Sendable (Folium) throws -> Done, then tell: @escaping (Done) -> Void = { _ in }) {
         stand { [self] in
-            guard await attempt(work) != nil else { return }
+            guard let done = await attempt(work) else { return }
             await readPresets()
-            if let done, let back { say(done, back) } else if let done { say(done) }
+            tell(done)
             rest()
         }
     }
@@ -741,9 +746,17 @@ public final class EditModel {
         if !after.isExact || after.side < wantedSide { return .after }
         let isBeforeDone = before.map { $0.set == plain && $0.isExact && $0.side >= wantedSide } == true
         if stage != .after && !isBeforeDone { return .before }
-        if let look = Preset.all.first(where: { looks[$0.id] == nil && !failedLooks.contains($0.id) }) { return .look(look) }
+        if let look = Preset.all.first(where: lacksLook) { return .look(look) }
         if !isBeforeDone { return .before }
-        return presetsInSight.lazy.compactMap(\.preset).first { looks[$0.id] == nil && !failedLooks.contains($0.id) }.map { .look($0) }
+        return presetsInSight.lazy.compactMap(\.preset).first(where: lacksLook).map { .look($0) }
+    }
+
+    /// What a preset leaves alone, its small picture has from the photo.
+    private func lacksLook(_ preset: Preset) -> Bool {
+        if failedLooks.contains(preset.id) { return false }
+        guard let set = looks[preset.id]?.set else { return true }
+        return !preset.setsExposure && set.exposure != values.exposure
+            || !preset.setsBalance && (set.temperature, set.tint) != (values.temperature, values.tint)
     }
 
     private var wantedSide: Int { min(side, Self.largest) }
@@ -799,14 +812,18 @@ public final class EditModel {
             var set = preset.set
             // The engine would have to begin anew for the photo after that.
             set.noise = values.noise
+            if !preset.setsExposure { set.exposure = values.exposure }
+            if !preset.setsBalance { (set.temperature, set.tint) = (values.temperature, values.tint) }
             do {
                 guard let made = try await darkroom.show(set, longSide: Self.lookSide) else { return }
                 let shown = await Shown.of(made, set, isExact: false, Self.lookSide)
                 if mine == generation { looks[preset.id] = shown }
             } catch where (error as? DarkroomError) != .interrupted {
-                // One preset that cannot be drawn takes no photo away, and is not tried again.
+                guard mine == generation else { return }
+                // One preset that cannot be drawn takes no photo away, and is not tried again for this one.
                 failedLooks.insert(preset.id)
-                if (error as? DarkroomError) == .stopped { throw error }
+                // The helper starts again by itself only once for a photo.
+                if (error as? DarkroomError) == .stopped { Task { if mine == generation { await again() } } }
             }
         }
     }
@@ -970,7 +987,7 @@ public final class EditModel {
 
     public func say(_ text: String, isTrouble: Bool = false) { notice = Notice(text, isTrouble: isTrouble) }
 
-    private func say(_ text: String, _ change: Change) {
+    func say(_ text: String, _ change: Change) {
         changes?.add(change)
         notice = Notice(text, change: change.id)
     }

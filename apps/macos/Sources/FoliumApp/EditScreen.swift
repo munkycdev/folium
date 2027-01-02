@@ -647,7 +647,12 @@ private struct EditSide: View {
         let all = edit.presetsInSight
         let rows = VStack(spacing: 3) { ForEach(Array(all.enumerated()), id: \.element.id) { index, one in row(one, "own-look-\(index)") } }
         if all.count > 5 {
-            ScrollView { rows }.frame(height: 52 * 5.5).part("own-presets")
+            ScrollViewReader { place in
+                ScrollView { rows }.frame(height: 52 * 5.5).part("own-presets")
+                    .onChange(of: edit.savedPreset) { _, saved in if let saved { place.scrollTo(saved) } }
+                    // The sixth one brings this area into being.
+                    .onAppear { if let saved = edit.savedPreset { place.scrollTo(saved) } }
+            }
         } else if !all.isEmpty {
             rows
         }
@@ -656,7 +661,7 @@ private struct EditSide: View {
             Menu {
                 ForEach(away) { one in Button(one.name) { edit.bringBack(one) } }
             } label: {
-                Text("\(away.count) put away").font(.ui(12)).foregroundStyle(Palette.quiet)
+                Text(away.count == 1 ? "1 preset put away" : "\(away.count) presets put away").font(.ui(12)).foregroundStyle(Palette.quiet)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: 28)
                     .contentShape(.rect)
@@ -665,7 +670,7 @@ private struct EditSide: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .help("Brings a preset back")
-            .accessibilityLabel("Presets that were put away: \(away.count)")
+            .accessibilityLabel("Bring back a preset that was put away")
             .part("presets-away")
             .padding(.leading, 8)
             .padding(.top, 4)
@@ -674,9 +679,9 @@ private struct EditSide: View {
 
     private func row(_ one: OwnPreset, _ part: String) -> some View {
         let preset = one.preset
-        return PresetRow(edit: edit, name: one.name, preset: preset, note: preset == nil ? "A newer Folium has made it" : one.leaves, part: part) {
-            Button("Change to what is set now") { edit.change(one) }.disabled(!edit.canChange(one))
-            Button("Back to the values before") { edit.restoreEarlier(one) }.disabled(!one.hasEarlier)
+        return PresetRow(edit: edit, name: one.name, preset: preset, note: preset == nil ? "Made by a newer version of Folium" : one.leaves, part: part) {
+            Button("Update to current settings") { edit.change(one) }.disabled(!edit.canChange(one))
+            Button("Go back to previous settings") { edit.restoreEarlier(one) }.disabled(!one.hasEarlier || preset == nil)
             Button("Rename…") { asking = .presetName(one) }
             Button("Put away") { edit.putAway(one) }
         }
@@ -739,7 +744,10 @@ private struct PresetRow<Entries: View>: View {
                 }
                 .frame(width: 51, height: 37)
                 .clipShape(.rect(cornerRadius: 4))
-                Text(name).font(.ui(13)).foregroundStyle(isOn ? Color(0xCCE1D2) : Palette.ivory).lineLimit(hasMenu ? 2 : 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.ui(13)).foregroundStyle(isOn ? Color(0xCCE1D2) : Palette.ivory).lineLimit(hasMenu && note == nil ? 2 : 1)
+                    if let note { Text(note).font(.ui(10)).foregroundStyle(Palette.quiet).lineLimit(2) }
+                }
                 Spacer(minLength: 0)
             }
             .padding(.leading, 8)
@@ -752,7 +760,7 @@ private struct PresetRow<Entries: View>: View {
         .disabled(preset == nil || !edit.isReady)
         .opacity(preset != nil && (edit.isReady || edit.state == .opening) ? 1 : 0.45)
         .part(part)
-        .help(note ?? "")
+        .help(hasMenu ? name : "")
         .contextMenu { menu }
         .overlay(alignment: .trailing) {
             if isHovered && hasMenu {

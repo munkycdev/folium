@@ -365,14 +365,20 @@ impl Folium {
         self.engine().catalog_mut().save_preset(&name, &values.into()).map_err(refused)
     }
 
-    /// Gives a preset other values. No photo changes.
-    pub fn change_own_preset(&self, id: i64, values: OwnPresetValues) -> Result<(), FoliumError> {
+    /// Gives a preset other values. No photo changes. Returns what leads back with `return_own_preset`.
+    pub fn change_own_preset(&self, id: i64, values: OwnPresetValues) -> Result<i64, FoliumError> {
         self.engine().catalog_mut().change_preset(id, &values.into()).map_err(refused)
     }
 
-    /// Gives a preset the values back that it had before its present ones.
-    pub fn restore_own_preset(&self, id: i64) -> Result<(), FoliumError> {
+    /// Gives a preset the values back that it had before its present ones. Each time it goes one step
+    /// further. Returns what leads back with `return_own_preset`.
+    pub fn restore_own_preset(&self, id: i64) -> Result<i64, FoliumError> {
         self.engine().catalog_mut().restore_preset(id).map_err(refused)
+    }
+
+    /// Gives a preset exactly the values of one of its states, whatever happened since.
+    pub fn return_own_preset(&self, id: i64, state: i64) -> Result<(), FoliumError> {
+        self.engine().catalog_mut().return_preset(id, state).map_err(refused)
     }
 
     /// Gives a preset another name.
@@ -385,8 +391,8 @@ impl Folium {
         self.engine().catalog_mut().put_preset_away(id).map_err(refused)
     }
 
-    /// Puts a preset back on the list. If its name is taken by now, it gets a number.
-    pub fn bring_own_preset_back(&self, id: i64) -> Result<(), FoliumError> {
+    /// Puts a preset back on the list. If its name is taken by now, it gets a number. Returns its name.
+    pub fn bring_own_preset_back(&self, id: i64) -> Result<String, FoliumError> {
         self.engine().catalog_mut().bring_preset_back(id).map_err(refused)
     }
 

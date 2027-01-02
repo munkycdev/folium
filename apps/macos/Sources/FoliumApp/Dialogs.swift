@@ -549,11 +549,12 @@ private struct PresetDialog: View {
         Field(name: "Name", prompt: "Preset name", text: $name, done: save).padding(.top, 15)
         NameObstacle(text: edit.obstacle(toPreset: name))
         VStack(spacing: 10) {
-            SwitchRow(title: "With the exposure", isOn: withExposure, help: "Off: each photo keeps its own", part: "preset-with-exposure") { withExposure.toggle() }
-            SwitchRow(title: "With temperature and tint", isOn: withBalance, help: "Off: each photo keeps its own", part: "preset-with-balance") { withBalance.toggle() }
+            SwitchRow(title: "Include exposure", isOn: withExposure, help: "Off: each photo keeps its own", part: "preset-with-exposure") { withExposure.toggle() }
+            SwitchRow(title: "Include temperature and tint", isOn: withBalance, help: "Off: each photo keeps its own", part: "preset-with-balance") { withBalance.toggle() }
         }
         .padding(.top, 18)
-        Text("It keeps everything else of light and color. Crop, sharpening, noise and masks stay with the photo.")
+        NameObstacle(text: keeps ? nil : "Nothing would be left in this preset. Include one of the two.")
+        Text("With a switch off, each photo keeps its own. All other light and color settings are included and replace those of the photo. Crop, sharpening, noise and masks are not included.")
             .font(.ui(12)).foregroundStyle(Palette.quiet).lineSpacing(3)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -561,9 +562,11 @@ private struct PresetDialog: View {
         Finish(title: "Save preset", sign: .check, action: save).padding(.top, 26)
     }
 
+    private var keeps: Bool { edit.keepsAnything(withExposure: withExposure, withBalance: withBalance) || !edit.isReady }
+
     private func save() {
-        guard edit.obstacle(toPreset: name) == nil else { return }
-        edit.savePreset(name, withExposure: withExposure, withBalance: withBalance)
+        guard edit.obstacle(toPreset: name) == nil,
+              edit.savePreset(name, withExposure: withExposure, withBalance: withBalance) else { return }
         close()
     }
 }

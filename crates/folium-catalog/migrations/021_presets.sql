@@ -7,7 +7,8 @@ CREATE TABLE presets (
 
 -- What a preset was called and did, and since when. The latest row counts. `adjustments` are Folium's own
 -- values and `format` is their version, as in `edits`. What `with_exposure` or `with_balance` leaves out,
--- a photo keeps.
+-- a photo keeps. `same_as` is the row that these values come from, if it is not this one: after another
+-- name, or after going back. So each step back leads to what came before, and not to and fro.
 CREATE TABLE preset_states (
     id            INTEGER PRIMARY KEY,
     preset_id     INTEGER NOT NULL REFERENCES presets,
@@ -17,6 +18,7 @@ CREATE TABLE preset_states (
     with_exposure INTEGER NOT NULL CHECK (with_exposure IN (0, 1)),
     with_balance  INTEGER NOT NULL CHECK (with_balance IN (0, 1)),
     away          INTEGER NOT NULL DEFAULT 0 CHECK (away IN (0, 1)),
+    same_as       INTEGER REFERENCES preset_states,
     made_at       INTEGER NOT NULL DEFAULT (unixepoch())
 ) STRICT;
 CREATE INDEX preset_states_by_preset ON preset_states (preset_id, id);

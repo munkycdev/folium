@@ -7,7 +7,7 @@ extension EditModelTests {
     private func own(_ name: String) throws -> OwnPreset { try #require(edit.ownPresets.first { $0.name == name }) }
 
     private func save(_ name: String, exposure: Bool = true, balance: Bool = true) async throws {
-        edit.savePreset(name, withExposure: exposure, withBalance: balance)
+        #expect(edit.savePreset(name, withExposure: exposure, withBalance: balance))
         try await settle()
     }
 
@@ -21,7 +21,7 @@ extension EditModelTests {
         try await save("Warm, but not brighter", exposure: false)
         #expect(edit.presetsInSight.map(\.name) == ["Warm", "Warm, but not brighter"])
         #expect(edit.presetsInSight.map(\.values.format) == [1, 1], "an older Folium can read what has nothing new")
-        #expect(try own("Warm").leaves == nil && (try own("Warm, but not brighter")).leaves == "Leaves the exposure as it is")
+        #expect(try own("Warm").leaves == nil && (try own("Warm, but not brighter")).leaves == "Leaves exposure alone")
         for preset in edit.presetsInSight { #expect(edit.isOn(try #require(preset.preset)) && !edit.canChange(preset)) }
         #expect(edit.looks.count == Preset.all.count + 2, "each has its small picture")
 
@@ -37,6 +37,28 @@ extension EditModelTests {
         edit.undo()
         try await settle()
         #expect(edit.values.temperature == 0 && edit.values.sharpness == 10)
+        // Its small picture has the exposure of the photo, and a new one when that changes.
+        let look = try #require(try own("Warm, but not brighter").preset).id
+        #expect(edit.looks[look]?.set.exposure == -40)
+        edit.change { $0.exposure = 10 }
+        try await settle()
+        #expect(edit.looks[look]?.set.exposure == 10)
+        // Without the exposure nothing would be left, and it would only take light and color away.
+        edit.reset()
+        edit.change { $0.exposure = 50 }
+        let (warm, darker) = (try own("Warm"), try own("Warm, but not brighter"))
+        #expect(edit.canChange(warm) && !edit.canChange(darker))
+        #expect(!edit.savePreset("Nothing", withExposure: false, withBalance: true))
+    }
+
+    /// Closing the page ends a small picture that is being made. It is made again the next time.
+    @Test func aSmallPictureThatWasInterruptedComesLater() async throws {
+        await edit.open(photo)
+        for _ in 0..<2_000 where edit.looks.isEmpty { try await Task.sleep(for: .milliseconds(2)) }
+        edit.close()
+        try await settle()
+        try await open()
+        #expect(edit.looks.count == Preset.all.count)
     }
 
     @Test func aPresetIsChangedAndEachStepCanBeTakenBack() async throws {
@@ -53,9 +75,19 @@ extension EditModelTests {
         #expect(edit.values.contrast == -30)
         edit.changeName(of: old, to: "Fog")
         try await settle()
+        edit.change { $0.contrast = 50 }
+        try await settle()
+        edit.change(try own("Fog"))
+        try await settle()
+        // One after the other, and the name stays.
+        edit.restoreEarlier(try own("Fog"))
+        try await settle()
+        #expect(try own("Fog").preset?.set.contrast == -30)
+        #expect(try own("Fog").hasEarlier)
         edit.restoreEarlier(try own("Fog"))
         try await settle()
         #expect(try own("Fog").preset?.set.contrast == 20)
+        #expect(try own("Fog").hasEarlier == false)
 
         edit.putAway(try own("Fog"))
         try await settle()
@@ -73,7 +105,6 @@ extension EditModelTests {
     @Test func aPresetOfANewerFoliumIsOnlyNamed() async throws {
         let values = OwnPresetValues(format: 99, adjustments: "{}", withExposure: true, withBalance: true)
         _ = try folium.saveOwnPreset(name: "Tomorrow", values: values)
-        // And one that no engine can draw as it is.
         try await open()
         edit.change { $0.contrast = 20 }
         try await settle()

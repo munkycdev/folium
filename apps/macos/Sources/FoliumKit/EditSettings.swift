@@ -174,8 +174,9 @@ public struct Preset: Identifiable, Sendable {
     public var setsExposure = true, setsBalance = true
     public let id: String
 
-    init(own state: Int64, _ name: String, _ set: Adjustments, setsExposure: Bool, setsBalance: Bool) {
-        (self.name, self.set, id) = (name, set, "own \(state)")
+    /// The same values keep their small picture, also under another name.
+    init(own key: String, _ name: String, _ set: Adjustments, setsExposure: Bool, setsBalance: Bool) {
+        (self.name, self.set, id) = (name, set, "own \(key)")
         (self.setsExposure, self.setsBalance) = (setsExposure, setsBalance)
     }
 
