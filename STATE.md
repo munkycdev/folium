@@ -457,5 +457,4 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   A service of its own, `FoliumSave`, shows macOS's window for saving and makes one new file, read back and compared. Folium itself
   still can only read. A name that is taken is refused before macOS can ask whether to replace. Rust judges each place as before, and now also refuses the
   folders with photos. NOT VERIFIED: the real window, which `tools/bundle.py --try` uses on a Mac of GitHub, and the sheet with VoiceOver.
-- **Next.** The window checks of trips, colours, series and the timeline, then merge. Exports in the installed app wait for Dave's answer about macOS's window for
-  saving (ADR 039, part two). Then the window checks of searching by a description.
+- **Next.** Merge trips, colours, series, the timeline and searching by a description once their run has passed. Then the export in the installed app, and people by name (ADR 045).

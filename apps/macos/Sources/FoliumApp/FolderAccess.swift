@@ -25,7 +25,7 @@ enum InstalledApp {
     /// folder gives a place inside the container, so macOS's list of users is asked.
     static func desk(_ own: OwnFolder) -> SaveDesk {
         SaveDesk(line: { SaveLink(service: identifier + ".save") }, home: getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? "/nowhere",
-                 photos: { own.photoFolders })
+                 photos: { own.photoFolders }, handOver: { NSApp.yieldActivation(toApplicationWithBundleIdentifier: identifier + ".save") })
     }
 
     /// Why this app must not open anything. Nil if macOS holds it to these rights.

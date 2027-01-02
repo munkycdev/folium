@@ -33,6 +33,8 @@ public final class ExportModel {
     private let folium: Folium
     private let edit: EditModel
     private let room: @Sendable () -> UInt64
+    /// Whether a file is on its way, also one whose dialog was closed.
+    public var isSaving: Bool { line != nil }
     /// Only in the installed app, where a service makes the file (ADR 039, part two).
     private let desk: SaveDesk?
     /// The one that makes the file now.
@@ -152,21 +154,21 @@ public final class ExportModel {
                 line.end()
                 self.line = nil
             }
-            var saved = await place(version, desk, line, last, remember)
+            var saved = await place(version, mine, desk, line, last, remember)
             // The picture was damaged, and nobody had noticed. It is made again, once.
             if case .outcome(.notFinished) = saved, mine == generation {
                 state = .finishing
                 await prepare(version, mine)
                 guard mine == generation, state == .ready else { return }
                 state = .writing
-                saved = await place(version, desk, line, last, remember)
+                saved = await place(version, mine, desk, line, last, remember)
             }
             await look()
             switch saved {
             case .outcome(let outcome): finish(outcome, isOpen: mine == generation)
             case .cancelled: if mine == generation { state = .ready }
             case .taken(let name): stay("Something else got the name \(name) in the meantime. Nothing was replaced. Choose another name.", mine)
-            case .badName: stay("The name has to end in .jpg, and some systems don't take \\ * ? \" < > | in it. Nothing was written.", mine)
+            case .badName: stay("Choose a plainer name. It can't begin or end with a space or a dot, and some systems don't take \\ : * ? \" < > | in it. Nothing was written.", mine)
             case .unknown(let name, let folder):
                 stay("Folium doesn't know whether \(name) was finished. Look in \(folder) before you export it again. What is there stays there.", mine)
             }
@@ -183,7 +185,7 @@ public final class ExportModel {
         if isPlacing { line?.end() }
     }
 
-    private func place(_ version: PhotoEdit, _ desk: SaveDesk, _ line: any SaveLine, _ last: String, _ remember: @MainActor (String) -> Void) async -> Saved {
+    private func place(_ version: PhotoEdit, _ mine: Int, _ desk: SaveDesk, _ line: any SaveLine, _ last: String, _ remember: @MainActor (String) -> Void) async -> Saved {
         let (folium, id, room, home, photos) = (folium, version.id, room(), desk.home, desk.photos())
         let judge: @Sendable (String, String) -> SaveVerdict = { folium.judgeSave(folder: $0, name: $1, home: home, photos: photos) }
         // It begins where the last one went, or else in the first of these that Folium would take.
@@ -200,9 +202,12 @@ public final class ExportModel {
         case .success(.failed(let why)): return .outcome(.failed(why: why))
         case .failure(let error): return .outcome(.failed(why: error.sentence))
         }
+        // The dialog was closed meanwhile, so nobody expects a window.
+        guard mine == generation else { return .cancelled }
         isPlacing = true
+        desk.handOver()
         let pick = await line.pick(picture, checksum: checksum, name: proposed, start: start)
-        let wasClosed = !isPlacing || state != .writing
+        let wasClosed = mine != generation
         isPlacing = false
         let path: String
         switch pick {
@@ -221,15 +226,16 @@ public final class ExportModel {
         case .fine(let itsName, let itsDisk, let itsNumber): (called, disk, number) = (itsName, itsDisk, itsNumber)
         }
         remember(folder)
-        let waited = waits(id)
+        let (waited, before) = (waits(id), waiting.first { $0.edit.id == id }?.begun)
         func note(_ step: SaveStep) async -> String? {
             guard waited else { return nil }
             return await Task.detached {
                 do { try folium.noteSave(edit: id, step: step); return nil } catch { return error.sentence }
             }.value
         }
-        writing += 1
-        defer { writing -= 1 }
+        // Nobody takes back what is being made.
+        (writing, going) = (writing + 1, going.union([id]))
+        defer { (writing, going) = (writing - 1, going.subtracting([id])) }
         // Its name is kept before the file is there, so that a crash leaves a trace.
         if let why = await note(.writing(fileName: name, checksum: checksum)) { return .outcome(.failed(why: why)) }
         let end = await line.write(disk: disk, folder: number)
@@ -246,7 +252,14 @@ public final class ExportModel {
         switch saved {
         case .outcome(.done): _ = await note(.done)
         case .outcome(.broken), .unknown: _ = await note(.broken)
-        default: _ = await note(.nothing)
+        default:
+            // Of an earlier file nobody knows more than before.
+            if let before {
+                _ = await note(.writing(fileName: before, checksum: checksum))
+                _ = await note(.broken)
+            } else {
+                _ = await note(.nothing)
+            }
         }
         return saved
     }
@@ -296,7 +309,7 @@ public final class ExportModel {
             await look()
             switch made {
             case .success(nil):
-                notice = Notice(saves ? "Folium says when \(name) is ready to export." : "\(name) is exported when \(condition).")
+                notice = Notice(saves ? "Folium says when \(name) is ready, once \(condition)." : "\(name) is exported when \(condition).")
                 if mine == generation { close() }
             case .success(let refused?): fail(Self.sentence(.refused(folder: refused)), mine)
             case .failure(let error): fail(error.sentence, mine)
@@ -313,7 +326,8 @@ public final class ExportModel {
             let done = await Task.detached { Result { try folium.withdrawExport(edit: id) } }.value
             await look()
             guard case .failure(let error) = done else {
-                notice = Notice("\(order.fileName) is not exported.")
+                notice = Notice(order.folder == nil && (order.begun != nil || order.isPaused)
+                    ? "Folium no longer waits to export \(order.fileName). A file that is there stays there." : "\(order.fileName) is not exported.")
                 if mine == generation { close() }
                 return
             }

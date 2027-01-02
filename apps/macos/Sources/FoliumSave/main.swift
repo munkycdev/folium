@@ -31,6 +31,15 @@ final class Saver: NSObject, NSOpenSavePanelDelegate {
         // Folium sets no tags, and the whole name is there to see.
         (panel.showsTagField, panel.isExtensionHidden, panel.canSelectHiddenExtension) = (false, false, false)
         panel.delegate = self
+        // Without this menu nobody could paste a name, because the keys for that belong to a menu.
+        let (bar, editing, edit) = (NSMenu(), NSMenuItem(), NSMenu(title: "Edit"))
+        for (title, act, key) in [("Cut", #selector(NSText.cut(_:)), "x"), ("Copy", #selector(NSText.copy(_:)), "c"), ("Paste", #selector(NSText.paste(_:)), "v"),
+                                  ("Select All", #selector(NSText.selectAll(_:)), "a")] {
+            edit.addItem(withTitle: title, action: act, keyEquivalent: key)
+        }
+        editing.submenu = edit
+        bar.addItem(editing)
+        app.mainMenu = bar
         let answer = panel.runModal()
         panel.orderOut(nil)
         if let folium = Bundle.main.bundleIdentifier.map({ String($0.dropLast(".save".count)) }) {
@@ -45,6 +54,8 @@ final class Saver: NSObject, NSOpenSavePanelDelegate {
     /// Before macOS can ask whether to replace something. Whoever says yes there changes the old file, even if nobody writes.
     func panel(_ sender: Any, userEnteredFilename name: String, confirmed: Bool) -> String? {
         guard confirmed else { return name }
+        // macOS would add `.jpeg` to a name without an ending, and everything else of Folium says `.jpg`.
+        let name = [".jpg", ".jpeg"].contains { name.lowercased().hasSuffix($0) } ? name : name + ".jpg"
         guard let panel = sender as? NSSavePanel, let folder = panel.directoryURL?.path(percentEncoded: false) else { return nil }
         let refused: String? = if name.contains("/") || name.contains(":") {
             "Please leave out / and : in the name."
@@ -79,6 +90,8 @@ final class Saver: NSObject, NSOpenSavePanelDelegate {
             var about = stat()
             return lstat(around, &about) == 0 && about.st_mode & S_IFMT == S_IFDIR && Self.disk(about) == disk && about.st_ino == folder
         }
+        var itself = stat()
+        if lstat(around, &itself) == 0, itself.st_mode & S_IFMT == S_IFLNK { return .link }
         guard isSame() else { return .moved }
         // Only if nothing has that name, and through no link.
         let new = open(file, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW_ANY | O_CLOEXEC, 0o644)
@@ -95,7 +108,9 @@ final class Saver: NSObject, NSOpenSavePanelDelegate {
         defer { close(new) }
         // From here on there is a file, and it stays whatever happens.
         var made = stat()
-        guard fstat(new, &made) == 0, Self.disk(made) == disk, isSame(), Self.fill(new, picture), fcntl(new, F_FULLFSYNC) == 0 else { return .broken }
+        guard fstat(new, &made) == 0, Self.disk(made) == disk, isSame(), Self.fill(new, picture), fcntl(new, F_FULLFSYNC) == 0,
+              // On some disks a file only has its number once there is something in it.
+              fstat(new, &made) == 0, Self.disk(made) == disk else { return .broken }
         let back = open(file, O_RDONLY | O_NOFOLLOW_ANY | O_CLOEXEC)
         guard back >= 0 else { return .broken }
         defer { close(back) }

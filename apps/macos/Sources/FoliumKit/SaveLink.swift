@@ -45,9 +45,12 @@ public struct SaveDesk: Sendable {
     public var home: String
     /// The folders with photos that Folium was ever given. Nothing is saved there.
     public var photos: @MainActor @Sendable () -> [String]
+    /// Lets the window of the other program have the keys.
+    public var handOver: @MainActor @Sendable () -> Void
 
-    public init(line: @escaping @MainActor @Sendable () -> any SaveLine, home: String, photos: @escaping @MainActor @Sendable () -> [String]) {
-        (self.line, self.home, self.photos) = (line, home, photos)
+    public init(line: @escaping @MainActor @Sendable () -> any SaveLine, home: String, photos: @escaping @MainActor @Sendable () -> [String],
+                handOver: @escaping @MainActor @Sendable () -> Void = {}) {
+        (self.line, self.home, self.photos, self.handOver) = (line, home, photos, handOver)
     }
 }
 

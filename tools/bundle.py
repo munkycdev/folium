@@ -201,7 +201,7 @@ def running(app, program="/Contents/MacOS/Folium"):
 CHANGES = ("file-write-data", "file-write-create", "file-write-unlink", "file-write-mode", "file-write-times", "file-write-xattr", "file-write-flags")
 
 
-def powers(app, folder, with_map=False, with_shares=False):
+def powers(app, folder, with_map=False, with_shares=False, saved=None):
     """What the programs can do that they must not, asked while all of them run. If one is not there, its name."""
     names = {"Folium": "/Contents/MacOS/Folium", "the service": "/MacOS/FoliumDevelop", "the developer": "/Helpers/folium-develop", "the map": "/MacOS/FoliumMap",
              "the relief": "/MacOS/FoliumRelief"}
@@ -222,7 +222,7 @@ def powers(app, folder, with_map=False, with_shares=False):
         return "NOT ASKED, because these are in no sandbox: " + ", ".join(beginning)
     photo, wrong = os.path.join(folder, "DSCF0001.JPG"), []
     for name, number in numbers.items():
-        for path in (folder, photo, os.path.join(folder, "Trip"), os.path.join(os.path.expanduser("~"), "Desktop")):
+        for path in (folder, photo, os.path.join(folder, "Trip"), os.path.join(os.path.expanduser("~"), "Desktop"), *([saved, os.path.join(saved, MINE + ".jpg")] if saved else [])):
             wrong += ["%s: %s at %s" % (name, what, os.path.basename(path)) for what in CHANGES if may(number, what, path)]
         if may(number, "file-read-data", photo) != (name == "Folium"):
             wrong.append(name + (": cannot read the folder" if name == "Folium" else ": reads the folder"))
@@ -296,24 +296,36 @@ def who_goes_online(work):
 MINE = "My own name"
 
 
-def save(app, keep):
+def save(app, pictures, keep, leaves=False):
     """Answers macOS's window for saving, which belongs to the service. Returns what was wrong."""
-    end = time.monotonic() + 30
-    while hand.in_front() != (running(app, "/MacOS/FoliumSave") or -1):
+    end, is_in_front = time.monotonic() + 30, lambda: hand.in_front() == (running(app, "/MacOS/FoliumSave") or -1)
+    while not is_in_front():
         if time.monotonic() > end:
             look_at_it(keep, "save-not-in-front")
             return ["the window for saving did not get the keys"]
         time.sleep(0.5)
     time.sleep(3)
     look_at_it(keep, "save-opened")
-    # The name that is proposed is taken. Then another one in its place.
-    for name, act in (("refused", lambda: hand.press("return")), ("named", lambda: (hand.press("a", command=True), hand.type_in(MINE))),
-                      ("saved", lambda: hand.press("return"))):
-        if hand.in_front() != running(app, "/MacOS/FoliumSave"):
-            return ["the window for saving was gone before it was %s" % name]
-        act()
+    if leaves:
+        hand.press("escape")
         time.sleep(2)
-        look_at_it(keep, "save-" + name)
+        return ["Escape did not close the window for saving"] if is_in_front() else []
+    before = sorted(os.listdir(pictures))
+    # The name that is proposed is taken. Then another one in its place.
+    hand.press("return")
+    time.sleep(2)
+    look_at_it(keep, "save-refused")
+    if not is_in_front() or sorted(os.listdir(pictures)) != before:
+        return ["the name that is taken was not refused in the window for saving"]
+    hand.press("a", command=True)
+    hand.type_in(MINE)
+    time.sleep(1)
+    look_at_it(keep, "save-named")
+    if not is_in_front():
+        return ["the window for saving was gone before it had a name"]
+    hand.press("return")
+    time.sleep(2)
+    look_at_it(keep, "saved")
     return []
 
 
@@ -334,10 +346,12 @@ def try_saving(app, folder, expect, ends_well, keep):
     before, others = facts(), set(os.listdir(pictures))
     reports, problems, wrong = use(app, folder, [["wait-for-drive"], ["wait"], ["click", "search"], ["type", "DSCF0001"], ["key", "return"], ["wait"], ["click", "cell-0"], ["wait"],
                                                  ["click", "rail-edit"], ["wait"], ["drag-across", "slider-exposure", 0.5, 0.7], ["wait"], ["key", "e", "shift-command"], ["wait"], ["report"],
-                                                 ["click", "dialog-done"], ["save"], ["wait"], ["report"]], picks=False, keep=keep, saves=True)
+                                                 ["click", "dialog-done"], ["save"], ["wait"], ["report"], ["click", "dialog-done"], ["save"], ["wait"], ["report"], ["stay", 3]],
+                                  picks=False, keep=keep, saves=pictures)
     ends_well("an export ends well", problems)
-    if len(reports) == 2:
-        expect("the export says where the file is", any(MINE + ".jpg is in Pictures." in text for text in reports[1]["texts"]))
+    if len(reports) == 3:
+        expect("after Escape the dialog of Folium is there as before", "Choose where…" in reports[1]["texts"] and not any("is in Pictures" in text for text in reports[1]["texts"]))
+        expect("the export says where the file is", any(MINE + ".jpg is in Pictures." in text for text in reports[2]["texts"]))
     new = set(os.listdir(pictures)) - others
     expect("there is one new file, under the name that was typed: %s" % sorted(new), new == {MINE + ".jpg"})
     if new == {MINE + ".jpg"}:
@@ -345,18 +359,18 @@ def try_saving(app, folder, expect, ends_well, keep):
             made = f.read()
         expect("it is a whole JPEG", made[:3] == b"\xff\xd8\xff" and made[-2:] == b"\xff\xd9")
     expect("the file that had the proposed name is exactly as before, with its marks and times", facts() == before)
-    expect("Folium itself still can only read", wrong == [])
+    expect("Folium itself can change neither the folder nor what was saved: %s" % wrong, wrong == [])
     time.sleep(2)
     expect("the part that saves has ended", running(app, "/MacOS/FoliumSave") is None)
 
 
-def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None, with_shares=False, saves=False):
+def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None, with_shares=False, saves=None):
     """Opens the app like somebody who double clicks it, answers its folder dialog, and returns what it said. The pictures
     that macOS makes of its window go into the list `drawn`, because only they show what another program draws in there."""
     drawn = [] if drawn is None else drawn
     looks = len(drawn)
     with tempfile.TemporaryDirectory(prefix="folium-said-") as work:
-        unseen = []
+        unseen, asked_to_save = [], 0
         said, asked, wrong, end = os.path.join(work, "said"), False, "", time.monotonic() + 150
         opened = subprocess.Popen(["open", "-n", "-W", "--stdout", said, "--stderr", os.path.join(work, "errors"), app, "--args", "--accept", json.dumps(steps)])
         try:
@@ -367,14 +381,16 @@ def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None, with_s
                     if not answer(folder, running(app), keep):
                         unseen = ["Folium was not in front, so nobody answered its folder dialog"]
                         break
-                if saves and "FOLIUM-SAVES" in text:
-                    saves = False
-                    unseen += save(app, keep)
+                if saves and text.count("FOLIUM-SAVES") > asked_to_save:
+                    asked_to_save += 1
+                    unseen += save(app, saves, keep, leaves=asked_to_save == 1)
+                    if asked_to_save == 2:
+                        wrong = "once more, with the new file"
                 asks = re.findall(r"^FOLIUM-LOOK (\d+)$", text, re.M)
                 if looks + len(asks) > len(drawn):
                     drawn.append(photograph(asks[len(drawn) - looks], os.path.join(work, "look-%d.png" % len(drawn)), keep))
                 if isinstance(wrong, str) and running(app):
-                    wrong = powers(app, folder, with_map, with_shares)
+                    wrong = powers(app, folder, with_map, with_shares, saves if asked_to_save == 2 else None)
                 time.sleep(0.1)
         finally:
             number = running(app)

@@ -399,7 +399,7 @@ extension ExportModelTests {
     }
 
     @Test(arguments: [(PretendSaver.Answer.full, "too little room"), (.moved, "no longer there"), (.broken, "never removes a file"),
-                      (.silent, "Look in Prints before you export it again"), (.oddly, "has to end in .jpg")])
+                      (.silent, "Look in Prints before you export it again"), (.oddly, "Choose a plainer name")])
     func whatGoesWrongIsSaid(_ answer: PretendSaver.Answer, _ words: String) async throws {
         let (saver, export) = desk()
         let version = try await version()
@@ -424,6 +424,13 @@ extension ExportModelTests {
         export.close()
         try await until { !export.isPlacing }
         #expect(export.state == .closed && export.notice == nil && saver.files.isEmpty)
+        // The same before that window is there.
+        export.open(version)
+        try await settle(export)
+        export.save(version, startingAt: "") { _ in }
+        export.close()
+        try await until { !export.isSaving }
+        #expect(saver.starts.count == 1 && export.notice == nil, "no window opens for a dialog that is gone")
         // And the next one works.
         saver.will(.picks)
         export.open(version)
@@ -442,7 +449,7 @@ extension ExportModelTests {
         try await until { export.state == .away }
         export.saveLater(version)
         try await until { export.state == .closed }
-        #expect(export.waiting.map(\.folder) == [nil] && export.notice?.text == "Folium says when DSCF6070 Version 1.jpg is ready to export.")
+        #expect(export.waiting.map(\.folder) == [nil] && export.notice?.text == "Folium says when DSCF6070 Version 1.jpg is ready, once the original is back.")
         await export.rest()
         #expect(export.notice?.text.contains("is ready. See") == false)
         folium.simulateArchive(volume: "field")
@@ -458,6 +465,11 @@ extension ExportModelTests {
         export.save(version, startingAt: "") { _ in }
         try await until { export.trouble != nil }
         #expect(export.order?.begun == "DSCF6070 Version 1.jpg")
+        // Another try that makes nothing says no more about the first one.
+        saver.will(.full)
+        export.save(version, startingAt: "") { _ in }
+        try await until { export.trouble?.contains("too little room") == true }
+        #expect(export.order?.begun == "DSCF6070 Version 1.jpg" && export.order?.isPaused == true)
         saver.will(.picks)
         export.save(version, startingAt: "") { _ in }
         try await until { export.state == .closed }

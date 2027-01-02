@@ -67,7 +67,8 @@ struct ExportDialog: View {
                 return "Folium began to save \(begun) for this version and doesn't know how that ended. Look for it first, then export again or take it back."
             }
             return order.isPaused ? "This export has stopped. It may have been saved before. Look for it first, then export again or take it back."
-                : model.state == .away ? "Folium says when this version is ready to export, and you choose then where it goes." : "This version is ready to export."
+                : [.ready, .writing].contains(model.state) ? "This version is ready to export."
+                : "This version waits for its picture. Folium says when it is ready, once \(model.condition), and you choose then where it goes."
         }
         return order.isPaused
             ? "An export of this version to \(folder) has stopped. Look into that folder first, then export again or take it back."
@@ -78,7 +79,7 @@ struct ExportDialog: View {
     private var trouble: String? {
         switch model.state {
         case .away: model.trouble ?? (model.order != nil ? nil : model.saves
-            ? "The picture of this version is not finished, and that needs the original, which is away. Folium can finish it when the original is back and tell you then."
+            ? "The picture of this version is not finished, and that needs the original, which is away. Folium can finish it once \(model.condition), and tell you then."
             : "The picture of this version is not finished, and that needs the original. Connect the archive drive, or choose a folder now and Folium exports it later.")
         case .impossible(let why): "This version cannot be exported. \(why)"
         default: model.trouble
@@ -93,7 +94,7 @@ struct ExportDialog: View {
         }
     }
 
-    private var canGo: Bool { model.state == .ready || model.state == .away && model.order == nil }
+    private var canGo: Bool { model.state == .ready && !model.isSaving || model.state == .away && model.order == nil }
 
     private func go() {
         if model.saves {

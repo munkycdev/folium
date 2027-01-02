@@ -913,7 +913,8 @@ struct Acceptance {
         let folium = models.library.folium
         state["export-orders"] = models.export.waiting.map(\.fileName)
         state["exports"] = folium.simulatedExports(path: ExportFolder.simulated).map(\.name)
-        state["saved"] = OwnShowcase.saver.files.keys.sorted()
+        state["placing"] = models.export.isPlacing
+        (state["saved"], state["export-waits"]) = (OwnShowcase.saver.files.count, models.export.waiting.count)
         if let photo = models.library.selection {
             let versions = ((try? folium.filesToEdit(capture: photo)) ?? []).flatMap { (try? folium.editVersions(asset: $0.asset)) ?? [] }
             let shown = (try? folium.preferredEdit(capture: photo)).flatMap { $0 }?.version

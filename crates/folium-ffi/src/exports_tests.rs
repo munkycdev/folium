@@ -301,7 +301,10 @@ fn a_place_is_judged_with_the_home_that_macos_says() {
     assert_eq!(judge("Photos/Trip", "a.jpg"), refused(RefusedFolder::Photos));
     assert_eq!(judge("Library/CloudStorage", "a.jpg"), refused(RefusedFolder::Library));
     assert_eq!(judge("Nowhere", "a.jpg"), refused(RefusedFolder::NotThere));
-    for name in ["a.png", "a", ".jpg", "a:b.jpg", "../a.jpg"] {
+    for name in ["a.jpeg", "A.JPG"] {
+        assert!(matches!(judge("Prints", name), SaveVerdict::Fine { .. }), "{name}");
+    }
+    for name in ["a.png", "a", ".jpg", "a:b.jpg", "../a.jpg", " a.jpg", "a .jpg"] {
         assert_eq!(judge("Prints", name), SaveVerdict::WrongName, "{name}");
     }
 }

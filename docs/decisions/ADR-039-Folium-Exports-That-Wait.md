@@ -55,7 +55,7 @@ A separate Claude read the first version of this list and found 11 faults. This 
 5. **Rust decides about the place, as today.** The rules of ADR 026: the Mac's own disk only, not in Library, not inside something that shows as one file, not in a folder with photos that Folium was ever given, nor below it. Above it is fine, because a new file there changes nothing in that folder, and otherwise somebody with photos in a folder of Pictures could save nothing into Pictures. In the installed app the home folder has to be that of the person, which macOS's list of users says. What the app is told as its home is its own container, and with that OneDrive and iCloud Drive in Library would have been accepted. Folders are compared by disk and number and not by name, before the file is made and once more afterwards.
 6. **First everything, then the file.** The service makes the file, writes, makes macOS put it on the disk for good (`F_FULLFSYNC`), reads it back and compares. Folium says *Saved* only after that. It may not open the folder, so it cannot make sure that the name of the file is on the disk as well. If the power fails in that second, the file can be gone although Folium said *Saved*. The edit is still there then.
 7. **The window is of another program**, and has to behave as if it were not. Folium hands the keys over and gets them back. The version to export is fixed when the window opens. Until it closes there is no second export. *Cancel* in Folium closes it, and so does quitting Folium. Nothing was made then. Only while the file itself is written does Folium wait before it quits. To try before it is finished: Escape, VoiceOver, a window in full screen, pasting a name.
-8. **What can go wrong.** If the disk gets full or the Mac stops, an incomplete file stays under the new name. Folium says so and never removes it.
+8. **What can go wrong.** If the disk gets full, an incomplete file stays under the new name. Folium says so and never removes it. If the Mac stops or Folium is killed in that second, only an export that waited says so at the next start. Of any other Folium keeps no note, as in ADR 026.
 9. **An order that waits** has no folder in the installed app, because macOS keeps no right for a file that does not exist yet. When the picture is ready, Folium says so, once, and *File, Exports That Wait* opens its dialog, where the place is picked. The dialog says that before the person orders it. If Folium stopped while it was saving, the dialog says that the file may be there already.
 10. **Folium itself keeps reading only.** The guard gets one new sealed file and one new right, for this service alone. The build with made up photos keeps its window for a folder, because the checks need a place in memory. The real window is tried in the signed rehearsal (`tools/bundle.py --try`).
 
@@ -63,14 +63,23 @@ A separate Claude read the first version of this list and found 11 faults. This 
 
 ADR 028, default 16, said that nothing in the installed app can change a photo because macOS would refuse it. With this service that is no longer true for a file that a person names in the window. There only points 2 and 3 protect it. ADR 028 says so now.
 
-### What Dave has to allow
+### What Dave has allowed
 
-Whether a part of the installed Folium may make new files where Dave points to in macOS's *Save* window. That changes what the guard allows, and it is the first time that the installed app writes anything outside its own container.
+A part of the installed Folium may make new files where Dave points to in macOS's *Save* window, from now on, one file at a time. That changed what the guard allows, and it is the first time that the installed app writes anything outside its own container.
+
+### What the two reviews of the code changed
+
+No way was found to change an old file. Repaired were: Folium did not hand the keys to the window, a quick *Cancel* opened the window all the same and then lost the export without a word, a later try erased the warning about an earlier file, the dialog said *ready* too early, and a folder with photos that macOS could not find any more was no longer refused. The guard now allows no second file in the part that saves, because one there could give the sealed file's words another meaning.
 
 ## What Dave did not specify
 
 | In the terms of a user | Chosen |
 |---|---|
+| Installed app: exporting a version again | Folium proposes the same name, says that it is taken, and the person types another one. It adds no number by itself |
+| Installed app: where the window begins | In the folder of the last export, or in Pictures, Desktop or Documents, whichever holds no folder that Folium shows |
+| Installed app: a folder that Folium refuses, such as OneDrive or one with photos | It says so in its own dialog after the window has closed, and what was typed is lost |
+| Installed app: an export that is ready | A message says so once after each start, and *File, Exports That Wait* keeps it. That menu is grey while Edit is open |
+| Installed app: a file that takes longer than two minutes | Folium says that it doesn't know whether it was finished, and where to look |
 | A waiting export can make its file days or weeks later, without asking again | Yes, and a message says so if Folium is open |
 | How many exports of one version can wait | One |
 | The file gets the name that the version has when the file is made | Yes, the same as on the screen then |

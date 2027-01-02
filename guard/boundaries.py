@@ -298,6 +298,9 @@ def check(tree, policy):
                     found.append(path + ": remembers a folder for more than reading")
             else:
                 found += scan(path, code, HANDED, "takes a folder from somewhere else")
+            # Another file there could give `open` or `lstat` a meaning of its own, and this program may write.
+            if path.startswith(os.path.dirname(SAVING) + "/") and path != SAVING:
+                found.append(path + ": is a second file in the part that saves")
             if path not in LINKED:
                 found += scan(path, code, LINK, "talks to another program")
             found += scan(path, code, SWIFT, "forbidden call")
@@ -431,6 +434,8 @@ MUTATIONS = [
      edit("apps/macos/X.swift", lambda _: "let panel = NSSavePanel()\n")),
     ("another file beside the one that saves makes a file", "makes a file: O_CREAT",
      edit("apps/macos/Sources/FoliumSave/X.swift", lambda _: "let new = open(path, O_CREAT, 0o644)\n")),
+    ("the part that saves gets a second file", "is a second file in the part that saves",
+     edit("apps/macos/Sources/FoliumSave/X.swift", lambda _: "func lstat(_ path: String) -> Int32 { -1 }\n")),
     ("the file that saves opens an old one", "not the file that was checked",
      edit(SAVING, lambda s: s.replace("O_WRONLY | O_CREAT | O_EXCL", "O_WRONLY | O_CREAT"))),
     ("the file that saves opens one for both", "makes a file: O_RDWR",
