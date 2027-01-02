@@ -5,5 +5,5 @@ mod adjustments;
 mod photo;
 pub mod talk;
 
-pub use adjustments::{Adjustments, FORMAT, Ratio};
-pub use photo::{Developed, Failure, Photo, RELEASE};
+pub use adjustments::{Adjustments, Crop, FORMAT, Ratio};
+pub use photo::{Developed, Failure, Frame, Photo, RELEASE, View};

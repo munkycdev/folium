@@ -1,6 +1,6 @@
 //! Synthetic photos with known values, developed on the processor.
 
-use folium_develop::{Adjustments, Developed, Failure, Photo, Ratio};
+use folium_develop::{Adjustments, Crop, Developed, Failure, Photo, Ratio, View};
 use greycard_core::decode::{Decoder, RawlerDecoder};
 use std::io::Cursor;
 use synthetic::{held, raw};
@@ -19,7 +19,11 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 
 fn develop(photo: &mut Photo, set: Adjustments) -> Developed {
     let instructions = photo.instructions(set, None).unwrap();
-    photo.develop(&instructions, None).unwrap()
+    photo.develop(&instructions, View::default()).unwrap()
+}
+
+fn up_to(side: u32) -> View {
+    View { long_side: Some(side), whole: false }
 }
 
 /// The mean of a colour over a part of the picture, from left to right in shares of its width.
@@ -106,11 +110,13 @@ fn a_sketch_looks_like_the_finished_picture() {
             Adjustments { temperature: 60, tint: -40, ..none },
             Adjustments { temperature: -60, saturation: 50, exposure: -50, ..none },
             Adjustments { ratio: Ratio::Square, ..none },
+            Adjustments { ratio: Ratio::Free, crop: Some(PART), ..none },
+            Adjustments { angle: -40, exposure: 40, ..none },
             none,
         ] {
             let instructions = photo.instructions(set, None).unwrap();
-            let sketch = photo.sketch(&instructions, Some(200)).unwrap();
-            let good = photo.develop(&instructions, Some(200)).unwrap();
+            let sketch = photo.sketch(&instructions, up_to(200)).unwrap();
+            let good = photo.develop(&instructions, up_to(200)).unwrap();
             let shape = |p: &Developed| p.width as f32 / p.height as f32;
             assert!((shape(&sketch) - shape(&good)).abs() < 0.02, "{name} {set:?}");
             for from in [0.05, 0.3, 0.6, 0.85] {
@@ -138,10 +144,16 @@ fn a_value_that_is_taken_back_leaves_nothing_behind() {
             ("tint", Adjustments { tint: 60, ..none }),
             ("saturation", Adjustments { saturation: 60, ..none }),
             ("ratio", Adjustments { ratio: Ratio::Square, ..none }),
+            ("turns", Adjustments { turns: 1, ..none }),
+            ("angle", Adjustments { angle: 30, ..none }),
+            ("crop", Adjustments { ratio: Ratio::Free, crop: Some(PART), ..none }),
         ] {
             let stored = photo.instructions(set, None).unwrap();
             let back = photo.instructions(none, Some(&stored)).unwrap();
-            assert!(photo.develop(&back, None).unwrap() == plain, "{name}: {value} stays");
+            assert!(
+                photo.develop(&back, View::default()).unwrap() == plain,
+                "{name}: {value} stays"
+            );
         }
     }
 }
@@ -188,10 +200,10 @@ fn stored_instructions_develop_to_the_same_pixels_and_keep_what_is_unknown() {
     let mut photo = Photo::open(&file, true).unwrap();
     let set = Adjustments { exposure: 37, temperature: -23, saturation: 11, ..Default::default() };
     let text = photo.instructions(set, None).unwrap();
-    let first = photo.develop(&text, None).unwrap();
+    let first = photo.develop(&text, View::default()).unwrap();
     assert!(first != develop(&mut photo, Adjustments::default()));
     let mut again = Photo::open(&file, true).unwrap();
-    assert!(first == again.develop(&text, None).unwrap());
+    assert!(first == again.develop(&text, View::default()).unwrap());
     assert_eq!(again.instructions(set, Some(&text)).unwrap(), text, "no value moved");
 
     let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -217,7 +229,10 @@ fn what_cannot_be_read_is_said_and_not_guessed() {
     let mut value: serde_json::Value = serde_json::from_str(&newer).unwrap();
     value["version"] = 999.into();
     for text in [value.to_string(), "{".into()] {
-        assert!(matches!(photo.develop(&text, None), Err(Failure::UnknownInstructions(_))));
+        assert!(matches!(
+            photo.develop(&text, View::default()),
+            Err(Failure::UnknownInstructions(_))
+        ));
     }
 }
 
@@ -225,7 +240,7 @@ fn what_cannot_be_read_is_said_and_not_guessed() {
 fn a_smaller_picture_has_its_long_side_as_asked() {
     let mut photo = Photo::open(&raw(96, 64), true).unwrap();
     let text = photo.instructions(Adjustments::default(), None).unwrap();
-    let small = photo.develop(&text, Some(48)).unwrap();
+    let small = photo.develop(&text, up_to(48)).unwrap();
     assert_eq!((small.width, small.height), (48, 32));
 }
 
@@ -242,4 +257,145 @@ fn a_photo_taken_upright_is_developed_upright() {
     // The ramp went from left to right, so after a quarter turn clockwise it goes downwards.
     let row = |y: u32| upright.rgb[(y * upright.width + upright.width / 2) as usize * 3 + 1];
     assert!(row(upright.height * 9 / 10) > row(upright.height / 10) + 30);
+}
+
+/// From a quarter to three quarters across, and from a tenth to a half down.
+const PART: Crop = Crop { x: 25_000, y: 10_000, w: 50_000, h: 40_000 };
+
+/// Redder to the right and greener towards the bottom, so that a pixel says where it was.
+fn chart(width: u32, height: u32) -> Vec<u8> {
+    let picture = image::RgbImage::from_fn(width, height, |x, y| {
+        image::Rgb([(40 + x * 170 / width) as u8, (40 + y * 170 / height) as u8, 90])
+    });
+    let mut file = Cursor::new(Vec::new());
+    picture.write_to(&mut file, image::ImageFormat::Png).unwrap();
+    file.into_inner()
+}
+
+/// The colour at a place in shares of the picture.
+fn at(picture: &Developed, x: f32, y: f32) -> [i32; 3] {
+    let (x, y) = ((x * picture.width as f32) as usize, (y * picture.height as f32) as usize);
+    let start = (y * picture.width as usize + x) * 3;
+    std::array::from_fn(|c| i32::from(picture.rgb[start + c]))
+}
+
+fn is_near(a: [i32; 3], b: [i32; 3]) -> bool {
+    (0..3).all(|c| (a[c] - b[c]).abs() <= 3)
+}
+
+#[test]
+fn a_crop_leaves_the_part_that_was_drawn() {
+    let none = Adjustments::default();
+    let mut photo = Photo::open(&chart(600, 400), false).unwrap();
+    let plain = develop(&mut photo, none);
+    assert_eq!((plain.frame.photo, plain.frame.crop), ((600, 400), [0.0, 0.0, 1.0, 1.0]));
+    let cut = develop(&mut photo, Adjustments { ratio: Ratio::Free, crop: Some(PART), ..none });
+    assert_eq!((cut.width, cut.height), (300, 160));
+    assert_eq!((cut.frame.photo, cut.frame.crop), ((600, 400), [0.25, 0.1, 0.5, 0.4]));
+    for (x, y) in [(0.02, 0.02), (0.5, 0.5), (0.97, 0.97)] {
+        let (found, was) = (at(&cut, x, y), at(&plain, 0.25 + x / 2.0, 0.1 + y * 0.4));
+        assert!(is_near(found, was), "{x} {y}: {found:?} for {was:?}");
+    }
+}
+
+#[test]
+fn it_turns_clockwise_and_the_crop_counts_from_the_photo_as_it_stands() {
+    let none = Adjustments::default();
+    let mut photo = Photo::open(&chart(600, 400), false).unwrap();
+    let plain = develop(&mut photo, none);
+    let turned = develop(&mut photo, Adjustments { turns: 1, ..none });
+    assert_eq!((turned.width, turned.height, turned.frame.photo), (400, 600, (400, 600)));
+    // What was at the bottom left is at the top left.
+    assert!(is_near(at(&turned, 0.02, 0.02), at(&plain, 0.02, 0.97)));
+    let set = Adjustments { turns: 1, ratio: Ratio::Free, crop: Some(PART), ..none };
+    let cut = develop(&mut photo, set);
+    assert_eq!((cut.width, cut.height), (200, 240));
+    assert!(is_near(at(&cut, 0.5, 0.5), at(&turned, 0.5, 0.3)));
+    // Three more quarters, and it stands as before.
+    assert!(is_near(
+        at(&develop(&mut photo, Adjustments { turns: 4, ..none }), 0.1, 0.1),
+        at(&plain, 0.1, 0.1)
+    ));
+    // What was straight sinks to the right.
+    let leaning = develop(&mut photo, Adjustments { angle: 50, ..none });
+    assert!(at(&leaning, 0.9, 0.5)[1] + 10 < at(&leaning, 0.1, 0.5)[1]);
+}
+
+/// The engine takes a crop from the middle if the one it gets leaves the photo by a hundredth of a
+/// pixel, and at the size of a sketch that happened to many that fit.
+#[test]
+fn a_crop_stays_where_it_is_at_every_size() {
+    let none = Adjustments::default();
+    for (name, file, is_raw) in [("RAW", raw(1500, 1000), true), ("PNG", chart(1500, 1000), false)]
+    {
+        let mut photo = Photo::open(&file, is_raw).unwrap();
+        for angle in [-150, -73, -20, 11, 48, 120] {
+            let mut set = Adjustments { angle, ..none };
+            let text = photo.instructions(set, None).unwrap();
+            let largest = photo.sketch(&text, up_to(60)).unwrap().frame.crop;
+            // Smaller, and moved as far into the corner as it goes.
+            let [x, y, w, h] = largest.map(|v| (v * 100_000.0).round() as i32);
+            for (dx, dy) in [(0, 0), (0, h / 3), (w / 3, 0)] {
+                let crop = Crop { x: x + dx, y: y + dy, w: w * 2 / 3, h: h * 2 / 3 };
+                (set.crop, set.ratio) = (Some(crop), Ratio::Free);
+                let text = photo.instructions(set, None).unwrap();
+                let small = photo.sketch(&text, up_to(60)).unwrap();
+                let good = photo.develop(&text, up_to(60)).unwrap();
+                assert_eq!(small.frame, good.frame, "{name} {angle}");
+                let wanted = [crop.x, crop.y, crop.w, crop.h].map(|v| v as f32 / 100_000.0);
+                let off = (0..4).map(|i| (small.frame.crop[i] - wanted[i]).abs());
+                assert!(
+                    off.fold(0.0, f32::max) < 0.002,
+                    "{name} {angle}: {:?} for {wanted:?}",
+                    small.frame
+                );
+                for (x, y) in [(0.1, 0.1), (0.5, 0.5), (0.9, 0.9)] {
+                    let (a, b) = (at(&small, x, y), at(&good, x, y));
+                    assert!((0..3).all(|c| (a[c] - b[c]).abs() <= 6), "{name} {angle} {a:?} {b:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_crop_that_leaves_the_photo_is_drawn_in() {
+    let mut photo = Photo::open(&chart(600, 400), false).unwrap();
+    let over = Crop { x: 50_000, y: 50_000, w: 60_000, h: 50_000 };
+    let set = Adjustments { ratio: Ratio::Free, crop: Some(over), ..Default::default() };
+    let [x, y, w, h] = develop(&mut photo, set).frame.crop;
+    assert!(
+        x >= 0.0 && y >= 0.0 && x + w <= 1.0001 && y + h <= 1.0001 && w > 0.3,
+        "{x} {y} {w} {h}"
+    );
+}
+
+#[test]
+fn the_whole_photo_shows_behind_the_frame() {
+    let mut photo = Photo::open(&chart(600, 400), false).unwrap();
+    let set = Adjustments { ratio: Ratio::Free, crop: Some(PART), ..Default::default() };
+    let text = photo.instructions(set, None).unwrap();
+    let all = View { long_side: None, whole: true };
+    let flat = photo.sketch(&text, all).unwrap();
+    assert_eq!((flat.width, flat.height, flat.frame.crop), (600, 400, [0.25, 0.1, 0.5, 0.4]));
+    let text = photo.instructions(Adjustments { angle: 100, ..set }, None).unwrap();
+    let leaning = photo.sketch(&text, all).unwrap();
+    let shape = leaning.width as f32 / leaning.height as f32;
+    // 600 by 400 turned by ten degrees.
+    assert!((shape - 660.3 / 498.1).abs() < 0.01, "{} {}", leaning.width, leaning.height);
+    assert_eq!(at(&leaning, 0.01, 0.01), [0, 0, 0]);
+    assert!(at(&leaning, 0.5, 0.5)[0] > 50);
+    let small = photo.sketch(&text, View { long_side: Some(300), whole: true }).unwrap();
+    assert!(small.width.abs_diff(300) <= 2, "{}", small.width);
+}
+
+/// A small part has as many pixels as a large one, as long as the photo has them.
+#[test]
+fn a_sketch_of_a_small_crop_is_not_coarse() {
+    let mut photo = Photo::open(&chart(3000, 2000), false).unwrap();
+    let crop = Some(Crop { x: 40_000, y: 40_000, w: 20_000, h: 20_000 });
+    let set = Adjustments { ratio: Ratio::Free, crop, ..Default::default() };
+    let text = photo.instructions(set, None).unwrap();
+    let sketch = photo.sketch(&text, up_to(500)).unwrap();
+    assert!(sketch.width >= 480, "{}", sketch.width);
 }

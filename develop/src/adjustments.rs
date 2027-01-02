@@ -4,13 +4,14 @@
 //! read back from the engine (ADR 023), so that no rounding moves one that nobody touched.
 
 use greycard_core::TempTint;
-use greycard_edit::geometry::Aspect;
+use greycard_edit::geometry::{self, Aspect};
 use greycard_edit::white::LocalWhite;
 use greycard_edit::{Edit, WhiteBalance};
 use serde::{Deserialize, Serialize};
 
-/// The version of these values. A value that changes its meaning needs another one.
-pub const FORMAT: u32 = 1;
+/// The latest version of these values (ADR 035). Folium stores each state with the lowest one that can
+/// say it. A value that changes its meaning needs another name.
+pub const FORMAT: u32 = 2;
 
 /// Every value is nothing by default. A picture then stays as it is, and a RAW file is developed
 /// the way the engine starts one, with its sharpening and the corrections of the lens.
@@ -33,9 +34,29 @@ pub struct Adjustments {
     pub saturation: i32,
     /// The shape of the picture.
     pub ratio: Ratio,
+    /// Quarter turns clockwise, before everything that follows.
+    pub turns: u8,
+    /// Tenths of a degree clockwise, up to 15 degrees either way.
+    pub angle: i32,
+    /// The part that is left. Nothing is the largest of its shape around the middle.
+    pub crop: Option<Crop>,
 }
 
-/// A shape, cut around the middle.
+/// A part of the photo as it stands after its quarter turns, in hundred-thousandths of its width and
+/// height. A photo that leans reaches beyond itself, so a good one can begin below 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Crop {
+    /// From the left.
+    pub x: i32,
+    /// From the top.
+    pub y: i32,
+    /// Across.
+    pub w: i32,
+    /// Down.
+    pub h: i32,
+}
+
+/// A shape. Without a crop it is cut around the middle.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Ratio {
@@ -48,7 +69,12 @@ pub enum Ratio {
     FourFive,
     /// 16:9, always wide.
     Wide,
+    /// Whatever the crop is.
+    Free,
 }
+
+/// A crop counts in parts of this.
+const WHOLE: f32 = 100_000.0;
 
 impl Adjustments {
     /// The values within their ranges, whoever sent them.
@@ -63,12 +89,15 @@ impl Adjustments {
             tint: within(self.tint),
             saturation: within(self.saturation),
             ratio: self.ratio,
+            turns: self.turns % 4,
+            angle: self.angle.clamp(-150, 150),
+            crop: self.crop.filter(|c| c.w > 0 && c.h > 0),
         }
     }
 
-    /// Lays the values over `edit`, for a photo that was shot in this light. What
-    /// they do not know in it stays as it is.
-    pub fn lay_over(self, edit: &mut Edit, light: Option<TempTint>) {
+    /// Lays the values over `edit`, for a photo of this size that was shot in this
+    /// light. What they do not know in it stays as it is.
+    pub fn lay_over(self, edit: &mut Edit, (width, height): (f32, f32), light: Option<TempTint>) {
         let set = self.held();
         let share = |value: i32| value as f32 / 100.0;
         edit.light.enabled = true;
@@ -82,13 +111,21 @@ impl Adjustments {
         edit.color.saturation = share(set.saturation);
         edit.white_balance = white(set, light);
         edit.geometry.aspect = match set.ratio {
-            Ratio::AsShot => Aspect::Free,
+            Ratio::AsShot if set.crop.is_some() => Aspect::Original,
+            Ratio::AsShot | Ratio::Free => Aspect::Free,
             Ratio::Square => Aspect::Ratio { w: 1.0, h: 1.0 },
             Ratio::FourFive => Aspect::Ratio { w: 5.0, h: 4.0 },
             Ratio::Wide => Aspect::Ratio { w: 16.0, h: 9.0 },
         };
         edit.geometry.portrait = set.ratio == Ratio::FourFive;
-        edit.geometry.crop = None;
+        // The engine turns the other way.
+        edit.geometry.turns = (4 - set.turns) % 4;
+        edit.geometry.angle = if set.angle == 0 { 0.0 } else { -set.angle as f32 / 10.0 };
+        // Rounding can have moved an edge beyond the photo, and the engine would take another part then.
+        edit.geometry.crop = set.crop.map(|c| {
+            let [x, y, w, h] = [c.x, c.y, c.w, c.h].map(|v| v as f32 / WHOLE);
+            edit.geometry.drawn_in(&geometry::Crop { x, y, w, h }, width, height)
+        });
     }
 }
 

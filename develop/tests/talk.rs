@@ -38,7 +38,7 @@ fn photo(side: u32) -> Vec<u8> {
 
 fn look(exposure: i32) -> Look {
     let adjustments = Adjustments { exposure, ..Default::default() };
-    Look { adjustments, before: None, long_side: None }
+    Look { adjustments, before: None, long_side: None, whole: false }
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn it_answers_each_request_with_its_number_and_ends_with_folium() {
     assert_eq!(helper.answer(), (3, Got::Opened, vec![]));
     helper.ask(Want::Finish(look(100)), &[]);
     let (number, got, pixels) = helper.answer();
-    let Got::Picture { width, height, instructions, release } = got else { panic!("{got:?}") };
+    let Got::Picture { width, height, instructions, release, .. } = got else { panic!("{got:?}") };
     assert_eq!((number, width, height, pixels.len()), (4, 8, 8, 8 * 8 * 3));
     assert!(pixels[0] > 105, "brighter than 90: {}", pixels[0]);
     assert!(instructions.contains("exposure") && release == folium_develop::RELEASE);

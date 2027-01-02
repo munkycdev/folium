@@ -8,6 +8,7 @@ use greycard_core::raw::RawFrame;
 use greycard_core::{TempTint, WorkingImage};
 use greycard_edit::Edit;
 use greycard_edit::baseline::FrameStart;
+use greycard_edit::geometry::{Crop, Geometry};
 use greycard_edit::white::picture_light;
 use greycard_edit::{ForFrame, NoStores, WhiteBalance, WhiteShift};
 use greycard_engine::finish::{self, FinishInput};
@@ -38,7 +39,7 @@ pub enum Failure {
 
 /// A finished picture: 8 bits for each of red, green and blue, in Display P3, because a Mac shows
 /// more colours than sRGB has and this picture may outlive the photo.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq)]
 pub struct Developed {
     /// Pixels across.
     pub width: u32,
@@ -46,6 +47,26 @@ pub struct Developed {
     pub height: u32,
     /// Row by row, from the top.
     pub rgb: Vec<u8>,
+    /// Which part of the photo is left, also if this picture shows all of it.
+    pub frame: Frame,
+}
+
+/// A part of a photo.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Frame {
+    /// The full size of the photo as it stands after its quarter turns, in pixels.
+    pub photo: (u32, u32),
+    /// From the left, from the top, across and down, in shares of that.
+    pub crop: [f32; 4],
+}
+
+/// Which picture is wanted.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct View {
+    /// The longest side in pixels, or full size.
+    pub long_side: Option<u32>,
+    /// All of the photo as it leans, with black around it, and not only what the crop leaves.
+    pub whole: bool,
 }
 
 /// A photo in memory, ready to be developed again and again.
@@ -135,7 +156,7 @@ impl Photo {
             InputKind::Raw { white, .. } => *white,
             InputKind::Picture { .. } => None,
         };
-        set.lay_over(&mut edit, light);
+        set.lay_over(&mut edit, self.shot.size(), light);
         let mut text = serde_json::to_value(&edit).map_err(unknown)?;
         if let Some(before) = before {
             let known = serde_json::to_value(read(before)?).map_err(unknown)?;
@@ -144,72 +165,84 @@ impl Photo {
         serde_json::to_string(&text).map_err(unknown)
     }
 
-    /// Develops the photo by these instructions, no larger than `long_side`.
-    pub fn develop(
-        &mut self,
-        instructions: &str,
-        long_side: Option<u32>,
-    ) -> Result<Developed, Failure> {
-        let edit = read(instructions)?;
-        let settings = settings(long_side);
+    /// Develops the photo by these instructions.
+    pub fn develop(&mut self, instructions: &str, view: View) -> Result<Developed, Failure> {
+        let mut edit = read(instructions)?;
+        let (geometry, frame) = self.shot.decided(&edit.geometry, view.whole);
+        edit.geometry = geometry;
+        let settings = settings(view.long_side);
         let purpose = Purpose::Export(Box::new(settings.clone()));
         let (picture, input) = walked(&self.shot, &edit, &purpose, &mut self.kept)?;
         made(
             finish::render(&picture, &edit, &input, &settings)
                 .map_err(|e| Failure::NotDeveloped(e.to_string()))?,
+            frame,
         )
     }
 
     /// The same quickly, while a slider moves: from a quarter or a ninth of the pixels of a RAW
     /// file, without the sharpening, and made small before the light and the colours instead of
     /// after them. Where the processor is too slow for a slider it has fewer pixels than asked for.
-    pub fn sketch(
-        &mut self,
-        instructions: &str,
-        long_side: Option<u32>,
-    ) -> Result<Developed, Failure> {
+    pub fn sketch(&mut self, instructions: &str, view: View) -> Result<Developed, Failure> {
         let mut edit = read(instructions)?;
+        // For a small crop the engine would develop the whole RAW file each time.
+        let (geometry, frame) = self.shot.decided(&edit.geometry, view.whole);
+        edit.geometry = Geometry::default();
         // The engine balances the colours early on. Doing that last keeps all steps before it.
         let wanted = std::mem::replace(&mut edit.white_balance, WhiteBalance::AsShot);
         let (from, input) = walked(&self.shot, &edit, &Purpose::Reduced, &mut self.kept_small)?;
-        let place = self.small(from, long_side);
+        edit.geometry = geometry;
+        let (width, height) = self.shot.size();
+        let part = edit.geometry.frame(width, height, None).size;
+        let place = self.small(from, view.long_side, part, width.max(height));
         let small = &self.small[place].picture;
         let started = Instant::now();
         let balanced = balanced(small, input.white.as_ref(), &wanted);
         // What was measured on the photo, such as where its shadows are, goes by the pixels it had.
         let (width, height) = (input.source.0 as f32, input.source.1 as f32);
-        edit.geometry = edit.geometry.decided_at(width, height, input.camera);
         let cut = geometry::apply(balanced.as_ref().unwrap_or(small), &edit.geometry)
             .map_err(|e| Failure::NotDeveloped(e.to_string()))?;
         let framed = edit.geometry.frame(width, height, None).size.0;
         let loader = ForFrame { stores: &NoStores, own_curve: input.own_curve.clone() };
-        let sketch = made(export::render_framed(
-            &cut,
-            framed,
-            framed,
-            &edit,
-            &loader,
-            input.source,
-            &settings(None),
-            &input.rasters,
-            input.clip_level,
-            input.guide.as_deref(),
-            input.kind,
-            input.white.as_ref(),
-            None,
-        ));
-        let pixels = (small.width * small.height) as f64;
+        let sketch = made(
+            export::render_framed(
+                &cut,
+                framed,
+                framed,
+                &edit,
+                &loader,
+                input.source,
+                &settings(None),
+                &input.rasters,
+                input.clip_level,
+                input.guide.as_deref(),
+                input.kind,
+                input.white.as_ref(),
+                None,
+            ),
+            frame,
+        );
+        let pixels = (cut.width * cut.height) as f64;
         // One that was slow by chance changes little.
         self.pace += (started.elapsed().as_secs_f64() / pixels - self.pace) / 4.0;
         sketch
     }
 
-    /// Where the small photo for a sketch of this size is. It is made if there is none.
-    fn small(&mut self, from: Arc<WorkingImage>, long_side: Option<u32>) -> usize {
-        let (long, short) = (from.width.max(from.height), from.width.min(from.height));
-        let asked = long_side.unwrap_or(u32::MAX).min(long as u32);
-        let in_time = (STEP / self.pace * long as f64 / short as f64).sqrt();
-        let side = in_time.max(FEWEST).min(f64::from(asked)) as u32;
+    /// Where the small photo for a sketch of this size is. It is made if there is none. The sketch
+    /// shows `part` of a photo with this `long` side, so a small part needs a larger photo.
+    fn small(
+        &mut self,
+        from: Arc<WorkingImage>,
+        long_side: Option<u32>,
+        part: (f32, f32),
+        long: f32,
+    ) -> usize {
+        let (across, down) = (f64::from(part.0.max(part.1)), f64::from(part.0.min(part.1)));
+        let share = across / f64::from(long);
+        let has = from.width.max(from.height) as f64;
+        let asked = (long_side.map_or(has, f64::from) / share).min(has).max(1.0) as u32;
+        let in_time = (STEP / self.pace * across / down).sqrt();
+        let side = (in_time.max(FEWEST) / share).min(f64::from(asked)) as u32;
         // Making another one takes longer than a step, so it has to be worth it.
         let is_good = |s: &Small| {
             let change = f64::from(side) / f64::from(s.side);
@@ -225,6 +258,36 @@ impl Photo {
         let picture = fit(&from, Some(side)).unwrap_or_else(|| (*from).clone());
         self.small.push(Small { from, asked, side, picture });
         self.small.len() - 1
+    }
+}
+
+impl Shot {
+    /// The full size of the photo as it was held.
+    fn size(&self) -> (f32, f32) {
+        let (width, height) = self.facts.full();
+        (width as f32, height as f32)
+    }
+
+    /// The crop is decided here, at the full size, for every picture of the photo. The engine would
+    /// decide again at the size of each, and then take the middle for some that do fit (ADR 035).
+    fn decided(&self, geometry: &Geometry, whole: bool) -> (Geometry, Frame) {
+        let (w, h) = self.size();
+        let mut geometry = geometry.decided_at(w, h, self.facts.camera());
+        let (across, down) = geometry.plane_size(w, h);
+        let Crop { x, y, w: cw, h: ch } =
+            geometry.crop.unwrap_or(Crop { x: 0.0, y: 0.0, w: 1.0, h: 1.0 });
+        let frame = Frame { photo: (across as u32, down as u32), crop: [x, y, cw, ch] };
+        if whole {
+            let all = geometry.bounds(w, h);
+            geometry.crop = Some(Crop {
+                x: all.origin.0 / across,
+                y: all.origin.1 / down,
+                w: all.size.0 / across,
+                h: all.size.1 / down,
+            });
+            (geometry.past_edge, geometry.decided) = (true, true);
+        }
+        (geometry, frame)
     }
 }
 
@@ -258,10 +321,10 @@ fn walked(
     }
 }
 
-fn made(picture: Rendered) -> Result<Developed, Failure> {
+fn made(picture: Rendered, frame: Frame) -> Result<Developed, Failure> {
     let Rendered { width, height, pixels, .. } = picture;
     match pixels {
-        Pixels::Eight(rgb) => Ok(Developed { width, height, rgb }),
+        Pixels::Eight(rgb) => Ok(Developed { width, height, rgb, frame }),
         Pixels::Sixteen(_) => Err(Failure::NotDeveloped("the picture has 16 bits".into())),
     }
 }

@@ -1,7 +1,7 @@
 //! How Folium and the helper talk: over two pipes, in messages of two parts. The first part is
 //! JSON and says how long the second one is, which holds a photo or pixels.
 
-use crate::{Adjustments, Developed, Failure, Photo};
+use crate::{Adjustments, Developed, Failure, Frame, Photo, View};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::io::{self, ErrorKind, Read, Write};
 use std::sync::Mutex;
@@ -55,6 +55,9 @@ pub struct Look {
     pub before: Option<String>,
     /// The longest side in pixels, or full size.
     pub long_side: Option<u32>,
+    /// All of the photo, also what the crop takes away.
+    #[serde(default)]
+    pub whole: bool,
 }
 
 /// What comes back.
@@ -82,6 +85,8 @@ pub enum Got {
         instructions: String,
         /// The engine that made it.
         release: String,
+        /// Which part of the photo is left.
+        frame: Frame,
     },
     /// What to store with these values.
     Described {
@@ -234,7 +239,7 @@ fn describe(open: Option<&Photo>, set: Adjustments, before: Option<&str>) -> Got
     }
 }
 
-type Develop = fn(&mut Photo, &str, Option<u32>) -> Result<Developed, Failure>;
+type Develop = fn(&mut Photo, &str, View) -> Result<Developed, Failure>;
 
 fn picture(open: Option<&mut Photo>, look: Look, develop: Develop) -> (Got, Vec<u8>) {
     try_picture(open, look, develop).unwrap_or_else(|f| (Got::Failed(f), Vec::new()))
@@ -247,9 +252,11 @@ fn try_picture(
 ) -> Result<(Got, Vec<u8>), Failure> {
     let photo = open.ok_or_else(|| Failure::NotDeveloped("no photo is open".into()))?;
     let instructions = photo.instructions(look.adjustments, look.before.as_deref())?;
-    let picture = develop(photo, &instructions, look.long_side)?;
+    let view = View { long_side: look.long_side, whole: look.whole };
+    let picture = develop(photo, &instructions, view)?;
     let release = crate::RELEASE.into();
-    let got = Got::Picture { width: picture.width, height: picture.height, instructions, release };
+    let Developed { width, height, frame, .. } = picture;
+    let got = Got::Picture { width, height, instructions, release, frame };
     Ok((got, picture.rgb))
 }
 
