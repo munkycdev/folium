@@ -21,7 +21,7 @@
       "do": [["drag-across", "slider-angle", 0.5, 0.8], ["wait"], ["double-click", "slider-angle"], ["wait"]],
       "expect": {"edit-angle": 0, "edit-undo": true}},
     {"id": "adjust", "says": "Adjust crop shows the whole photo with the frame over it, and Done leads back",
-      "do": [["click", "crop-adjust"], ["wait"], ["expect", {"edit-cropping": true, "at:crop-frame": [287, 133.5, 827, 551], "part:handle-top-left": true, "part:crop-free": true, "text:Done": true, "edit-undo": false}], ["click", "crop-adjust"], ["wait"]],
+      "do": [["click", "crop-adjust"], ["wait"], ["expect", {"edit-cropping": true, "at:crop-frame": [287, 133.5, 827, 551], "part:handle-top-left": true, "y:crop-free": 830, "text:Done": true, "edit-undo": false}], ["click", "crop-adjust"], ["wait"]],
       "expect": {"edit-cropping": false, "part:crop-frame": false, "edit-has-crop": false, "edit-undo": false}},
     {"id": "corner", "says": "A corner makes the crop smaller and keeps its shape, and Return shows what is left",
       "do": [["click", "crop-adjust"], ["wait"], ["drag-by", "handle-bottom-right", -200], ["wait"], ["expect", {"at:crop-frame": [287, 133.5, 688, 459], "at:edit-picture": [287, 133.5, 827, 551], "edit-ratio": "as-shot"}], ["key", "return"], ["wait"]],
