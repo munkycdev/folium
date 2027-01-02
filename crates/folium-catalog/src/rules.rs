@@ -30,19 +30,28 @@ pub(crate) fn condition(
     values: &mut Vec<(String, Box<dyn ToSql>)>,
 ) -> String {
     // A date narrows the captures first, and then looking up their files is less work.
-    let in_one_pass = everything && !dated(rule);
+    // A colour has an index of its own, which finds also the few photos of a rare one at once.
+    let coloured = |criterion: &Criterion| matches!(criterion, Criterion::Colour(_));
+    let in_one_pass = (everything || asks(rule, coloured)) && !asks(rule, dated);
     let mut sql = Sql { text: String::new(), values, volume, in_one_pass };
     sql.capture(rule);
     sql.text
 }
 
-fn dated(rule: &Rule) -> bool {
+fn dated(criterion: &Criterion) -> bool {
+    matches!(
+        criterion,
+        Criterion::Taken { .. } | Criterion::TimeOfYear { .. } | Criterion::TimeOfDay { .. }
+    )
+}
+
+/// Whether a condition like that is anywhere in a rule.
+fn asks(rule: &Rule, that: fn(&Criterion) -> bool) -> bool {
     match rule {
-        Rule::Is(criterion) => matches!(
-            criterion,
-            Criterion::Taken { .. } | Criterion::TimeOfYear { .. } | Criterion::TimeOfDay { .. }
-        ),
-        Rule::All(rules) | Rule::Any(rules) | Rule::None(rules) => rules.iter().any(dated),
+        Rule::Is(criterion) => that(criterion),
+        Rule::All(rules) | Rule::Any(rules) | Rule::None(rules) => {
+            rules.iter().any(|rule| asks(rule, that))
+        }
     }
 }
 

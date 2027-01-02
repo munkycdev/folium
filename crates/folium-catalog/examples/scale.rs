@@ -117,6 +117,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     for (what, filter) in [
         ("with a colour", asked(Criterion::Colour(Colour::Blue))),
+        ("with a rare colour", asked(Criterion::Colour(Colour::Violet))),
         ("at a place", asked(Criterion::Place(42))),
         ("at a place or near in time", Filter { place_or_time: Some(42), ..all.clone() }),
         ("in a country", asked(Criterion::PlaceNamed("country 4".into()))),

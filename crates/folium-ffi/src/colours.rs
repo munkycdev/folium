@@ -2,6 +2,7 @@
 
 use crate::library::LibraryFilter;
 use crate::{Folium, FoliumError, count, refused};
+use folium_catalog::shares;
 use folium_domain::Colour;
 
 /// A colour that a photo can have a lot of.
@@ -17,7 +18,7 @@ pub enum PhotoColour {
     Teal,
     /// Blue.
     Blue,
-    /// Violet to pink.
+    /// Violet.
     Violet,
     /// Grey, neither dark nor bright.
     Slate,
@@ -73,8 +74,11 @@ impl Folium {
 
     /// Measures pictures and keeps the result. `library_revision` tells of it after `tell_of_colours`.
     pub fn measure_colours(&self, pictures: Vec<OpenedPicture>) -> Result<(), FoliumError> {
-        let pictures: Vec<_> = pictures.into_iter().map(|p| (p.asset, p.pixels)).collect();
-        self.engine().catalog_mut().measure_colours(&pictures).map_err(refused)
+        // Before the engine is asked for, so that nobody waits for the arithmetic.
+        let measured = |p: OpenedPicture| (p.asset, p.pixels.as_deref().and_then(shares));
+        let measured: Vec<_> = pictures.into_iter().map(measured).collect();
+        self.give_way();
+        self.engine().catalog_mut().store_colours(&measured).map_err(refused)
     }
 
     /// Lets `library_revision` tell of what was measured.

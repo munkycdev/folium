@@ -81,10 +81,11 @@ public final class LibraryModel {
     public let folium: Folium
     private let shrink: @Sendable (Data) -> Data?
     let open: (@Sendable (Data) -> Data?)?
-    var isMeasuring = false
+    public internal(set) var isMeasuring = false
     /// Whether colours were measured of which the window has not heard, and when it last heard of some.
     var hasUntoldColours = false
     var coloursTold: ContinuousClock.Instant?
+    var coloursPause = Duration.seconds(10)
     private let poster: Poster
     private let enlarge: @Sendable (Data) -> Data?
     private var days: [LibraryDay] = []

@@ -1,6 +1,7 @@
 //! The colours of photos (ADR 041).
 
 use crate::browse::kind_bit;
+use crate::colours::shares;
 use crate::{Filter, Set, SqliteCatalog, Within, rules};
 use folium_domain::{Answer, Colour, Criterion, MediaKind, Rule, VolumeId};
 use rusqlite::params;
@@ -39,6 +40,12 @@ fn pixels(parts: &[([u8; 4], usize)]) -> Option<Vec<u8>> {
     Some(parts.iter().flat_map(|(pixel, count)| pixel.repeat(*count)).collect())
 }
 
+fn measure(catalog: &mut SqliteCatalog, pictures: &[(i64, Option<Vec<u8>>)]) {
+    let measured: Vec<_> =
+        pictures.iter().map(|(file, pixels)| (*file, pixels.as_deref().and_then(shares))).collect();
+    catalog.store_colours(&measured).unwrap();
+}
+
 fn with(colour: Colour) -> Rule {
     Rule::Is(Criterion::Colour(colour))
 }
@@ -73,7 +80,7 @@ fn a_photo_has_every_colour_that_covers_a_fifth_of_it() {
         (little, pixels(&[(TEAL, 19), (MOSS, 81)])),
         (broken, None),
     ];
-    catalog.measure_colours(&measured).unwrap();
+    measure(&mut catalog, &measured);
     assert_eq!(waiting(&catalog), [unknown], "one that cannot be opened is not tried again");
     assert_eq!(catalog.without_colours().unwrap(), 1);
     assert_eq!(found(&catalog, with(Colour::Teal)), [both]);
@@ -98,9 +105,9 @@ fn one_file_of_a_photo_is_enough_and_a_companion_says_nothing() {
     let jpeg = add(&mut catalog, "a.JPG", Some(raw));
     add(&mut catalog, "a.xmp", Some(raw));
     catalog.store_thumbnail(jpeg, Some(b"jpeg")).unwrap();
-    catalog.measure_colours(&[(raw, pixels(&[(TEAL, 1)]))]).unwrap();
+    measure(&mut catalog, &[(raw, pixels(&[(TEAL, 1)]))]);
     assert_eq!(catalog.without_colours().unwrap(), 0, "the photo is known by one of its files");
-    catalog.measure_colours(&[(jpeg, pixels(&[(MOSS, 1)]))]).unwrap();
+    measure(&mut catalog, &[(jpeg, pixels(&[(MOSS, 1)]))]);
     assert_eq!(found(&catalog, with(Colour::Teal)), [raw]);
     assert_eq!(found(&catalog, with(Colour::Moss)), [raw]);
     assert_eq!(found(&catalog, without(Colour::Blue)), [raw]);
@@ -118,14 +125,14 @@ fn the_page_has_every_colour_of_the_library_with_its_best_photo() {
         (pair, pixels(&[(TEAL, 95), (WHITE, 5)])),
         (moss, pixels(&[(MOSS, 1)])),
     ];
-    catalog.measure_colours(&measured).unwrap();
+    measure(&mut catalog, &measured);
     let all = Filter::default();
     let told = |catalog: &SqliteCatalog, filter: &Filter| -> Vec<_> {
         let found = catalog.colours(filter).unwrap();
         found.into_iter().map(|f| (f.colour, f.photos, f.capture)).collect()
     };
     assert_eq!(told(&catalog, &all), [(Colour::Moss, 1, moss), (Colour::Teal, 2, most)]);
-    catalog.measure_colours(&[(best, pixels(&[(TEAL, 30), (WHITE, 70)]))]).unwrap();
+    measure(&mut catalog, &[(best, pixels(&[(TEAL, 30), (WHITE, 70)]))]);
     catalog.db.execute("UPDATE captures SET rating = 5 WHERE id = ?1", [best]).unwrap();
     assert_eq!(told(&catalog, &all)[1], (Colour::Teal, 3, best), "stars count more");
     catalog.db.execute("UPDATE captures SET rejected = 1 WHERE id = ?1", [best]).unwrap();
@@ -145,13 +152,24 @@ fn a_photo_without_any_picture_is_not_waited_for() {
 }
 
 #[test]
+fn a_better_picture_is_measured_again_only_if_the_first_could_not_be() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let [good, bad] = ["a.JPG", "b.JPG"].map(|name| add_with_picture(&mut catalog, name));
+    measure(&mut catalog, &[(good, pixels(&[(TEAL, 1)])), (bad, None)]);
+    for photo in [good, bad] {
+        catalog.store_thumbnail(photo, Some(b"better")).unwrap();
+    }
+    assert_eq!(waiting(&catalog), [bad]);
+}
+
+#[test]
 fn the_window_hears_of_it_once_and_the_catalog_keeps_it() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("catalog.sqlite");
     let mut catalog = SqliteCatalog::open(&path).unwrap();
     let photo = add_with_picture(&mut catalog, "a.JPG");
     let before = catalog.revision();
-    catalog.measure_colours(&[(photo, pixels(&[(TEAL, 1)]))]).unwrap();
+    measure(&mut catalog, &[(photo, pixels(&[(TEAL, 1)]))]);
     assert_eq!(catalog.revision(), before);
     catalog.release();
     assert_ne!(catalog.revision(), before);
@@ -166,10 +184,10 @@ fn the_window_hears_of_it_once_and_the_catalog_keeps_it() {
 #[test]
 fn a_question_about_a_colour_reads_only_its_index() {
     let catalog = SqliteCatalog::in_memory().unwrap();
-    for colour in Colour::ALL {
+    for (colour, all) in Colour::ALL.into_iter().zip([true, false].into_iter().cycle()) {
         let name = colour.as_str();
         let mut values = Vec::new();
-        let asked = rules::condition(&with(colour), &VolumeId::new("archive"), true, &mut values);
+        let asked = rules::condition(&with(colour), &VolumeId::new("archive"), all, &mut values);
         assert!(values.is_empty());
         let sql = format!("EXPLAIN QUERY PLAN SELECT c.id FROM captures c WHERE {asked}");
         let plan: Vec<String> = catalog.all(&sql, [], |r| r.get(3)).unwrap();

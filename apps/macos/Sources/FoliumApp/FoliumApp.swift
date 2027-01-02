@@ -359,7 +359,12 @@ enum Showcase: String {
             await library.makeThumbnails()
             try? await Task.sleep(for: .milliseconds(20))
         } while library.isMakingThumbnails
-        await library.measureColours()
+        repeat {
+            await library.measureColours()
+            try? await Task.sleep(for: .milliseconds(20))
+        } while library.isMeasuring
+        // So that nothing comes in the middle of a check.
+        library.tellOfColours()
         if self == .deleted {
             try? library.folium.simulateDeletedAtSource()
             return await library.reload()

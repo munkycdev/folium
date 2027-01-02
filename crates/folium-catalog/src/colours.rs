@@ -25,12 +25,16 @@ pub struct FoundColour {
     pub capture: i64,
 }
 
+/// The share of each colour of `Colour::ALL` in a picture, in thousandths.
+pub type ColourShares = [u16; 7];
+
 /// How good each photo of a view is.
 type Ranks = HashMap<i64, (bool, i64)>;
 
-/// The share of each colour of `Colour::ALL` in thousandths. A pixel is red, green, blue and a byte
+/// Measures a small picture. A pixel is red, green, blue and a byte
 /// that does not count, in sRGB. Nothing without a pixel.
-fn shares(pixels: &[u8]) -> Option<[u16; 7]> {
+#[must_use]
+pub fn shares(pixels: &[u8]) -> Option<ColourShares> {
     let mut counts = [0_usize; 7];
     let (pixels, _) = pixels.as_chunks::<4>();
     for [red, green, blue, _] in pixels {
@@ -155,19 +159,17 @@ impl SqliteCatalog {
         Ok(self.all(&sql, [MEASURE], |r| r.get(0))?.into_iter().next().unwrap_or_default())
     }
 
-    /// Measures the pixels of pictures, small ones in sRGB with four bytes each. For one that could not
-    /// be opened nobody knows the colours, and it is not asked for again. `revision` leaves this out
-    /// until `release` is called.
-    pub fn measure_colours(&mut self, pictures: &[(i64, Option<Vec<u8>>)]) -> Result<()> {
-        self.hold(|catalog| catalog.store_colours(pictures))
+    /// Keeps what was measured. Of a picture that could not be opened nobody knows the colours, and it is
+    /// not asked for again. `revision` leaves this out until `release` is called.
+    pub fn store_colours(&mut self, pictures: &[(i64, Option<ColourShares>)]) -> Result<()> {
+        self.hold(|catalog| catalog.write_colours(pictures))
     }
 
-    fn store_colours(&mut self, pictures: &[(i64, Option<Vec<u8>>)]) -> Result<()> {
+    fn write_colours(&mut self, pictures: &[(i64, Option<ColourShares>)]) -> Result<()> {
         let columns = Colour::ALL.map(|colour| format!("{} = ?", colour.as_str())).join(", ");
         let sql = format!("UPDATE assets SET {columns}, coloured_by = ? WHERE id = ?");
         let tx = self.db.transaction().map_err(failed)?;
-        for (asset, pixels) in pictures {
-            let found = pixels.as_deref().and_then(shares);
+        for (asset, found) in pictures {
             let shares: [Option<u16>; 7] = std::array::from_fn(|index| found.map(|all| all[index]));
             let mut values: Vec<&dyn ToSql> = shares.iter().map(|share| share as _).collect();
             values.extend([&MEASURE as &dyn ToSql, asset]);

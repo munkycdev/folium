@@ -34,9 +34,9 @@ Both work like every other page of Explore: a click narrows the photos to them, 
 15. **Stored in the catalog as seven shares** for each file, with the version of the measure. Not as a yes or no, so the line that decides can move without measuring again, and not beside the catalog, because an album can depend on it and would be empty after a restore.
 16. **A photo has a colour** if that covers at least a fifth of it. The first guess was a quarter, and a made up sunset had none.
 17. **A condition for albums**, *Colour is Teal*. A photo that was not measured yet is *not known*, as everywhere (ADR 015).
-18. **An index for each colour, and one question** that counts all seven. With 200,000 photos it takes a quarter of a second.
+18. **An index for each colour, and one question** that counts all seven. With 200,000 photos it takes a third of a second.
 19. **The dots among the filters**, as the mockup has them, with *Violet* before *Slate*. A dot and a card of the page are the same choice. They were left out so far because they were taken for colour labels.
-20. **Measured in the background**, as soon as a small picture is there, also while the drive is away. The window hears of it every ten seconds at most. The page says how many photos are not measured yet. A picture that cannot be opened is not tried again.
+20. **Measured in the background**, as soon as a small picture is there, also while the drive is away. The window hears of it after ten seconds, and then less and less often, up to once a minute, because every time it asks for everything again. The page says how many photos are not measured yet. A picture that cannot be opened is not tried again.
 21. **The card shows the best photo of its colour**: not rejected, with the most stars, and then with the most of the colour.
 
 | Colour | Hue in OKLab | Least chroma | Lightness |
@@ -67,9 +67,16 @@ Tried on 18 made up scenes: skin, sand and snow have none of these, a forest is 
 | A camera that stayed on the time of home | Its first photos can fall on the day before the trip |
 | Correcting a trip | Save it as an album and change that. The page itself cannot be changed |
 | When does a photo have a colour | If it covers a fifth of it |
-| A RAW and its JPEG with different colours | The photo has the colours of both |
-| An edit that changes the colours | The photo keeps the colours of its original |
-| Skin and sand | Have no colour, but a golden skin tone counts as *Amber* |
+| A RAW and its JPEG with different colours | Each colour finds the photo. A rule for two colours at once wants them in the same file |
+| An edit that changes the colours | The photo keeps the colours of its original, so a black and white version can stand under *Teal* |
+| Skin and sand | Have no colour, but a golden skin tone counts as *Amber*, and a very pale face that fills the picture as *Slate* |
+| Black and white photos, and white walls that came out grey | Count as *Slate* |
+| Pink | Has no colour of its own. Strong pink is *Terracotta* |
+| Snow in the shade, dry grass | Count as *Blue* and as *Amber* |
+| Two dots | The second takes the place of the first. Two colours at once are a rule for a Smart Album |
+| A dot of a colour that no photo has | Leads to no photos. The page has no card for it |
+| Before all photos are measured | A dot finds only those that are. The page Colours says how many are not, the Catalog does not |
+| Rejected photos | Count, as on every page of Explore |
 | A video | Counts by its first picture |
 
 ## Not in this step

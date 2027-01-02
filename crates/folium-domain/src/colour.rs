@@ -1,7 +1,7 @@
 /// A colour that a photo can have a lot of (ADR 041).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Colour {
-    /// Red to rust.
+    /// Red to rust, and strong pink.
     Terracotta,
     /// Orange to yellow.
     Amber,
@@ -11,7 +11,7 @@ pub enum Colour {
     Teal,
     /// Blue.
     Blue,
-    /// Violet to pink.
+    /// Violet.
     Violet,
     /// Grey, neither dark nor bright.
     Slate,

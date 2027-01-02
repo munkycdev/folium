@@ -77,7 +77,7 @@
   },
   "text": ["wordmark", "title", "share", "filter-format", "filter-camera", "filter-rating",
     "filter-archive", "bookmark", "timeline-toggle", "sort", "action-flag", "action-tag",
-    "action-album", "action-lightbox", "flag"],
+    "action-album", "action-lightbox", "flag", "filter-amber", "filter-terracotta", "filter-moss", "filter-teal", "filter-blue", "filter-violet", "filter-slate"],
   "colours": {
     "header": [560, 30, "#202421"],
     "header over the sidebar": [190, 50, "#202622"],

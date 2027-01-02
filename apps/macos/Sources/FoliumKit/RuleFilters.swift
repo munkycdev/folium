@@ -36,6 +36,7 @@ extension GridFilters {
             period = from
         case .keyword(let name) where finding(on: .subjects) == nil:
             choose(Finding(page: .subjects, title: name, rule: part), on: .subjects)
+        case .colour(let colour) where finding(on: .colours) == nil: choose(Finding(page: .colours, title: colour.title, rule: part), on: .colours)
         case .place(let id) where finding(on: .places) == nil:
             // Without its name the rule stays whole.
             guard let place = choices.places.first(where: { $0.id == id }) else { return false }

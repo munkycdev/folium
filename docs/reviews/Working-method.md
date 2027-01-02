@@ -289,3 +289,14 @@ Crop, color, masks, presets, editing without the drive and these exports go in a
 | One look at the repairs, and a second | 3, one of them new: three months in one foreign city became a home. Then 2 small ones | Repaired, each with a life that fails without it |
 
 The rule for a second home was written without trying the lives that it must not catch. The first look at the design had tried only the lives in its own list. What a rule must leave alone belongs into the tests as much as what it must find.
+
+## Colours, 2 January 2027
+
+The design was challenged together with trips. Two separate Claudes at the end, one for what is stored and one for the app.
+
+| Reviewer | Found | What became of it |
+| --- | --- | --- |
+| What is stored | 5, none of which loses data: a rare colour took 1.3 s in a library of 200,000 photos, the window was told too often, arithmetic while the engine was locked, a wrong sentence in the ADR, a picture that failed once was never measured again | Repaired |
+| The app | 6: a wrong type that no check on Linux can see and that would have cost a run on GitHub's Macs, missing allowance for the font in a check, a rule opened as filters did not know colours, and no test noticed if nothing was measured in the background | Repaired |
+
+Worth keeping: a reviewer who reads the app's code as strictly as the compiler saves an hour on the Macs.

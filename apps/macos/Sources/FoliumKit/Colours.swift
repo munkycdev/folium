@@ -18,7 +18,7 @@ extension PhotoColour {
     }
 
     /// What it is shown with, as red, green and blue.
-    public var paint: UInt32 {
+    public var paint: Int {
         switch self {
         case .amber: 0xD5A266
         case .terracotta: 0xB4654F
@@ -48,13 +48,17 @@ extension LibraryModel {
                 return (try? folium.measureColours(pictures: opened)) != nil
             }.value
             if isMore { hasUntoldColours = true }
-            let isDue = (coloursTold ?? began).duration(to: .now) > .seconds(10) || coloursTold == nil && !isMore
-            if hasUntoldColours && isDue {
-                folium.tellOfColours()
-                (hasUntoldColours, coloursTold) = (false, .now)
-            }
+            let isDue = (coloursTold ?? began).duration(to: .now) > coloursPause || coloursTold == nil && !isMore
+            if hasUntoldColours && isDue { tellOfColours() }
             guard isMore else { return }
         }
+    }
+
+    /// Lets the window hear of what was measured. The pause before the next time grows, as the engine has
+    /// it for the positions of photos.
+    public func tellOfColours() {
+        folium.tellOfColours()
+        (hasUntoldColours, coloursTold, coloursPause) = (false, .now, min(coloursPause * 2, .seconds(60)))
     }
 }
 

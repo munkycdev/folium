@@ -56,7 +56,7 @@ pub use browse::{
 };
 pub use card_pictures::OnCard;
 pub use collections::{Choice, Collection, Discovery, Found, Theme};
-pub use colours::FoundColour;
+pub use colours::{ColourShares, FoundColour, shares};
 pub use departed::Departed;
 pub use editable::EditableFile;
 pub use edits::{Draft, Edit, NewEdit};

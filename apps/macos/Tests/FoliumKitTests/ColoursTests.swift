@@ -44,6 +44,27 @@ struct ColoursTests {
         #expect(await AlbumsModel(folium: library.folium).facets(of: .colours, in: LibraryView()).isEmpty)
     }
 
+    @Test func theyAreMeasuredByThemselves() async throws {
+        let library = try await library { _ in Self.teal }
+        let albums = AlbumsModel(folium: library.folium)
+        let following = Task { await library.follow(every: .milliseconds(5), makesPreviews: false) }
+        var photos = 0
+        for _ in 0..<1000 where photos < library.total || photos == 0 {
+            try await Task.sleep(for: .milliseconds(10))
+            photos = await albums.facets(of: .colours, in: LibraryView()).first.map { Int($0.photos) } ?? 0
+        }
+        #expect(photos == library.total)
+        following.cancel()
+        await following.value
+    }
+
+    @Test func aRuleAsFiltersIsTheSameChoice() {
+        var view = LibraryView(filtering: PhotoColour.teal.rule, .none)
+        #expect(view.filters.finding(on: .colours)?.title == "Teal" && view.filters.finding(on: .home) == nil)
+        view.filters.choose(Finding(page: .colours, title: "Blue", rule: PhotoColour.blue.rule), on: .colours)
+        #expect(view.filters.finding(on: .colours)?.rule == PhotoColour.blue.rule, "another one takes its place")
+    }
+
     @Test func everyColourHasItsOwnWordsAndPaint() {
         #expect(Set(PhotoColour.all.map(\.title)).count == 7 && Set(PhotoColour.all.map(\.paint)).count == 7)
         #expect(RuleCriterion.colour(colour: .teal).phrase() == "Colour is Teal")
