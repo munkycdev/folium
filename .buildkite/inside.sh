@@ -9,6 +9,7 @@ if [ "$(id -u)" = 0 ]; then
   case $(uname -m) in # Dave's Mac is an aarch64
     x86_64) sum=dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13 ;;
     aarch64) sum=62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125 ;;
+    *) echo "Nobody has said which Rust belongs on $(uname -m)."; exit 1 ;;
   esac
   curl -fsS --retry 5 --retry-all-errors -o /tmp/rustup-init "https://static.rust-lang.org/rustup/archive/1.29.4/$(uname -m)-unknown-linux-gnu/rustup-init"
   echo "$sum  /tmp/rustup-init" | sha256sum --check --quiet

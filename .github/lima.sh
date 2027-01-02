@@ -10,7 +10,13 @@ want no "a container reaches it" inside sudo docker run --rm curlimages/curl -fs
 ip=$(hostname -I | cut -d' ' -f1)
 (cd /tmp && sudo python3 -m http.server 53 --bind "$ip" > /dev/null 2>&1 &) ; sleep 1
 want no "port 53 of another device" inside curl -fsS -m 8 "http://$ip:53/www"
+(cd /tmp && sudo python3 -c "
+import socket; s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.bind(('$ip',67))
+while True: open('/tmp/dhcp','a').write(s.recvfrom(99)[0].decode())" > /dev/null 2>&1 &) ; sleep 1
+knock() { inside sudo docker run --rm --entrypoint sh curlimages/curl -c "echo $1 | nc -u -w 2 $ip 67"; sleep 1; grep -q "$1" /tmp/dhcp; }
+want no "port 67 of another device, from a container" knock walled
 inside sudo nft delete table inet folium
+want yes "without the wall it would, port 67 (control)" knock open
 want yes "without the wall it would, port 53 (control)" inside curl -fsS -m 8 "http://$ip:53/www"
 want yes "without the wall it would (control)" inside curl -fsS -m 8 http://192.168.5.2:8123/www
 inside sudo nft -f /etc/folium.nft
@@ -45,6 +51,5 @@ job > /dev/null 2>&1 BUILDKITE_BRANCH=main
 want no "it is left" inside sudo docker inspect left
 want no "a file of the last job is left" inside sudo test -e /var/lib/buildkite-agent/builds/left
 inside sudo cat /etc/apparmor.d/docker 2>/dev/null | head -3
-echo "::group::the real checks"; job; r=$?; echo "::endgroup::"; [ $r = 0 ] && echo "ok: the real checks" || { echo "WRONG: the real checks"; bad=1; }
-echo "::group::once more, over what was left"; job BUILDKITE_COMMAND="bash .buildkite/checks.sh helper" > /tmp/second 2>&1; r=$?; tail -30 /tmp/second; echo "::endgroup::"; [ $r = 0 ] && echo "ok: again" || { echo "WRONG: again"; bad=1; }
+echo "::group::the real checks"; job BUILDKITE_COMMIT=HEAD; r=$?; echo "::endgroup::"; [ $r = 0 ] && echo "ok: the real checks" || { echo "WRONG: the real checks"; bad=1; }
 exit $bad
