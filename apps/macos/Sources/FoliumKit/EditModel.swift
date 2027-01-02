@@ -502,15 +502,18 @@ public final class EditModel {
         }
         let set = values
         (kept, steps) = (set, steps + 1)
-        stand { [self] in
-            let (old, wasStored) = (draft?.edit?.id, unsaved[asset] == nil)
-            await store(set, asset)
-            guard wasStored, unsaved[asset] != nil || draft?.edit?.id != old else { return }
-            place += 1
-            // What could be done again until now is gone.
-            croppingStarts = croppingStarts.filter { $0.key < place }
-        }
+        stand { [self] in await storeStep(set, asset) }
         rest()
+    }
+
+    /// Stores what is a step of its own, if it is new.
+    private func storeStep(_ set: Adjustments, _ asset: Int64) async {
+        let (old, wasStored) = (draft?.edit?.id, unsaved[asset] == nil)
+        await store(set, asset)
+        guard wasStored, unsaved[asset] != nil || draft?.edit?.id != old else { return }
+        place += 1
+        // What could be done again until now is gone.
+        croppingStarts = croppingStarts.filter { $0.key < place }
     }
 
     private func store(_ set: Adjustments, _ asset: Int64) async {
@@ -565,21 +568,34 @@ public final class EditModel {
         inTurn { [self] in croppingStarts = stored.map { [place: $0] } ?? [:] }
     }
 
-    /// Ends the crop and brings back, as one step, what Escape leads to.
+    /// Ends the crop and brings back, as one step, what Escape leads to. That step keeps its place in the line, so a
+    /// version that is saved right after the key has it.
     func bringFrameBack() {
-        let (mine, asset) = (generation, file?.asset)
+        let (mine, asset, page, before) = (generation, file?.asset, steps, values)
         func old() -> Adjustments? { croppingStarts.filter { $0.key <= place }.max { $0.key < $1.key }?.value }
-        func bringBack() {
+        guard inLine > 0 else {
             let old = old()
             endCropping()
             if let old { change { $0 = $0.framed(as: old) } }
+            return
         }
-        guard inLine > 0 else { return bringBack() }
         stand { [self] in
-            if mine == generation { return bringBack() }
-            // Another photo was opened right after the key and waits for this one.
-            guard let asset, let now = stored, let set = old().map(now.framed), set != now else { return }
-            await store(set, asset)
+            guard let asset, let old = old() else { return mine == generation ? endCropping() : () }
+            // Another photo may have been opened right after the key. It waits for this one.
+            guard mine == generation else {
+                if let now = stored, now.framed(as: old) != now { await store(now.framed(as: old), asset) }
+                return
+            }
+            endCropping()
+            // Somebody who has turned the photo since then wants it that way.
+            if steps == page || values.framed(as: before) == values, hand == nil { values = values.framed(as: old) }
+            if let now = stored, now.framed(as: old) != now {
+                let set = now.framed(as: old)
+                if values == set { (kept, steps) = (set, steps + 1) }
+                await storeStep(set, asset)
+            }
+            guard mine == generation, hand == nil else { return }
+            if values != kept { commit() } else { sketch() }
         }
     }
 
