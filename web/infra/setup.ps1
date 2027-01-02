@@ -3,12 +3,11 @@
     Creates or updates what folium.munkyc.dev runs on in Azure.
 
 .DESCRIPTION
-    Sign in first with az login and gh auth login. Every step looks at what is there already, so running it again only
+    Sign in first with az login. Every step looks at what is there already, so running it again only
     adds what is missing. It never removes anything.
 
-    It makes a resource group, one small container app in the Container Apps environment that Bibliotaph already uses,
-    and an app registration that GitHub Actions deploys with. That registration may change this one app and nothing else.
-    There are no secrets.
+    It makes a resource group and one small container app in the Container Apps environment that Bibliotaph already uses.
+    octopus.ps1 makes what puts new versions there. There are no secrets.
 
     With -Albums it also makes the private storage for shared albums, which only ever grows (ADR 030). The site may
     read there and add new files. It has no right to change or remove one, and the script stops if it finds more rights.
@@ -34,7 +33,6 @@ param(
     [string] $ResourceGroup = 'rg-folium',
     [string] $App = 'ca-folium-web',
     [string] $Domain = 'folium.munkyc.dev',
-    [string] $GitHubRepository = 'munkycdev/folium',
     [string] $Image = 'ghcr.io/munkycdev/folium-web',
 
     # The app whose Container Apps environment this one joins.
@@ -86,7 +84,7 @@ if ($Staging) {
     if (-not $PSBoundParameters.ContainsKey('ResourceGroup')) { $ResourceGroup = 'rg-folium-staging' }
     if (-not $PSBoundParameters.ContainsKey('App')) { $App = 'ca-folium-staging' }
 }
-# GitHub would put new versions there and none on the live site any more, or Octopus would get the live one.
+# Octopus would put unproven versions on the live site.
 $other = $Staging ? @('ca-folium-web', 'rg-folium') : @('ca-folium-staging', 'rg-folium-staging')
 if ($App -in $other -or $ResourceGroup -in $other) {
     throw "$App in ${ResourceGroup}: one of these names is taken by the other site. -Staging is for the staging site only."
@@ -236,27 +234,4 @@ if ($Publisher) {
     Write-Host '  this Mac may publish, and no other'
 }
 
-if ($Staging) { return } # Octopus puts versions there. See octopus.ps1.
-
-if (@($site.properties.configuration.registries).server -contains "$(Get-OwnName 'crfolium').azurecr.io") {
-    Write-Host "`n  Octopus puts versions live, so GitHub gets nothing (octopus.ps1 -Live)"
-    return
-}
-
-Step 'What GitHub Actions deploys with'
-# GitHub names the repository in its tokens with or without the ids of the owner and the repository. Only main is trusted.
-$repository = gh api "repos/$GitHubRepository" | ConvertFrom-Json
-$owner, $short = $GitHubRepository.Split('/')
-$registration = Get-Registration 'Folium web deploy' 'https://token.actions.githubusercontent.com' ([ordered]@{
-        'main'     = "repo:${GitHubRepository}:ref:refs/heads/main"
-        'main-ids' = "repo:$owner@$($repository.owner.id)/$short@$($repository.id):ref:refs/heads/main"
-    })
-Grant-Deploy $registration.Principal $site.id $environment.id
-
-$account = Find account show
-$settings = [ordered]@{
-    AZURE_CLIENT_ID = $registration.Client; AZURE_TENANT_ID = $account.tenantId; AZURE_SUBSCRIPTION_ID = $account.id
-    AZURE_RESOURCE_GROUP = $ResourceGroup; AZURE_CONTAINER_APP = $App
-}
-foreach ($setting in $settings.GetEnumerator()) { gh variable set $setting.Key --body $setting.Value -R $GitHubRepository }
-Write-Host "  each merge into main that changes web/ goes live by itself once its checks pass"
+if (-not $Staging) { Write-Host "`n  Octopus puts versions there (octopus.ps1 -Live)" }
