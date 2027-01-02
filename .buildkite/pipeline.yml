@@ -1,5 +1,6 @@
 # Folium's Linux checks, and those of its site (ADR 032).
 # A change merges only after this has passed for its last commit. The settings of the pipeline hold its first step and what sends the verdict to GitHub.
+# The first two run on Dave's Mac and wait while it sleeps. The rest has to fit into Buildkite's free minutes.
 # Synthetic data only, no secrets. On main the site goes to Octopus Deploy.
 env:
   MAIN_AT: "${MAIN_AT:-}" # the commit of main that every job merges with, found by the first step
@@ -8,7 +9,8 @@ steps:
   - label: "Linux checks"
     key: checks
     command: bash .buildkite/checks.sh
-    agents: { queue: linux-medium }
+    agents: { queue: mac }
+    retry: { automatic: [{ exit_status: -1, limit: 2 }] } # the Mac went to sleep in the middle of it
     timeout_in_minutes: 40
 
   # Compiles Greycard, so only if it or its checks have changed, and every night. A merge has been through it already.
@@ -16,26 +18,28 @@ steps:
     key: helper
     if: build.branch != "main" || build.source != "webhook"
     command: bash .buildkite/checks.sh helper
-    agents: { queue: linux-medium }
+    agents: { queue: mac }
+    retry: { automatic: [{ exit_status: -1, limit: 2 }] }
     timeout_in_minutes: 60
     if_changed: ["develop/**", "rust-toolchain.toml", "tools/develop.py", "guard/helper.py", ".buildkite/**"]
 
   - label: "The site"
     key: site
     command: bash .buildkite/site.sh
-    agents: { queue: linux-medium }
+    agents: { queue: linux-small }
     timeout_in_minutes: 15
     artifact_paths: ["shots/*", "release/*"]
-    # Always on main, because the first step, which is in the settings of the pipeline, compares main with its first commit.
-    if_changed: ["web/**", "crates/folium-domain/src/fixtures/guests/**", ".buildkite/**"]
+    # On main compared with the main before, if that passed. Otherwise with the first commit, so that no change stays behind.
+    if_changed: &site ["web/**", "crates/folium-domain/src/fixtures/guests/**", ".buildkite/**"]
 
   # Octopus believes a job by the key of its step and its branch, so neither can change without web/infra/octopus.ps1.
   - label: "To Octopus"
     key: release
     if: build.branch == "main" && build.source == "webhook" # not at night, and not when somebody starts a full run
     depends_on: [checks, site]
+    if_changed: *site
     command: bash .buildkite/release.sh
-    agents: { queue: linux-medium }
+    agents: { queue: linux-small }
     timeout_in_minutes: 50
     concurrency_group: folium/site
     concurrency: 1

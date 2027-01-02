@@ -33,7 +33,25 @@ RUN rustup toolchain install "$RUST" --profile minimal --component rustfmt --com
 USER root
 IMAGE
 docker image prune --force --filter until=720h > /dev/null # those that a newer one has replaced, after a month
+image=folium-tools
+if [ "${1:-}" = helper ]; then
+  # Greycard and all it needs, about 150 MB. They follow from these two files alone, so a change with another list gets them in an image of its own.
+  list=$(mktemp -d)
+  for name in Cargo.toml Cargo.lock; do git show "HEAD:develop/$name" > "$list/$name"; done
+  cat > "$list/Dockerfile" <<'IMAGE'
+FROM folium-tools
+USER builder
+COPY --chown=builder Cargo.toml Cargo.lock /home/builder/list/
+# GitHub, where Greycard is, can't be reached at times.
+RUN cd /home/builder/list && mkdir src && touch src/main.rs \
+  && for wait in 10 20 30 40 0; do if cargo fetch --locked --quiet; then exit 0; fi; sleep $wait; done; exit 1
+USER root
+IMAGE
+  image=folium-tools-helper
+  docker build --quiet $load -t "$image" "$list"
+  rm -r "$list"
+fi
 # The checkout borrows its history from the mirror. The guard needs that to read the base revision.
 docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
   -v "$PWD:/folium" -v /gitmirror:/gitmirror:ro -w /folium -e "BASE=${BASE:-}" -e "WHAT=${1:-engine}" \
-  folium-tools bash .buildkite/inside.sh
+  "$image" bash .buildkite/inside.sh
