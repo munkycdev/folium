@@ -77,7 +77,7 @@ private struct ExploreHead: View {
     }
 
     private func choose(_ title: String, _ rule: SmartRule) {
-        let finding = chosen?.title == title ? nil : Finding(page: page, title: title, rule: rule)
+        let finding = chosen?.rule == rule ? nil : Finding(page: page, title: title, rule: rule)
         Task { await library.narrow { $0.filters.choose(finding, on: page) } }
     }
 
@@ -238,7 +238,7 @@ private struct ExploreHead: View {
             .buttonStyle(.plain)
             .part("show-all")
             Spacer()
-            if let detail = facets?.first(where: { $0.title == chosen.title })?.detail, !detail.isEmpty {
+            if let detail = facets?.first(where: { $0.rule == chosen.rule })?.detail, !detail.isEmpty {
                 Text(detail).font(.ui(12)).foregroundStyle(Palette.quiet).part("shown-detail")
             }
         }
@@ -248,51 +248,74 @@ private struct ExploreHead: View {
     @ViewBuilder private var tiles: some View {
         if let facets {
             if facets.isEmpty {
-                note("Nothing here yet", page == .subjects
-                    ? "Subjects are your keywords. Add one with Tag."
-                    : "No photo says enough for this page.")
-            } else if page == .timeline {
-                years(facets)
-            } else {
-                grid {
-                    ForEach(Array(facets.enumerated()), id: \.element.id) { index, facet in
-                        FacetCard(title: facet.title, detail: facet.detail, count: facet.photos, cover: facet.cover,
-                                  part: "facet-\(index)") {
-                            choose(facet.title, facet.rule)
-                        }
-                    }
+                switch page {
+                case .subjects: note("Nothing here yet", "Subjects are your keywords. Add one with Tag.")
+                case .trips: note("No trips yet", "A trip is at least ten photos far from home. Folium finds it by where they were taken.")
+                default: note("Nothing here yet", "No photo says enough for this page.")
                 }
+            } else if page == .timeline {
+                timeline(facets)
+            } else if page == .trips {
+                trips(facets)
+            } else {
+                cards(facets)
             }
         } else {
             looking(height: 200)
         }
     }
 
+    private func cards(_ facets: [Facet], from first: Int = 0) -> some View {
+        grid {
+            ForEach(Array(facets.enumerated()), id: \.element.id) { index, facet in
+                FacetCard(title: facet.title, detail: facet.detail, count: facet.photos, cover: facet.cover,
+                          part: "facet-\(first + index)") {
+                    choose(facet.title, facet.rule)
+                }
+            }
+        }
+    }
+
+    private func trips(_ facets: [Facet]) -> some View {
+        let years = YearOfFacets.years(of: facets, latestFirst: true)
+        let order = years.flatMap(\.facets).map(\.id)
+        return byYear(years, \.away) { year in
+            cards(year.facets, from: year.facets.first.flatMap { order.firstIndex(of: $0.id) } ?? 0)
+        }
+    }
+
     /// The months of each year in small tiles. Once one is chosen its year stays, so that the
     /// next month is near and the photos are too.
-    private func years(_ facets: [Facet]) -> some View {
+    private func timeline(_ facets: [Facet]) -> some View {
         let years = YearOfFacets.years(of: facets)
-        let order = years.flatMap(\.months).map(\.id)
-        let shown = years.filter { $0.months.contains { $0.title == chosen?.title } }
-        return VStack(alignment: .leading, spacing: 24) {
-            ForEach(shown.isEmpty ? years : shown) { year in
+        let order = years.flatMap(\.facets).map(\.id)
+        let shown = years.filter { $0.facets.contains { $0.rule == chosen?.rule } }
+        return byYear(shown.isEmpty ? years : shown, { $0.span() }) { year in
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 10) {
+                ForEach(year.facets) { month in
+                    MonthTile(month: month, isChosen: chosen?.rule == month.rule,
+                              part: "facet-\(order.firstIndex(of: month.id) ?? 0)") {
+                        choose(month.title, month.rule)
+                    }
+                }
+            }
+            .padding(.horizontal, 1)
+        }
+    }
+
+    private func byYear(_ years: [YearOfFacets], _ detail: @escaping (YearOfFacets) -> String,
+                        @ViewBuilder _ content: @escaping (YearOfFacets) -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 24) {
+            ForEach(years) { year in
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
                         Text(year.id).font(.ui(17, .medium)).accessibilityAddTraits(.isHeader)
                         Spacer()
-                        Text(year.span()).font(.ui(12)).foregroundStyle(Palette.quiet)
+                        Text(detail(year)).font(.ui(12)).foregroundStyle(Palette.quiet)
                     }
                     .frame(height: 22.1)
                     .part("year-\(year.id)")
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 6), spacing: 10) {
-                        ForEach(year.months) { month in
-                            MonthTile(month: month, isChosen: chosen?.title == month.title,
-                                      part: "facet-\(order.firstIndex(of: month.id) ?? 0)") {
-                                choose(month.title, month.rule)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 1)
+                    content(year)
                 }
             }
         }

@@ -44,6 +44,7 @@ mod tagging;
 mod tagging_tests;
 mod text;
 mod thumbnails;
+mod trips;
 mod unsaved;
 
 pub use browse::{
@@ -74,6 +75,7 @@ pub use small_originals::WithoutSmall;
 pub use strokes::Stroke;
 pub use tagging::{OnlySuggested, PictureToSee, Seen, SuggestedTag, TagLook, TagProgress, TookOff};
 pub use thumbnails::ThumbnailJob;
+pub use trips::Trip;
 pub use unsaved::Unsaved;
 
 use folium_domain::{

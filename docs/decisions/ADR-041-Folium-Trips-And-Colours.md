@@ -1,7 +1,7 @@
 # ADR 041 · Trips and colours
 
 **2 January 2027** · Under ADR 005, 007, 010, 015, 025 and 034
-**Status** · A design. A separate Claude tried the first version on made up libraries and found 16 faults. This is the corrected one. Trips are built first, colours after them
+**Status** · A design. A separate Claude tried the first version on made up libraries and found 16 faults. This is the corrected one. Trips are built (2 January), colours come after them
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. Nothing here opens an original. It works from the catalog and the small pictures that are there already.
 
@@ -23,7 +23,7 @@ Both work like every other page of Explore: a click narrows the photos to them, 
 7. **A trip has at least 10 photos**, rejected ones not counted, and can be one day long.
 8. **The rule behind it is its days**: taken from the first to the last. So photos of a camera without GPS belong to it. An album saved from it keeps these days for good.
 9. **Its name** comes from the photos that are away: *Seabrook*, or *Forks & Lake Crescent* if the first has less than half. If these two have less than half together, it is the state or region with at least half, else the country, else the two places. The days stand below it. Two trips can have the same name, so the page tells them apart by their days.
-10. **By year**, the latest first, as in the timeline. All of them, not only the latest.
+10. **By year**, the latest first, as in the timeline. All of them, not only the latest. Beside the year stands *Away from Seattle*, so that a wrong home can be seen.
 11. **One question to the engine** for all cards, whose work does not grow with the number of trips.
 12. *Events* in the title stays, because the mockup has it, but what is not a journey is not found yet. A full day at home is suggested in *For you*, as before. Until that changes the page is called *Trips*.
 
@@ -71,5 +71,5 @@ People and pets, *Recently rediscovered*, similar shots. Trips in *For you*: the
 
 - Made up lives: eleven days at home a year and two holidays; a village whose photos have five place names; 86 days in one foreign city; a cottage at most weekends; a move; a partner who takes photos at home meanwhile; a camera without GPS between two day trips; a journey across New Year; nobody's home at all.
 - No trip is called after a place where nobody was.
-- A million photos: the page of trips within a second.
+- A large library. Measured with 200,000 photos scattered over 3,000 places of one area, far worse than a real one: 1.2 seconds for all trips, of which half is reading the days. The page shows that it is looking meanwhile.
 - In the running app: the page against the mockup, a card chosen and taken back, two trips with one name told apart, and an album saved from one.

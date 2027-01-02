@@ -201,6 +201,8 @@ enum Showcase: String {
     case library, files, list, adaptive, paired, search, gap, empty
     case asking, importing, picker, finished, resume, problem
     case sources, explore, gear, places, edit, shared, sharing
+    /// With photos at home, which say what a trip is away from.
+    case trips
     /// A RAW file that can really be developed, opened in Edit.
     case editRaw = "edit-raw"
     /// Such a file with a JPEG of the same photo.
@@ -350,6 +352,7 @@ enum Showcase: String {
         if self == .rawPair { library.folium.simulateRawPair() }
         if self == .softRaw { library.folium.simulateSoftRaw() }
         if self == .moving { library.folium.simulateLivePhoto() }
+        if self == .trips { library.folium.simulateHomePhotos() }
         await readDrive(models)
         if self == .softRaw { try? library.folium.simulateOnlyInside() }
         repeat {
@@ -394,6 +397,7 @@ enum Showcase: String {
         case .explore: models.navigator.open(.explore)
         case .gear: models.navigator.open(ExplorePage.gear)
         case .places: models.navigator.open(ExplorePage.places)
+        case .trips: models.navigator.open(ExplorePage.trips)
         case .shared: models.navigator.open(Module.shared)
         case .sharing: await shareAlbums(models)
         case .list: models.navigator.layout = .list

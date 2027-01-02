@@ -56,7 +56,7 @@ const EARLIER: [(u32, &str, u32, u32); 4] = [
 /// Olympic Peninsula as in the mockup, and a few places far from it. One is in the open sea,
 /// where nothing has a name. Two are in a town and just outside of it, so both have the town's
 /// position.
-const SPOTS: [(u32, u32, f64, f64); 13] = [
+const SPOTS: [(u32, u32, f64, f64); 15] = [
     (6001, 6004, 49.31, -123.08),
     (6005, 6005, 46.972, -124.156),
     (6006, 6007, 46.96, -124.202),
@@ -70,6 +70,8 @@ const SPOTS: [(u32, u32, f64, f64); 13] = [
     (5021, 5025, -16.8, 179.98),
     (5101, 5103, -25.3444, 131.0369),
     (5104, 5106, -40.0, -120.0),
+    (5201, 5218, 47.61, -122.33),
+    (5301, 5311, 47.933, -123.41),
 ];
 
 /// Where a photo of the library was taken. One in seven does not say it, and nor do whole days.
@@ -121,6 +123,27 @@ pub fn sample_library() -> Vec<DriveFile> {
     files.push(("Scans/Harbour 1988.jpg".into(), photo(7002, None)));
     files.push(("Scans/notes.txt".into(), b"Scanned from slides.".to_vec()));
     files
+}
+
+/// Photos at home in Seattle, two a month, and a day in the mountains. Only with these does the
+/// library say what a trip is away from.
+#[must_use]
+pub fn home_photos() -> Vec<DriveFile> {
+    const MONTHS: [&str; 9] = [
+        "2025-05", "2025-06", "2025-07", "2025-11", "2026-01", "2026-02", "2026-03", "2026-09",
+        "2026-11",
+    ];
+    let at_home = MONTHS.iter().zip((5201..).step_by(2));
+    let at_home = at_home.flat_map(|(month, first)| {
+        [first, first + 1].map(|number| (number, format!("{month}-10T17:{:02}:00", number % 60)))
+    });
+    let away = (5301..=5311).map(|number| (number, format!("2025-11-22T10:{:02}:00", number % 60)));
+    at_home
+        .chain(away)
+        .map(|(number, time)| {
+            (format!("{}/{}/DSCF{number}.JPG", &time[..4], &time[..10]), photo(number, Some(&time)))
+        })
+        .collect()
 }
 
 /// What an untidy drive has besides the library, with the date of each file on the drive. There

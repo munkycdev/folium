@@ -32,7 +32,7 @@ screen on GitHub's Mac showed that it is.
 | Screen | Checks |
 | --- | --- |
 | Catalog | `catalog.json`: 65 positions, 18 colours, 126 checks of what clicks and keys do |
-| Explore | `explore.json`: 60 positions, 11 colours, 30 checks of what clicks and keys do |
+| Explore | `explore.json`: 60 positions, 11 colours, 33 checks of what clicks and keys do |
 | Places | `places.json`: 10 positions, 5 colours, 58 checks of what clicks, keys and drags do. For the map of MapTiler they use painted squares. The land is drawn by Folium, so it has the colours of the mockup and not its lines |
 | Import | `import.json`: 5 positions, 2 colours, 13 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 23 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
 | A card without the drive | `trip.json`: 11 checks that its photos can be seen and rated, and that Folium says which card to keep. They use the page Import and the Catalog, so their places are checked there |
@@ -127,7 +127,8 @@ that it does not exist.
 | Dave's MapTiler map | Checked with painted squares: `places/online-*`, and Swift tests. Dave used it with the real key on 30 December 2026 |
 | A map in the whole window | Checked: `places/large*`, and with the real page by `tools/bundle.py --try --with-map` |
 | A way to items without a position | Checked: `places/no-gps`, `inspector-none` |
-| People and pets, trips, colours | Missing. Each page says why: `honest` |
+| Trips | Checked: `trips-look`, `trips-choose`, `trips-homeless`, engine tests with made up lives |
+| People and pets, colours | Missing. Each page says why: `honest` |
 | Combining filters, and saving them as a rule | Checked: `combine`, `smart-album` |
 | Keeping what was chosen on the way to the Catalog | Checked: `to-catalog` |
 

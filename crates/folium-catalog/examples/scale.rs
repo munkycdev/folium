@@ -101,6 +101,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         catalog.page(&filter, None, 200).map(|p| p.len())
     })?;
     measure("every place on the map", || catalog.places(&all).map(|p| p.places.len()))?;
+    measure("every trip", || catalog.trips(&all).map(|trips| trips.len()))?;
     let summer =
         Filter { from: Some("2016-06".into()), before: Some("2016-09".into()), ..all.clone() };
     measure("the places of one summer", || catalog.places(&summer).map(|p| p.places.len()))?;

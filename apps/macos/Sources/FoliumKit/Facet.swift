@@ -9,12 +9,20 @@ public struct Facet: Identifiable, Sendable {
     /// How many photos it would leave.
     public internal(set) var photos: UInt32 = 0
     public internal(set) var cover: Data?
-    /// `2025-10`, for a month of the timeline.
+    /// `2025-10` for a month of the timeline, and the first day of a trip.
     public internal(set) var period: String?
+    /// The home that a trip was away from.
+    public internal(set) var home: String?
     public var id: String { title + detail }
 
     init(_ title: String, _ detail: String, _ criterion: RuleCriterion) {
         (self.title, self.detail, rule) = (title, detail, .condition(criterion: criterion))
+    }
+
+    /// Its days are its rule, so photos that do not say where they were taken belong to it too.
+    init(_ trip: TripInfo) {
+        self.init(trip.name, trip.days(), .taken(from: trip.first, before: periodAfter(trip.last)))
+        (photos, period, home) = (trip.photos, trip.first, trip.home)
     }
 }
 
@@ -24,10 +32,9 @@ extension ExplorePage {
     public var missing: String? {
         switch self {
         case .people: "Recognising people and pets is not built yet."
-        case .trips: "Folium does not group days into trips yet."
         case .colours: "Folium does not measure the colours of photos yet."
         case .recent: "Folium does not remember yet which photos you have not seen for a while."
-        case .home, .anniversary, .places, .timeline, .subjects, .gear, .seasons, .hours: nil
+        case .home, .anniversary, .places, .timeline, .subjects, .trips, .gear, .seasons, .hours: nil
         }
     }
 
@@ -65,22 +72,46 @@ extension ExplorePage {
     }
 }
 
-/// The months of one year with photos, for the timeline of Explore.
+/// What one year has on a page of Explore: months with photos, or trips.
 public struct YearOfFacets: Identifiable, Sendable {
     public let id: String
-    public let months: [Facet]
+    public let facets: [Facet]
 
-    /// The latest year comes first, and in each year the first month.
-    public static func years(of facets: [Facet]) -> [YearOfFacets] {
+    /// The latest year comes first, and in each year the first month or the latest trip.
+    public static func years(of facets: [Facet], latestFirst: Bool = false) -> [YearOfFacets] {
         Dictionary(grouping: facets.filter { $0.period != nil }) { String($0.period?.prefix(4) ?? "") }
-            .map { YearOfFacets(id: $0.key, months: $0.value.sorted { ($0.period ?? "") < ($1.period ?? "") }) }
+            .map { year in
+                let facets = year.value.sorted { ($0.period ?? "") < ($1.period ?? "") }
+                return YearOfFacets(id: year.key, facets: latestFirst ? facets.reversed() : facets)
+            }
             .sorted { $0.id > $1.id }
     }
 
     /// "May – December".
     public func span(locale: Locale = .current) -> String {
-        let names = [months.first, months.last].compactMap { $0?.month(locale: locale) }
+        let names = [facets.first, facets.last].compactMap { $0?.month(locale: locale) }
         return names.first == names.last ? names.first ?? "" : names.joined(separator: " – ")
+    }
+
+    /// "Away from Seattle", so that a wrong home can be seen.
+    public var away: String {
+        var homes: [String] = []
+        for home in facets.compactMap(\.home) where !homes.contains(home) { homes.append(home) }
+        return homes.isEmpty ? "" : "Away from " + homes.joined(separator: " and ")
+    }
+}
+
+extension TripInfo {
+    /// "Oct 8 – 11, 2025", or "Oct 8, 2025" if that is all.
+    public func days(locale: Locale = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let style = Date.ISO8601FormatStyle(timeZone: .gmt).year().month().day()
+        guard first < last, let start = try? style.parse(first), let end = try? style.parse(last) else {
+            return DateMark(period: first, index: 0, captures: 0, videos: 0).title(locale: locale)
+        }
+        return Date.IntervalFormatStyle(locale: locale, calendar: calendar, timeZone: .gmt)
+            .year().month(.abbreviated).day().format(start..<end)
     }
 }
 
@@ -109,6 +140,16 @@ extension AlbumsModel {
             func cover(_ view: LibraryView) -> Data? {
                 let first = try? folium.libraryPageInOrder(filter: view.filter, order: .rating, skip: 0, limit: 1).first
                 return first.flatMap { try? folium.thumbnail(capture: $0.capture) }.flatMap { $0 }
+            }
+            if page == .trips {
+                // One question for all of them.
+                var others = view
+                others.filters.choose(nil, on: page)
+                return ((try? folium.libraryTrips(filter: others.filter)) ?? []).map { trip in
+                    var facet = Facet(trip)
+                    facet.cover = (try? folium.thumbnail(capture: trip.capture)).flatMap { $0 }
+                    return facet
+                }
             }
             let choices = try? folium.ruleChoices()
             var months: [String] = []

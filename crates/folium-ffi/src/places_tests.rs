@@ -7,8 +7,13 @@ use crate::{ARCHIVE, Folium, Waiting};
 use std::sync::Arc;
 
 fn library() -> Arc<Folium> {
+    library_with(|_| {})
+}
+
+fn library_with(more: impl Fn(&Folium)) -> Arc<Folium> {
     let folium = Folium::synthetic(None).unwrap();
     folium.simulate_sample_library();
+    more(&folium);
     folium.simulate_archive(Some(ARCHIVE.into()));
     assert_eq!(folium.work(0).unwrap(), Waiting::Nothing);
     assert!(folium.read_drive().unwrap());
@@ -97,4 +102,42 @@ fn a_catalog_from_before_learns_the_places_once_the_drive_is_here() {
     assert!(folium.read_drive().unwrap(), "the window hears of it");
     assert_eq!(folium.library_places(all()).unwrap(), known);
     assert!(!folium.read_drive().unwrap(), "once is enough");
+}
+
+#[test]
+fn trips_are_the_days_away_from_home() {
+    let told = |folium: &Folium, filter| {
+        let trips = folium.library_trips(filter).unwrap();
+        let all = trips.into_iter().map(|trip| {
+            let home = trip.home.unwrap_or_default();
+            format!("{} {}..{} {} from {home}", trip.name, trip.first, trip.last, trip.photos)
+        });
+        all.collect::<Vec<_>>()
+    };
+    // Nobody knows where home is, so a day alone is no trip.
+    let peninsula = "Rialto Beach & Sol Duc Falls 2025-10-08..2025-10-11 36 from ";
+    assert_eq!(told(&library(), all()), [peninsula]);
+
+    let folium = library_with(Folium::simulate_home_photos);
+    let known = [
+        "Hurricane Ridge 2026-07-19..2026-07-19 14 from Seattle".to_owned(),
+        "Hurricane Ridge 2025-11-22..2025-11-22 11 from Seattle".to_owned(),
+        format!("{peninsula}Seattle"),
+    ];
+    assert_eq!(told(&folium, all()), known);
+    for trip in folium.library_trips(all()).unwrap() {
+        let next = format!("{}{:02}", &trip.last[..8], trip.last[8..].parse::<u32>().unwrap() + 1);
+        let days = RuleCriterion::Taken { from: trip.first.clone(), before: next };
+        let rule = Some(SmartRule::Condition { criterion: days });
+        assert_eq!(photos(&folium, LibraryFilter { rule, ..all() }), trip.photos, "{}", trip.name);
+        let day = folium.library_details(trip.capture).unwrap().captured.unwrap();
+        assert!(day[..10] >= *trip.first && day[..10] <= *trip.last, "{day}");
+    }
+    // A view has the same trips, and says how many of their photos it has. A picture is there.
+    let raw = LibraryFilter { name: "DSCF60".into(), kind: None, ..all() };
+    let found = folium.library_trips(raw.clone()).unwrap();
+    assert_eq!(found.iter().map(|trip| trip.photos).collect::<Vec<_>>()[1], 0);
+    assert_eq!(found[1].capture, folium.library_trips(all()).unwrap()[1].capture);
+    let days: u32 = found.iter().map(|trip| trip.photos).sum();
+    assert!(days > 0 && days <= photos(&folium, raw));
 }

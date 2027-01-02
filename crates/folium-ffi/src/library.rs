@@ -14,7 +14,7 @@ use folium_engine::inventory::{
 };
 use folium_engine::ports::{ArchiveError, Asset, CatalogError, Revision, SourceError};
 use folium_engine::{CardFile, EngineError};
-use folium_testkit::library::sample_library;
+use folium_testkit::library::{home_photos, sample_library};
 use std::convert::Infallible;
 use std::ops::Range;
 use std::sync::PoisonError;
@@ -1281,6 +1281,14 @@ impl Folium {
     /// Synthetic: puts a small photo library on the archive drive.
     pub fn simulate_sample_library(&self) {
         for (path, bytes) in sample_library() {
+            self.mac.place_on_archive(ARCHIVE, &path, bytes);
+        }
+        self.drive_replaced();
+    }
+
+    /// Synthetic: puts photos at home on the archive drive, and a day away from it.
+    pub fn simulate_home_photos(&self) {
+        for (path, bytes) in home_photos() {
             self.mac.place_on_archive(ARCHIVE, &path, bytes);
         }
         self.drive_replaced();
