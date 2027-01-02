@@ -1,7 +1,7 @@
 # ADR 045 · People by name, and pets
 
 **2 January 2027** · Under ADR 005, 007, 009, 011, 022, 030, 034 and 044
-**Status** · A proposal, second version. Nothing is built or tried. A separate Claude challenged the first one and found 12 weak points, which are taken over here. Dave has to agree, because it recognises people and stores their names
+**Status** · Agreed by Dave on 2 January 2027, 9:07 AM Pacific, on a card: *From now on, off until I turn it on*. "I build it. A second small closed program looks for faces, only on your Mac. Names you give are in your own backups." Nothing is built yet. This is the second version: a separate Claude challenged the first one and found 12 weak points, which are taken over here
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. Nothing here opens an original or changes a file. Faces are looked for in the pictures that Folium has made already.
 
@@ -54,11 +54,11 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 - A person's name takes no near words (ADR 043), and if it is also a place or a keyword, as *Rose* or *Florence*, the search shows which is which.
 - A stand-in with made up faces serves the checks.
 
-## What Dave has to decide
+## What Dave decided, and what is a default
 
-1. Whether Folium may look for faces in all photos, off until Dave turns it on, with the second small program and the names in Dave's own backups.
-2. Whether only faces that were seen and ticked count as confirmed. Recommended, and built so unless Dave says otherwise.
-3. Whether a name can be erased for good. Recommended, as Dave chose for titles of shared albums.
+1. Folium may look for faces in all photos, off until Dave turns it on, with a second small closed program and the names in Dave's own backups. **Decided by Dave.** It covers the changes of the guard that are listed above, and nothing that goes online.
+2. Only faces that were seen and ticked count as confirmed. **A default**, told to Dave the same day.
+3. A name can be erased for good. **A default**, told to Dave the same day.
 
 ## To try before building
 
