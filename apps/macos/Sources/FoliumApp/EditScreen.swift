@@ -729,52 +729,58 @@ private struct EditSettings: View {
     private var edit: EditModel { models.edit }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("Adjustments").font(.ui(17, .semibold)).accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    Button { edit.reset() } label: {
-                        Text("Reset").font(.ui(13, .medium)).foregroundStyle(Palette.quiet)
-                            .padding(.horizontal, 10).frame(height: 33).contentShape(.rect)
-                    }
-                    .buttonStyle(Undimmed())
-                    .help("Takes back everything that is set. Undo brings it back.")
-                    .part("edit-reset")
-                }
-                .frame(height: 33)
-                Bars(histogram: edit.after?.histogram).frame(height: 83).part("histogram").padding(.top, 13)
-                HStack {
-                    Text("RGB")
-                    Spacer()
-                    Text(models.openFile?.settings ?? "").lineLimit(1)
-                }
-                .font(.ui(11.5))
-                .foregroundStyle(Color(0xAEB8AD))
-                .frame(height: 16.1)
-                .padding(.top, 7)
-                .padding(.bottom, 16)
+        ScrollViewReader { reader in
+            ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
-                    group("Light", "group-light", $foldsLight) { sliders(Setting.light) }
-                    group("Color", "group-color", $foldsColour) { sliders(Setting.colour) }
-                    group("Crop", "group-crop", $foldsCrop) { crop.padding(.top, 12) }
-                    Palette.line.frame(height: 1).padding(.bottom, 13)
-                    Button { edit.save() } label: { Signed("Save version", .files) }
-                        .buttonStyle(FoliumButtonStyle(isWide: true))
-                        .part("save-version-below")
-                    Button { models.export { asking = $0 } } label: { Signed("Export…", .share) }
-                        .buttonStyle(FoliumButtonStyle(isWide: true))
-                        .disabled(edit.values.isPlain)
-                        .help("Makes a new file of this version. What is not saved yet is saved as a version first. ⇧⌘E")
-                        .part("edit-export")
-                        .padding(.top, 9)
+                    HStack {
+                        Text("Adjustments").font(.ui(17, .semibold)).accessibilityAddTraits(.isHeader)
+                        Spacer()
+                        Button { edit.reset() } label: {
+                            Text("Reset").font(.ui(13, .medium)).foregroundStyle(Palette.quiet)
+                                .padding(.horizontal, 10).frame(height: 33).contentShape(.rect)
+                        }
+                        .buttonStyle(Undimmed())
+                        .help("Takes back everything that is set. Undo brings it back.")
+                        .part("edit-reset")
+                    }
+                    .frame(height: 33)
+                    Bars(histogram: edit.after?.histogram).frame(height: 83).part("histogram").padding(.top, 13)
+                    HStack {
+                        Text("RGB")
+                        Spacer()
+                        Text(models.openFile?.settings ?? "").lineLimit(1)
+                    }
+                    .font(.ui(11.5))
+                    .foregroundStyle(Color(0xAEB8AD))
+                    .frame(height: 16.1)
+                    .padding(.top, 7)
+                    .padding(.bottom, 16)
+                    VStack(alignment: .leading, spacing: 0) {
+                        group("Light", "group-light", $foldsLight) { sliders(Setting.light) }
+                        group("Color", "group-color", $foldsColour) { sliders(Setting.colour) }
+                        group("Crop", "group-crop", $foldsCrop) { crop.padding(.top, 12) }
+                        Palette.line.frame(height: 1).padding(.bottom, 13)
+                        Button { edit.save() } label: { Signed("Save version", .files) }
+                            .buttonStyle(FoliumButtonStyle(isWide: true))
+                            .part("save-version-below")
+                        Button { models.export { asking = $0 } } label: { Signed("Export…", .share) }
+                            .buttonStyle(FoliumButtonStyle(isWide: true))
+                            .disabled(edit.values.isPlain)
+                            .help("Makes a new file of this version. What is not saved yet is saved as a version first. ⇧⌘E")
+                            .part("edit-export")
+                            .padding(.top, 9)
+                    }
+                    .disabled(!isUsable)
+                    .opacity(isUsable ? 1 : 0.45)
                 }
-                .disabled(!isUsable)
-                .opacity(isUsable ? 1 : 0.45)
+                .padding(.horizontal, 19)
+                .padding(.top, 18)
+                .padding(.bottom, 25)
             }
-            .padding(.horizontal, 19)
-            .padding(.top, 18)
-            .padding(.bottom, 25)
+            // What only the crop needs may lie below the edge of the window.
+            .onChange(of: edit.isCropping) { _, isCropping in
+                if isCropping { DispatchQueue.main.async { reader.scrollTo("free shape") } }
+            }
         }
     }
 
@@ -831,7 +837,7 @@ private struct EditSettings: View {
                 .help(edit.isCropping ? "Shows what is left · Return. Esc takes back what was done" : "Shows the whole photo with the frame of the crop over it")
                 .part("crop-adjust")
             }
-            if edit.isCropping { freeShape }
+            if edit.isCropping { freeShape.padding(.bottom, 8).id("free shape") }
         }
     }
 

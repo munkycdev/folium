@@ -346,7 +346,10 @@ struct Acceptance {
             problem("\(part) is not on the screen")
             return nil
         }
-        return NSPoint(x: frame.minX + frame.width * x, y: view.bounds.height - (frame.minY + frame.height * y))
+        let place = NSPoint(x: frame.minX + frame.width * x, y: view.bounds.height - (frame.minY + frame.height * y))
+        // A click there does nothing, and the check would only say that.
+        if !view.bounds.contains(place) { problem("\(part) lies beyond the edge of the window") }
+        return place
     }
 
     private func mouse(_ kind: NSEvent.EventType, _ place: NSPoint, _ flags: NSEvent.ModifierFlags = [],
