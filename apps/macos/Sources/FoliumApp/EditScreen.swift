@@ -428,7 +428,7 @@ private struct CropEditor: View {
             .accessibilityElement()
             .accessibilityLabel("Frame of the crop")
             .accessibilityValue("\(Int((frame.w * 100).rounded())) percent of the width, \(Int((frame.h * 100).rounded())) percent of the height")
-            .accessibilityHint("The arrow keys move it")
+            .accessibilityHint("The arrow keys move it. Adjusting makes it larger or smaller")
             .accessibilityAdjustableAction { direction in
                 let way = direction == .increment ? 0.02 : -0.02
                 guard let grip = edit.grip() else { return }

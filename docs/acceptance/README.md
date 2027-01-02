@@ -136,7 +136,7 @@ that it does not exist.
 | An import that stops, waits or goes wrong says so | Checked: `importing/wrong-drive`, `needs-card`, `resume`, `problem` |
 | Archive coverage apart from source coverage | Checked: `archive/coverage`, `archive/waiting`, `archive/attention` |
 | Start a catalog, or restore one | Missing in the window |
-| Edit: straighten, turn by quarters, move and draw the crop | Checked: `crop/straighten`, `crop/turn`, `crop/corner`, `crop/free`, `crop/move`, `crop/escape`, `crop/before`, and Swift tests of the frame. VoiceOver moves it only by the keys and as a whole |
+| Edit: straighten, turn by quarters, move and draw the crop | Checked: `crop/straighten`, `crop/turn`, `crop/corner`, `crop/free`, `crop/move`, `crop/escape`, `crop/before`, and Swift tests of the frame. With VoiceOver the arrow keys move it, and adjusting makes it larger or smaller. Nobody has listened to that |
 | Edit: adjustments, presets, crop, before and after, undo, versions | Checked: `edit/edit-slide`, `edit-preset`, `edit-crop`, `edit-split`, `edit-save`, `edit-choose` |
 | Edit: RAW | Checked with a synthetic DNG: `edit/edit-raw`. No RAW file of a real camera was tried. **NOT VERIFIED** |
 | Edit: the camera's JPEG at hand for comparison | Checked: `beside.json`. ⇧C shows both files side by side, and in Edit the title opens the other file |
