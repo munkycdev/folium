@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 final class Saver: NSObject, SaveService, @unchecked Sendable {
     func save(_ picture: Data, called name: String, in folder: String, way: String, reply: @escaping @Sendable (String) -> Void) {
@@ -21,12 +22,17 @@ final class Saver: NSObject, SaveService, @unchecked Sendable {
             panel.nameFieldStringValue = name
         }
         panel.directoryURL = start
+        panel.allowedContentTypes = [.jpeg]
+        panel.showsTagField = false
+        let asks = Asks()
+        if way == "taken-refused" { panel.delegate = asks }
         print("SERVICE panel \(type(of: panel))"); fflush(stdout)
         let answer = panel.runModal()
+        NSLog("FOLIUM-TRIAL asked: %@", asks.said.joined(separator: " | "))
         guard answer == .OK, let url = panel.url else { return reply("no answer: \(answer.rawValue)") }
         let file = way == "folder" ? url.appending(path: name).path : url.path
         let beside = (file as NSString).deletingLastPathComponent
-        var lines = ["picked \(url.path)"]
+        var lines = ["picked \(url.path)", "the delegate was asked: \(asks.said.joined(separator: " | "))"]
         // As folium-export does: make it only if nothing is there.
         let made = open(file, O_WRONLY | O_CREAT | O_EXCL, 0o644)
         lines.append("make new: \(made >= 0 ? "ALLOWED" : String(cString: strerror(errno)))")
@@ -36,6 +42,7 @@ final class Saver: NSObject, SaveService, @unchecked Sendable {
             close(made)
             lines.append("read back is equal: \((try? Data(contentsOf: URL(filePath: file))) == picture)")
         }
+        if way.hasPrefix("taken") { lines.append("before anything opens it: \(about(file))") }
         lines.append(said("make it once more, only if new") { probe(file, O_WRONLY | O_CREAT | O_EXCL) })
         lines.append(said("read a neighbour") { probe(beside + "/neighbour.txt", O_RDONLY) })
         lines.append(said("open a neighbour for writing") { probe(beside + "/neighbour.txt", O_WRONLY) })
@@ -49,6 +56,19 @@ final class Saver: NSObject, SaveService, @unchecked Sendable {
             lines.append("a bookmark for later: ALLOWED, \(kept.count) bytes")
         } catch { lines.append("a bookmark for later: \(error.localizedDescription)") }
         reply(lines.joined(separator: "\n"))
+    }
+}
+
+/// Says no to a name that is taken before macOS asks about it.
+final class Asks: NSObject, NSOpenSavePanelDelegate {
+    var said: [String] = []
+    func panel(_ sender: Any, userEnteredFilename name: String, confirmed: Bool) -> String? {
+        let place = (sender as? NSSavePanel)?.directoryURL?.appending(path: name).path ?? "?"
+        var about = stat()
+        let is_taken = lstat(place, &about) == 0 || lstat(place + ".jpg", &about) == 0
+        said.append("\(name) confirmed \(confirmed) taken \(is_taken) at \(place)")
+        if is_taken, let panel = sender as? NSSavePanel { panel.nameFieldStringValue = "Photo Version 2"; panel.message = "There is a file of that name already. Folium never replaces one." ; return nil }
+        return name
     }
 }
 

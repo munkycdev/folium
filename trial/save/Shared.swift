@@ -17,3 +17,10 @@ func probe(_ path: String, _ flags: Int32) -> Int32 {
     if file >= 0 { close(file) }
     return file
 }
+
+/// What a file looks like from outside.
+func about(_ path: String) -> String {
+    var it = stat()
+    guard lstat(path, &it) == 0 else { return String(cString: strerror(errno)) }
+    return "inode \(it.st_ino) bytes \(it.st_size) changed \(it.st_mtimespec.tv_sec).\(it.st_mtimespec.tv_nsec) state \(it.st_ctimespec.tv_sec).\(it.st_ctimespec.tv_nsec)"
+}

@@ -21,6 +21,12 @@ import AppKit
             let made = way == "folder" ? file + "/Photo Version 1.jpg" : file
             print("THE APP ITSELF\n" + said("open the new file for writing") { probe(made, O_WRONLY) })
             print(said("make a file there") { probe((made as NSString).deletingLastPathComponent + "/app.txt", O_WRONLY | O_CREAT | O_EXCL) })
+            let home = String(cString: getpwuid(getuid()).pointee.pw_dir)
+            print("home says \(NSHomeDirectory()), the real one \(home)")
+            for place in [home, home + "/Library", home + "/Library/Mobile Documents", home + "/Downloads", home + "/Pictures", "/Volumes", (made as NSString).deletingLastPathComponent] {
+                print(said("look at the number of \(place)") { var it = stat(); return lstat(place, &it) })
+                print(said("resolve \(place)") { realpath(place, nil).map { free($0); return 0 } ?? -1 })
+            }
             print("END"); fflush(stdout)
             exit(0)
         }
