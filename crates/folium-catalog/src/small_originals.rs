@@ -90,6 +90,7 @@ impl SqliteCatalog {
         release: &str,
         small: Option<&[u8]>,
     ) -> Result<()> {
+        let before = self.db.total_changes();
         let size = small.map_or(0, <[u8]>::len) as i64;
         self.run(
             "INSERT INTO thumbnails.small_originals (asset_id, sha256, release, size, small)
@@ -97,8 +98,9 @@ impl SqliteCatalog {
              ON CONFLICT DO UPDATE SET sha256 = excluded.sha256, release = excluded.release,
                  size = excluded.size, small = excluded.small",
             params![asset, release, size, small],
-        )
-        .map(drop)
+        )?;
+        self.thumbnail_changes += self.db.total_changes() - before;
+        Ok(())
     }
 
     /// The next file to make one of, among those that the volume can give. First come the photos in the

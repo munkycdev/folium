@@ -54,11 +54,15 @@ extension EditModel {
         return files.first { $0.isRaw && $0.at == .here && !hopeless.contains($0.asset) && isMeant($0) }
     }
 
-    /// One after the other, because two helpers would share the memory. It ends early when its task is cancelled.
     private func develop(_ file: EditablePhoto, of photo: Int64, longSide: Int?) async -> Developed? {
+        await alone { [self] in await attempt(file, of: photo, longSide: longSide, in: $0) }
+    }
+
+    /// One after the other, because two helpers would share the memory. It ends early when its task is cancelled.
+    func alone<Made: Sendable>(_ work: @escaping @MainActor (Darkroom) async -> Made?) async -> Made? {
         let before = sharpening
-        let mine = Task { () -> Developed? in
-            _ = await before?.value
+        let made = Task { () -> Made? in
+            await before?.value
             await versionsAreFinished()
             guard !Task.isCancelled, let helper else { return nil }
             lent += 1
@@ -67,18 +71,17 @@ extension EditModel {
                 finishVersions()
             }
             let darkroom = Darkroom(helper)
-            let made = await withTaskCancellationHandler {
-                await attempt(file, of: photo, longSide: longSide, in: darkroom)
-            } onCancel: {
+            let made = await withTaskCancellationHandler { await work(darkroom) } onCancel: {
                 Task { await darkroom.close() }
             }
             await darkroom.close()
             return made
         }
+        let mine = Task { _ = await made.value }
         sharpening = mine
         // A task that has ended keeps what it made, which can be all pixels of a photo.
         defer { if sharpening == mine { sharpening = nil } }
-        return await withTaskCancellationHandler { await mine.value } onCancel: { mine.cancel() }
+        return await withTaskCancellationHandler { await made.value } onCancel: { made.cancel() }
     }
 
     /// Versions that somebody chose go first. Nothing is taken from them.

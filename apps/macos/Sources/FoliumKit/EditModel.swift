@@ -81,6 +81,9 @@ public final class EditModel {
     /// The files of the photo that can be edited, and the one that is open.
     public private(set) var files: [EditablePhoto] = []
     public private(set) var file: EditablePhoto?
+    /// Whether a small original is open, because the file is away (ADR 038), and whether the file is back.
+    public private(set) var isSmall = false
+    public private(set) var originalIsHere = false
     /// What the sliders say.
     public internal(set) var values = Adjustments()
     /// The versions of the open file, the oldest first.
@@ -179,7 +182,15 @@ public final class EditModel {
     /// How many others develop files at this moment. Versions wait for them.
     var lent = 0
     /// The last picture that was asked for a RAW file with only a small one.
-    var sharpening: Task<Developed?, Never>?
+    var sharpening: Task<Void, Never>?
+    /// The small original that is made in the background, and that of the page, which waits until it rests.
+    var filling: Task<Bool, Never>?
+    var shrinking: Task<Void, Never>?
+    /// The files that have a small original, or can have none.
+    var shrunk: Set<Int64> = []
+    var damaged: Set<Int64> = []
+    /// How long the page rests before that.
+    var pause = Duration.milliseconds(1500)
     /// The files that Folium cannot develop, and those of which it has no larger picture to give.
     var hopeless: Set<Int64> = []
     var complete: Set<Int64> = []
@@ -217,6 +228,7 @@ public final class EditModel {
         // Opened again, the same photo does not try those once more that may have stopped the helper.
         if photo != failedLooksOf { (failedLooks, failedLooksOf) = ([], photo) }
         stopFinishing()
+        filling?.cancel()
         // Whoever holds an arrow key passes photos without opening each of them.
         if isInHaste { try? await Task.sleep(for: .milliseconds(120)) }
         guard mine == generation else { return }
@@ -278,6 +290,9 @@ public final class EditModel {
         generation += 1
         (self.state, hand) = (state, nil)
         (after, before, looks, size) = (nil, nil, [:], nil)
+        (isSmall, originalIsHere) = (false, false)
+        shrinking?.cancel()
+        shrinking = nil
         isCropping = false
         zoom.end()
         closeUp = nil
@@ -334,6 +349,8 @@ public final class EditModel {
             commit()
             sketch()
         case .away:
+            if file.at != .nowhere, await openSmall(file, of: photo, darkroom, mine) { return }
+            guard mine == generation else { return }
             state = file.at == .nowhere ? .nowhere : .away
             // Whoever opened the photo does not wait with it.
             Task { await waitForFile(photo, file.asset, mine) }
@@ -341,6 +358,34 @@ public final class EditModel {
         case .unreadable, nil: state = .unreadable
         }
     }
+
+    /// Opens the small original of a file that is away. Returns false if there is none that can be opened.
+    private func openSmall(_ file: EditablePhoto, of photo: Int64, _ darkroom: Darkroom, _ mine: Int) async -> Bool {
+        let small = await attempt { try $0.smallOriginal(asset: file.asset, release: Darkroom.release) }
+        guard mine == generation, let small, let small else { return false }
+        do { try await darkroom.restore(small) } catch {
+            // One that is damaged is made anew when the file is there.
+            if case .stopped? = error as? DarkroomError {} else { damaged.insert(file.asset) }
+            return false
+        }
+        guard mine == generation else { return false }
+        (isSmall, state) = (true, .ready)
+        commit()
+        sketch()
+        // It says when the file is back. What is on the page does not change under the hand.
+        Task {
+            while mine == generation {
+                let files = await attempt { try $0.filesToEdit(capture: photo) }
+                guard mine == generation else { return }
+                originalIsHere = files?.contains { $0.asset == file.asset && $0.at == .here } == true
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+        }
+        return true
+    }
+
+    /// Changes from the small original to the file, which is back.
+    public func changeToOriginal() async { if isSmall { await again() } }
 
     /// Opens the photo by itself as soon as its drive is there.
     private func waitForFile(_ photo: Int64, _ asset: Int64, _ mine: Int) async {
@@ -807,6 +852,7 @@ public final class EditModel {
 
     /// Makes what the page lacks, as long as nothing moves.
     public func rest() {
+        shrinkAtRest()
         guard state == .ready, !isMoving, sketching == nil, resting == nil, need != nil, let darkroom else { return }
         let mine = generation
         resting = Task {
@@ -921,6 +967,11 @@ public final class EditModel {
     /// Finishes a version that somebody waits for. While its photo is on the page the helper there does
     /// it, because two of them would share the memory. Otherwise it is made with those of the Catalog.
     public func finishNow(_ version: PhotoEdit) async -> Finishing {
+        if state == .ready, file?.asset == version.asset, isSmall {
+            // No picture of a small original is ever kept as a finished one.
+            if originalIsHere { await changeToOriginal() }
+            if isSmall || state == .away { return .away }
+        }
         if state == .ready, file?.asset == version.asset, let darkroom {
             guard room() >= Self.reserve else { return .failed("There is too little room on this Mac.") }
             guard let set = Self.set(of: version) else { return .failed("A newer Folium has made this version.") }

@@ -26,7 +26,7 @@ extension EditModel {
         return CGRect(x: max(0, min(left.rounded(), size.width - width)), y: max(0, min(top.rounded(), size.height - height)), width: width, height: height)
     }
 
-    public var canLookClose: Bool { isReady && after != nil }
+    public var canLookClose: Bool { isReady && !isSmall && after != nil }
 
     /// Shows the actual size around a place, in shares of the picture, or the whole picture again.
     public func toggleClose(at place: CGPoint = Zoom.centre) {

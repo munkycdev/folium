@@ -155,11 +155,16 @@ public enum DarkroomError: Error, Equatable {
     case unreadable(String)
     case unknownInstructions(String)
     case notDeveloped(String)
+    /// A small original is not enough, or there can be none of this photo.
+    case needsOriginal(String)
 }
 
 /// Develops one photo at a time in a program of its own, which can neither open nor write a file
 /// (ADR 021 and 023). It gets the bytes of a photo that Folium has read and compared.
 public actor Darkroom {
+    /// The engine of the helper. What another one has kept for itself it cannot open.
+    public static let release = "greycard 0.15.0"
+
     /// The program, and what it may do.
     public struct Helper: Sendable {
         let program: URL
@@ -239,7 +244,7 @@ public actor Darkroom {
     private var number: UInt64 = 0
     private var waiting: [UInt64: Waiting] = [:]
     /// What is open, for a helper that has to start again.
-    private var open: (photo: Data, isRaw: Bool)?
+    private var open: (content: Data, want: Want)?
     private var mayStartAgain = true
     private var strokes: [Int64: Known] = [:]
     private let patience: Duration
@@ -252,7 +257,20 @@ public actor Darkroom {
 
     /// Opens a photo in place of the one before. What is being finished has some seconds to get
     /// there. A helper that is still busy then, or only shows something, makes way for another.
-    public func open(_ photo: Data, isRaw: Bool) async throws {
+    public func open(_ photo: Data, isRaw: Bool) async throws { try await take(photo, .open(isRaw: isRaw)) }
+
+    /// Opens the small original of a photo in place of the one before (ADR 038). It has no finished picture.
+    public func restore(_ small: Data) async throws { try await take(small, .restore) }
+
+    /// Makes a small original of the photo that is open.
+    public func shrink() async throws -> Data {
+        let (got, small) = try await ask(.shrink)
+        guard case .shrunk(let release) = got else { throw DarkroomError.interrupted }
+        guard release == Self.release else { throw DarkroomError.notDeveloped("This helper belongs to another Folium.") }
+        return small
+    }
+
+    private func take(_ content: Data, _ want: Want) async throws {
         let latest = ContinuousClock.now + patience
         while waiting.values.contains(where: \.isFinish), ContinuousClock.now < latest {
             try await Task.sleep(for: .milliseconds(20))
@@ -262,10 +280,10 @@ public actor Darkroom {
             line = nil
             for one in letGo() { one.answered.resume(returning: (.passedOver, Data())) }
         }
-        (open, mayStartAgain) = ((photo, isRaw), true)
+        (open, mayStartAgain) = ((content, want), true)
         // The helper forgets the strokes with the photo.
         forgetTold()
-        guard case .opened = try await ask(.open(isRaw: isRaw), photo).0 else { throw DarkroomError.interrupted }
+        guard case .opened = try await ask(want, content).0 else { throw DarkroomError.interrupted }
     }
 
     /// Strokes that masks name from now on. One that has become longer may come again.
@@ -379,7 +397,7 @@ public actor Darkroom {
             Task { await self?.heard(line, message) }
         }
         if let open, !waiting.values.contains(where: { $0.photo != nil }) {
-            line?.send(Request(number: 0, want: .open(isRaw: open.isRaw)), open.photo)
+            line?.send(Request(number: 0, want: open.want), open.content)
         }
         return line != nil
     }
@@ -450,6 +468,7 @@ extension Look {
 
 private enum Want: Encodable {
     case open(isRaw: Bool)
+    case restore, shrink
     case describe(Look)
     case show(Look)
     case settle(Look)
@@ -466,17 +485,31 @@ private enum Want: Encodable {
         let points: [Int32]
     }
 
+    private var word: String? {
+        switch self {
+        case .restore: "restore"
+        case .shrink: "shrink"
+        default: nil
+        }
+    }
+
     /// What needs its strokes before it. To describe values none is needed.
     var masks: [Adjustments.Mask] {
         switch self {
         case .show(let look), .settle(let look), .finish(let look): look.adjustments.masks
-        case .open, .describe, .paint: []
+        case .open, .restore, .shrink, .describe, .paint: []
         }
     }
 
     func encode(to encoder: any Encoder) throws {
+        // Those without anything more are only a word.
+        if let word = word {
+            var one = encoder.singleValueContainer()
+            return try one.encode(word)
+        }
         var container = encoder.container(keyedBy: Key.self)
         switch self {
+        case .restore, .shrink: break
         case .open(let isRaw): try container.encode(["is_raw": isRaw], forKey: .open)
         case .describe(let look): try container.encode(look, forKey: .describe)
         case .settle(let look): try container.encode(look, forKey: .settle)
@@ -517,13 +550,15 @@ private enum Got: Decodable {
     case opened, passedOver
     case picture(Made)
     case described(Words)
+    case shrunk(release: String)
     case failed(DarkroomError)
 
-    private enum Key: String, CodingKey { case picture, described, failed }
+    private enum Key: String, CodingKey { case picture, described, shrunk, failed }
     private enum Reason: String, CodingKey {
         case unreadable
         case unknownInstructions = "unknown-instructions"
         case notDeveloped = "not-developed"
+        case needsOriginal = "needs-original"
     }
 
     init(from decoder: any Decoder) throws {
@@ -540,11 +575,17 @@ private enum Got: Decodable {
             self = .described(words)
             return
         }
+        if let one = try container.decodeIfPresent([String: String].self, forKey: .shrunk) {
+            self = .shrunk(release: one["release"] ?? "")
+            return
+        }
         let reasons = try container.nestedContainer(keyedBy: Reason.self, forKey: .failed)
         if let why = try reasons.decodeIfPresent(String.self, forKey: .unreadable) {
             self = .failed(.unreadable(why))
         } else if let why = try reasons.decodeIfPresent(String.self, forKey: .unknownInstructions) {
             self = .failed(.unknownInstructions(why))
+        } else if let why = try reasons.decodeIfPresent(String.self, forKey: .needsOriginal) {
+            self = .failed(.needsOriginal(why))
         } else {
             self = .failed(.notDeveloped(try reasons.decode(String.self, forKey: .notDeveloped)))
         }

@@ -252,6 +252,7 @@ public struct FirstLook: Sendable {
         case .unreadable: "cannot be opened"
         case .unknownInstructions: "unknown instructions"
         case .notDeveloped: "not developed"
+        case .needsOriginal: "needs the original"
         }
     }
 

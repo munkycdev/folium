@@ -1,0 +1,111 @@
+import Foundation
+import FoliumBindings
+@testable import FoliumKit
+import Testing
+
+/// Editing while the drive is away (ADR 038), without a window and with the real helper.
+@MainActor
+@Suite(.enabled(if: helper != nil, "NOT VERIFIED: the helper was not built"))
+struct SmallOriginalTests {
+    let bench: EditModelTests
+    var edit: EditModel { bench.edit }
+    var folium: Folium { bench.folium }
+    var photo: Int64 { bench.photo }
+
+    init() async throws {
+        bench = try await EditModelTests()
+        edit.pause = .milliseconds(50)
+    }
+
+    private func until(_ what: String, _ isSo: @MainActor () -> Bool) async throws {
+        for _ in 0..<1000 where !isSo() { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(isSo(), "\(what)")
+    }
+
+    private func asset() throws -> Int64 { try #require(folium.filesToEdit(capture: photo).first).asset }
+
+    private func small() throws -> Data? { try folium.smallOriginal(asset: asset(), release: Darkroom.release) }
+
+    /// Opens the photo once with its drive, so that it has a small original, and then without.
+    private func openSmall() async throws {
+        try await bench.open()
+        try await until("it gets a small original") { (try? small()) != nil }
+        edit.close()
+        try await bench.settle()
+        folium.simulateArchive(volume: nil)
+        try await bench.open()
+        #expect(edit.state == .ready && edit.isSmall && !edit.originalIsHere)
+    }
+
+    @Test func aPhotoIsEditedWithoutItsDriveAndFinishedWithIt() async throws {
+        try await openSmall()
+        let plain = bench.brightness(edit.after)
+        edit.change { $0.exposure = 100 }
+        try await bench.settle()
+        #expect(bench.brightness(edit.after) > plain + 10)
+        #expect(!edit.canLookClose, "it has too few pixels")
+        edit.save()
+        try await bench.settle()
+        let version = try #require(edit.versions.first)
+        let words = version.state.instructions
+        #expect(await edit.finishNow(version) == .away)
+        edit.choose(version, for: photo)
+        edit.close()
+        try await bench.settle()
+        #expect(edit.hasUnfinished, "no small picture passes for a finished one")
+
+        try await bench.open()
+        folium.simulateArchive(volume: "field")
+        try await until("it says that the original is here") { edit.originalIsHere }
+        #expect(edit.isSmall && edit.values.exposure == 100, "nothing changes under the hand")
+        await edit.changeToOriginal()
+        try await bench.settle()
+        #expect(edit.state == .ready && !edit.isSmall && edit.values.exposure == 100 && edit.canLookClose)
+        edit.change { $0.exposure = 0 }
+        edit.change { $0.exposure = 100 }
+        try await bench.settle()
+        #expect(try folium.editDraft(asset: asset()).edit?.state.instructions == words, "the same words")
+        #expect(await edit.finishNow(version) == .done)
+    }
+
+    @Test func anExportChangesToTheOriginalIfItIsBack() async throws {
+        try await openSmall()
+        edit.change { $0.contrast = 30 }
+        edit.save()
+        try await bench.settle()
+        let version = try #require(edit.versions.first)
+        folium.simulateArchive(volume: "field")
+        try await until("the original is here") { edit.originalIsHere }
+        #expect(await edit.finishNow(version) == .done)
+        #expect(!edit.isSmall && edit.values.contrast == 30)
+    }
+
+    @Test func oneThatCannotBeOpenedIsAsIfThereWereNone() async throws {
+        try await openSmall()
+        edit.close()
+        try await bench.settle()
+        try folium.keepSmallOriginal(asset: asset(), release: Darkroom.release, small: Data("damaged".utf8), free: 1 << 40)
+        try await bench.open()
+        #expect(edit.state == .away && !edit.isSmall)
+        folium.simulateArchive(volume: "field")
+        try await until("the photo opens by itself") { edit.state == .ready }
+        #expect(!edit.isSmall)
+        // And it is made anew.
+        try await until("a good one") { ((try? small())?.count ?? 0) > 100 }
+    }
+
+    @Test func thoseThatMatterGetOneInTheBackground() async throws {
+        #expect(try small() == nil)
+        _ = try folium.markPhotos(captures: [photo], mark: .rating(stars: 5))
+        var isFree = false
+        let work = Task { await edit.keepMakingSmallOriginals { isFree } }
+        defer { work.cancel() }
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(try small() == nil, "the Mac has better things to do")
+        isFree = true
+        try await until("it is made") { (try? small()) != nil }
+        try await until("it says so") { edit.filling == nil }
+        let ready = try #require(await edit.smallOriginalsReady())
+        #expect((ready.ready, ready.wanted) == (1, 1))
+    }
+}
