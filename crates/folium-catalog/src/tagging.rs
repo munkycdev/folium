@@ -101,6 +101,29 @@ fn list(photos: &[i64]) -> String {
     format!("[{}]", photos.iter().map(i64::to_string).collect::<Vec<_>>().join(","))
 }
 
+/// Gives an answer to all files of photos that have none yet, and returns these.
+fn answer(db: &Connection, photos: &[i64], tag: &str, answer: &str) -> Result<Vec<i64>> {
+    let word = tag.trim().to_lowercase();
+    let mut changed = Vec::new();
+    for photo in photos {
+        let new: Vec<i64> = db
+            .prepare_cached(
+                "INSERT INTO tag_answers (capture_id, word, answer)
+                 SELECT m.id, ?2, ?3 FROM captures q
+                 JOIN captures m ON m.id = coalesce(q.lead_id, q.id)
+                     OR m.lead_id = coalesce(q.lead_id, q.id)
+                 LEFT JOIN tag_answers o ON o.capture_id = m.id AND o.word = ?2
+                 WHERE q.id = ?1 AND coalesce(o.answer, 'none') = 'none'
+                 ON CONFLICT (capture_id, word) DO UPDATE
+                 SET answer = excluded.answer, changed_at = unixepoch() RETURNING capture_id",
+            )
+            .and_then(|mut s| s.query_map(params![photo, word, answer], |r| r.get(0))?.collect())
+            .map_err(failed)?;
+        changed.extend(new);
+    }
+    Ok(changed)
+}
+
 /// Gives a photo what was said about the suggestions of another one up to a time, if there is one, unless
 /// something was said about the same one since. The other keeps its own. Doing it again changes nothing.
 pub(crate) fn hand_on(db: &Connection, from: i64, to: i64, until: Option<i64>) -> Result<()> {
@@ -152,15 +175,13 @@ fn note(db: &Connection, state: &mut State, asset: i64, words: &str) -> Result<(
     Ok(())
 }
 
-/// What the photographer said about a tag of a photo.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TagAnswer {
-    /// The suggestion is wrong here.
-    NotThisOne,
-    /// It was a keyword and was taken off. Nobody wants it back as a suggestion at once.
-    TakenOff,
-    /// Either was taken back.
-    Nothing,
+/// What came of taking a keyword off.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TookOff {
+    /// The photos that had it.
+    pub photos: Vec<i64>,
+    /// The captures for which it is not suggested any more, and was before. To take this back.
+    pub answered: Vec<i64>,
 }
 
 /// The photos that only suggestions let a search find.
@@ -414,42 +435,34 @@ impl SqliteCatalog {
         self.set_keyword(&these, tag, true)
     }
 
-    /// Says that photos must not get this suggestion (again), or takes that back. All files of a photo
-    /// get the answer. Returns the photos for which it is new. One that was refused before keeps its answer.
-    pub fn answer_suggested_tag(
-        &mut self,
-        photos: &[i64],
-        tag: &str,
-        answer: TagAnswer,
-    ) -> Result<Vec<i64>> {
-        let word = tag.trim().to_lowercase();
-        let answer = match answer {
-            TagAnswer::NotThisOne => "no",
-            TagAnswer::TakenOff => "off",
-            TagAnswer::Nothing => "none",
-        };
+    /// Says that photos must not get this suggestion. All files of a photo get the answer. Returns the captures
+    /// for which it is new, for `forget_tag_answer`.
+    pub fn refuse_suggested_tag(&mut self, photos: &[i64], tag: &str) -> Result<Vec<i64>> {
         let tx = self.db.transaction().map_err(failed)?;
-        let mut changed = Vec::new();
-        for photo in photos {
-            let rows = tx
-                .prepare_cached(
-                    "INSERT INTO tag_answers (capture_id, word, answer)
-                     SELECT m.id, ?2, ?3 FROM captures q
-                     JOIN captures m ON m.id = coalesce(q.lead_id, q.id)
-                         OR m.lead_id = coalesce(q.lead_id, q.id)
-                     LEFT JOIN tag_answers o ON o.capture_id = m.id AND o.word = ?2
-                     WHERE q.id = ?1 AND (coalesce(o.answer, 'none') = 'none') <> (?3 = 'none')
-                     ON CONFLICT (capture_id, word) DO UPDATE
-                     SET answer = excluded.answer, changed_at = unixepoch()",
-                )
-                .and_then(|mut s| s.execute(params![photo, word, answer]))
-                .map_err(failed)?;
-            if rows > 0 {
-                changed.push(*photo);
-            }
-        }
+        let changed = answer(&tx, photos, tag, "no")?;
         tx.commit().map_err(failed)?;
         Ok(changed)
+    }
+
+    /// Takes a keyword off photos and never suggests it for them again. Both happen or neither.
+    pub fn take_off_keyword(&mut self, photos: &[i64], name: &str) -> Result<TookOff> {
+        let tx = self.db.transaction().map_err(failed)?;
+        let photos = crate::marks::put_keyword(&tx, photos, name, false)?;
+        let answered = answer(&tx, &photos, name, "off")?;
+        tx.commit().map_err(failed)?;
+        Ok(TookOff { photos, answered })
+    }
+
+    /// Takes back what was said about a tag of exactly these captures. What others of the same photo say stays.
+    pub fn forget_tag_answer(&mut self, captures: &[i64], tag: &str) -> Result<()> {
+        self.db
+            .execute(
+                "UPDATE tag_answers SET answer = 'none', changed_at = unixepoch()
+                 WHERE word = ?2 AND capture_id IN (SELECT value FROM json_each(?1))",
+                params![list(captures), tag.trim().to_lowercase()],
+            )
+            .map(drop)
+            .map_err(failed)
     }
 
     /// The tags that a word of a search means: those that have it whole, or those that begin with it.

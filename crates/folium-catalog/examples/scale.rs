@@ -8,8 +8,7 @@
 //! involved. Results depend on the machine.
 
 use folium_catalog::{
-    Cursor, Filter, NewEdit, NextPreview, Order, Seen, Set, SqliteCatalog, TagAnswer, TagLook,
-    Unit, Within,
+    Cursor, Filter, NewEdit, NextPreview, Order, Seen, Set, SqliteCatalog, TagLook, Unit, Within,
 };
 use folium_domain::{Bounds, Criterion, MediaKind, Rule, VolumeId, YearDay};
 use folium_engine::feeds::FeedStore;
@@ -297,8 +296,9 @@ fn tags(catalog: &mut SqliteCatalog, captures: u32) -> Result<(), Box<dyn Error>
     measure("how far the looking is", || catalog.tag_progress().map(|t| t.seen))?;
     measure("the next photo to look at", || catalog.next_to_see(&[]).map(|t| t.is_some()))?;
     measure("only suggested", || catalog.only_suggested(&filter("dog")).map(|t| t.photos.len()))?;
+    catalog.set_keyword(&many, "aa dog", true)?;
     let started = Instant::now();
-    catalog.answer_suggested_tag(&many, "aa dog", TagAnswer::TakenOff)?;
+    catalog.take_off_keyword(&many, "aa dog")?;
     report("take a keyword off 5,000 photos", &[started.elapsed()]);
     measure("search after that", || catalog.page(&filter("dog"), None, 200).map(|p| p.len()))?;
     Ok(())

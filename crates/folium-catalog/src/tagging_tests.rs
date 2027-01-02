@@ -1,6 +1,5 @@
 //! Suggested tags (ADR 034).
 
-use crate::TagAnswer::{NotThisOne, Nothing, TakenOff};
 use crate::browse::kind_bit;
 use crate::{Filter, Seen, SqliteCatalog, SuggestedTag, TagLook, TagProgress};
 use folium_domain::MediaKind;
@@ -73,15 +72,15 @@ fn a_suggestion_is_kept_or_refused_and_both_can_be_taken_back() {
     catalog.set_keyword(&[a], "Dog", false).unwrap();
     assert_eq!(tags(&catalog, &all), ["Dog", "Beach", "Palm trees"]);
 
-    assert_eq!(catalog.answer_suggested_tag(&all, "Palm tree", NotThisOne).unwrap(), [a]);
-    assert_eq!(catalog.answer_suggested_tag(&all, "Palm tree", NotThisOne).unwrap(), NONE);
+    assert_eq!(catalog.refuse_suggested_tag(&all, "Palm tree").unwrap(), [a]);
+    assert_eq!(catalog.refuse_suggested_tag(&all, "Palm tree").unwrap(), NONE);
     assert_eq!(tags(&catalog, &all), ["Dog", "Beach"]);
     assert_eq!(found(&catalog, "palm"), NONE);
     assert_eq!(catalog.keep_suggested_tag(&all, "Palm trees").unwrap(), NONE);
     // The same answer of the model does not bring it back.
     see(&mut catalog, a, &["palm tree", "sea"]);
     assert_eq!(tags(&catalog, &all), ["Sea"]);
-    assert_eq!(catalog.answer_suggested_tag(&all, "Palm tree", Nothing).unwrap(), [a]);
+    catalog.forget_tag_answer(&[a], "Palm tree").unwrap();
     assert_eq!(tags(&catalog, &all), ["Palm tree", "Sea"]);
 }
 
@@ -118,7 +117,7 @@ fn a_search_finds_whole_words_and_otherwise_beginnings() {
     assert_eq!(found(&catalog, "ant"), NONE);
     assert_eq!(found(&catalog, "trucks"), [truck]);
     assert_eq!(found(&catalog, "fire plant"), [truck]);
-    catalog.answer_suggested_tag(&[cat], "cat", NotThisOne).unwrap();
+    catalog.refuse_suggested_tag(&[cat], "cat").unwrap();
     assert_eq!(found(&catalog, "cat"), NONE);
     catalog.show_suggested_tags(false).unwrap();
     assert_eq!(found(&catalog, "cattle"), NONE);
@@ -198,7 +197,7 @@ fn a_pair_is_one_photo_and_each_file_keeps_its_own_words() {
     assert_eq!(tags(&catalog, &[raw]), ["Dog"]);
     assert_eq!(tags(&catalog, &[jpeg]), ["Dog"]);
     assert_eq!(found(&catalog, "dog"), [raw]);
-    catalog.answer_suggested_tag(&[raw], "Dog", NotThisOne).unwrap();
+    catalog.refuse_suggested_tag(&[raw], "Dog").unwrap();
     catalog.db.execute("UPDATE captures SET lead_id = NULL WHERE id = ?1", [jpeg]).unwrap();
     assert_eq!(tags(&catalog, &[jpeg]), Vec::<String>::new(), "a no goes to both");
     assert_eq!(catalog.next_to_see(&[]).unwrap().unwrap().asset, raw);
@@ -208,10 +207,10 @@ fn a_pair_is_one_photo_and_each_file_keeps_its_own_words() {
 fn a_new_version_takes_over_what_was_refused() {
     let (mut catalog, all) = with(&[("a.JPG", &["dog", "sea"]), ("a2.JPG", &["dog", "sea"])]);
     let (old, new) = (all[0], all[1]);
-    catalog.answer_suggested_tag(&[old], "dog", NotThisOne).unwrap();
-    catalog.answer_suggested_tag(&[old, new], "sea", NotThisOne).unwrap();
+    catalog.refuse_suggested_tag(&[old], "dog").unwrap();
+    catalog.refuse_suggested_tag(&[old, new], "sea").unwrap();
     catalog.db.execute("UPDATE tag_answers SET changed_at = 100", []).unwrap();
-    catalog.answer_suggested_tag(&[new], "sea", Nothing).unwrap();
+    catalog.forget_tag_answer(&[new], "sea").unwrap();
     super::tagging::hand_on(&catalog.db, old, new, None).unwrap();
     assert_eq!(tags(&catalog, &[new]), ["Sea"], "the later word counts");
 }
@@ -241,7 +240,7 @@ fn the_words_are_there_after_a_restart_and_not_for_other_bytes() {
     assert_eq!(found(&catalog, "dog"), [a]);
     assert_eq!(catalog.tag_progress().unwrap().seen, 1);
     // Recovery points hold what was said and not what the model said.
-    catalog.answer_suggested_tag(&[a], "dog", NotThisOne).unwrap();
+    catalog.refuse_suggested_tag(&[a], "dog").unwrap();
     let point = catalog.save_recovery_point(folder.path()).unwrap();
     let mut restored =
         SqliteCatalog::restore(&point.path, &folder.path().join("new.sqlite")).unwrap();
@@ -253,18 +252,52 @@ fn the_words_are_there_after_a_restart_and_not_for_other_bytes() {
 #[test]
 fn a_keyword_that_was_taken_off_is_told_apart_from_a_refusal() {
     let (mut catalog, all) = with(&[("a.JPG", &["dog", "sea"])]);
-    assert_eq!(catalog.answer_suggested_tag(&all, "Dog", NotThisOne).unwrap(), all);
+    assert_eq!(catalog.refuse_suggested_tag(&all, "Dog").unwrap(), all);
+    for name in ["Dog", "Sea"] {
+        catalog.set_keyword(&all, name, true).unwrap();
+    }
     // It was refused already, so taking this back must not take that back.
-    assert_eq!(catalog.answer_suggested_tag(&all, "Dog", TakenOff).unwrap(), NONE);
-    assert_eq!(catalog.answer_suggested_tag(&all, "Sea", TakenOff).unwrap(), all);
+    let dog = catalog.take_off_keyword(&all, "Dog").unwrap();
+    assert_eq!(dog, crate::TookOff { photos: all.clone(), answered: NONE.to_vec() });
+    let sea = catalog.take_off_keyword(&all, "Sea").unwrap();
+    assert_eq!(sea, crate::TookOff { photos: all.clone(), answered: all.clone() });
+    assert_eq!(catalog.keywords(all[0]).unwrap(), Vec::<String>::new());
     assert_eq!(tags(&catalog, &all), Vec::<String>::new());
     let answers: String = catalog
         .db
         .query_row("SELECT group_concat(answer) FROM tag_answers", [], |r| r.get(0))
         .unwrap();
     assert_eq!(answers, "no,off");
-    assert_eq!(catalog.answer_suggested_tag(&all, "sea", Nothing).unwrap(), all);
+    catalog.forget_tag_answer(&sea.answered, "sea").unwrap();
     assert_eq!(tags(&catalog, &all), ["Sea"]);
+}
+
+#[test]
+fn a_keyword_comes_off_together_with_its_suggestion_or_not_at_all() {
+    let (mut catalog, all) = with(&[("a.JPG", &["dog"])]);
+    catalog.keep_suggested_tag(&all, "Dog").unwrap();
+    catalog
+        .db
+        .execute_batch(
+            "CREATE TEMP TRIGGER full BEFORE INSERT ON tag_answers
+             BEGIN SELECT RAISE(ABORT, 'full'); END;",
+        )
+        .unwrap();
+    catalog.take_off_keyword(&all, "Dog").unwrap_err();
+    assert_eq!(catalog.keywords(all[0]).unwrap(), ["Dog"]);
+}
+
+#[test]
+fn taking_back_leaves_what_the_other_file_of_a_pair_said_before() {
+    let (mut catalog, all) = with(&[("a.JPG", &["dog"]), ("a.RAF", &["dog"])]);
+    let (jpeg, raw) = (all[0], all[1]);
+    catalog.refuse_suggested_tag(&[jpeg], "Dog").unwrap();
+    join(&catalog, raw, jpeg);
+    catalog.set_keyword(&[raw], "Dog", true).unwrap();
+    let off = catalog.take_off_keyword(&[raw], "Dog").unwrap();
+    assert_eq!((&off.photos, &off.answered), (&vec![raw], &vec![raw]));
+    catalog.forget_tag_answer(&off.answered, "Dog").unwrap();
+    assert_eq!(tags(&catalog, &[raw]), Vec::<String>::new(), "the JPEG said no before");
 }
 
 #[test]
@@ -338,7 +371,7 @@ fn a_kept_child_is_found_by_kids_without_suggestions() {
 fn what_is_kept_says_its_names_first() {
     let (mut catalog, all) =
         with(&[("1.JPG", &["cat"]), ("2.JPG", &["castle", "dog"]), ("3.JPG", &["cattle", "cat"])]);
-    catalog.answer_suggested_tag(&[all[1]], "castle", NotThisOne).unwrap();
+    catalog.refuse_suggested_tag(&[all[1]], "castle").unwrap();
     let only = catalog.only_suggested(&words("ca")).unwrap();
     assert_eq!((only.photos.len(), only.tags), (2, vec!["Cat".into(), "Cattle".into()]));
 }
@@ -368,8 +401,9 @@ fn many_answers_slow_nothing_down() {
     for n in 0..1500 {
         all.push(add(&mut catalog, &format!("{n}.JPG"), "2026-01-01T10:00:00"));
     }
+    catalog.set_keyword(&all, "dog", true).unwrap();
     let start = std::time::Instant::now();
-    assert_eq!(catalog.answer_suggested_tag(&all, "dog", TakenOff).unwrap().len(), 1500);
+    assert_eq!(catalog.take_off_keyword(&all, "dog").unwrap().answered.len(), 1500);
     see(&mut catalog, all[0], &["cat"]);
     assert_eq!(found(&catalog, "cat"), [all[0]]);
     // It was 1,500 times as many steps before. This machine needs 0.1 s.

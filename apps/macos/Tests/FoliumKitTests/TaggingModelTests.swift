@@ -146,6 +146,21 @@ struct TaggingModelTests {
         #expect(await library.onlySuggested()?.photos == UInt32(stand.seen))
     }
 
+    @Test func aReadingFromBeforeTheSwitchShowsNothingAfterIt() async throws {
+        let (model, library, _, _) = try await made()
+        await lookAtAll(model)
+        library.select(3)
+        for _ in 0..<20 {
+            await model.turn(on: true)
+            #expect(!model.shown.isEmpty)
+            let early = (0..<4).map { _ in Task { await model.readSuggestions() } }
+            await Task.yield()
+            await model.turn(on: false)
+            for one in early { await one.value }
+            #expect(model.shown.isEmpty)
+        }
+    }
+
     @Test func theSwitchEndsALongWait() async throws {
         let (model, _, stand, _) = try await made()
         stand.said.withLock { $0.sights = Array(repeating: .later, count: 2) }

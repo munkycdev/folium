@@ -60,9 +60,7 @@ pub use previews::NextPreview;
 pub use recovery::{Condition, PossiblePoint, RecoveryPoint, is_damage};
 pub use renditions::{Finished, Kept, Store};
 pub use scans::ScanReport;
-pub use tagging::{
-    OnlySuggested, PictureToSee, Seen, SuggestedTag, TagAnswer, TagLook, TagProgress,
-};
+pub use tagging::{OnlySuggested, PictureToSee, Seen, SuggestedTag, TagLook, TagProgress, TookOff};
 pub use thumbnails::ThumbnailJob;
 pub use unsaved::Unsaved;
 

@@ -990,15 +990,15 @@ public final class LibraryModel {
         await inTurn {
             await self.change(text) { folium in
                 let done = try changes.map { change in
-                    let changed = try folium.setKeyword(captures: photos, name: change.name, on: change.on)
+                    if change.on { return (change, try folium.setKeyword(captures: photos, name: change.name, on: true), [Int64]()) }
                     // Who takes a keyword off does not want it back as a suggestion.
-                    let refused = change.on ? [] : try folium.answerSuggestedTag(captures: changed, tag: change.name, answer: .takenOff)
-                    return (change, changed, refused)
+                    let off = try folium.takeOffKeyword(captures: photos, name: change.name)
+                    return (change, off.photos, off.answered)
                 }
                 return Change(title: title, photo: photos.count == 1 ? photos[0] : nil) { folium in
-                    for (change, changed, refused) in done where !changed.isEmpty {
+                    for (change, changed, answered) in done where !changed.isEmpty {
                         _ = try folium.setKeyword(captures: changed, name: change.name, on: !change.on)
-                        if !refused.isEmpty { _ = try folium.answerSuggestedTag(captures: refused, tag: change.name, answer: .nothing) }
+                        if !answered.isEmpty { try folium.forgetTagAnswer(answered: answered, tag: change.name) }
                     }
                 }
             }
@@ -1027,9 +1027,9 @@ public final class LibraryModel {
         guard !photos.isEmpty else { return }
         await inTurn {
             await self.change("“\(tag)” is not suggested for \(photos.count == 1 ? "this photo" : "these photos") any more") { folium in
-                let refused = try folium.answerSuggestedTag(captures: photos, tag: tag, answer: .notThisOne)
+                let answered = try folium.refuseSuggestedTag(captures: photos, tag: tag)
                 return Change(title: "Undo Not This One", photo: photos.count == 1 ? photos[0] : nil) {
-                    _ = try $0.answerSuggestedTag(captures: refused, tag: tag, answer: .nothing)
+                    try $0.forgetTagAnswer(answered: answered, tag: tag)
                 }
             }
         }

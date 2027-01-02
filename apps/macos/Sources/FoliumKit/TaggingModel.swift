@@ -56,6 +56,8 @@ public final class TaggingModel {
     /// How often the model failed at a picture, and how often one after the other.
     private var failures: [Int64: Int] = [:]
     private var failedInARow = 0
+    /// How often suggestions were asked for.
+    private var reads = 0
     /// The wait for the next step. Somebody who uses the switch does not wait for it.
     private var rest: Task<Void, any Error>?
 
@@ -200,9 +202,11 @@ public final class TaggingModel {
 
     /// Reads what is suggested for the selected photos.
     public func readSuggestions() async {
-        let (folium, photos) = (folium, library.selected)
+        reads += 1
+        let (folium, photos, mine) = (folium, library.selected, reads)
         let found = await Task.detached { (try? folium.suggestedTags(captures: photos.sorted())) ?? [] }.value
-        guard photos == library.selected else { return }
+        // One that began later knows better, for instance that the switch is off.
+        guard mine == reads, photos == library.selected else { return }
         (suggestions, suggestedFor) = (found, photos)
     }
 

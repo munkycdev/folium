@@ -2,7 +2,7 @@
 
 use crate::library::LibraryFilter;
 use crate::{Folium, FoliumError, count, refused};
-use folium_catalog::{Seen, TagAnswer, TagLook};
+use folium_catalog::{Seen, TagLook};
 use std::time::Duration;
 
 /// A suggested tag.
@@ -33,15 +33,13 @@ pub struct TaggingProgress {
     pub waiting: u32,
 }
 
-/// What the photographer said about a tag of a photo.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
-pub enum SuggestionAnswer {
-    /// The suggestion is wrong here.
-    NotThisOne,
-    /// It was a keyword and was taken off.
-    TakenOff,
-    /// Either was taken back.
-    Nothing,
+/// What came of taking a keyword off.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct TookOffKeyword {
+    /// The photos that had it.
+    pub photos: Vec<i64>,
+    /// For `forget_tag_answer`, to take back that it is not suggested any more.
+    pub answered: Vec<i64>,
 }
 
 /// What a search finds only because of suggestions.
@@ -85,20 +83,28 @@ impl Folium {
         self.engine().catalog_mut().keep_suggested_tag(&captures, &tag).map_err(refused)
     }
 
-    /// Says that photos must not get this suggestion, or takes that back. Returns the photos for which
-    /// it is new.
-    pub fn answer_suggested_tag(
+    /// Says that photos must not get this suggestion. Returns what `forget_tag_answer` takes back.
+    pub fn refuse_suggested_tag(
         &self,
         captures: Vec<i64>,
         tag: String,
-        answer: SuggestionAnswer,
     ) -> Result<Vec<i64>, FoliumError> {
-        let answer = match answer {
-            SuggestionAnswer::NotThisOne => TagAnswer::NotThisOne,
-            SuggestionAnswer::TakenOff => TagAnswer::TakenOff,
-            SuggestionAnswer::Nothing => TagAnswer::Nothing,
-        };
-        self.engine().catalog_mut().answer_suggested_tag(&captures, &tag, answer).map_err(refused)
+        self.engine().catalog_mut().refuse_suggested_tag(&captures, &tag).map_err(refused)
+    }
+
+    /// Takes a keyword off photos and never suggests it for them again. Both happen or neither.
+    pub fn take_off_keyword(
+        &self,
+        captures: Vec<i64>,
+        name: String,
+    ) -> Result<TookOffKeyword, FoliumError> {
+        let done = self.engine().catalog_mut().take_off_keyword(&captures, &name);
+        done.map(|d| TookOffKeyword { photos: d.photos, answered: d.answered }).map_err(refused)
+    }
+
+    /// Takes back what was said about a tag, for exactly what the two above returned.
+    pub fn forget_tag_answer(&self, answered: Vec<i64>, tag: String) -> Result<(), FoliumError> {
+        self.engine().catalog_mut().forget_tag_answer(&answered, &tag).map_err(refused)
     }
 
     /// The next picture for the model: of the `visible` photos first, then of the latest.
