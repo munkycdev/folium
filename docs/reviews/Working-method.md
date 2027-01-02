@@ -272,6 +272,7 @@ question to the helper that did not say which photo it meant.
 | The design, before the code | 12: a right to all of Downloads that the question to Dave did not mention, an order that blocks all others, a name that could not be stored first with the code as it was, and finished exports that come again after a recovery point | All in ADR 039, and the question was taken back |
 | Two at the end, one on what is stored and the engine, one on the page | 9 to repair: closing the dialog while the file was written made it twice, the app did not compile, and a dialog that promised too much | Repaired, each of the first kind with a test that fails without the repair |
 | One look at the repairs | 2 small ones: success was not said beside a failure, and a menu that might not follow the page | Repaired |
+| The new checksum of the sealed file, by a Claude that did not write it | Nothing new is allowed: the six new lines give out the number of the folder, and the only write is still that of a new file | Merged |
 
 The question to Dave was sent before anybody else had read the design behind it. From now on such a question goes out after that look.
 
