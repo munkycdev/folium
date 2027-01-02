@@ -15,6 +15,7 @@ if [ "$WHAT" = helper ]; then
     sleep $((try * 10))
   done
   echo "+++ Checks of the helper"
+  export CARGO_PROFILE_DEV_DEBUG=0 # the linker needs more than the 8 GB of Dave's Mac's machine with what only a debugger reads
   exec python3 -B tools/develop.py
 fi
 echo "+++ All checks"
