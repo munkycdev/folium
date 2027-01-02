@@ -167,8 +167,10 @@ struct SuggestedTagsDialog: View {
         Words("The AI built into macOS looks at the small pictures of your photos, and Folium suggests what it saw as tags. A search finds them too. They become keywords only when you keep them.")
             .padding(.top, 11)
         Words("All of this happens on this Mac. No photo, picture or tag leaves it.").padding(.top, 8)
-        Toggle(isOn: Binding { tagging.isOn } set: { isOn in Task { await tagging.turn(on: isOn) } }) {
+        Toggle(isOn: Binding { tagging.isOn } set: turn) {
+            // macOS takes clicks on the switch alone.
             Text("Suggest tags").font(.ui(14, .medium)).frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect).onTapGesture { turn(on: !tagging.isOn) }
         }
         .toggleStyle(.switch)
         .tint(Palette.sage)
@@ -195,6 +197,8 @@ struct SuggestedTagsDialog: View {
         Finish(title: "Done", sign: .check, action: close).padding(.top, 36)
     }
 
+    private func turn(on: Bool) { Task { await tagging.turn(on: on) } }
+
     private var left: Int { Int(tagging.progress?.waiting ?? 0) }
 
     /// What Folium does now, and what it waits for.
@@ -220,6 +224,8 @@ struct SuggestedTagsDialog: View {
 /// Says in the dialog for a Smart Album which photos it would not have, and keeps the tags by which it would.
 struct OnlySuggestedNote: View {
     let library: LibraryModel
+    /// After the tags are kept, or a click that could not.
+    let kept: () -> Void
     @State private var found: FoundBySuggestion?
 
     private var photos: Int { Int(found?.photos ?? 0) }
@@ -233,7 +239,12 @@ struct OnlySuggestedNote: View {
                 Text("\(counted(photos, "of these has", "of these have")) the word only as a suggested tag. A Smart Album goes by keywords, so \(photos == 1 ? "it stays" : "they stay") out until you keep \(names).")
                     .font(.ui(12)).foregroundStyle(Palette.copper).fixedSize(horizontal: false, vertical: true)
                     .part("only-suggested")
-                Button(tags.count == 1 ? "Keep the tag first" : "Keep these \(tags.count) tags first") { Task { await library.keepFoundTags() } }
+                Button(tags.count == 1 ? "Keep the tag first" : "Keep these \(tags.count) tags first") {
+                    Task {
+                        await library.keepFoundTags()
+                        kept()
+                    }
+                }
                     .buttonStyle(.folium)
                     .part("keep-found-tags")
             }
