@@ -26,6 +26,7 @@ mod moves;
 mod own;
 #[cfg(test)]
 mod own_tests;
+mod people;
 mod places;
 #[cfg(test)]
 mod places_tests;

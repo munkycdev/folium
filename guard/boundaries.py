@@ -30,7 +30,7 @@ RUST = re.compile(
     r"\.truncate\(true\)|\bunsafe\b(?!_code)")
 SWIFT = re.compile(
     r"\b(removeItem|trashItem|moveItem|replaceItem\w*|copyItem|unlink(at)?|rmdir|rename(at)?|renamex_np|renameatx_np|setResourceValues?|truncate\w*|recycle|"
-    r"createFile|forWriting(To|AtPath)|forUpdating(AtPath)?|setAttributes|f?l?chmod(at)?|f?l?chown(at)?|l?f?utimes|utimensat|futimens|f?setxattr|f?removexattr|l?chflags|PHPhotoLibrary|deleteAssets)\b|"
+    r"createFile|forWriting(To|AtPath)|forUpdating(AtPath)?|setAttributes|f?l?chmod(at)?|f?l?chown(at)?|l?f?utimes|utimensat|futimens|f?setxattr|f?removexattr|l?chflags|PHPhotoLibrary|deleteAssets|deleteAllAssets)\b|"
     r"\.write\(to")
 # What makes a new file. In Rust that is a power of the files below and of no other. The first of them keeps
 # finished edits beside the catalog. The second makes exports in a folder that Dave picked (ADR 026), and
@@ -88,15 +88,20 @@ SWIFT_MAKERS = {"apps/macos/Tests/FoliumKitTests/LibraryModelTests.swift": "crea
 # window of macOS (Dave, 2 January 2027, "from now on, one file at a time", ADR 039). Its content is kept in boundaries.json.
 SAVING = "apps/macos/Sources/FoliumSave/main.swift"
 SAVES = {"NSSavePanel", "O_CREAT", "O_WRONLY"}
+# The one file that may use what macOS has for finding faces and for telling people apart (Dave, 2 January 2027, "from now on",
+# ADR 045), in a program of its own. macOS takes only files for that, so this program writes each small picture into its own
+# temporary folder and takes that one file away again. It has no right to anything else. Its content is kept in boundaries.json.
+FINDING = "apps/macos/Sources/FoliumFaces/main.swift"
+FINDS = {"unlink", "setResourceValues", ".write(to", "createDirectory"}
 # The two places that may start a program, the one that develops photos, and only in its sandbox (ADR 021 and 028).
 # `guard/helper.py` tries the first. The second is the service in the installed app, which macOS closes off itself.
 STARTERS = ("apps/macos/Sources/FoliumKit/Darkroom.swift", "apps/macos/Sources/FoliumDevelop/main.swift")
-# Only these talk to another program: Folium to its four services and the part with the map, and each of those to Folium.
+# Only these talk to another program: Folium to its five services and the part with the map, and each of those to Folium.
 LINKED = ("apps/macos/Sources/FoliumKit/Worker.swift", "apps/macos/Sources/FoliumDevelop/main.swift",
           "apps/macos/Sources/FoliumKit/MapLink.swift", "apps/macos/Sources/FoliumMap/main.swift",
           "apps/macos/Sources/FoliumApp/ReliefHost.swift", "apps/macos/Sources/FoliumRelief/Relief.swift",
           "apps/macos/Sources/FoliumKit/SiteLink.swift", "apps/macos/Sources/FoliumSend/main.swift",
-          "apps/macos/Sources/FoliumKit/SaveLink.swift", SAVING)
+          "apps/macos/Sources/FoliumKit/SaveLink.swift", SAVING, "apps/macos/Sources/FoliumKit/FaceFinder.swift", FINDING)
 LINK = re.compile(r"\b(NSXPC\w+|xpc_\w+|NSMachPort|CFMessagePort\w*|NSAppleEvent\w*|DistributedNotificationCenter)\b")
 # The one place where the installed app gets a folder of somebody's photos: the dialog of macOS, and what macOS remembers of it.
 # These words are allowed there and nowhere else.
@@ -124,7 +129,7 @@ RIGHTS = {
 }
 # Which program is signed with which of them. `tools/bundle.py` takes it from here, and compares what it has signed.
 SIGNED = {"FoliumApp": "Folium", "FoliumDevelop": "Service", "folium-develop": "Helper", "FoliumMap": "Map", "FoliumRelief": "Relief",
-          "FoliumSend": "Send", "FoliumSave": "Save"}
+          "FoliumSend": "Send", "FoliumSave": "Save", "FoliumFaces": "Service"}
 # What each program is built from. None but Folium itself may get a part of Folium that knows a photo, so this is kept in
 # boundaries.json like the file that goes online.
 PARTS = "apps/macos/Package.swift"
@@ -162,13 +167,13 @@ SPECIAL = {PAGE: ("WebKit", "ExtensionKit", "ExtensionFoundation"), "apps/macos/
 # other file as well.
 SUGGESTING, PLUG = "apps/macos/Sources/FoliumApp/Suggesting.swift", "apps/macos/Sources/FoliumApp/Plug.swift"
 MEANINGS = "apps/macos/Sources/FoliumApp/WordMeanings.swift"
-CLOSED = (SUGGESTING, PLUG, MEANINGS, SAVING)
-SPECIAL.update({SUGGESTING: ("FoundationModels",), PLUG: ("IOKit",), MEANINGS: ("NaturalLanguage",), SAVING: ("CryptoKit",)})
+CLOSED = (SUGGESTING, PLUG, MEANINGS, SAVING, FINDING)
+SPECIAL.update({SUGGESTING: ("FoundationModels",), PLUG: ("IOKit",), MEANINGS: ("NaturalLanguage",), SAVING: ("CryptoKit",), FINDING: ("MediaIntelligence",)})
 # The model of the same framework that runs on Apple's servers. No file may name it, and none is exempt.
 CLOUD = re.compile(r"PrivateCloud\w*|private-cloud-compute", re.I)
 # These words stand in one file each and nowhere else, not even in a comment or in a folder that is skipped otherwise. So
 # no way to write an import can hide one.
-NAMED = {"FoundationModels": SUGGESTING, "IOKit": PLUG, "NaturalLanguage": MEANINGS}
+NAMED = {"FoundationModels": SUGGESTING, "IOKit": PLUG, "NaturalLanguage": MEANINGS, "MediaIntelligence": FINDING}
 # What the framework with the word meanings has for loading, fetching and writing models. No file may name it, and none is exempt.
 MODELS = re.compile(r"\b(NLContextualEmbedding\w*|NLModel\w*|NLGazetteer\w*|NLTagger\w*|requestAssets|requestEmbeddingAssets)\b")
 # Every other file makes no address but that of a file, and reads from no address but in the places of READERS.
@@ -300,9 +305,9 @@ def check(tree, policy):
                 found += scan(path, code, HANDED, "takes a folder from somewhere else")
             if path not in LINKED:
                 found += scan(path, code, LINK, "talks to another program")
-            found += scan(path, code, SWIFT, "forbidden call")
+            found += [f for f in scan(path, code, SWIFT, "forbidden call") if not (path == FINDING and f.rsplit(": ", 1)[1] in FINDS)]
             found += [f for f in scan(path, code, SWIFT_NEW, "makes a file") if not f.endswith(": " + SWIFT_MAKERS.get(path, "-"))
-                      and not (path == SAVING and f.rsplit(": ", 1)[1] in SAVES)]
+                      and not (path == SAVING and f.rsplit(": ", 1)[1] in SAVES) and not (path == FINDING and f.rsplit(": ", 1)[1] in FINDS)]
             if path not in STARTERS:
                 found += scan(path, code, STARTS, "starts a program")
             if path in SEALED:
@@ -328,8 +333,9 @@ def check(tree, policy):
                 found += scan(path, text, CLOUD, "names a model on Apple's servers")
                 # Another file there could give `open` or `lstat` a meaning of its own, and this program may write. This looks
                 # into every folder, because whoever builds the program does.
-                if path.startswith(os.path.dirname(SAVING) + "/") and path != SAVING:
-                    found.append(path + ": is a second file in the part that saves")
+                for alone, part in ((SAVING, "the part that saves"), (FINDING, "the part that looks for faces")):
+                    if path.startswith(os.path.dirname(alone) + "/") and path != alone:
+                        found.append(path + ": is a second file in " + part)
                 found += scan(path, text, MODELS, "loads or fetches a model")
                 found += ["%s: import not allowed: %s" % (path, word) for word, home in NAMED.items() if word in text and path != home]
     for name in sorted(os.listdir(os.path.join(tree, BUNDLE))) if os.path.isdir(os.path.join(tree, BUNDLE)) else ():
@@ -439,6 +445,14 @@ MUTATIONS = [
      edit("apps/macos/Sources/FoliumSave/X.swift", lambda _: "func lstat(_ path: String) -> Int32 { -1 }\n")),
     ("the part that saves gets a second file in a folder", "is a second file in the part that saves",
      edit("apps/macos/Sources/FoliumSave/Generated/X.swift", lambda _: "func lstat(_ path: String) -> Int32 { -1 }\n")),
+    ("the part that looks for faces gets a second file", "is a second file in the part that looks for faces",
+     edit("apps/macos/Sources/FoliumFaces/Generated/X.swift", lambda _: "func unlink(_ path: String) -> Int32 { -1 }\n")),
+    ("the part that looks for faces takes another file away", "uses what no other file may and is not the file that was checked",
+     edit("apps/macos/Sources/FoliumFaces/main.swift", lambda s: s.replace("unlink(file.path)", "unlink(name)"))),
+    ("the part that looks for faces empties a library", "forbidden call: deleteAllAssets",
+     edit("apps/macos/Sources/FoliumFaces/main.swift", lambda s: s + "\n// analyzer.deleteAllAssets()\nlet x = { a.deleteAllAssets() }\n")),
+    ("another file looks for faces", "import not allowed: MediaIntelligence",
+     edit("apps/macos/Sources/FoliumKit/X.swift", lambda _: "import struct MediaIntelligence.FaceGroupAnalyzer\n")),
     ("the file that saves opens an old one", "not the file that was checked",
      edit(SAVING, lambda s: s.replace("O_WRONLY | O_CREAT | O_EXCL", "O_WRONLY | O_CREAT"))),
     ("the file that saves opens one for both", "makes a file: O_RDWR",

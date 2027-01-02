@@ -59,7 +59,7 @@ PAGE = os.path.join(PARTS, "Relief")
 
 
 def make(folder, kind, identifier=NAME, more_page=""):
-    """The whole app in this folder: Folium, its four services, the program that develops photos in one of them, the part that
+    """The whole app in this folder: Folium, its five services, the program that develops photos in one of them, the part that
     draws the map with relief, and the icon. `more_page` is what a rehearsal adds to the page of the map."""
     app = os.path.join(folder, "Folium.app")
     contents = os.path.join(app, "Contents")
@@ -76,7 +76,7 @@ def make(folder, kind, identifier=NAME, more_page=""):
         with open(os.path.join(place, "Info.plist"), "xb") as f:
             plistlib.dump({key: value for key, value in dict(about(name), **own).items() if value is not None}, f)
 
-    for name, last in (("FoliumDevelop", ".develop"), ("FoliumMap", ".map"), ("FoliumSend", ".send"), ("FoliumSave", ".save")):
+    for name, last in (("FoliumDevelop", ".develop"), ("FoliumMap", ".map"), ("FoliumSend", ".send"), ("FoliumSave", ".save"), ("FoliumFaces", ".faces")):
         service = os.path.join(contents, "XPCServices", identifier + last + ".xpc")
         inside = os.path.join(service, "Contents")
         put(name, inside)
@@ -272,7 +272,7 @@ def who_goes_online(work):
     # Always the same names, so that macOS makes a place for each only once.
     identifier, found = REHEARSAL + "knock", {}
     with socket.create_server(("127.0.0.1", 0)) as server:
-        for name in ("FoliumApp", "FoliumDevelop", "FoliumMap", "FoliumRelief", "FoliumSend", "FoliumSave"):
+        for name in ("FoliumApp", "FoliumDevelop", "FoliumMap", "FoliumRelief", "FoliumSend", "FoliumSave", "FoliumFaces"):
             contents = os.path.join(place, name + ".app", "Contents")
             os.makedirs(os.path.join(contents, "MacOS"))
             with open(os.path.join(contents, "Info.plist"), "xb") as f:
@@ -540,7 +540,7 @@ def rehearse(kind, keep=None, with_map=False):
             expect("no word says that a photo is archived", not any("erified" in text or "Archive" in text for text in reports[0]["texts"]))
         expect("Folium can only read the folder, and the others cannot even do that: %s" % ("nothing else was allowed" if wrong == [] else wrong), wrong == [])
         online = who_goes_online(work)
-        expect("macOS lets only the parts for the map and for shared albums go online: %s" % online, online == {"FoliumApp": "0", "FoliumDevelop": "0", "folium-develop": "0", "FoliumMap": "1", "FoliumRelief": "1", "FoliumSend": "1", "FoliumSave": "0"})
+        expect("macOS lets only the parts for the map and for shared albums go online: %s" % online, online == {"FoliumApp": "0", "FoliumDevelop": "0", "folium-develop": "0", "FoliumMap": "1", "FoliumRelief": "1", "FoliumSend": "1", "FoliumSave": "0", "FoliumFaces": "0"})
         if with_map and len(reports) == 9:
             try_map(expect, reports[2:], drawn, asked, identifier, strangers)
             expect("the key is in the Keychain", has_key())

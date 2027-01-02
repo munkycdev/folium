@@ -2,17 +2,6 @@ import FoliumBindings
 import Foundation
 import Observation
 
-/// The state of the Mac, as far as looking at thousands of pictures depends on it.
-public struct MacState: Equatable, Sendable {
-    public var isPluggedIn: Bool
-    public var savesPower: Bool
-    public var isHot: Bool
-
-    public init(isPluggedIn: Bool = true, savesPower: Bool = false, isHot: Bool = false) {
-        (self.isPluggedIn, self.savesPower, self.isHot) = (isPluggedIn, savesPower, isHot)
-    }
-}
-
 /// Lets a model look at one photo after the other, and shows what it suggests.
 @MainActor
 @Observable
@@ -53,9 +42,7 @@ public final class TaggingModel {
     private var told = ContinuousClock.now
     /// What the library was when nothing was left.
     private var finished: (revision: UInt64, pictures: Int, at: ContinuousClock.Instant)?
-    /// How often the model failed at a picture, and how often one after the other.
-    private var failures: [Int64: Int] = [:]
-    private var failedInARow = 0
+    private var patience = Patience()
     /// How often suggestions were asked for.
     private var reads = 0
     /// The wait for the next step. Somebody who uses the switch does not wait for it.
@@ -65,7 +52,6 @@ public final class TaggingModel {
     private static let tellsEvery = Duration.seconds(60)
     private static let asksAgainAfter = Duration.seconds(30)
     private static let asksAnywayAfter = Duration.seconds(3600)
-    private static let tries = 3
     /// Until a picture has another turn, in minutes: one that the model cannot do, and one where it may have been busy.
     private static let pauses: (failed: UInt32, later: UInt32) = (24 * 60, 60)
 
@@ -96,7 +82,8 @@ public final class TaggingModel {
         guard isAllowed else { return }
         settings.set(on, forKey: Self.setting)
         isOn = on
-        (finished, failedInARow) = (nil, 0)
+        finished = nil
+        patience.worked()
         state = on ? .looking : .off
         await show()
         await readSuggestions()
@@ -157,19 +144,14 @@ public final class TaggingModel {
             try? folium.putOffTagging(asset: picture.asset, minutes: Self.pauses.failed)
             return .zero
         case .later:
-            failures[picture.asset, default: 0] += 1
-            // It may be this picture, and the others should not wait for it.
-            if failures[picture.asset, default: 0] >= Self.tries {
-                try? folium.putOffTagging(asset: picture.asset, minutes: Self.pauses.later)
-                let pause = wait()
-                failedInARow = 0
-                return pause
-            }
-            return wait()
+            state = .troubled
+            let (pause, putsOff) = patience.failed(at: picture.asset)
+            if putsOff { try? folium.putOffTagging(asset: picture.asset, minutes: Self.pauses.later) }
+            return pause
         case .words(let said): words = said
         case .refused: words = nil
         }
-        failedInARow = 0
+        patience.worked()
         let name = tagger.name
         let stored: Void? = await Task.detached {
             try? folium.storeTags(asset: picture.asset, model: name, side: UInt32(side), words: words)
@@ -181,11 +163,9 @@ public final class TaggingModel {
         return .zero
     }
 
-    /// Each failure makes the next wait longer, up to ten minutes.
     private func wait() -> Duration {
-        failedInARow += 1
         state = .troubled
-        return .seconds(min(600, 5 << min(failedInARow - 1, 7)))
+        return patience.failed()
     }
 
     private func tell(now: Bool) async {

@@ -40,6 +40,12 @@ A run passes only if all of these hold:
   file is kept by its checksum and is looked through like every other one. No file may name the class that asks Apple's
   servers, and the right that macOS wants for it is not among those of the bundle. `Plug.swift`, which asks whether the Mac is
   plugged in, is kept in the same way. Any part of the app may hand a picture to the first file, and nothing but the picture. That the model of macOS itself keeps the picture on the Mac is Apple's word.
+- **One file looks for faces, in a program of its own** (`FoliumFaces/main.swift`, ADR 045). Dave agreed on
+  2 January 2027, "from now on". It alone may name the framework MediaIntelligence, and the guard keeps it by its checksum.
+  Because macOS takes only files for that, it may write a small picture into its own temporary folder and take that one away
+  again, make the folder for the collection of macOS, leave it out of backups, and empty it when Folium asks for that. Its rights
+  are the sandbox and nothing else, so it reaches no photo. No second file may lie beside it, and the calls that take pictures
+  out of a collection stay refused everywhere.
 - **One file of the app makes a new file, in a program of its own** (`FoliumSave/main.swift`, ADR 039). Dave agreed on
   2 January 2027, "from now on, one file at a time": where somebody has just picked a place in macOS's window for saving, and never
   over something that is there. The file is kept by its checksum and looked through like every other one, but for the three words
