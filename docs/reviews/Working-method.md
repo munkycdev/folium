@@ -316,3 +316,13 @@ The made up bursts of the first tests had no export among them. What Folium itse
 ## Opening a time on the timeline, 2 January 2027
 
 An ordinary feature, so one look at the end: 6 findings. Photos that came in closed an opened month by themselves, and a hand that moved a little on the second click sent the photos elsewhere. All repaired. The test had reloaded without new photos.
+
+## Searching by a description, 2 January 2027
+
+| Look | What it found | What came of it |
+| --- | --- | --- |
+| The design, before the code | 12, then 6. The first version wanted a sentence for every photo | The second version is much smaller |
+| One at the end | 9: the map and the file count stayed at the answer without near words, *dog cat* became *cat*, an empty page stayed empty while tags arrived, a line that was not true, *happy puppy* led nowhere, and every search counted twice | Repaired, seven with a test or a window check. One stays as a known risk: a rule can have only 100 parts |
+| One look at the repairs | 3, all in the repairs: a filter brought the stale map back, *hound snow* led nowhere, and *puppy and kitten* became *cat* | Repaired, each with a test |
+
+The examples of the design were each tried alone. Two of them together, *happy* and *puppy*, led nowhere. Examples belong into the tests in pairs.

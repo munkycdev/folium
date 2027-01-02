@@ -307,6 +307,7 @@ fn tags(catalog: &mut SqliteCatalog, captures: u32) -> Result<(), Box<dyn Error>
     measure("what the words of a search are", || {
         catalog.sought("the puppy by the sea").map(|t| t.len())
     })?;
+    measure("whether anything has a word", || catalog.has_word("puppy"))?;
     measure("every word of the library", || catalog.words_of_library().map(|t| t.len()))?;
     let near = |word: &str, near: &str| NearWords { word: word.into(), near: vec![near.into()] };
     let wide = Filter {

@@ -23,6 +23,8 @@ struct PlacesPage: View {
 
     private struct Question: Equatable {
         let view: LibraryView
+        /// Nil until the search has its near words.
+        let near: [NearWords]?
         let revision: UInt64?
     }
 
@@ -35,7 +37,9 @@ struct PlacesPage: View {
             if !isLarge { below }
         }
         .padding(.bottom, isLarge ? 0 : -7)
-        .task(id: Question(view: library.view, revision: library.revision)) { await places.load(library.view) }
+        .task(id: Question(view: library.view, near: library.view.near, revision: library.revision)) {
+            if library.view.near != nil { await places.load(library.view) }
+        }
     }
 
     /// What stands below the map of the page, as far as it matters while the map has the window.

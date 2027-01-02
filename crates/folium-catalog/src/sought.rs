@@ -2,7 +2,7 @@
 
 use crate::browse::MONTHS;
 use crate::{Filter, Result, SqliteCatalog};
-use folium_domain::{is_denial, plain_words, same_tag, sought_words};
+use folium_domain::{is_denial, plain_words, same_tag, sought_tag, sought_words};
 use std::collections::BTreeSet;
 
 /// Words that count as well as one of a search.
@@ -21,8 +21,6 @@ pub struct SoughtWord {
     pub word: String,
     /// It is a date, a place, a camera, a lens or a kind of file. No other word can take its place.
     pub is_certain: bool,
-    /// Something in the library has it.
-    pub is_known: bool,
 }
 
 const KINDS: [&str; 7] = ["raw", "photo", "photos", "image", "images", "video", "videos"];
@@ -33,21 +31,41 @@ const REACH: (f64, f64) = (0.93, 0.08);
 /// The most that take the place of one word.
 const MOST_NEAR: usize = 4;
 
-/// The words that count as well as `word`: of `others`, which are `distances` away from it, the nearest first.
-/// A word that the list does not know has no distance.
+/// The words that count as well as each one of a `search`: of `others`, the nearest first. `distances` has a row for
+/// each word of the search, which is empty for a certain one, and there is none for a word that the list does not know.
 #[must_use]
-pub fn near_words(word: &str, others: &[String], distances: &[Option<f64>]) -> Vec<String> {
-    let mut all: Vec<(f64, &String)> = others
-        .iter()
-        .zip(distances)
-        .filter_map(|(other, distance)| Some(((*distance)?, other)))
-        // It is no news that a word is near itself and its plural.
-        .filter(|(distance, other)| *distance <= REACH.0 && same_tag(other) != same_tag(word))
-        .collect();
-    all.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(b.1)));
-    let nearest = all.first().map_or(0.0, |one| one.0);
-    let within = all.into_iter().take_while(|one| one.0 <= nearest + REACH.1);
-    within.take(MOST_NEAR).map(|one| one.1.clone()).collect()
+pub fn near_words(
+    search: &[String],
+    others: &[String],
+    distances: &[Vec<Option<f64>>],
+) -> Vec<Vec<String>> {
+    // It is no news that a word is near itself, its plural or what it means anyway. And if "cat" counted as "dog",
+    // a search for both would find every cat.
+    let own: Vec<_> = search.iter().flat_map(|word| [same_tag(word), sought_tag(word)]).collect();
+    let far = |row: usize, at: usize| distances[row].get(at).copied().flatten();
+    // For the same reason it can count as one of them only: a cat is no puppy if there is a kitten in the search.
+    let is_nearest = |row: usize, at: usize, distance: f64| {
+        (0..distances.len())
+            .filter(|other| *other != row)
+            .filter_map(|other| far(other, at).map(|far| (far, other)))
+            .all(|(far, other)| (distance, row) < (far, other))
+    };
+    (0..distances.len())
+        .map(|row| {
+            let mut all: Vec<(f64, &String)> = (others.iter().enumerate())
+                .filter_map(|(at, other)| Some((at, other, far(row, at)?)))
+                .filter(|(_, other, distance)| {
+                    *distance <= REACH.0 && !own.contains(&same_tag(other))
+                })
+                .filter(|(at, _, distance)| is_nearest(row, *at, *distance))
+                .map(|(_, other, distance)| (distance, other))
+                .collect();
+            all.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(b.1)));
+            let nearest = all.first().map_or(0.0, |one| one.0);
+            let within = all.into_iter().take_while(|one| one.0 <= nearest + REACH.1);
+            within.take(MOST_NEAR).map(|one| one.1.clone()).collect()
+        })
+        .collect()
 }
 
 /// What counts as well as a word.
@@ -70,14 +88,18 @@ impl SqliteCatalog {
             if all.iter().any(|known| known.word == word) {
                 continue;
             }
-            let alone = Filter { name: Some(typed.into()), ..Filter::default() };
             all.push(SoughtWord {
                 is_certain: self.is_certain(&word)? || places.contains(plain_words(&word).as_str()),
-                is_known: !self.page(&alone, None, 1)?.is_empty(),
                 word,
             });
         }
         Ok(all)
+    }
+
+    /// Whether anything in the library has a word of a search.
+    pub fn has_word(&self, word: &str) -> Result<bool> {
+        let alone = Filter { name: Some(word.into()), ..Filter::default() };
+        Ok(!self.page(&alone, None, 1)?.is_empty())
     }
 
     /// Only whole words count.

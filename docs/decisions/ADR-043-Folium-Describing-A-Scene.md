@@ -21,15 +21,15 @@ On Dave's Mac (M5, macOS 27.4), in the closed sandbox without network, with draw
 ## What it does
 
 1. **Little words count for nothing** if there are others: *a, an, the, of, in, on, at, by, to, from, with, and, or, near, under, over, behind, between, my, our, his, her, their, it, its, is, are, was, were, some, this, that, these, those, there*. So every search finds what it found before, and perhaps more. *May* stays a month. A search with *no*, *not* or *without* is taken as it stands, and none of what follows happens for it.
-2. **Folium knows which words of the library are near a word of the search**: the single words of keywords and suggested tags, no farther than 0.93, no more than 0.08 behind the nearest, and at most four. The word itself and its plural are not near words.
+2. **Folium knows which words of the library are near a word of the search**: the single words of keywords and suggested tags, no farther than 0.93, no more than 0.08 behind the nearest, and at most four. The word itself and its plural are not near words, and neither is another word of the same search: *dog cat* asks for both. For the same reason a word can stand for one of them only, the one it is nearest to: *puppy and kitten* asks for a dog and a cat.
 3. **Dates, places, cameras, lenses and kinds of files never give way.** For this it must be one of them whole: photos in *Ocean Shores* make no place of *ocean*, and those in Carson none of *car*.
-4. **If nothing has the words as they stand, Folium takes near words, as few as it can**: first for the words that nothing in the library has, then for one other word at a time, then for all. It shows the first step that finds photos and says above them which words it took: a chip *dog, cat for puppy* and beside it *Nothing has all of these words*. Every word must still be found, as itself or as one near to it.
+4. **If nothing has the words as they stand, Folium takes near words, as few as it can**: first for the words that nothing in the library has, then for one other word at a time, then for all. It shows the first step that finds photos and says above them which words it took: a chip *dog, cat for puppy* and beside it *Nothing here had all of these words*. Every word must still be found, as itself or as one near to it.
 5. **If something has them**, a small button beside the search adds the near words of all: *Also sea, water*.
 6. **What was added is a chip like every filter**, and its cross takes it off.
-7. **If there is still nothing**, the empty page offers the search without the words that nothing has: *Search for “dog” only*, with the number of photos. Whoever looks for a *happy dog* gets their dogs with one click and is not told that they are happy.
+7. **If there is still nothing**, the empty page offers the search without the words that nothing has and nothing is near to, or else without all that nothing has: *Search for “dog” only*, with the number of photos. Whoever looks for a *happy dog* gets their dogs with one click and is not told that they are happy.
 8. **Everything else works as with any search**: the order by date, the timeline, selecting all, filters, albums. A Smart Album made from it has the near words in its rule, and says as before which of them are only suggested. A pin keeps whether near words were added, taken off or left to Folium, and looks for them anew.
 
-Near words are looked for when the search, a filter or the place changes. If only the photos change, they stay, so that nothing disappears while somebody gives the keyword *puppy* to the first dog.
+Near words are looked for when the search, a filter or the place changes. If only the photos change, they stay, so that nothing disappears while somebody gives the keyword *puppy* to the first dog. An empty page looks anew with every change, because nothing can disappear from it.
 
 ## Chosen without Dave
 
@@ -57,3 +57,4 @@ Near words are looked for when the search, a filter or the place changes. If onl
 - Everything was tried with single words and drawings. How good it is with Dave's photos is **NOT VERIFIED**.
 - Photos without a suggested tag or a keyword are found by nothing of this. The line that says how many were not looked at stays.
 - An update of macOS can change the list.
+- A rule can have 100 parts, and every keyword and tag with one of the words is one. A Smart Album of a search whose near words are in very many tags is refused with *there are too many conditions*.

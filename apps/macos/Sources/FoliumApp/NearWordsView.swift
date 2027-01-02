@@ -6,7 +6,7 @@ import SwiftUI
 struct PretendMeanings: WordMeanings {
     private static let near: [Set<String>: Double] = [["puppy", "dog"]: 0.79, ["waves", "sea"]: 0.9, ["dog", "sea"]: 0.92]
 
-    static var forThisStart: PretendMeanings? {
+    @MainActor static var forThisStart: PretendMeanings? {
         Acceptance.requested != nil || Showcase.requested != nil || Snapshot.isRequested ? PretendMeanings() : nil
     }
 
@@ -21,11 +21,17 @@ struct NearWordsChip<Chip: View>: View {
     private var library: LibraryModel { models.library }
 
     var body: some View {
-        let near = library.view.near ?? []
+        Group { content }
+            // While another view is read, this belongs to the one before.
+            .allowsHitTesting(library.isCurrent)
+    }
+
+    @ViewBuilder private var content: some View {
+        let near = library.nearShown
         if !near.isEmpty {
             chip(near.said, "near") { Task { await library.narrow { $0.widening = .off } } }
             if library.view.widening == nil {
-                Text("Nothing has all of these words").font(.ui(12)).lineLimit(1).layoutPriority(-1).padding(.leading, 6)
+                Text("Nothing here had all of these words").font(.ui(12)).lineLimit(1).layoutPriority(-1).padding(.leading, 6)
                     .help("These photos have a word that is near in meaning.")
                     .part("near-note")
             }

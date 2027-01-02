@@ -473,10 +473,12 @@ impl SqliteCatalog {
             return Ok(Vec::new());
         }
         let same = sought_tag(word);
-        let tags: Vec<(i64, String, String)> =
-            self.all("SELECT id, name, same FROM temp.tags", [], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })?;
+        let tags: Vec<(i64, String, String)> = self.all(
+            "SELECT id, name, same FROM temp.tags w WHERE EXISTS
+                 (SELECT 1 FROM temp.tagged s WHERE s.tag = w.id AND s.stands)",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
         let having = |fits: &dyn Fn(&str) -> bool| -> Vec<_> {
             let has = |(_, name, _): &&(i64, String, String)| name.split([' ', '-']).any(fits);
             tags.iter().filter(has).cloned().collect()

@@ -17,6 +17,10 @@ public final class LibraryModel {
     public private(set) var matchesGone = 0
     /// What the search could find besides.
     public private(set) var wider = Wider()
+    /// The near words of what is on the screen, also while another view is read.
+    public private(set) var nearShown: [NearWords] = []
+    /// What reads the library now.
+    private var reading: Task<Result<Snapshot, any Error>, Never>?
     public private(set) var isLoading = false
     public private(set) var waitingPairs = 0
     public private(set) var archive: ArchiveReport?
@@ -339,14 +343,17 @@ public final class LibraryModel {
         let waits = selected.isEmpty ? wanted : nil
         let (photos, lead, last) = waits.map { ($0.photos, $0.lead, nil) } ?? (selected, selection, selectedIndex ?? leftAt)
         isLoading = true
-        let result = await Task.detached {
+        reading?.cancel()
+        // Whatever comes to an empty page takes nothing away from it, so the words are looked for again.
+        let looks = view.near == nil || total == 0
+        let reading = Task.detached {
             Result {
                 let revision = folium.libraryRevision()
                 var view = asked
                 // If only the photos have changed, what was found for the words before still holds.
-                let wider = asked.near == nil ? try Wider.look(&view, in: folium, by: meanings) : nil
+                let found = looks ? try Wider.look(&view, in: folium, by: meanings) : nil
                 let filter = view.filter
-                let days = view.arranged(try folium.libraryDays(filter: filter))
+                let days = view.arranged(try found?.1 ?? folium.libraryDays(filter: filter))
                 var starts: [Int] = []
                 var total = 0
                 for day in days {
@@ -373,10 +380,12 @@ public final class LibraryModel {
                                 archive: try folium.archiveReport(), hours: hours,
                                 tally: try folium.libraryTally(), years: try Self.years(folium),
                                 matchesGone: gone.reduce(0) { $0 + Int($1.captures) },
-                                near: view.near ?? [], wider: wider,
+                                near: view.near ?? [], wider: found?.0,
                                 pins: try folium.pinnedViews(), places: places)
             }
-        }.value
+        }
+        self.reading = reading
+        let result = await reading.value
         guard mine == generation else { return }
         // Rows still on their way belong to the answer that this one replaces.
         generation += 1
@@ -384,7 +393,7 @@ public final class LibraryModel {
         case .success(let new):
             (revision, days, starts, pages) = (new.revision, new.days, new.starts, new.pages)
             (tally, years, pins) = (new.tally, new.years, new.pins)
-            view.near = new.near
+            (view.near, nearShown) = (new.near, new.near)
             if let found = new.wider { wider = found }
             let before = total
             total = days.reduce(0) { $0 + Int($1.captures) }
@@ -411,6 +420,7 @@ public final class LibraryModel {
         case .failure(let error):
             // What was here belongs to another question.
             (days, starts, pages, marks, total, matchesGone) = ([], [], [:], [], 0, 0)
+            (view.near, nearShown, wider) = ([], [], Wider())
             answerCame()
             message = error.sentence
         }

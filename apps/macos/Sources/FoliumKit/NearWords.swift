@@ -23,47 +23,57 @@ public struct Wider: Equatable, Sendable {
     public init() {}
 
     /// Looks for near words, and gives the view those that count. They are as few as possible: those for words that nothing has,
-    /// then those for one other word, then all.
-    static func look(_ view: inout LibraryView, in folium: Folium, by meanings: (any WordMeanings)?) throws -> Wider {
+    /// then those for one other word, then all. Returns the days of what is found too, which have to be counted for this.
+    static func look(_ view: inout LibraryView, in folium: Folium, by meanings: (any WordMeanings)?) throws -> (Wider, [LibraryDay]) {
         view.near = []
         var wider = Wider()
-        guard !view.search.isEmpty else { return wider }
+        let asItStands = try days(view, in: folium)
+        let isFound = !asItStands.isEmpty
+        // Without a list there is nothing to add to what was found.
+        guard !view.search.isEmpty, !isFound || meanings != nil else { return (wider, asItStands) }
         let sought = try folium.librarySoughtWords(text: view.search)
         if let meanings, sought.contains(where: { !$0.isCertain }) {
             let library = try folium.libraryWords()
-            wider.words = sought.filter { !$0.isCertain }.compactMap { one in
-                let near = nearWords(word: one.word, others: library, distances: meanings.distances(from: one.word, to: library))
-                return near.isEmpty ? nil : NearWords(word: one.word, near: near)
-            }
+            let distances = sought.map { $0.isCertain ? [] : meanings.distances(from: $0.word, to: library) }
+            wider.words = zip(sought, nearWords(search: sought.map(\.word), others: library, distances: distances))
+                .compactMap { $1.isEmpty ? nil : NearWords(word: $0.word, near: $1) }
         }
-        let unknown = Set(sought.lazy.filter { !$0.isKnown }.map(\.word))
-        switch view.widening {
-        case .added: view.near = wider.words
-        case .off: break
-        case nil:
-            guard try count(view, in: folium) == 0 else { return wider }
+        if view.widening == .added {
+            view.near = wider.words
+            let found = try days(view, in: folium)
+            if !found.isEmpty { return (wider, found) }
+        } else if isFound {
+            return (wider, asItStands)
+        }
+        let unknown = Set(try sought.map(\.word).filter { try !folium.libraryHasWord(word: $0) })
+        let helped = Set(wider.words.map(\.word))
+        if view.widening == nil {
             let (needed, others) = (wider.words.filter { unknown.contains($0.word) }, wider.words.filter { !unknown.contains($0.word) })
             // Nothing helps a word that nothing has and nothing is near to.
-            guard needed.count == unknown.count else { break }
-            for near in [needed] + others.map({ needed + [$0] }) + [wider.words] where !near.isEmpty {
+            let steps = unknown.isSubset(of: helped) ? [needed] + others.map { needed + [$0] } + [wider.words] : []
+            for near in steps where !near.isEmpty {
+                try Task.checkCancellation()
                 view.near = near
-                if try count(view, in: folium) > 0 { return wider }
+                let found = try days(view, in: folium)
+                if !found.isEmpty { return (wider, found) }
             }
-            view.near = []
+            // To add them by hand would find nothing either.
+            (view.near, wider.words) = ([], [])
         }
-        let known = sought.filter(\.isKnown).map(\.word)
-        if !known.isEmpty, !unknown.isEmpty, try count(view, in: folium) == 0 {
+        // First without what nothing is near to, and then without all that nothing has.
+        let words = sought.map(\.word)
+        for kept in [words.filter { !unknown.contains($0) || view.widening != .off && helped.contains($0) }, words.filter { !unknown.contains($0) }]
+        where !kept.isEmpty && kept.count < words.count && wider.shorter == nil {
+            try Task.checkCancellation()
             var shorter = LibraryView(view.scope)
-            (shorter.search, shorter.filters) = (known.joined(separator: " "), view.filters)
-            let photos = try count(shorter, in: folium)
+            (shorter.search, shorter.filters) = (kept.joined(separator: " "), view.filters)
+            let photos = try look(&shorter, in: folium, by: meanings).1.reduce(0) { $0 + Int($1.captures) }
             if photos > 0 { wider.shorter = Shorter(search: shorter.search, photos: photos) }
         }
-        return wider
+        return (wider, [])
     }
 
-    private static func count(_ view: LibraryView, in folium: Folium) throws -> Int {
-        try folium.libraryDays(filter: view.filter).reduce(0) { $0 + Int($1.captures) }
-    }
+    private static func days(_ view: LibraryView, in folium: Folium) throws -> [LibraryDay] { try folium.libraryDays(filter: view.filter) }
 }
 
 extension [NearWords] {

@@ -1169,6 +1169,8 @@ struct FileCount: View {
 
     private struct Question: Equatable {
         let view: LibraryView
+        /// Nil until the search has its near words.
+        let near: [NearWords]?
         let revision: UInt64?
     }
 
@@ -1176,7 +1178,11 @@ struct FileCount: View {
         Text(files.map { counted($0, "file") } ?? " ")
             .font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit()
             .part("file-count")
-            .task(id: Question(view: library.view, revision: library.revision)) { files = await library.countFiles() }
+            .task(id: Question(view: library.view, near: library.view.near, revision: library.revision)) {
+                guard library.view.near != nil else { return }
+                let count = await library.countFiles()
+                if !Task.isCancelled { files = count }
+            }
     }
 }
 

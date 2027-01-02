@@ -73,7 +73,10 @@ fn only_a_whole_word_is_certain() {
     catalog.set_keyword(&[photos[0]], "Old red-car", true).unwrap();
     let sought = |text: &str| {
         let words = catalog.sought(text).unwrap().into_iter();
-        words.map(|w| (w.word, w.is_certain, w.is_known)).collect::<Vec<_>>()
+        words
+            .map(|w| (catalog.has_word(&w.word).unwrap(), w))
+            .map(|(known, w)| (w.word, w.is_certain, known))
+            .collect::<Vec<_>>()
     };
     let word = |word: &str, certain, known| (word.to_owned(), certain, known);
     assert_eq!(
@@ -95,10 +98,11 @@ fn only_a_whole_word_is_certain() {
 
 #[test]
 fn near_is_what_is_hardly_farther_than_the_nearest() {
-    let near = |word: &str, all: &[(&str, Option<f64>)]| {
+    let near = |search: &str, all: &[(&str, Option<f64>)]| {
+        let search: Vec<String> = search.split(' ').map(Into::into).collect();
         let (others, far): (Vec<String>, Vec<_>) =
             all.iter().map(|(other, far)| ((*other).to_owned(), *far)).unzip();
-        crate::near_words(word, &others, &far)
+        crate::near_words(&search, &others, &[far]).remove(0)
     };
     let of_puppy = [
         ("rabbit", Some(1.0)),
@@ -110,7 +114,13 @@ fn near_is_what_is_hardly_farther_than_the_nearest() {
         ("wolf", Some(0.88)),
     ];
     assert_eq!(near("puppy", &of_puppy), ["dog", "cat"]);
+    assert_eq!(near("puppy dogs", &of_puppy), ["cat", "wolf"]);
+    assert_eq!(near("kids", &[("child", Some(0.5)), ("family", Some(0.7))]), ["family"]);
     assert!(near("happy", &[("birthday", Some(1.0))]).is_empty());
+    let (search, others) =
+        (["puppy", "may", "kitten"].map(String::from), ["cat", "dog"].map(String::from));
+    let rows = [vec![Some(0.83), Some(0.79)], vec![], vec![Some(0.5), Some(0.8)]];
+    assert_eq!(crate::near_words(&search, &others, &rows), [vec!["dog"], vec![], vec!["cat"]]);
     let many: Vec<_> = ["a1", "b1", "c1", "d1", "e1"].map(|other| (other, Some(0.8))).into();
     assert_eq!(near("x", &many), ["a1", "b1", "c1", "d1"]);
 }

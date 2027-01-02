@@ -38,6 +38,8 @@ private struct ExploreHead: View {
     private struct Question: Equatable {
         let page: ExplorePage
         let view: LibraryView
+        /// Nil until the search has its near words.
+        let near: [NearWords]?
         let revision: UInt64?
     }
 
@@ -55,13 +57,18 @@ private struct ExploreHead: View {
                 tiles
             }
         }
-        .task(id: Question(page: page, view: library.view, revision: albums.revision)) {
+        .task(id: Question(page: page, view: library.view, near: library.view.near, revision: albums.revision)) {
+            guard library.view.near != nil else { return }
             if page == .home {
                 await albums.explore()
             } else if page == .anniversary {
-                anniversaries = await albums.anniversaries(in: library.view)
+                let found = await albums.anniversaries(in: library.view)
+                guard !Task.isCancelled else { return }
+                anniversaries = found
             } else if page.missing == nil {
-                facets = await albums.facets(of: page, in: library.view)
+                let found = await albums.facets(of: page, in: library.view)
+                guard !Task.isCancelled else { return }
+                facets = found
                 if page == .colours { unmeasured = await albums.photosWithoutColours() }
             }
         }

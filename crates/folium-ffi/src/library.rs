@@ -86,14 +86,17 @@ pub struct SoughtWord {
     pub word: String,
     /// It is a date, a place, a camera, a lens or a kind of file. No other word can take its place.
     pub is_certain: bool,
-    /// Something in the library has it.
-    pub is_known: bool,
 }
 
-/// The words that count as well as `word`: of `others`, which are `distances` away from it, the nearest first.
+/// The words that count as well as each one of a `search`: of `others`, the nearest first. `distances` has a row for
+/// each word of the search, which is empty for a certain one.
 #[uniffi::export]
-pub fn near_words(word: String, others: Vec<String>, distances: Vec<Option<f64>>) -> Vec<String> {
-    folium_catalog::near_words(&word, &others, &distances)
+pub fn near_words(
+    search: Vec<String>,
+    others: Vec<String>,
+    distances: Vec<Vec<Option<f64>>>,
+) -> Vec<Vec<String>> {
+    folium_catalog::near_words(&search, &others, &distances)
 }
 
 fn near(all: Vec<NearWords>) -> Vec<folium_catalog::NearWords> {
@@ -903,9 +906,12 @@ impl Folium {
     /// The words of a search, without the little ones. None for a search that asks for what is not there.
     pub fn library_sought_words(&self, text: String) -> Result<Vec<SoughtWord>, FoliumError> {
         let words = self.engine().catalog().sought(&text).map_err(refused)?.into_iter();
-        Ok(words
-            .map(|w| SoughtWord { word: w.word, is_certain: w.is_certain, is_known: w.is_known })
-            .collect())
+        Ok(words.map(|w| SoughtWord { word: w.word, is_certain: w.is_certain }).collect())
+    }
+
+    /// Whether anything in the library has a word of a search.
+    pub fn library_has_word(&self, word: String) -> Result<bool, FoliumError> {
+        self.engine().catalog().has_word(&word).map_err(refused)
     }
 
     /// The single words of the keywords and suggested tags that photos have.

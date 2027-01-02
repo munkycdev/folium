@@ -71,6 +71,50 @@ struct NearWordsTests {
         #expect(shown(library) == [photos[1]])
     }
 
+    /// The map, the tiles and the count of files wait for this.
+    @Test func itIsKnownWhetherNearWordsWereLookedFor() async throws {
+        let (library, _) = try await made()
+        await library.find("puppy")
+        #expect(library.view.near != nil)
+        let asking = Task { await library.narrow { $0.filters.leavesRejectedOut = true } }
+        while library.isCurrent { await Task.yield() }
+        #expect(library.view.near == nil && library.nearShown.said == "dog, cat for puppy")
+        await asking.value
+        #expect(library.view.near?.said == "dog, cat for puppy" && library.total == 3)
+    }
+
+    @Test func anEmptyPageFillsWhenAWordArrives() async throws {
+        let (library, photos) = try await made()
+        await library.find("hound sea snow")
+        #expect(library.total == 0 && library.view.near == [])
+        _ = try library.folium.setKeyword(captures: [photos[3]], name: "Dog", on: true)
+        await library.refresh()
+        #expect(shown(library) == [photos[3]] && library.nearShown.said == "dog for hound")
+    }
+
+    @Test func aWordOfTheSearchDoesNotStandForAnother() async throws {
+        let (library, _) = try await made()
+        await library.find("the dog and the cat")
+        #expect(library.total == 0 && library.wider == Wider())
+    }
+
+    @Test func aSearchWithoutTheHopelessWordStillTakesNearOnes() async throws {
+        let (library, photos) = try await made()
+        await library.find("happy puppy")
+        #expect(library.total == 0 && library.wider.words.isEmpty && library.wider.shorter == .init(search: "puppy", photos: 3))
+        // A dog is near, but none is in the snow.
+        await library.find("hound snow")
+        #expect(library.total == 0 && library.wider.shorter == .init(search: "snow", photos: 1))
+        await library.find("puppy hound")
+        #expect(library.total == 0 && library.wider.shorter == .init(search: "puppy", photos: 3))
+        await library.find("happy puppy sea")
+        #expect(library.wider.shorter == .init(search: "puppy sea", photos: 2))
+        await library.find("puppy sea")
+        #expect(shown(library) == [photos[0], photos[2]])
+        #expect(library.nearShown.said == "dog, cat for puppy")
+        #expect(await library.countFiles() == 2)
+    }
+
     @Test func aWordThatNothingHasCanBeLeftOut() async throws {
         let (library, photos) = try await made()
         await library.find("Happy dog, Anna")

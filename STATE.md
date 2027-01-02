@@ -450,7 +450,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   of the strip goes back. **UI NOT VERIFIED.** `timeline-open` was written before the window was seen.
 - **Merged on 2 January:** crop, curves, colours, detail, masks, own presets, editing without the drive and waiting exports, as PR 72 (main c79d914).
 - **Searching by a description** (2 January, ADR 043, `claude/describe-scene`): little words count for nothing, a search that finds nothing takes words near in meaning and says which, and the empty page offers
-  the search without a word that nothing has. Nothing is stored and no file is opened. At 50,000 photos it adds about 0.15 s. Built with a made up list of three pairs. In the installed app nothing is near until
-  Dave allows macOS's list of word meanings, which needs a change of the guard. **UI NOT VERIFIED.** `near-words`, `near-words-off`, `near-words-add` and `shorter` were written before the window was seen.
+  the search without a word that nothing has. Nothing is stored and no file is opened. At 50,000 photos a search that finds something takes about 10 ms longer, and only once there is a list of meanings. One that finds nothing counts once more, about 0.16 s, for every step.
+  A separate Claude reviewed it and found nine faults and then three in the repairs, all repaired. Built with a made up list of three pairs. In the installed app nothing is near until
+  Dave allows macOS's list of word meanings, which needs a change of the guard. **UI NOT VERIFIED.** `near-words`, `near-words-off`, `near-words-add`, `near-words-list` and `shorter` were written before the window was seen.
 - **Next.** The window checks of trips, colours, series and the timeline, then merge. Exports in the installed app wait for Dave's answer about macOS's window for
   saving (ADR 039, part two). Then the window checks of searching by a description.
