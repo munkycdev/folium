@@ -3,6 +3,7 @@
 //!
 //! `cargo run --release --example lens FILE...`
 
+#[allow(dead_code)]
 mod look;
 mod measure;
 
