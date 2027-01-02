@@ -222,9 +222,11 @@ public final class ExportModel {
                 }
             }
             // All of them in one message, because the next one would take the place of the last.
-            if let first = troubles.first {
-                let others = troubles.count - 1
-                notice = Notice(first + (others == 0 ? "" : " \(others) more did not go out either. They are under File, Exports That Wait."), isTrouble: true)
+            if troubles.count > 1 || !troubles.isEmpty && !made.isEmpty {
+                let others = made.isEmpty ? "" : ", and \(made.count) \(made.count == 1 ? "is" : "are") made"
+                notice = Notice("\(troubles.count) \(troubles.count == 1 ? "export" : "exports") could not go out\(others). See File, Exports That Wait.", isTrouble: true)
+            } else if let trouble = troubles.first {
+                notice = Notice(trouble, isTrouble: true)
             } else if let first = made.first {
                 notice = Notice(made.count == 1 ? first : "\(made.count) exports that waited are made.")
             }
