@@ -2,6 +2,8 @@
 # Puts the image that lies beside this file on a site, asks the site what nobody may see, and goes back if an answer is wrong.
 # Its settings stay, so guests who were shut out stay out. octopus.sh says which site, and who signs in. It needs Docker.
 set -euo pipefail
+key=${KEY:-}
+unset KEY # no other program needs it
 # The sign-in stays in a container and ends with it. Nothing is shared with a folder here, because Docker on Octopus's machine
 # gives its containers no access to one.
 home=$(mktemp -d)
@@ -23,12 +25,12 @@ az account set --subscription "$SUBSCRIPTION"
 image="$REGISTRY/folium-web@$(cat digest)"
 case $ADDS_IMAGE in yes | no | bad) ;; *) echo "Project.AddsImage has to be yes, no or bad, and is '$ADDS_IMAGE'."; exit 1 ;; esac
 if [ "$ADDS_IMAGE" != no ]; then
+  [ -n "$key" ] || { echo "Project.RegistryKey is missing, so nothing can be added to $REGISTRY."; exit 1; }
   copier=gcr.io/go-containerregistry/crane@sha256:a7c3de7971100561a150ba68fd3f4beff59555320f7273acaedcfa58fa59a5c7
   fetch "$copier"
   holds=$(docker create "$copier")
   docker cp --quiet "$holds:/ko-app/crane" "$home/bin/crane" # one program that needs nothing else, so it runs here
-  az acr login --name "${REGISTRY%%.*}" --expose-token --query accessToken -o tsv \
-    | crane auth login "$REGISTRY" --username 00000000-0000-0000-0000-000000000000 --password-stdin
+  printf %s "$key" | crane auth login "${REGISTRY%%/*}" --username "${REGISTRY#*/}" --password-stdin
   pushed=$(crane push image.tar "$REGISTRY/folium-web:$VERSION")
   [ "$pushed" = "$image" ] || { echo "The registry has $pushed, and the checks tried $image."; exit 1; }
   # To see now and then that a bad version goes back: the same one, but it starts and then answers nobody. Only for staging.
