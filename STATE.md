@@ -178,7 +178,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Dave accepted the change to the guard** on 26 December, 9:26 PM Pacific: "Yes, only this one, closed off". Folium may
   start one program of its own, which develops photos for Edit, and no other. The guard allows it in one file only.
 - **Faster checks**, on the same branch, decided by Dave on 26 December, 9:30 PM Pacific (ADR 011). A pull request
-  runs the window checks of the screens it can reach, shared by up to three Macs, and `main` gets a full run every night.
+  runs the window checks of the screens it can reach, shared by up to four Macs, and `main` gets a full run every night.
 - **The second full run of the photos deleted at their source** passed 343 of 344 on a slow Mac that then ran out of
   its 110 minutes. `albums/drop-row` made an album whose name was not the one that was typed. Its picture was lost with
   the run, so the cause is read from the code: the check typed before the field had the cursor. It waits for that now.
