@@ -258,3 +258,46 @@ fn a_long_series_is_the_same_from_wherever_it_is_asked() {
     let found = library.0.in_series(["2026-05-02T00:00:00", "2026-05-02T12:13:20"]).unwrap();
     assert_eq!((found.len(), found[&all[400]]), (900, InSeries { place: 401, of: 900 }));
 }
+
+#[test]
+fn any_photos_asked_for_together_or_alone_say_the_same() {
+    const PAUSES: [u32; 8] = [0, 0, 1, 4, 60, 120, 121, 700];
+    let scenes: Vec<Vec<u8>> = (1..=3).map(|seed| scene(seed, 0.0, 1.0)).collect();
+    let mut state = 7_u32;
+    let mut next = |below: usize| {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        (state >> 8) as usize % below
+    };
+    let mut photos = 0;
+    for _ in 0..40 {
+        let mut library = Library::new();
+        let (mut second, mut taken) = (36_000, Vec::new());
+        for n in 0..40 {
+            second += PAUSES[next(8)];
+            let at = format!(
+                "2026-05-02T{:02}:{:02}:{:02}",
+                second / 3600,
+                second / 60 % 60,
+                second % 60
+            );
+            let camera = ["One", "One", "One", "Two"][next(4)];
+            library.add_by(camera, &format!("R{n:02}.JPG"), &at, &scenes[next(5).min(2)]);
+            taken.push(at);
+        }
+        // Every series.
+        let all = library.0.in_series(taken.iter().map(String::as_str)).unwrap();
+        photos += all.len();
+        for (photo, at) in (1..).zip(&taken) {
+            let alone = library.0.in_series([&**at]).unwrap();
+            assert_eq!(alone.get(&photo), all.get(&photo), "{at}");
+            assert!(alone.iter().all(|(other, place)| all[other] == *place));
+        }
+        let some: Vec<&str> = taken.iter().filter(|_| next(3) == 0).map(String::as_str).collect();
+        for (photo, place) in library.0.in_series(some.iter().copied()).unwrap() {
+            assert_eq!(all[&photo], place);
+        }
+    }
+    assert!(photos > 200, "{photos}");
+}

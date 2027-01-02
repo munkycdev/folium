@@ -103,11 +103,14 @@ impl SqliteCatalog {
         let moments: BTreeSet<i64> = moments.into_iter().filter_map(second).collect();
         let moments: Vec<i64> = moments.into_iter().collect();
         let mut found = Vec::new();
-        for near in moments.chunk_by(|a, b| b - a <= 2 * PAUSE) {
-            let (first, last) = (near[0], near[near.len() - 1]);
-            let (mut from, mut to, mut more) = (first - PAUSE, last + PAUSE, PAUSE);
-            // Only as far as a row goes on, because a day can have thousands of photos.
-            let cameras = loop {
+        let mut rest = &moments[..];
+        while let Some(first) = rest.first() {
+            let (mut from, mut to, mut more) = (first - PAUSE, first + PAUSE, PAUSE);
+            // Only as far as a row goes on, because a day can have thousands of photos. Whoever is
+            // passed on the way is asked about too, so that nothing is read twice.
+            let (near, cameras) = loop {
+                let near = &rest[..rest.partition_point(|moment| *moment <= to)];
+                to = to.max(near[near.len() - 1] + PAUSE);
                 let cameras = self.shots(from, to)?;
                 let asked = || {
                     cameras.iter().flat_map(|shots| rows(shots)).filter(|row| has_any(row, near))
@@ -115,7 +118,7 @@ impl SqliteCatalog {
                 let begins = asked().map(|row| row[0].second - PAUSE).min().unwrap_or(from);
                 let ends = asked().map(|row| row[row.len() - 1].second + PAUSE).max().unwrap_or(to);
                 if begins >= from && ends <= to {
-                    break cameras;
+                    break (near, cameras);
                 }
                 more *= 4;
                 if begins < from {
@@ -127,6 +130,7 @@ impl SqliteCatalog {
             };
             let rows = cameras.iter().flat_map(|shots| rows(shots));
             found.extend(rows.filter(|row| row.len() >= ENOUGH && has_any(row, near)).map(in_grid));
+            rest = &rest[near.len()..];
         }
         Ok(found)
     }

@@ -217,7 +217,7 @@ struct CompareView: View {
         .onChange(of: [pair[.kept], pair[.challenger], Int64(pair.side.rawValue)]) {
             // The copper frame says it to the eye only.
             let side = pair.side == .kept ? "Left" : "Right"
-            AccessibilityNotification.Announcement("\(side) photo, \(pair.place(pair.side) ?? ""). Keys mark this one.").post()
+            AccessibilityNotification.Announcement("\(side) photo, \(pair.place(pair.side).map { "\($0) to compare" } ?? ""). Keys mark this one.").post()
         }
     }
 

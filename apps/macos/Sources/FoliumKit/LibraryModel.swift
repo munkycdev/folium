@@ -732,8 +732,9 @@ public final class LibraryModel {
     /// Selects the series of the selected photo, as far as the view has it.
     public func selectSeries() async {
         choices += 1
+        let mine = choices
         await inTurn {
-            guard let found = await self.series() else { return }
+            guard mine == self.choices, let found = await self.series() else { return }
             self.selected = Set(found.photos)
             self.readDetails()
         }

@@ -51,6 +51,7 @@ Ten frames of one wave say so in the Catalog: *3 of 10*. One key selects all of 
 | Brackets and panoramas | A bracket is a series, a panorama is none |
 | Two different dark skies or plain walls within two minutes | Count as alike |
 | A wrong series | Cannot be corrected yet. It costs nothing, because nothing follows from it |
+| Three exports of one photo whose original is gone or not measured yet | Count as a series |
 | A time lapse | Is one long series |
 
 ## The next two steps
@@ -63,4 +64,4 @@ Not planned here: suggesting the best frame (ADR 007 wants a reason with it), me
 ## To check
 
 - Made up bursts, brackets, panoramas, skies, walls, two cameras at once, files of one shot, a series across midnight, and one that is imported in two parts.
-- A page of the Catalog takes no more than about a hundredth of a second longer, in every order.
+- A page of the Catalog takes no more than about a hundredth of a second longer with the newest first, and a few hundredths sorted by stars in a library with thousands of photos a day. Only a library in which every day is one long time lapse is slower: up to 0.7 seconds.

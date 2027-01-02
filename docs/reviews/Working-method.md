@@ -308,5 +308,6 @@ Worth keeping: a reviewer who reads the app's code as strictly as the compiler s
 | The design, before the code | 10, tried on made up scenes and a library of 200,000 photos | Most of the first design was left out: ADR 042 |
 | What is stored, at the end | 8, none of which loses data: a cropped export cut the series of its original in two, a photo exported twice was a series, and a page sorted by stars could hold everything up for 0.3 to 0.7 s | 5 repaired, 3 put into the table of choices |
 | The app, at the end | 13: two positions in a check were calculated wrong, the made up seventh photo was nearly alike, the menu could act on another photo than the one clicked, *Compare* left six photos selected for the next X | 10 repaired, 3 put into the ADR |
+| One look at the repairs | 4: starred photos inside one long time lapse read it again and again, 1.7 s for a page. S could take the place of a later click | Repaired, one put into the table of choices |
 
 The made up bursts of the first tests had no export among them. What Folium itself adds to a library belongs among the made up photos of every feature that looks for likeness.
