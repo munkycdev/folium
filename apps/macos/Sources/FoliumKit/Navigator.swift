@@ -394,7 +394,7 @@ public final class Navigator {
         } else if overlay != nil {
             close()
         } else if steersTimeline {
-            steersTimeline = false
+            if !library.closePeriod() { steersTimeline = false }
         } else if isMapLarge {
             toggleLargeMap()
         } else if isFocused {

@@ -31,7 +31,7 @@ screen on GitHub's Mac showed that it is.
 
 | Screen | Checks |
 | --- | --- |
-| Catalog | `catalog.json`: 72 positions, 18 colours, 131 checks of what clicks and keys do |
+| Catalog | `catalog.json`: 72 positions, 18 colours, 132 checks of what clicks and keys do |
 | Explore | `explore.json`: 61 positions, 11 colours, 35 checks of what clicks and keys do |
 | Places | `places.json`: 10 positions, 5 colours, 58 checks of what clicks, keys and drags do. For the map of MapTiler they use painted squares. The land is drawn by Folium, so it has the colours of the mockup and not its lines |
 | Import | `import.json`: 5 positions, 2 colours, 13 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 23 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
@@ -115,7 +115,7 @@ that it does not exist.
 | Escape cancels a drag | Checked: `timeline-escape` |
 | Marks the destination for a moment | Checked: `timeline-steps` |
 | Going to an exact date | Checked: `go-to-date`, and Swift tests for the nearest day. The mockup has no such dialog |
-| Expanding a period | Missing |
+| Expanding a period | Checked: `timeline-open`, and Swift tests for years, months, days and hours, and for scrolling away |
 | Fast at a million photos | Checked for the engine's queries only |
 
 ### Explore

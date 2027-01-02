@@ -57,6 +57,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 | Colour swatches among the filters | There since 2 January 2027, with one more for *Violet*. They were first taken for colour labels and left out, but the mockup means the colours of photos (ADR 041) |
 | Edit and Shared work | Each page says that it is not built |
 | The browser's own font | San Francisco, as PRODUCT.md asks for system typography. Widths of text differ by a few points |
+| The strip beside the photos has no way into a year or a month | A double click, or Return while the arrows go along it, shows the months, days or hours inside a mark, and the photos go to its first one. The head then says *‹ 2025*, and a click there or Escape goes back one step and leaves the photos where they are. Scrolling out of the opened time shows the whole strip again. The selection never changes |
 | The timeline of Explore has a tile for each day | A tile for each month, with a heading for each year. Once a month is chosen, only its year stays above the photos |
 | Night starts at 8 pm and ends at midnight | It ends at 5 am, so that no photo from two o'clock counts as morning |
 | On this day opens at the day of the selected photo | It opens at today, and the arrows lead to dates with photos |

@@ -38,4 +38,73 @@ struct TimelineStripTests {
         nobody.cancel()
         #expect(await nobody.value.isEmpty)
     }
+
+    private func library() async throws -> LibraryModel {
+        let folium = try Folium.synthetic(catalogPath: nil)
+        folium.simulateSampleLibrary()
+        folium.simulateArchive(volume: "field")
+        try folium.scanAndRead()
+        let library = LibraryModel(folium: folium, shrink: { $0 })
+        // So few that the library shows its years.
+        library.marksShown = 4
+        await library.reload()
+        return library
+    }
+
+    private func mark(_ period: String, _ library: LibraryModel) throws -> DateMark {
+        try #require(library.marks.first { $0.period == period })
+    }
+
+    @Test func aPeriodIsOpenedDownToItsHoursAndClosedAgain() async throws {
+        let library = try await library()
+        let years = library.marks
+        #expect(years.map(\.period) == ["2026", "2025", "2024", "2023", ""])
+        await library.look(at: 0..<5)
+        library.select(0)
+        let (year, chosen) = (try mark("2025", library), library.selection)
+        await library.open(year)
+        #expect(library.marks.map(\.period) == ["2025-12", "2025-10", "2025-09", "2025-08"])
+        #expect(library.marks.first?.index == year.index && library.marks.reduce(0) { $0 + $1.captures } == year.captures)
+        let month = try mark("2025-10", library)
+        await library.open(month)
+        #expect(library.marks.map(\.period) == ["2025-10-11", "2025-10-10", "2025-10-09", "2025-10-08"])
+        let day = try mark("2025-10-09", library)
+        await library.open(day)
+        #expect(library.marks.allSatisfy { $0.period.hasPrefix("2025-10-09T") } && library.marks.count > 1)
+        #expect(library.marks.first?.index == day.index && library.marks.reduce(0) { $0 + $1.captures } == day.captures)
+        #expect(!library.canOpen(library.marks[0]), "nothing is finer than an hour")
+        // What changes in the catalog leaves it open.
+        await library.reload()
+        #expect(library.opened == ["2025", "2025-10", "2025-10-09"] && library.marks.first?.index == day.index)
+        for marks in [4, 4, years.count] {
+            #expect(library.closePeriod() && library.marks.count == marks)
+        }
+        #expect(!library.closePeriod() && library.marks == years && library.selection == chosen)
+    }
+
+    @Test func scrollingAwayOrAnotherViewShowsTheWholeTimelineAgain() async throws {
+        let library = try await library()
+        let years = library.marks
+        let year = try mark("2025", library)
+        await library.look(at: 0..<5)
+        await library.open(year)
+        // The photos are still on their way.
+        await library.look(at: 0..<5)
+        #expect(library.opened == ["2025"])
+        await library.look(at: year.index..<year.index + 5)
+        await library.look(at: 0..<5)
+        #expect(library.opened.isEmpty && library.marks == years)
+        await library.open(year)
+        await library.narrow { $0.filters.period = "2026" }
+        #expect(library.opened.isEmpty && !library.marks.isEmpty)
+    }
+
+    @Test func escapeClosesAPeriodBeforeItLeavesTheTimeline() async throws {
+        let library = try await library()
+        let navigator = Navigator(library: library)
+        navigator.steersTimeline = true
+        await library.open(try mark("2025", library))
+        #expect(navigator.escape() && library.opened.isEmpty && navigator.steersTimeline)
+        #expect(navigator.escape() && !navigator.steersTimeline)
+    }
 }

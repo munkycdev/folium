@@ -446,6 +446,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Series of shots** (2 January, ADR 042, `claude/series-of-shots`): photos in a row by one camera that look alike say *3 of 6* on their tile, `S` selects them and `C` compares them. What a small
   picture looks like is measured with the colours and stored in the catalog (migration 24), and which photos are a series is worked out when asked. Nothing is hidden or joined. **UI NOT VERIFIED.** `series-look`,
   `series-compare` and `series-menu` were written before the window was seen. Next in ADR 042: piles, and Dave's own word about a photo.
+- **Opening a time on the timeline** (2 January, same branch): a double click on a year, a month or a day, or Return while the arrows go along the timeline, shows what is inside it. Escape or the head
+  of the strip goes back. **UI NOT VERIFIED.** `timeline-open` was written before the window was seen.
 - **Next.** Try macOS's own window for saving a file from a service that may write nothing else, on a Mac of GitHub with made up pictures. Then ask Dave about exports in the installed app. The first
   question (2 January) was taken back unanswered: the right to Downloads covers everything that is there, and the question did not say so.
 

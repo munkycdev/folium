@@ -31,8 +31,8 @@ struct TimelineStrip: View {
         GeometryReader { space in
             let timeline = library.timeline(height: space.size.height - Self.head - Self.foot)
             VStack(spacing: 0) {
-                Button { asking = .date } label: {
-                    Text(year)
+                Button { if opened == nil { asking = .date } else { library.closePeriod() } } label: {
+                    Text(opened.map { "‹ \($0.stamp())" } ?? year)
                         .font(.ui(11, .medium))
                         .foregroundStyle(Color(0xBCD3C1))
                         .frame(height: Self.head)
@@ -40,9 +40,9 @@ struct TimelineStrip: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .help("Go to a date · D")
-                .accessibilityLabel("Go to a date")
-                .part("timeline-year")
+                .help(opened == nil ? "Go to a date · D" : "Back to the time around it · Esc")
+                .accessibilityLabel(opened.map { "Back from \($0.title())" } ?? "Go to a date")
+                .part(opened == nil ? "timeline-year" : "timeline-back")
                 track(timeline)
                     .frame(height: timeline.height)
                     .contentShape(.rect)
@@ -55,6 +55,8 @@ struct TimelineStrip: View {
                         } ended: {
                             isDragged = false
                             library.endDrag()
+                        } opened: { height in
+                            if let mark = timeline.mark(at: height) { Task { await library.open(mark) } }
                         }
                     }
                     .onContinuousHover { phase in
@@ -66,6 +68,7 @@ struct TimelineStrip: View {
                     .accessibilityElement()
                     .accessibilityLabel("Timeline")
                     .accessibilityValue(library.currentMark.map { "\($0.title()), \($0.contents)" } ?? "")
+                    .accessibilityAction(named: "Open this time") { if let mark = library.currentMark { Task { await library.open(mark) } } }
                     .accessibilityAdjustableAction { library.step(dates: $0 == .increment ? 1 : -1) }
                     .overlay(alignment: .topLeading) { card(timeline) }
                     .task(id: question(timeline)) {
@@ -93,6 +96,9 @@ struct TimelineStrip: View {
         .zIndex(1)
         .accessibilityElement(children: .contain)
     }
+
+    /// The period whose parts are shown. Its name needs no count.
+    private var opened: DateMark? { library.opened.last.map { DateMark(period: $0, index: 0, captures: 0, videos: 0) } }
 
     private var year: String {
         guard let period = library.currentMark?.period, !period.isEmpty else { return "–" }
@@ -125,7 +131,7 @@ struct TimelineStrip: View {
                     .frame(height: timeline.share)
                     // It stands in the gap between two dates, which is at least this high.
                     .overlay(alignment: .topTrailing) {
-                        if let year = timeline.newYear(at: index, below: year) {
+                        if let year = timeline.newYear(at: index, below: (library.opened.last?.count ?? 0) > 4 ? "" : year) {
                             Text(year).font(.ui(9, .semibold)).foregroundStyle(Color(0x94BB9E)).fixedSize()
                                 .frame(height: 10)
                                 .part("year-\(year)")
@@ -173,13 +179,16 @@ struct TimelineStrip: View {
                 Text(mark.contents + (mark.flagged > 0 ? " · \(mark.flagged) flagged" : ""))
                     .font(.ui(11.5))
                     .foregroundStyle(Palette.quiet)
+                if library.canOpen(mark) {
+                    Text("Double-click for its \(mark.parts)").font(.ui(11)).foregroundStyle(Palette.soft)
+                }
             }
             .padding(9)
             .background(Color(0x232A26), in: .rect(cornerRadius: 8))
             .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.12)) }
             .shadow(color: .black.opacity(0.4), radius: 12, y: 4)
             .part("timeline-preview")
-            .offset(x: -222, y: min(max(pointer - 50, 0), max(timeline.height - 110, 0)))
+            .offset(x: -222, y: min(max(pointer - 50, 0), max(timeline.height - 130, 0)))
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
@@ -191,19 +200,23 @@ struct TimelineStrip: View {
 private struct DragArea: NSViewRepresentable {
     let moved: (CGFloat) -> Void
     let ended: () -> Void
+    let opened: (CGFloat) -> Void
 
     func makeNSView(context: Context) -> Area { Area() }
-    func updateNSView(_ view: Area, context: Context) { (view.moved, view.ended) = (moved, ended) }
+    func updateNSView(_ view: Area, context: Context) { (view.moved, view.ended, view.opened) = (moved, ended, opened) }
 
     final class Area: NSView {
         var moved: (CGFloat) -> Void = { _ in }
         var ended: () -> Void = {}
+        var opened: (CGFloat) -> Void = { _ in }
 
         override var isFlipped: Bool { true }
         override var mouseDownCanMoveWindow: Bool { false }
         // A photo takes a click while another app is in front, so the timeline does too.
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-        override func mouseDown(with event: NSEvent) { moved(height(event)) }
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 { opened(height(event)) } else { moved(height(event)) }
+        }
         override func mouseDragged(with event: NSEvent) { moved(height(event)) }
         override func mouseUp(with event: NSEvent) { ended() }
 

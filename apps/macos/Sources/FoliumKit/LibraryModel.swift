@@ -100,6 +100,11 @@ public final class LibraryModel {
     public var markLasts = Duration.milliseconds(870)
     /// The date that the last jump asked for.
     private var aimed: DateMark?
+    /// The periods that were opened on the timeline, each inside the one before.
+    public private(set) var opened: [String] = []
+    /// Whether photos of the opened period were on the screen since.
+    private var isInPeriod = false
+    private var hours: [LibraryDay] = []
     /// Where a drag along the timeline began, and whether Escape has ended it.
     private var drag: (start: Int, isCancelled: Bool)?
     /// The state of the catalog that is shown.
@@ -314,7 +319,7 @@ public final class LibraryModel {
     /// never mixes two answers.
     public func reload() async {
         generation += 1
-        let (mine, folium, view, visible) = (generation, folium, view, visible)
+        let (mine, folium, view, visible, opened) = (generation, folium, view, visible, opened)
         // Nothing is selected while another view is read, but it may be again afterwards.
         let waits = selected.isEmpty ? wanted : nil
         let (photos, lead, last) = waits.map { ($0.photos, $0.lead, nil) } ?? (selected, selection, selectedIndex ?? leftAt)
@@ -339,7 +344,7 @@ public final class LibraryModel {
                     try Self.places(of: photos, $0, last: last, total: total, folium, view, days, starts)
                 }
                 // A single day is told apart by its hours.
-                let hours = days.count == 1 && !days[0].day.isEmpty
+                let hours = days.count == 1 && !days[0].day.isEmpty || opened.last?.count == 10
                     ? view.arranged(try folium.libraryHours(filter: filter)) : []
                 // Whoever looks for a photo that is gone should learn where it is listed.
                 let asksGone = total == 0 && !view.search.isEmpty && view.scope != .section(.departed)
@@ -363,7 +368,8 @@ public final class LibraryModel {
             total = days.reduce(0) { $0 + Int($1.captures) }
             matchesGone = new.matchesGone
             if total != before { pageShapes = [:] }
-            marks = view.followsTime ? Timeline.marks(days, hours: new.hours, fitting: marksShown) : []
+            hours = new.hours
+            markTimeline()
             waitingPairs = new.waitingPairs
             archive = new.archive
             message = nil
@@ -418,6 +424,7 @@ public final class LibraryModel {
     public func look(at range: Range<Int>) async {
         visible = range.clamped(to: 0..<max(total, 0))
         guard !visible.isEmpty else { return }
+        leavePeriod()
         let mine = generation
         for page in Self.pages(covering: visible) where pages[page] == nil {
             let (folium, view, days, starts) = (folium, view, days, starts)
@@ -468,6 +475,53 @@ public final class LibraryModel {
 
     // MARK: Timeline
 
+    /// Makes the marks again. An opened period without photos closes.
+    private func markTimeline() {
+        guard view.followsTime else { return (marks, opened) = ([], []) }
+        while let period = opened.last, !days.contains(where: { $0.day.hasPrefix(period) }) { opened.removeLast() }
+        // Hours only tell apart what is in one day.
+        let isDay = days.count == 1 || opened.last?.count == 10
+        marks = Timeline.marks(days, hours: isDay ? hours : [], in: opened.last ?? "", fitting: marksShown)
+    }
+
+    /// Whether the timeline can show what is inside a mark.
+    public func canOpen(_ mark: DateMark) -> Bool { mark.captures > 1 && 4...10 ~= mark.period.count }
+
+    /// Shows the months, days or hours of a mark in place of the others. The photos go to its first one.
+    public func open(_ mark: DateMark) async {
+        guard canOpen(mark), marks.contains(mark) else { return }
+        if mark.period.count == 10, hours.isEmpty {
+            let (folium, view, mine) = (folium, view, generation)
+            let found = await Task.detached { (try? folium.libraryHours(filter: view.filter)) ?? [] }.value
+            guard mine == generation, marks.contains(mark), !found.isEmpty else { return }
+            hours = view.arranged(found)
+        }
+        opened.append(mark.period)
+        isInPeriod = false
+        markTimeline()
+        if let first = marks.first { go(to: first) }
+    }
+
+    /// Goes from an opened period to the one around it. Returns whether there was one. The photos stay where they are.
+    @discardableResult
+    public func closePeriod() -> Bool {
+        guard let period = opened.popLast() else { return false }
+        markTimeline()
+        aimed = marks.last { period.hasPrefix($0.period) && !$0.period.isEmpty }
+        return true
+    }
+
+    /// Whoever scrolls out of an opened period sees the whole timeline again.
+    private func leavePeriod() {
+        guard !opened.isEmpty, let first = marks.first, let last = marks.last else { return }
+        if visible.overlaps(first.index..<last.index + last.captures) {
+            isInPeriod = true
+        } else if isInPeriod {
+            opened = []
+            markTimeline()
+        }
+    }
+
     private nonisolated static func years(_ folium: Folium) throws -> [LibraryDay] {
         var years: [LibraryDay] = []
         for day in try folium.libraryDays(filter: LibraryFilter()) where !day.day.isEmpty {
@@ -509,7 +563,7 @@ public final class LibraryModel {
             return marks.last
         }
         if let aimed, (visible.lowerBound..<visible.lowerBound + firstRow).contains(aimed.index) { return aimed }
-        return marks.last { $0.index <= visible.lowerBound }
+        return marks.last { $0.index <= visible.lowerBound } ?? marks.first
     }
 
     /// Goes to a date and marks its photos for a moment. The selection stays.
@@ -572,6 +626,10 @@ public final class LibraryModel {
         guard let nearest = dated.min(by: { abs($0.1.timeIntervalSince(wanted)) < abs($1.1.timeIntervalSince(wanted)) })
         else { return nil }
         let found = days[nearest.0]
+        if !opened.isEmpty {
+            opened = []
+            markTimeline()
+        }
         go(to: DateMark(period: found.day, index: starts[nearest.0], captures: Int(found.captures),
                         videos: Int(found.videos), flagged: Int(found.flagged)))
         aimed = marks.last { $0.index <= starts[nearest.0] }
