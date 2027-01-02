@@ -53,7 +53,8 @@ extension EditModel {
         guard canCrop, !isCropping else { return }
         letGo()
         (stage, isDark) = (.after, false)
-        (isCropping, croppingSteps, croppingStarts) = (true, 0, [0: values])
+        isCropping = true
+        markCroppingStart()
         sketch()
     }
 
@@ -61,7 +62,7 @@ extension EditModel {
     public func endCropping() {
         guard isCropping else { return }
         letGo()
-        (isCropping, croppingStarts) = (false, [:])
+        isCropping = false
         sketch()
     }
 
@@ -69,9 +70,7 @@ extension EditModel {
     public func cancelCropping() {
         // What the hand or a key still does is a step like the others.
         letGo()
-        guard let old = croppingStarts.filter({ $0.key <= croppingSteps }).max(by: { $0.key < $1.key })?.value else { return endCropping() }
-        endCropping()
-        change { $0 = $0.framed(as: old) }
+        bringFrameBack()
     }
 
     /// What the hand took: the frame as it was, on which page, and how the photo stood.
