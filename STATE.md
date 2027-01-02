@@ -368,7 +368,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   **A bad version went back by itself** at 4:27 PM (release 1.0.90-goes-back, made with `bad` in `Project.AddsImage`): it started and answered 400 to everything, Octopus brought 1.0.90 back, asked all
   questions again and ended red. Guests would have met the bad one for about a minute and a half. On the live site that can only happen to a version that staging has passed. 
   **The live site comes from Octopus** since 1 January, 10:21 PM Pacific (release 1.0.96, 0bae439). Dave ran `octopus.ps1 -Live`, the next merge went to staging and then live, and all 11 questions had the right answers on both.
-  GitHub's rollout was off by then, and its checks of the site are gone too. **NOT VERIFIED:** a bad version on the live site. The script that goes back there is the same one. Still open: GitHub's old sign-in to Azure, which nothing uses any more.
+  GitHub's rollout was off by then, and its checks of the site are gone too. **NOT VERIFIED:** a bad version on the live site. The script that goes back there is the same one. Release 1.0.100 (7d8e7dc) was the first after
+  GitHub had no part in the site any more, and it went live the same way at 11:00 PM. Dave then removed GitHub's old sign-in to Azure, its rights and its variables, which nothing used any more. That is Dave's word, because
+  Claude can't look into Azure or read those variables. With that the move is done: GitHub runs what needs a Mac, decides what each change has to pass, and copies.
+  Remaining risk: Buildkite's larger machine is on trial. Next action: settle before about 28 January whether its free, smaller one is enough.
   Changes that can't reach the installed app don't wait for GitHub's scarce Macs any more (Dave, 1 January: "From now on"; ADR 011). `tools/reach.py` decides that, and the nights still try the app.
   Dave moved the switch forward ("switch now", 29 December, 10:36 PM Pacific): changes merge on Entire now, and `entire.yml` brings `main` back to GitHub,
   whose checks a change needs as before (ADR 032, *Where changes merge*). The change of the switch merged on GitHub, because it changes a workflow, and Entire
