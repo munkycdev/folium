@@ -330,6 +330,34 @@ extension EditModelTests {
         #expect(try stored() == edit.values && edit.after?.set == edit.values)
     }
 
+    /// Also if the page is left before the catalog has answered, with the finger down or up.
+    @Test(arguments: [true, false]) func whoLeavesRightAfterUndoAndAStrokeKeepsOnlyTheStroke(closes: Bool) async throws {
+        try await open()
+        let asset = try #require(edit.file).asset
+        edit.startBrush()
+        try await settle()
+        let places = try (1...3).map { (try at(0.2, Double($0) / 5), try at(0.8, Double($0) / 5)) }
+        for (from, to) in places.prefix(2) {
+            try await paint(from, to)
+            try await settle()
+        }
+        let (first, undone) = (edit.values.masks[0].strokes[0], edit.values.masks[0].strokes[1])
+        edit.undo()
+        let grip = try #require(edit.startStroke(at: places[2].0))
+        edit.pull(grip, to: places[2].1)
+        if closes {
+            edit.letGo(grip)
+            edit.close()
+        } else {
+            await edit.open(pair)
+        }
+        try await settle()
+        #expect(closes ? edit.state == .closed : edit.photo == pair)
+        let kept = try #require(try folium.editDraft(asset: asset).edit)
+        let strokes = try #require(Adjustments(format: kept.state.format, text: kept.state.adjustments)).masks[0].strokes
+        #expect(strokes.count == 2 && strokes[0] == first && !strokes.contains(undone))
+    }
+
     /// While a slider is held there is no veil, and after it there is.
     @Test func theVeilComesBackAfterASliderThatRested() async throws {
         try await open()

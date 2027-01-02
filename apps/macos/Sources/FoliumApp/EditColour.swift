@@ -86,17 +86,21 @@ private struct CurveBox: View {
         }
         .accessibilityAction(named: "Make it straight") { edit.straighten(channel) }
         .accessibilityChildren {
-            ForEach(Array(curve.shown.enumerated()), id: \.offset) { index, point in
-                Rectangle()
-                    .accessibilityLabel("Point at \(point.x / 10) percent")
-                    .accessibilityValue("\(point.y / 10) percent")
-                    .accessibilityAdjustableAction { direction in
-                        let up = direction == .increment ? 20 : -20
-                        edit.change { $0.curves[channel] = $0.curves[channel].moving(index, to: Point(point.x, point.y + up)) }
-                    }
-                    .accessibilityAction(named: "Take the point away") { edit.removePoint(channel, index) }
-            }
+            ForEach(Array(curve.shown.enumerated()), id: \.offset) { index, point in spoken(index, point) }
         }
+    }
+
+    /// A point for VoiceOver. By itself, because older compilers give up on all of it at once.
+    private func spoken(_ index: Int, _ point: Point) -> some View {
+        let (across, up): (Int, Int) = (point.x / 10, point.y / 10)
+        return Rectangle()
+            .accessibilityLabel("Point at \(across) percent")
+            .accessibilityValue("\(up) percent")
+            .accessibilityAdjustableAction { direction in
+                let to = Point(point.x, point.y + (direction == .increment ? 20 : -20))
+                edit.change { $0.curves[channel] = $0.curves[channel].moving(index, to: to) }
+            }
+            .accessibilityAction(named: "Take the point away") { edit.removePoint(channel, index) }
     }
 
     private func units(_ length: CGFloat, _ side: CGFloat) -> Int { Int((length / side * 1000).rounded()) }

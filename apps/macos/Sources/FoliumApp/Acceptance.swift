@@ -193,7 +193,7 @@ struct Acceptance {
                 if choosesInMenu, ["return", "escape"].contains(words[0]) { await menuEnds() }
             // As if somebody had saved so many presets, each with two more of contrast than the one before.
             case "presets":
-                for number in 1...Int(numbers[0]) { models.edit.pretendPreset("Preset \(number)", contrast: number * 2) }
+                for number in 1...max(1, Int(numbers[0])) { models.edit.pretendPreset("Preset \(number)", contrast: number * 2) }
                 models.edit.readAgain()
             // For what lasts as long as a key is down.
             case "key-down", "key-up":

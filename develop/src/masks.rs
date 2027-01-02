@@ -106,8 +106,8 @@ pub struct Stroke {
     pub points: Vec<i32>,
 }
 
-/// More points than this nobody paints, and the memory has an end.
-const MOST_POINTS: usize = 2_000_000;
+/// More points than this nobody paints on one photo in a day, also counting what was taken back. They take 80 MB.
+const MOST_POINTS: usize = 10_000_000;
 
 /// The strokes of an open photo, for both threads.
 #[derive(Clone, Default)]
