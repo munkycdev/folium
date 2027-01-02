@@ -713,27 +713,30 @@ public final class LibraryModel {
         }
     }
 
-    /// Selects the series of the selected photo, as far as the view has it. Returns whether there is one.
-    @discardableResult
-    public func selectSeries() async -> Bool {
-        choices += 1
-        let mine = choices
-        var isDone = false
-        await inTurn {
-            guard mine == self.choices, let photo = self.selection else { return }
-            let (folium, view) = (self.folium, self.view)
-            let found = await Task.detached {
-                (try? folium.librarySeries(filter: view.filter, order: view.order, capture: photo)) ?? []
-            }.value
-            guard view == self.view, mine == self.choices else { return }
-            guard found.count > 1, found.contains(photo) else {
-                return self.say(found.isEmpty ? "This photo is in no series." : "Widen your filters to see more of this series.")
-            }
-            self.selected = Set(found)
-            self.readDetails()
-            isDone = true
+    /// The series of the selected photo as far as the view has it, and that photo. Says why there is none.
+    func series() async -> (photos: [Int64], chosen: Int64)? {
+        guard let photo = selection else {
+            say("Select a photo first.")
+            return nil
         }
-        return isDone
+        let (folium, view, mine) = (folium, view, choices)
+        let found = await Task.detached {
+            (try? folium.librarySeries(filter: view.filter, order: view.order, capture: photo)) ?? []
+        }.value
+        guard view == self.view, mine == choices else { return nil }
+        if found.count > 1, found.contains(photo) { return (found, photo) }
+        say(found.isEmpty ? "This photo is in no series." : "Widen your filters to see more of this series.")
+        return nil
+    }
+
+    /// Selects the series of the selected photo, as far as the view has it.
+    public func selectSeries() async {
+        choices += 1
+        await inTurn {
+            guard let found = await self.series() else { return }
+            self.selected = Set(found.photos)
+            self.readDetails()
+        }
     }
 
     /// The photos at these positions, and whether the grid still shows the same answer. There

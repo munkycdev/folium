@@ -1,8 +1,8 @@
 //! Photos in a row that look alike (ADR 042). Worked out when asked, so that nothing goes stale.
 
-use crate::trips::number;
+use crate::trips::{number, text};
 use crate::{Result, SqliteCatalog};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Which fields of a picture are brighter than their neighbours.
 pub type Likeness = [u8; 16];
@@ -10,7 +10,10 @@ pub type Likeness = [u8; 16];
 /// How many fields a picture has each way.
 const FIELDS: usize = 9;
 /// Neighbours at most so many seconds apart may differ in so many answers.
-const LIMITS: [(i64, u32); 3] = [(1, 44), (5, 32), (120, 12)];
+const LIMITS: [(i64, u32); 3] = [(1, 44), (5, 32), (PAUSE, 12)];
+/// After so many seconds a series is over.
+const PAUSE: i64 = 120;
+/// So many shots make a series.
 const ENOUGH: usize = 3;
 
 /// Where a photo is in its series.
@@ -22,21 +25,13 @@ pub struct InSeries {
     pub of: u32,
 }
 
-/// What was found for some days, as long as nothing in the catalog changed.
-#[derive(Default)]
-pub(crate) struct Known {
-    changes: u64,
-    days: Vec<i64>,
-    rows: Vec<Vec<i64>>,
-}
-
-/// A photo that can be in a series.
+/// One press of the shutter, by one camera: the files of one second that are called alike.
 struct Shot {
-    capture: i64,
     second: i64,
-    /// Its name without folder and ending. Files of one shot share it.
+    /// The name of its first file without folder and ending.
     stem: String,
-    likeness: u128,
+    /// Its photos in the catalog, and what each of their files looks like.
+    files: Vec<(i64, u128)>,
 }
 
 /// The answers for a small picture with four bytes for each pixel. Nothing if it is too small.
@@ -67,27 +62,29 @@ pub(crate) fn likeness(pixels: &[u8], width: usize) -> Option<Likeness> {
     Some(answers.to_be_bytes())
 }
 
-/// The series in the shots of one camera, which come by time and then by name.
-fn series(shots: &[Shot]) -> impl Iterator<Item = &[Shot]> {
-    let alike = |a: &Shot, b: &Shot| {
-        let (pause, differ) = (b.second - a.second, (a.likeness ^ b.likeness).count_ones());
-        LIMITS.iter().any(|(longest, most)| pause <= *longest && differ <= *most)
-    };
-    shots.chunk_by(alike).filter(|row| {
-        let shots: HashSet<_> = row.iter().map(|shot| (shot.second, &shot.stem)).collect();
-        shots.len() >= ENOUGH
+/// The rows of shots of one camera in which each is alike to the next. They come by time and name.
+fn rows(shots: &[Shot]) -> impl Iterator<Item = &[Shot]> {
+    shots.chunk_by(|a, b| {
+        let most = LIMITS.iter().find(|(longest, _)| b.second - a.second <= *longest);
+        // An export that was cropped looks like none of the others, but its original does.
+        let alike = |most: u32| {
+            let pairs =
+                a.files.iter().flat_map(|one| b.files.iter().map(move |other| (one, other)));
+            pairs.into_iter().any(|(one, other)| (one.1 ^ other.1).count_ones() <= most)
+        };
+        most.is_some_and(|(_, most)| alike(*most))
     })
 }
 
 impl SqliteCatalog {
-    /// Where photos of these days are in their series, for those that are in one. A day is
-    /// `YYYY-MM-DD`, and may have a time behind it.
+    /// Where the photos that were taken at these moments are in their series, for those that are in one.
+    /// A moment is `YYYY-MM-DDTHH:MM:SS`. Others say too little.
     pub fn in_series<'a>(
         &self,
-        days: impl IntoIterator<Item = &'a str>,
+        moments: impl IntoIterator<Item = &'a str>,
     ) -> Result<HashMap<i64, InSeries>> {
         let mut found = HashMap::new();
-        for row in self.series_near(days)? {
+        for row in self.series_at(moments)? {
             let of = u32::try_from(row.len()).unwrap_or(u32::MAX);
             found.extend((1..).zip(row).map(|(place, photo)| (photo, InSeries { place, of })));
         }
@@ -98,71 +95,108 @@ impl SqliteCatalog {
     pub fn series_of(&self, capture: i64) -> Result<Vec<i64>> {
         let taken: Vec<String> =
             self.all("SELECT captured FROM captures WHERE id = ?1", [capture], |r| r.get(0))?;
-        let rows = self.series_near(taken.iter().map(String::as_str))?;
+        let rows = self.series_at(taken.iter().map(String::as_str))?;
         Ok(rows.into_iter().find(|row| row.contains(&capture)).unwrap_or_default())
     }
 
-    /// Every series that has a photo on one of these days or on one beside it. The grid asks for the same
-    /// days again and again while it scrolls through a day with many photos.
-    fn series_near<'a>(&self, days: impl IntoIterator<Item = &'a str>) -> Result<Vec<Vec<i64>>> {
-        let days: BTreeSet<i64> =
-            days.into_iter().filter_map(|day| number(day.get(..10)?)).collect();
-        let days: Vec<i64> = days.into_iter().collect();
-        let changes = self.db.total_changes();
-        let mut known = self.series.borrow_mut();
-        if (known.changes, &known.days) != (changes, &days) {
-            *known = Known { changes, rows: self.find_series(&days)?, days };
+    fn series_at<'a>(&self, moments: impl IntoIterator<Item = &'a str>) -> Result<Vec<Vec<i64>>> {
+        let moments: BTreeSet<i64> = moments.into_iter().filter_map(second).collect();
+        let moments: Vec<i64> = moments.into_iter().collect();
+        let mut found = Vec::new();
+        for near in moments.chunk_by(|a, b| b - a <= 2 * PAUSE) {
+            let (first, last) = (near[0], near[near.len() - 1]);
+            let (mut from, mut to, mut more) = (first - PAUSE, last + PAUSE, PAUSE);
+            // Only as far as a row goes on, because a day can have thousands of photos.
+            let cameras = loop {
+                let cameras = self.shots(from, to)?;
+                let asked = || {
+                    cameras.iter().flat_map(|shots| rows(shots)).filter(|row| has_any(row, near))
+                };
+                let begins = asked().map(|row| row[0].second - PAUSE).min().unwrap_or(from);
+                let ends = asked().map(|row| row[row.len() - 1].second + PAUSE).max().unwrap_or(to);
+                if begins >= from && ends <= to {
+                    break cameras;
+                }
+                more *= 4;
+                if begins < from {
+                    from = begins - more;
+                }
+                if ends > to {
+                    to = ends + more;
+                }
+            };
+            let rows = cameras.iter().flat_map(|shots| rows(shots));
+            found.extend(rows.filter(|row| row.len() >= ENOUGH && has_any(row, near)).map(in_grid));
         }
-        Ok(known.rows.clone())
+        Ok(found)
     }
 
-    fn find_series(&self, days: &[i64]) -> Result<Vec<Vec<i64>>> {
-        let mut cameras: BTreeMap<String, BTreeMap<(i64, String, i64), Shot>> = BTreeMap::new();
-        // Days beside each other are asked for at once, and the day before and after too.
-        for days in days.chunk_by(|a, b| b - a <= 2) {
-            let files = self.all(
-                // The best file of a photo comes last and takes the place of the others.
-                "SELECT c.id, c.captured, a.name, a.likeness,
-                     coalesce(a.camera, (SELECT max(b.camera) FROM assets b WHERE b.photo_id = c.id))
-                 FROM captures c JOIN assets a ON a.photo_id = c.id
-                 WHERE c.captured >= date(?1 * 86400, 'unixepoch')
-                     AND c.captured < date(?2 * 86400, 'unixepoch')
-                     AND length(c.captured) = 19 AND c.lead_id IS NULL AND c.departed IS NULL
-                     AND a.kind IN (1, 2) AND a.likeness IS NOT NULL
-                     AND NOT EXISTS (SELECT 1 FROM assets b WHERE b.photo_id = c.id AND b.kind IN (1, 2)
-                         AND b.likeness IS NOT NULL AND (b.kind, -b.id) > (a.kind, -a.id))",
-                [days[0] - 1, days[days.len() - 1] + 2],
-                |r| {
-                    let (capture, taken, name): (i64, String, String) =
-                        (r.get(0)?, r.get(1)?, r.get(2)?);
-                    Ok((capture, taken, name, r.get::<_, Likeness>(3)?, r.get::<_, Option<String>>(4)?))
-                },
-            )?;
-            for (capture, taken, name, likeness, camera) in files {
-                let (Some(second), Some(camera)) = (second(&taken), camera) else { continue };
-                let name = name.rsplit('/').next().unwrap_or_default().to_uppercase();
-                let stem = name.rsplit_once('.').map_or(&*name, |(stem, _)| stem).to_owned();
-                let likeness = u128::from_be_bytes(likeness);
-                let shot = Shot { capture, second, stem, likeness };
-                cameras.entry(camera).or_default().insert((second, name, capture), shot);
-            }
+    /// The shots from one second to another, for each camera.
+    fn shots(&self, from: i64, to: i64) -> Result<Vec<Vec<Shot>>> {
+        let files = self.all(
+            "SELECT c.id, c.captured, a.name, a.likeness,
+                 coalesce(a.camera, (SELECT max(b.camera) FROM assets b WHERE b.photo_id = c.id))
+             FROM captures c JOIN assets a ON a.photo_id = c.id
+             WHERE c.captured BETWEEN ?1 AND ?2 AND length(c.captured) = 19
+                 AND c.lead_id IS NULL AND c.departed IS NULL
+                 AND a.kind IN (1, 2) AND a.likeness IS NOT NULL",
+            [moment(from), moment(to)],
+            |r| {
+                let (capture, taken, name): (i64, String, String) =
+                    (r.get(0)?, r.get(1)?, r.get(2)?);
+                let likeness = u128::from_be_bytes(r.get::<_, Likeness>(3)?);
+                Ok((r.get::<_, Option<String>>(4)?, taken, name, capture, likeness))
+            },
+        )?;
+        let mut cameras: BTreeMap<String, Vec<(i64, String, i64, u128)>> = BTreeMap::new();
+        for (camera, taken, name, capture, likeness) in files {
+            let (Some(camera), Some(second)) = (camera, second(&taken)) else { continue };
+            let name = name.rsplit('/').next().unwrap_or_default().to_uppercase();
+            let stem = name.rsplit_once('.').map_or(&*name, |(stem, _)| stem).to_owned();
+            cameras.entry(camera).or_default().push((second, stem, capture, likeness));
         }
-        let rows = cameras.into_values().flat_map(|shots| {
-            let shots: Vec<Shot> = shots.into_values().collect();
-            let in_grid = |row: &[Shot]| {
-                // The grid has photos of one second in the order in which they became known.
-                let mut row: Vec<_> = row.iter().map(|shot| (shot.second, shot.capture)).collect();
-                row.sort_unstable();
-                row.into_iter().map(|(_, capture)| capture).collect()
-            };
-            series(&shots).map(in_grid).collect::<Vec<_>>()
-        });
-        Ok(rows.collect())
+        Ok(cameras.into_values().map(together).collect())
     }
+}
+
+/// Puts the files of each shot together. "A Version 1" and "A 2" are copies of "A" from the same second.
+fn together(mut files: Vec<(i64, String, i64, u128)>) -> Vec<Shot> {
+    files.sort_unstable();
+    let mut shots: Vec<Shot> = Vec::new();
+    for (second, stem, capture, likeness) in files {
+        let is_copy = |shot: &Shot| {
+            let more = stem.strip_prefix(&*shot.stem);
+            shot.second == second
+                && more.is_some_and(|more| more.is_empty() || more.starts_with(' '))
+        };
+        match shots.last_mut() {
+            Some(shot) if is_copy(shot) => shot.files.push((capture, likeness)),
+            _ => shots.push(Shot { second, stem, files: vec![(capture, likeness)] }),
+        }
+    }
+    shots
+}
+
+/// Whether a row has a shot of one of these seconds, which are in order.
+fn has_any(row: &[Shot], seconds: &[i64]) -> bool {
+    row.iter().any(|shot| seconds.binary_search(&shot.second).is_ok())
+}
+
+/// The photos of a row in the order of the grid. It has those of one second in the order in which they
+/// became known.
+fn in_grid(row: &[Shot]) -> Vec<i64> {
+    let photos = row.iter().flat_map(|shot| shot.files.iter().map(|file| (shot.second, file.0)));
+    let photos: BTreeSet<(i64, i64)> = photos.collect();
+    photos.into_iter().map(|(_, capture)| capture).collect()
 }
 
 /// The seconds of `YYYY-MM-DDTHH:MM:SS`.
 fn second(taken: &str) -> Option<i64> {
     let part = |from: usize| taken.get(from..from + 2)?.parse::<i64>().ok();
     Some(((number(taken.get(..10)?)? * 24 + part(11)?) * 60 + part(14)?) * 60 + part(17)?)
+}
+
+fn moment(second: i64) -> String {
+    let (day, rest) = (second.div_euclid(86_400), second.rem_euclid(86_400));
+    format!("{}T{:02}:{:02}:{:02}", text(day), rest / 3600, rest / 60 % 60, rest % 60)
 }

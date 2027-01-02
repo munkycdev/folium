@@ -88,11 +88,17 @@ fn a_burst_is_a_series_and_other_scenes_are_not() {
         assert_eq!(library.series(*photo), burst);
     }
     assert_eq!(library.series(other), [0; 0]);
-    let found = library.0.in_series(["2026-05-02"]).unwrap();
+    let found = library.0.in_series(["2026-05-02T10:00:01"]).unwrap();
     assert_eq!(found.len(), 6);
     assert_eq!(found[&burst[2]], InSeries { place: 3, of: 6 });
     assert!(!found.contains_key(&again));
-    assert!(library.0.in_series(["2026-05-04", "not a day", ""]).unwrap().is_empty());
+    assert!(
+        library
+            .0
+            .in_series(["2026-05-04T10:00:00", "2026-05-02", "not a day", ""])
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -161,7 +167,8 @@ fn a_joined_pair_counts_once_and_a_departed_photo_not() {
         .map(|n| library.add(&format!("G{n}.JPG"), &format!("10:00:0{n}"), &scene(8, 0.0, 1.0)))
         .collect();
     let raw = library.add("G1.ARW", "10:00:01", &scene(9, 0.0, 1.0));
-    assert_eq!(library.series(raw), [0; 0]);
+    // Until it is joined it is a photo of its own, of the same shot.
+    assert_eq!(library.series(raw).len(), 5);
     library
         .0
         .db
@@ -183,4 +190,71 @@ fn a_picture_without_enough_pixels_has_no_answers() {
     assert_eq!(likeness(&[9; 81 * 4], 9), Some([0; 16]));
     let noise: Vec<u8> = (0..81).flat_map(|n| [9 + n % 2; 4]).collect();
     assert_eq!(likeness(&noise, 9), Some([0; 16]));
+}
+
+#[test]
+fn a_picture_made_of_one_shot_does_not_break_its_series() {
+    for name in ["X/H3.JPG", "X/H3 Version 1.jpg"] {
+        let mut library = Library::new();
+        let raws: Vec<i64> = (1..=5)
+            .map(|n| {
+                let (name, taken) = (format!("H{n}.ARW"), format!("10:00:{:02}", n / 2));
+                library.add(&name, &taken, &scene(8, f64::from(n), 1.0))
+            })
+            .collect();
+        let cropped = library.add(name, "10:00:01", &scene(9, 0.0, 1.0));
+        assert_eq!(library.series(cropped).len(), 6, "{name}");
+        // The same once it belongs to its original.
+        let db = &library.0.db;
+        db.execute("UPDATE captures SET lead_id = ?1 WHERE id = ?2", [raws[2], cropped]).unwrap();
+        db.execute("UPDATE assets SET photo_id = ?1 WHERE id = ?2", [raws[2], cropped]).unwrap();
+        assert_eq!(library.series(raws[0]), raws, "{name}");
+    }
+}
+
+#[test]
+fn a_photo_exported_twice_is_no_series() {
+    let mut library = Library::new();
+    let picture = scene(6, 0.0, 1.0);
+    let original = library.add("DSCF6069.RAF", "10:00:00", &picture);
+    for name in ["DSCF6069 Version 1.jpg", "DSCF6069 Version 1 2.jpg", "DSCF6069 (1).JPG"] {
+        library.add(name, "10:00:00", &picture);
+    }
+    assert_eq!(library.series(original), [0; 0]);
+    // A phone names a burst like this.
+    for name in ["P_1.JPG", "P_2.JPG", "P_3.JPG"] {
+        library.add(name, "10:30:00", &picture);
+    }
+    assert_eq!(library.0.in_series(["2026-05-02T10:30:00"]).unwrap().len(), 3);
+}
+
+#[test]
+fn a_long_series_is_the_same_from_wherever_it_is_asked() {
+    let mut library = Library::new();
+    let picture = scene(7, 0.0, 1.0);
+    let lapse: Vec<(i64, String)> = (0..900)
+        .map(|n: u32| {
+            let (day, minute) = (2 + n / 240, n % 240 * 6);
+            let taken = format!("2026-05-{day:02}T{:02}:{:02}:00", minute / 60, minute % 60);
+            (library.add(&format!("L{n:04}.JPG"), &taken, &picture), taken)
+        })
+        .collect();
+    // Six minutes are too long a pause.
+    assert_eq!(library.series(lapse[0].0), [0; 0]);
+    for (n, (photo, _)) in (0..).zip(&lapse) {
+        let (day, second) = (2 + n * 110 / 86_400, n * 110 % 86_400);
+        let (hour, minute, second) = (second / 3600, second / 60 % 60, second % 60);
+        let taken = format!("2026-05-{day:02}T{hour:02}:{minute:02}:{second:02}");
+        library
+            .0
+            .db
+            .execute("UPDATE captures SET captured = ?1 WHERE id = ?2", params![taken, photo])
+            .unwrap();
+    }
+    let all: Vec<i64> = lapse.iter().map(|(photo, _)| *photo).collect();
+    for n in [0, 450, 899] {
+        assert_eq!(library.series(all[n]), all);
+    }
+    let found = library.0.in_series(["2026-05-02T00:00:00", "2026-05-02T12:13:20"]).unwrap();
+    assert_eq!((found.len(), found[&all[400]]), (900, InSeries { place: 401, of: 900 }));
 }

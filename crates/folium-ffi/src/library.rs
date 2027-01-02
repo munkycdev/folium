@@ -1406,8 +1406,8 @@ impl Folium {
         catalog: &SqliteCatalog,
         page: Vec<GridEntry>,
     ) -> Result<Vec<GridPhoto>, FoliumError> {
-        let days = page.iter().filter_map(|entry| entry.captured.as_deref());
-        let series = catalog.in_series(days).map_err(refused)?;
+        let moments = page.iter().filter_map(|entry| entry.captured.as_deref());
+        let series = catalog.in_series(moments).map_err(refused)?;
         let item = |entry| {
             let photo = self.item(entry);
             let series = series.get(&photo.capture);

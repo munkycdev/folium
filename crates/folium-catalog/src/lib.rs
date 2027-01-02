@@ -190,7 +190,6 @@ pub struct SqliteCatalog {
     renditions: renditions::Store,
     /// Edits whose finished picture was found to be damaged.
     damaged: RefCell<BTreeSet<i64>>,
-    series: RefCell<series::Known>,
 }
 
 /// A copy that was verified before this catalog existed or by another job.
@@ -300,7 +299,6 @@ impl SqliteCatalog {
             tagging: tagging::State::default(),
             renditions: renditions::Store::beside(None),
             damaged: RefCell::default(),
-            series: RefCell::default(),
         })
     }
 

@@ -241,7 +241,7 @@ struct CompareView: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(name).font(.ui(14)).lineLimit(1).truncationMode(.middle)
-                    Text([details?.captured.map(PhotoTime.text) ?? "No date", pair.place(side)]
+                    Text([details?.captured.map(PhotoTime.text) ?? "No date", pair.place(side).map { "\($0) to compare" }]
                         .compactMap { $0 }.joined(separator: " · "))
                         .font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit().lineLimit(1)
                 }

@@ -1093,7 +1093,7 @@ private struct Keys: ViewModifier {
         case "g": navigator.toggleGrid()
         case "i": navigator.showsInspector.toggle()
         case "l": navigator.toggleDark()
-        case "s": if navigator.module == .catalog { Task { await library.selectSeries() } }
+        case "s": Task { await library.selectSeries() }
         case "t": Task { await navigator.toggleTimeline() }
         case " ": navigator.toggleQuickLook()
         case "\u{F729}": library.go(to: 0)

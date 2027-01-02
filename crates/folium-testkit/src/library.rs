@@ -153,7 +153,7 @@ pub fn series_photos() -> Vec<DriveFile> {
     let mut files = Vec::new();
     for number in 5401..=5407 {
         let time = format!("2026-12-28T10:00:{:02}", (number - 5401) / 3);
-        let jpeg = photo_of(if number < 5407 { 2 } else { 6 }, number, Some(&time));
+        let jpeg = photo_of(if number < 5407 { 2 } else { 5 }, number, Some(&time));
         let name = format!("2026/2026-12-28/DSCF{number}");
         if number == 5402 {
             files.push((format!("{name}.RAF"), raf(&jpeg)));

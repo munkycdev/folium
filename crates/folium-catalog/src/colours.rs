@@ -164,14 +164,14 @@ impl SqliteCatalog {
     pub fn without_colours(&self) -> Result<u64> {
         let sql = format!(
             "SELECT count(*) FROM captures c
-             WHERE c.id IN (SELECT photo_id FROM assets WHERE thumbnail = 1 AND coloured_by < ?1
+             WHERE c.id IN (SELECT photo_id FROM assets WHERE thumbnail = 1 AND coloured_by = 0
                      UNION SELECT photo_id FROM assets WHERE thumbnail IS NULL AND kind IN (1, 2)
                      UNION SELECT photo_id FROM assets WHERE thumbnail IS NULL AND kind = 4)
                  AND c.departed IS NULL AND {PHOTO}
                  AND NOT EXISTS (SELECT 1 FROM assets a
-                     WHERE a.photo_id = c.id AND a.coloured_by >= ?1)"
+                     WHERE a.photo_id = c.id AND a.coloured_by > 0)"
         );
-        Ok(self.all(&sql, [MEASURE], |r| r.get(0))?.into_iter().next().unwrap_or_default())
+        Ok(self.all(&sql, [], |r| r.get(0))?.into_iter().next().unwrap_or_default())
     }
 
     /// Keeps what was measured. Of a picture that could not be opened nobody knows the colours, and it is

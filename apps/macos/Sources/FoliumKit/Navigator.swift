@@ -362,15 +362,21 @@ public final class Navigator {
     /// Shows two photos beside each other: the first two that are selected, or one and the next.
     public func toggleCompare() async {
         guard overlay != .compare else { return close() }
+        // What was pressed just before may still be choosing photos.
+        await library.inTurn {}
         let (pair, photos) = await library.pair()
         guard pair.count == 2 else { return library.say("Widen your filters to compare two photos.") }
         comparison = Comparison(library: library, pair: pair, among: photos)
         (overlay, isDark) = (.compare, false)
     }
 
-    /// Selects the series of the selected photo and compares its photos.
+    /// Compares the selected photo with the others of its series. They do not get selected, because a later
+    /// key would mark all of them.
     public func compareSeries() async {
-        if await library.selectSeries() { await toggleCompare() }
+        guard let (photos, chosen) = await library.series(), let place = photos.firstIndex(of: chosen) else { return }
+        let next = photos[place + 1 < photos.count ? place + 1 : place - 1]
+        comparison = Comparison(library: library, pair: [chosen, next], among: photos)
+        (overlay, isDark) = (.compare, false)
     }
 
     /// The width a panel may have beside the photos of a window this wide.

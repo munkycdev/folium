@@ -407,7 +407,7 @@ fn date(number: i64) -> (i64, i64, i64) {
     (year, month, number - days_before(year, month) + 1)
 }
 
-fn text(number: i64) -> String {
+pub(crate) fn text(number: i64) -> String {
     let (year, month, day) = date(number);
     format!("{year:04}-{month:02}-{day:02}")
 }

@@ -376,7 +376,7 @@ private struct DetailsTab: View {
                 }
                 if let place = library.selectedIndex.flatMap({ library.item(at: $0) })?.seriesPlace {
                     HStack {
-                        Text("\(place) in a series").foregroundStyle(Palette.quiet).monospacedDigit().part("series-place")
+                        Text("\(place) in a series").font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit().part("series-place")
                         Spacer()
                         Button { Task { await models.navigator.compareSeries() } } label: {
                             Text("Compare").font(.ui(12, .medium)).foregroundStyle(Palette.soft).frame(height: 16.8).contentShape(.rect)

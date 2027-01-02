@@ -300,3 +300,13 @@ The design was challenged together with trips. Two separate Claudes at the end, 
 | The app | 6: a wrong type that no check on Linux can see and that would have cost a run on GitHub's Macs, missing allowance for the font in a check, a rule opened as filters did not know colours, and no test noticed if nothing was measured in the background | Repaired |
 
 Worth keeping: a reviewer who reads the app's code as strictly as the compiler saves an hour on the Macs.
+
+## Series of shots, 2 January 2027
+
+| Look | What it found | What came of it |
+|---|---|---|
+| The design, before the code | 10, tried on made up scenes and a library of 200,000 photos | Most of the first design was left out: ADR 042 |
+| What is stored, at the end | 8, none of which loses data: a cropped export cut the series of its original in two, a photo exported twice was a series, and a page sorted by stars could hold everything up for 0.3 to 0.7 s | 5 repaired, 3 put into the table of choices |
+| The app, at the end | 13: two positions in a check were calculated wrong, the made up seventh photo was nearly alike, the menu could act on another photo than the one clicked, *Compare* left six photos selected for the next X | 10 repaired, 3 put into the ADR |
+
+The made up bursts of the first tests had no export among them. What Folium itself adds to a library belongs among the made up photos of every feature that looks for likeness.

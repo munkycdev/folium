@@ -35,10 +35,24 @@ struct SeriesTests {
         let library = try await library()
         let navigator = Navigator(library: library)
         library.select(3)
-        await navigator.compareSeries()
-        #expect(names(library).count == 6)
-        #expect(library.selectedIndex == 3, "the selected photo stays it")
-        #expect(navigator.overlay == .compare && navigator.comparison != nil)
+        // Two keys, one right after the other.
+        let keys = [Task { await library.selectSeries() }, Task { await navigator.toggleCompare() }]
+        for key in keys { await key.value }
+        #expect(names(library).count == 6 && library.selectedIndex == 3, "the selected photo stays it")
+        #expect(navigator.overlay == .compare && navigator.comparison?.photos.count == 6)
+    }
+
+    @Test func compareBeginsWithTheSelectedPhotoAndSelectsNoOther() async throws {
+        let library = try await library()
+        let navigator = Navigator(library: library)
+        for (place, next) in [(3, 4), (6, 5)] {
+            library.select(place)
+            await navigator.compareSeries()
+            #expect(navigator.comparison?.kept == library.item(at: place)?.capture)
+            #expect(navigator.comparison?.challenger == library.item(at: next)?.capture)
+            #expect(library.selected.count == 1 && navigator.comparison?.photos.count == 6)
+            navigator.close()
+        }
     }
 
     @Test func aFilterLeavesItsPlaceAndSelectsOnlyWhatIsThere() async throws {
@@ -46,7 +60,7 @@ struct SeriesTests {
         await library.narrow { $0.search = "DSCF5402" }
         #expect(library.total == 1 && library.item(at: 0)?.seriesPlace?.hasSuffix(" of 6") == true)
         library.select(0)
-        #expect(await !library.selectSeries())
+        await library.selectSeries()
         #expect(library.notice?.text == "Widen your filters to see more of this series.")
     }
 
