@@ -381,7 +381,7 @@ fn kilometres(from: &[f64; 3], to: &[f64; 3]) -> f64 {
 }
 
 /// The number of a day, counted from 1 January 1970.
-fn number(day: &str) -> Option<i64> {
+pub(crate) fn number(day: &str) -> Option<i64> {
     let mut parts = day.splitn(3, '-').map(|part| part.parse::<i64>().ok());
     let (year, month, day) = (parts.next()??, parts.next()??, parts.next()??);
     let is_day = (1..=9999).contains(&year) && (1..=12).contains(&month) && (1..=31).contains(&day);

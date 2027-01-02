@@ -1,7 +1,7 @@
 //! The colours of photos (ADR 041).
 
 use crate::browse::kind_bit;
-use crate::colours::shares;
+use crate::colours::measure as look_at;
 use crate::{Filter, Set, SqliteCatalog, Within, rules};
 use folium_domain::{Answer, Colour, Criterion, MediaKind, Rule, VolumeId};
 use rusqlite::params;
@@ -41,8 +41,10 @@ fn pixels(parts: &[([u8; 4], usize)]) -> Option<Vec<u8>> {
 }
 
 fn measure(catalog: &mut SqliteCatalog, pictures: &[(i64, Option<Vec<u8>>)]) {
-    let measured: Vec<_> =
-        pictures.iter().map(|(file, pixels)| (*file, pixels.as_deref().and_then(shares))).collect();
+    let measured: Vec<_> = pictures
+        .iter()
+        .map(|(file, pixels)| (*file, pixels.as_deref().and_then(|all| look_at(all, 10))))
+        .collect();
     catalog.store_colours(&measured).unwrap();
 }
 

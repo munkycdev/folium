@@ -5,10 +5,11 @@ import Testing
 /// The colours of photos (ADR 041).
 @MainActor
 struct ColoursTests {
-    private nonisolated static let teal = Data([0, 128, 128, 255]), blue = Data([32, 80, 192, 255])
+    private nonisolated static let teal = OpenedPixels(pixels: Data([0, 128, 128, 255]), width: 1)
+    private nonisolated static let blue = OpenedPixels(pixels: Data([32, 80, 192, 255]), width: 1)
 
     /// A library whose small pictures are measured as this says.
-    private func library(_ open: @escaping @Sendable (Data) -> Data?) async throws -> LibraryModel {
+    private func library(_ open: @escaping @Sendable (Data) -> OpenedPixels?) async throws -> LibraryModel {
         let folium = try Folium.synthetic(catalogPath: nil)
         let model = LibraryModel(folium: folium, shrink: { Data($0.prefix(40)) }, poster: { _, _ in Data("movie".utf8) }, open: open)
         folium.simulateArchive(volume: "field")

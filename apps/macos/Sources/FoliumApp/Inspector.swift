@@ -374,6 +374,17 @@ private struct DetailsTab: View {
                 if let photo = datable, photo == library.selection, !models.home.isFolder {
                     AddDate(models: models, asking: $asking, photos: [photo], isGiven: details.captured != nil)
                 }
+                if let place = library.selectedIndex.flatMap({ library.item(at: $0) })?.seriesPlace {
+                    HStack {
+                        Text("\(place) in a series").foregroundStyle(Palette.quiet).monospacedDigit().part("series-place")
+                        Spacer()
+                        Button { Task { await models.navigator.compareSeries() } } label: {
+                            Text("Compare").font(.ui(12, .medium)).foregroundStyle(Palette.soft).frame(height: 16.8).contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .part("compare-series")
+                    }
+                }
                 if let sized = files.first(where: { $0.width != nil }), let width = sized.width,
                    let height = sized.height {
                     Fact("Dimensions", "\(width) × \(height)")

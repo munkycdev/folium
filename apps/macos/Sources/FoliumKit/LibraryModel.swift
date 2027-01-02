@@ -80,7 +80,7 @@ public final class LibraryModel {
 
     public let folium: Folium
     private let shrink: @Sendable (Data) -> Data?
-    let open: (@Sendable (Data) -> Data?)?
+    let open: (@Sendable (Data) -> OpenedPixels?)?
     public internal(set) var isMeasuring = false
     /// Whether colours were measured of which the window has not heard, and when it last heard of some.
     var hasUntoldColours = false
@@ -122,7 +122,7 @@ public final class LibraryModel {
     public init(folium: Folium, shrink: @escaping @Sendable (Data) -> Data?,
                 poster: @escaping Poster = { _, _ in nil },
                 enlarge: @escaping @Sendable (Data) -> Data? = { $0 },
-                open: (@Sendable (Data) -> Data?)? = nil, changes: ChangeLog? = nil) {
+                open: (@Sendable (Data) -> OpenedPixels?)? = nil, changes: ChangeLog? = nil) {
         self.changes = changes ?? ChangeLog()
         self.folium = folium
         self.shrink = shrink
@@ -711,6 +711,29 @@ public final class LibraryModel {
             self.readDetails()
             if !isLatest { await self.findSelectionFarAway() }
         }
+    }
+
+    /// Selects the series of the selected photo, as far as the view has it. Returns whether there is one.
+    @discardableResult
+    public func selectSeries() async -> Bool {
+        choices += 1
+        let mine = choices
+        var isDone = false
+        await inTurn {
+            guard mine == self.choices, let photo = self.selection else { return }
+            let (folium, view) = (self.folium, self.view)
+            let found = await Task.detached {
+                (try? folium.librarySeries(filter: view.filter, order: view.order, capture: photo)) ?? []
+            }.value
+            guard view == self.view, mine == self.choices else { return }
+            guard found.count > 1, found.contains(photo) else {
+                return self.say(found.isEmpty ? "This photo is in no series." : "Widen your filters to see more of this series.")
+            }
+            self.selected = Set(found)
+            self.readDetails()
+            isDone = true
+        }
+        return isDone
     }
 
     /// The photos at these positions, and whether the grid still shows the same answer. There

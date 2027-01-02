@@ -146,6 +146,23 @@ pub fn home_photos() -> Vec<DriveFile> {
         .collect()
 }
 
+/// Six photos of one scene within two seconds, the second also as a RAW file, and another scene
+/// right after them.
+#[must_use]
+pub fn series_photos() -> Vec<DriveFile> {
+    let mut files = Vec::new();
+    for number in 5401..=5407 {
+        let time = format!("2026-12-28T10:00:{:02}", (number - 5401) / 3);
+        let jpeg = photo_of(if number < 5407 { 2 } else { 6 }, number, Some(&time));
+        let name = format!("2026/2026-12-28/DSCF{number}");
+        if number == 5402 {
+            files.push((format!("{name}.RAF"), raf(&jpeg)));
+        }
+        files.push((format!("{name}.JPG"), jpeg));
+    }
+    files
+}
+
 /// What an untidy drive has besides the library, with the date of each file on the drive. There
 /// are older copies of two photos, a newer one of a third, one with settings beside it, photos
 /// without a date, and a folder of the name that Folium uses for duplicates.
@@ -232,7 +249,11 @@ pub(crate) fn clip(time: &str) -> Vec<u8> {
 /// A JPEG with camera data. The number picks the scene and settings, and makes
 /// the content unique.
 pub(crate) fn photo(number: u32, time: Option<&str>) -> Vec<u8> {
-    let scene = SCENES[number as usize % SCENES.len()];
+    photo_of(number, number, time)
+}
+
+fn photo_of(scene: u32, number: u32, time: Option<&str>) -> Vec<u8> {
+    let scene = SCENES[scene as usize % SCENES.len()];
     let mut out = scene[..2].to_vec();
     if let Some(time) = time {
         let exif = exif(number, time);

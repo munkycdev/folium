@@ -14,7 +14,7 @@ use folium_engine::inventory::{
 };
 use folium_engine::ports::{ArchiveError, Asset, CatalogError, Revision, SourceError};
 use folium_engine::{CardFile, EngineError};
-use folium_testkit::library::{home_photos, sample_library};
+use folium_testkit::library::{home_photos, sample_library, series_photos};
 use std::convert::Infallible;
 use std::ops::Range;
 use std::sync::PoisonError;
@@ -205,6 +205,18 @@ pub struct GridPhoto {
     /// picture.
     #[uniffi(default = None)]
     pub shows: Option<i64>,
+    /// Where it is among photos in a row that look alike.
+    #[uniffi(default = None)]
+    pub series: Option<SeriesPlace>,
+}
+
+/// Where a photo is in its series.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SeriesPlace {
+    /// 1 for the first.
+    pub place: u32,
+    /// How many photos the whole series has.
+    pub of: u32,
 }
 
 /// What became of a photo of which something was deleted at its source.
@@ -573,6 +585,7 @@ fn item(entry: GridEntry) -> GridPhoto {
         }),
         edited: entry.edited,
         shows: entry.shows,
+        series: None,
         source: entry.source.or(entry.archived_on.map(storage)).unwrap_or_default(),
     }
 }
@@ -787,7 +800,7 @@ impl Folium {
     ) -> Result<Vec<GridPhoto>, FoliumError> {
         let mut engine = self.engine();
         let page = engine.catalog_mut().page_from_day(&filter.into(), &day, skip, limit);
-        Ok(page.map_err(refused)?.into_iter().map(|entry| self.item(entry)).collect())
+        self.items(engine.catalog(), page.map_err(refused)?)
     }
 
     /// Photos from the `skip`-th on, in any order. For time, `library_page` gets to a
@@ -801,7 +814,20 @@ impl Folium {
     ) -> Result<Vec<GridPhoto>, FoliumError> {
         let mut engine = self.engine();
         let page = engine.catalog_mut().page_in_order(&filter.into(), order.into(), skip, limit);
-        Ok(page.map_err(refused)?.into_iter().map(|entry| self.item(entry)).collect())
+        self.items(engine.catalog(), page.map_err(refused)?)
+    }
+
+    /// The photos of the series that a photo is in, as far as this view has them and in its
+    /// order, or nothing.
+    pub fn library_series(
+        &self,
+        filter: LibraryFilter,
+        order: LibraryOrder,
+        capture: i64,
+    ) -> Result<Vec<i64>, FoliumError> {
+        let engine = self.engine();
+        let series = engine.catalog().series_of(capture).map_err(refused)?;
+        engine.catalog().arranged(&filter.into(), order.into(), &series).map_err(refused)
     }
 
     /// Only which photos there are, from the `skip`-th on, so that many can be selected.
@@ -1294,6 +1320,14 @@ impl Folium {
         self.drive_replaced();
     }
 
+    /// Synthetic: puts a series of shots on the archive drive.
+    pub fn simulate_series(&self) {
+        for (path, bytes) in series_photos() {
+            self.mac.place_on_archive(ARCHIVE, &path, bytes);
+        }
+        self.drive_replaced();
+    }
+
     /// Synthetic: puts one file of each other type on the archive drive, and settings beside one.
     pub fn simulate_other_types(&self) {
         for (name, bytes) in folium_testkit::types::TYPES {
@@ -1367,7 +1401,23 @@ impl Folium {
         Ok(found.and_then(|(_, jpeg)| jpeg).filter(is_sharp))
     }
 
-    pub(crate) fn item(&self, entry: GridEntry) -> GridPhoto {
+    fn items(
+        &self,
+        catalog: &SqliteCatalog,
+        page: Vec<GridEntry>,
+    ) -> Result<Vec<GridPhoto>, FoliumError> {
+        let days = page.iter().filter_map(|entry| entry.captured.as_deref());
+        let series = catalog.in_series(days).map_err(refused)?;
+        let item = |entry| {
+            let photo = self.item(entry);
+            let series = series.get(&photo.capture);
+            let series = series.map(|found| SeriesPlace { place: found.place, of: found.of });
+            GridPhoto { series, ..photo }
+        };
+        Ok(page.into_iter().map(item).collect())
+    }
+
+    fn item(&self, entry: GridEntry) -> GridPhoto {
         let mut photo = item(entry);
         if self.is_only_reading() && photo.archived {
             (photo.archived, photo.source) = (false, self.drive_name().into());

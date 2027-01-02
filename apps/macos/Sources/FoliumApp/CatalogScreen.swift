@@ -749,7 +749,13 @@ struct PhotoTile: View {
             }
         }
         .opacity(item?.rejected == true ? 0.35 : 1)
-        .overlay(alignment: .topLeading) { if showsMarks || item?.hasVideo == true { badge } }
+        .overlay(alignment: .topLeading) {
+            HStack(spacing: 4) {
+                if showsMarks || item?.hasVideo == true { badge }
+                if showsMarks { series }
+            }
+            .padding(8)
+        }
         .overlay(alignment: .topTrailing) {
             if item?.rejected == true {
                 RejectionMark(index: index).padding(8)
@@ -784,7 +790,17 @@ struct PhotoTile: View {
             .padding(.horizontal, 5)
             .frame(height: 18)
             .background(Color(0x121815).opacity(0.72), in: .rect(cornerRadius: 4))
-            .padding(8)
+        }
+    }
+
+    /// Where the photo is among those in a row that look alike.
+    @ViewBuilder private var series: some View {
+        if let place = item?.seriesPlace {
+            Text(place).font(.ui(10, .medium)).kerning(0.35).monospacedDigit().lineLimit(1).fixedSize()
+                .padding(.horizontal, 5)
+                .frame(height: 18)
+                .background(Color(0x121815).opacity(0.72), in: .rect(cornerRadius: 4))
+                .part("series-\(index)")
         }
     }
 
@@ -825,6 +841,7 @@ struct PhotoTile: View {
     private var spokenName: String {
         guard let item else { return "Loading" }
         var words = [item.name, item.badge]
+        if let place = item.seriesPlace { words.append("\(place) in a series") }
         if item.rating > 0 { words.append(counted(Int(item.rating), "star")) }
         if item.flagged { words.append("flagged") }
         if item.rejected { words.append("rejected") }
@@ -878,6 +895,7 @@ struct PhotoMenu: View {
         let isOneOfSeveral = library.selected.count > 1 && item.map { library.selected.contains($0.capture) } == true
         entry("Quick Look", "Space") { library.select(index); navigator.toggleQuickLook() }
         entry("Compare", "C") { Task { await navigator.toggleCompare() } }
+        entry("Select series", "S") { Task { await library.selectSeries() } }.disabled(item?.series == nil)
         entry("RAW and JPEG side by side", "⇧C") { library.select(index); models.toggleBeside() }
             .disabled(isOneOfSeveral || item?.hasRaw != true || item?.hasImage != true)
         entry("Edit photo", "E") { models.startEdit() }.disabled(isOneOfSeveral || item?.isVideo == true)

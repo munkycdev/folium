@@ -368,6 +368,11 @@ public final class Navigator {
         (overlay, isDark) = (.compare, false)
     }
 
+    /// Selects the series of the selected photo and compares its photos.
+    public func compareSeries() async {
+        if await library.selectSeries() { await toggleCompare() }
+    }
+
     /// The width a panel may have beside the photos of a window this wide.
     public static func width(_ wanted: Double, in limits: ClosedRange<Double>, window: Double) -> Double {
         max(limits.lowerBound, min(wanted, limits.upperBound, (window * 0.28).rounded(.down)))

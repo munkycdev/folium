@@ -35,6 +35,9 @@ mod recovery;
 mod renditions;
 mod rules;
 mod scans;
+mod series;
+#[cfg(test)]
+mod series_tests;
 pub mod shared;
 mod small_originals;
 #[cfg(test)]
@@ -56,7 +59,7 @@ pub use browse::{
 };
 pub use card_pictures::OnCard;
 pub use collections::{Choice, Collection, Discovery, Found, Theme};
-pub use colours::{ColourShares, FoundColour, shares};
+pub use colours::{ColourShares, FoundColour, Measured, measure};
 pub use departed::Departed;
 pub use editable::EditableFile;
 pub use edits::{Draft, Edit, NewEdit};
@@ -75,6 +78,7 @@ pub use previews::NextPreview;
 pub use recovery::{Condition, PossiblePoint, RecoveryPoint, is_damage};
 pub use renditions::{Finished, Kept, Store};
 pub use scans::ScanReport;
+pub use series::{InSeries, Likeness};
 pub use small_originals::WithoutSmall;
 pub use strokes::Stroke;
 pub use tagging::{OnlySuggested, PictureToSee, Seen, SuggestedTag, TagLook, TagProgress, TookOff};
@@ -117,6 +121,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/021_presets.sql"),
     include_str!("../migrations/022_export_orders.sql"),
     include_str!("../migrations/023_colours.sql"),
+    include_str!("../migrations/024_likeness.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.
@@ -185,6 +190,7 @@ pub struct SqliteCatalog {
     renditions: renditions::Store,
     /// Edits whose finished picture was found to be damaged.
     damaged: RefCell<BTreeSet<i64>>,
+    series: RefCell<series::Known>,
 }
 
 /// A copy that was verified before this catalog existed or by another job.
@@ -294,6 +300,7 @@ impl SqliteCatalog {
             tagging: tagging::State::default(),
             renditions: renditions::Store::beside(None),
             damaged: RefCell::default(),
+            series: RefCell::default(),
         })
     }
 

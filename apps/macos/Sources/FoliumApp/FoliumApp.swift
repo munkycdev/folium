@@ -203,6 +203,8 @@ enum Showcase: String {
     case sources, explore, gear, places, edit, shared, sharing
     /// With photos at home, which say what a trip is away from.
     case trips
+    /// Six photos in a row that look alike are the newest of the library.
+    case series
     /// A RAW file that can really be developed, opened in Edit.
     case editRaw = "edit-raw"
     /// Such a file with a JPEG of the same photo.
@@ -353,6 +355,7 @@ enum Showcase: String {
         if self == .softRaw { library.folium.simulateSoftRaw() }
         if self == .moving { library.folium.simulateLivePhoto() }
         if self == .trips { library.folium.simulateHomePhotos() }
+        if self == .series { library.folium.simulateSeries() }
         await readDrive(models)
         if self == .softRaw { try? library.folium.simulateOnlyInside() }
         repeat {
@@ -622,14 +625,15 @@ private func inPlainColours(_ picture: CGImage, to pixels: Int) -> CGImage? {
     return context.makeImage()
 }
 
-/// The colours of a small picture, for measuring them. Fewer pixels would say the same.
-@Sendable func pixels(_ image: Data) -> Data? {
+/// The pixels of a small picture, for measuring them. Fewer would say the same.
+@Sendable func pixels(_ image: Data) -> OpenedPixels? {
     guard let plain = drawn(image, to: 96).flatMap({ inPlainColours($0, to: 96) }), let data = plain.dataProvider?.data as Data? else { return nil }
     // A row can end with bytes that belong to no pixel.
-    return (0..<plain.height).reduce(into: Data()) { all, row in
+    let pixels = (0..<plain.height).reduce(into: Data()) { all, row in
         let start = data.startIndex + row * plain.bytesPerRow
         all.append(data[start..<start + plain.width * 4])
     }
+    return OpenedPixels(pixels: pixels, width: plain.width)
 }
 
 extension CGImage {

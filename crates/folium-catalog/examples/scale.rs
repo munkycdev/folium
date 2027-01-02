@@ -104,6 +104,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     measure("photos without colours", || catalog.without_colours().map(|n| n as usize))?;
     measure("every colour", || catalog.colours(&all).map(|colours| colours.len()))?;
     measure("every trip", || catalog.trips(&all).map(|trips| trips.len()))?;
+    let page = catalog.page(&all, None, 200)?;
+    let days: Vec<&str> = page.iter().filter_map(|photo| photo.captured.as_deref()).collect();
+    measure("the series of a page", || catalog.in_series(days.iter().copied()).map(|s| s.len()))?;
     let summer =
         Filter { from: Some("2016-06".into()), before: Some("2016-09".into()), ..all.clone() };
     measure("the places of one summer", || catalog.places(&summer).map(|p| p.places.len()))?;

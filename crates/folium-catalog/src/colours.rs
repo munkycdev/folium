@@ -1,6 +1,8 @@
-//! How much of each colour a photo has (ADR 041), measured on its small picture.
+//! How much of each colour a photo has (ADR 041), measured on its small picture, in one pass with what
+//! it looks like (ADR 042).
 
 use crate::browse::{Conditions, PHOTO};
+use crate::series::{Likeness, likeness};
 use crate::{Filter, PictureToSee, Result, SqliteCatalog, failed};
 use folium_domain::Colour;
 use rusqlite::{Row, ToSql, params};
@@ -8,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 /// The version of the measure. With another one every picture is measured again.
-const MEASURE: u32 = 1;
+const MEASURE: u32 = 2;
 /// A photo has a colour from so many thousandths of its picture on.
 pub(crate) const ENOUGH: u16 = 200;
 /// How many pictures are handed out at once.
@@ -28,13 +30,26 @@ pub struct FoundColour {
 /// The share of each colour of `Colour::ALL` in a picture, in thousandths.
 pub type ColourShares = [u16; 7];
 
+/// What is known of a small picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Measured {
+    /// Of each colour.
+    pub shares: ColourShares,
+    /// Nothing if it is too small to tell.
+    pub likeness: Option<Likeness>,
+}
+
 /// How good each photo of a view is.
 type Ranks = HashMap<i64, (bool, i64)>;
 
-/// Measures a small picture. A pixel is red, green, blue and a byte
+/// Measures a small picture, so many pixels wide. A pixel is red, green, blue and a byte
 /// that does not count, in sRGB. Nothing without a pixel.
 #[must_use]
-pub fn shares(pixels: &[u8]) -> Option<ColourShares> {
+pub fn measure(pixels: &[u8], width: usize) -> Option<Measured> {
+    shares(pixels).map(|shares| Measured { shares, likeness: likeness(pixels, width) })
+}
+
+fn shares(pixels: &[u8]) -> Option<ColourShares> {
     let mut counts = [0_usize; 7];
     let (pixels, _) = pixels.as_chunks::<4>();
     for [red, green, blue, _] in pixels {
@@ -161,18 +176,21 @@ impl SqliteCatalog {
 
     /// Keeps what was measured. Of a picture that could not be opened nobody knows the colours, and it is
     /// not asked for again. `revision` leaves this out until `release` is called.
-    pub fn store_colours(&mut self, pictures: &[(i64, Option<ColourShares>)]) -> Result<()> {
+    pub fn store_colours(&mut self, pictures: &[(i64, Option<Measured>)]) -> Result<()> {
         self.hold(|catalog| catalog.write_colours(pictures))
     }
 
-    fn write_colours(&mut self, pictures: &[(i64, Option<ColourShares>)]) -> Result<()> {
+    fn write_colours(&mut self, pictures: &[(i64, Option<Measured>)]) -> Result<()> {
         let columns = Colour::ALL.map(|colour| format!("{} = ?", colour.as_str())).join(", ");
-        let sql = format!("UPDATE assets SET {columns}, coloured_by = ? WHERE id = ?");
+        let sql =
+            format!("UPDATE assets SET {columns}, likeness = ?, coloured_by = ? WHERE id = ?");
         let tx = self.db.transaction().map_err(failed)?;
         for (asset, found) in pictures {
-            let shares: [Option<u16>; 7] = std::array::from_fn(|index| found.map(|all| all[index]));
+            let shares: [Option<u16>; 7] =
+                std::array::from_fn(|index| found.map(|all| all.shares[index]));
+            let likeness = found.and_then(|all| all.likeness);
             let mut values: Vec<&dyn ToSql> = shares.iter().map(|share| share as _).collect();
-            values.extend([&MEASURE as &dyn ToSql, asset]);
+            values.extend([&likeness as &dyn ToSql, &MEASURE as &dyn ToSql, asset]);
             tx.prepare_cached(&sql).and_then(|mut s| s.execute(&*values)).map_err(failed)?;
         }
         tx.commit().map_err(failed)

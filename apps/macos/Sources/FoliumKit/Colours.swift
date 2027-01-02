@@ -33,8 +33,16 @@ extension PhotoColour {
     public var rule: SmartRule { .condition(criterion: .colour(colour: self)) }
 }
 
+/// A small picture with red, green, blue and an unused byte for each pixel.
+public struct OpenedPixels: Sendable {
+    let pixels: Data
+    let width: Int
+
+    public init(pixels: Data, width: Int) { (self.pixels, self.width) = (pixels, width) }
+}
+
 extension LibraryModel {
-    /// Measures the colours of the small pictures that are there. The window hears of it now and then,
+    /// Measures the colours of the small pictures that are there, and what they look like. The window hears of it now and then,
     /// because every time it asks for all its photos again.
     public func measureColours() async {
         guard let open, !isMeasuring else { return }
@@ -44,7 +52,10 @@ extension LibraryModel {
         while !Task.isCancelled {
             let isMore = await Task.detached(priority: .utility) {
                 guard let pictures = try? folium.picturesToMeasure(), !pictures.isEmpty else { return false }
-                let opened = pictures.map { OpenedPicture(asset: $0.asset, pixels: open($0.jpeg)) }
+                let opened = pictures.map { picture in
+                    let seen = open(picture.jpeg)
+                    return OpenedPicture(asset: picture.asset, pixels: seen?.pixels, width: UInt32(seen?.width ?? 0))
+                }
                 return (try? folium.measureColours(pictures: opened)) != nil
             }.value
             if isMore { hasUntoldColours = true }

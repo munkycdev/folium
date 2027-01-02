@@ -2,7 +2,7 @@
 
 use crate::library::LibraryFilter;
 use crate::{Folium, FoliumError, count, refused};
-use folium_catalog::shares;
+use folium_catalog::measure;
 use folium_domain::Colour;
 
 /// A colour that a photo can have a lot of.
@@ -51,6 +51,8 @@ pub struct OpenedPicture {
     pub asset: i64,
     /// Red, green, blue and an unused byte for each pixel, in sRGB. Nothing if it could not be opened.
     pub pixels: Option<Vec<u8>>,
+    /// How many pixels are in a row.
+    pub width: u32,
 }
 
 #[uniffi::export]
@@ -75,7 +77,9 @@ impl Folium {
     /// Measures pictures and keeps the result. `library_revision` tells of it after `tell_of_colours`.
     pub fn measure_colours(&self, pictures: Vec<OpenedPicture>) -> Result<(), FoliumError> {
         // Before the engine is asked for, so that nobody waits for the arithmetic.
-        let measured = |p: OpenedPicture| (p.asset, p.pixels.as_deref().and_then(shares));
+        let measured = |p: OpenedPicture| {
+            (p.asset, p.pixels.as_deref().and_then(|pixels| measure(pixels, p.width as usize)))
+        };
         let measured: Vec<_> = pictures.into_iter().map(measured).collect();
         self.give_way();
         self.engine().catalog_mut().store_colours(&measured).map_err(refused)

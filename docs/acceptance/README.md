@@ -31,7 +31,7 @@ screen on GitHub's Mac showed that it is.
 
 | Screen | Checks |
 | --- | --- |
-| Catalog | `catalog.json`: 72 positions, 18 colours, 128 checks of what clicks and keys do |
+| Catalog | `catalog.json`: 72 positions, 18 colours, 131 checks of what clicks and keys do |
 | Explore | `explore.json`: 61 positions, 11 colours, 35 checks of what clicks and keys do |
 | Places | `places.json`: 10 positions, 5 colours, 58 checks of what clicks, keys and drags do. For the map of MapTiler they use painted squares. The land is drawn by Folium, so it has the colours of the mockup and not its lines |
 | Import | `import.json`: 5 positions, 2 colours, 13 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 23 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
@@ -97,6 +97,7 @@ that it does not exist.
 | Filters for format, camera, rating and archive | Built |
 | Filters by colour label | Missing. The dots among the filters are the colours of photos, as in the mockup |
 | Colours of photos in Explore and among the filters | Checked: `colours-look`, `colours-choose`, `filter-colour`, `colour`. NOT VERIFIED by them: real photos, and the line that says how many are not measured yet |
+| Series of similar shots | Checked: `series-look`, `series-compare`, `series-menu`, engine tests with made up scenes. Missing: piles, and taking a photo out of a series (ADR 042). NOT VERIFIED by them: real photos |
 | Keyboard for everything in the grid | Checked: `arrows`, and the keys above |
 | Names for VoiceOver | Checked: `names`. Nobody has listened to VoiceOver |
 | Reduced motion | Built. The window does not animate |
