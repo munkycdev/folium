@@ -154,7 +154,7 @@ struct RangesPanel: View {
     }
 
     private func swatch(_ one: Band) -> some View {
-        let (isOn, isChanged) = (one == band, edit.values.ranges[one] != .init())
+        let (isOn, isChanged) = (one == band, !edit.values.ranges[one].isNothing)
         return Button { band = one } label: {
             VStack(spacing: 3) {
                 Circle().fill(Color(hue: one.hue)).frame(width: 16, height: 16)

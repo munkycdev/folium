@@ -852,7 +852,7 @@ struct Acceptance {
         state["edit-curve-points"] = curves.map(\.count)
         // How high the first point after the beginning is, from 0 to 1000.
         state["edit-curve-height"] = curves[0][1].y
-        state["edit-ranges-changed"] = Adjustments.Ranges.Band.allCases.filter { values.ranges[$0] != .init() }.map(\.rawValue)
+        state["edit-ranges-changed"] = Adjustments.Ranges.Band.allCases.filter { !values.ranges[$0].isNothing }.map(\.rawValue)
         state["edit-shadows-hue"] = values.grading[.shadows].hue
         state["edit-shadows-strength"] = values.grading[.shadows].strength
         state["edit-zoomed"] = edit.zoom.isOn

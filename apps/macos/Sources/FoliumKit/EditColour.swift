@@ -148,6 +148,8 @@ extension Adjustments {
             public var hue = 0
             public var saturation = 0
             public var brightness = 0
+
+            public var isNothing: Bool { self == Range() }
         }
 
         private var changed: [Band: Range] = [:]
