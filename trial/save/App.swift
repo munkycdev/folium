@@ -29,8 +29,10 @@ import AppKit
     }
 }
 
-let app = NSApplication.shared
-app.setActivationPolicy(.regular)
-let main = Main()
-app.delegate = main
-app.run()
+MainActor.assumeIsolated {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    let main = Main()
+    app.delegate = main
+    withExtendedLifetime(main) { app.run() }
+}
