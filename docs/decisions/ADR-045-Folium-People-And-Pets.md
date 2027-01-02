@@ -1,7 +1,7 @@
 # ADR 045 · People by name, and pets
 
 **2 January 2027** · Under ADR 005, 007, 009, 011, 022, 030, 034 and 044
-**Status** · Agreed by Dave on 2 January 2027, 9:07 AM Pacific, on a card: *From now on, off until I turn it on*. "I build it. A second small closed program looks for faces, only on your Mac. Names you give are in your own backups." Nothing is built yet. This is the second version: a separate Claude challenged the first one and found 12 weak points, which are taken over here
+**Status** · Agreed by Dave on 2 January 2027, 9:07 AM Pacific, on a card: *From now on, off until I turn it on*. "I build it. A second small closed program looks for faces, only on your Mac. Names you give are in your own backups." A minute later Dave wrote: "Please enable the feature by default". So it is **on** from the start. Nothing is built yet. This is the second version: a separate Claude challenged the first one and found 12 weak points, which are taken over here
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. Nothing here opens an original or changes a file. Faces are looked for in the pictures that Folium has made already.
 
@@ -19,7 +19,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 ## What it does
 
-1. **Nothing happens until Dave turns it on**, on the page *People & pets*. It says what Folium will do: look for faces in all photos, on this Mac only, also of people who were never asked, and that Dave's own backups contain the names that Dave gives.
+1. **It is on from the start.** The page *People & pets* has the switch, and says what Folium does: it looks for faces in all photos, on this Mac only, also of people who were never asked, and Dave's own backups contain the names that Dave gives.
 2. **Then it works like suggested tags** (ADR 034): in the background, while the Mac is plugged in, the latest photos first, one picture at a time.
 3. **The page shows groups with photos of at least three moments**, the largest first. A burst is one moment, so that a stranger in ten frames is no group. *Who is this?* shows up to twelve faces. **Only those that are left ticked are confirmed**, each at its own face.
 4. **A group has no name. It suggests one, as long as it holds confirmed faces of one person**: its other photos say *Anna?*. If it holds faces of two people, it suggests nobody and says *Anna and Tom are mixed here*. So nothing goes wrong when macOS groups anew: what Dave said lies at the faces, and the rest follows from it each time.
@@ -56,7 +56,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 ## What Dave decided, and what is a default
 
-1. Folium may look for faces in all photos, off until Dave turns it on, with a second small closed program and the names in Dave's own backups. **Decided by Dave.** It covers the changes of the guard that are listed above, and nothing that goes online.
+1. Folium may look for faces in all photos, on from the start, with a second small closed program and the names in Dave's own backups. **Decided by Dave.** It covers the changes of the guard that are listed above, and nothing that goes online.
 2. Only faces that were seen and ticked count as confirmed. **A default**, told to Dave the same day.
 3. A name can be erased for good. **A default**, told to Dave the same day.
 
@@ -68,6 +68,6 @@ On Dave's Mac, without Dave and without a real person: does it run closed off an
 
 ## Known risks
 
-- It is biometric data about people who did not ask for it. It stays on this Mac, and off until turned on.
+- It is biometric data about people who did not ask for it. It stays on this Mac, and a switch turns it off.
 - It can confuse siblings, and do worse for some people than for others. That is why a group is a question, not a fact.
 - The framework is new. If the trial shows that it can't be relied on, this waits.
