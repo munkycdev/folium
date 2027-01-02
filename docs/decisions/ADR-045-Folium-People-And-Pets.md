@@ -48,6 +48,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 ## How
 
+- **The small program is a service in the bundle** like the one for the map, `FoliumFaces`, with the right to nothing but its own place. macOS starts it, so Folium still starts only one program itself. It takes bytes and gives numbers and rectangles. Folium started from its source has no such service, and uses the stand-in.
 - **It runs in a small closed program of its own**, as developing does (ADR 021), because the framework is new, two of it at once end the program, and that must not end Folium. After two failures in a row it stays off and says so. That makes it a second program that Folium starts, which Dave has limited to one. It is part of the question to Dave.
 - **macOS takes only files.** The small program writes one temporary picture at a time into a folder of its own and takes it away again. It gets each picture alone, checked first that it can be read whole, which avoids the other two faults.
 - **The guard** has to allow the framework MediaIntelligence, the temporary picture, leaving one folder out of backups, and `purge` for that folder, each in that one file and nowhere else. `deleteAssets` and `deleteAllAssets` stay refused. None of it touches a photo.
@@ -62,7 +63,26 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 ## To try before building
 
-On Dave's Mac, without Dave and without a real person: does it run closed off and without network, how long and how large is it for 1,000 pictures, does it survive being stopped, do groups keep their number, how far does a rectangle move between 480, 1024 and 2560 points. Whether macOS finds drawn faces at all is not known.
+This was asked before the trial, on Dave's Mac, without Dave and without a real person: does it run closed off and without network, how long and how large is it for 1,000 pictures, does it survive being stopped, do groups keep their number, how far does a rectangle move between 480, 1024 and 2560 points. Whether macOS finds drawn faces at all is not known.
+
+### What the trial showed
+
+On 2 January 2027 on Dave's Mac with macOS 27.4, in the closed sandbox, without network, with drawn heads only:
+
+| Question | Found |
+| --- | --- |
+| Are drawn faces found | Flat ones not, shaded ones and modelled heads all. A head 153 points high in a picture of 1024 was found, one of 92 was not, although macOS's older search for faces found it. So Folium gives it the largest picture it has |
+| How long, how large | 0.03 s for a picture, 4.4 MB for 30 pictures and 7.9 MB for 240. 1,000 were not tried |
+| After a stop in the middle | All faces that were answered are there. Groups come with the next complete grouping. A picture given twice makes no double |
+| Do faces and groups keep their numbers | After more pictures, a new start and a stop, yes. **A picture given again gets new numbers for its faces.** Whether groups are ever joined or renumbered is not known, it never happened |
+| How far does a rectangle move between 480, 1024 and 2560 points | They cover each other for 0.96 at least. The limit of a half is safe |
+| Half a file, text, a black picture | Half a file counts as a picture without faces, and for text there is no answer at all. So Folium checks first that a picture is whole, and counts the answers |
+| Which pictures had no face | It does not say so later. Folium has to keep that itself |
+| `purge` | **Empties the whole folder, also of files that others put there.** So nothing else ever lies in it |
+| What it prints | Its own lines go to the output of the program, with the numbers of the pictures. So the answers go another way |
+| **Does it tell people apart** | **Not known.** It put eleven drawn heads, a child and somebody with a beard among them, into one group |
+
+Because of the last line the page must work well when a group holds several people: *These are not all Anna* is an ordinary answer, and every face can be given to somebody else.
 
 **How well it tells people apart, only real photos can show**: siblings, and children who grow up. Photos in the public domain could answer a part, if Dave allows a download. The rest is a trial window on a folder that Dave picks, which Dave can decline. No session looks at it, and its face data is thrown away afterwards.
 
