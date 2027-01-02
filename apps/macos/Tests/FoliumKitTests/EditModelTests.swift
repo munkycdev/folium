@@ -32,7 +32,7 @@ struct EditModelTests {
     /// The disk of the catalog.
     final class Disk: @unchecked Sendable { var room: UInt64 = .max }
 
-    private func settle() async throws {
+    func settle() async throws {
         for _ in 0..<3000 {
             guard edit.isBusy || edit.isFinishing else { return }
             try await Task.sleep(for: .milliseconds(20))
@@ -40,7 +40,7 @@ struct EditModelTests {
         Issue.record("it never comes to rest")
     }
 
-    private func open(_ photo: Int64? = nil, file: Int64? = nil) async throws {
+    func open(_ photo: Int64? = nil, file: Int64? = nil) async throws {
         await edit.open(photo ?? self.photo, file: file)
         try await settle()
     }
@@ -50,7 +50,7 @@ struct EditModelTests {
         edit.draw(handle, try #require(edit.grip()), by: CGSize(width: right, height: down))
     }
 
-    private func brightness(_ shown: EditModel.Shown?) -> Double {
+    func brightness(_ shown: EditModel.Shown?) -> Double {
         guard let pixels = shown?.picture.pixels, !pixels.isEmpty else { return -1 }
         return pixels.reduce(0) { $0 + Double($1) } / Double(pixels.count)
     }
@@ -454,7 +454,7 @@ struct EditModelTests {
 
     @Test func aStateOfANewerFoliumIsLeftAlone() async throws {
         let asset = try #require(try folium.filesToEdit(capture: photo).first).asset
-        let new = NewPhotoEdit(format: 3, adjustments: "{}", instructions: "{}", release: "greycard 9", isPlain: false)
+        let new = NewPhotoEdit(format: 4, adjustments: "{}", instructions: "{}", release: "greycard 9", isPlain: false)
         _ = try folium.storeEdit(asset: asset, state: new)
         try await open()
         #expect(edit.state == .newer)
@@ -483,7 +483,7 @@ struct EditModelTests {
         set[.exposure] = 999
         set[.tint] = -999
         #expect((set.exposure, set.tint) == (200, -100))
-        #expect(Adjustments(format: 1, text: set.text) == set && Adjustments(format: 3, text: set.text) == nil)
+        #expect(Adjustments(format: 1, text: set.text) == set && Adjustments(format: 4, text: set.text) == nil)
         #expect([0, 15, -7, -150].map(Setting.angle.text) == ["0.0°", "+1.5°", "-0.7°", "-15.0°"])
     }
 

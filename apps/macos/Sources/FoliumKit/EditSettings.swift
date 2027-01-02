@@ -1,58 +1,95 @@
 import Foundation
 
 /// One slider of the Edit page.
-public enum Setting: String, CaseIterable, Identifiable, Sendable {
-    case exposure, contrast, highlights, shadows, temperature, tint, saturation, angle
-    public var id: Self { self }
+public struct Setting: Hashable, Identifiable, Sendable {
+    public let id: String
+    public let title: String
+    /// How far it goes. Nothing is always 0.
+    public let limits: ClosedRange<Int>
+    /// Its name among the parts of the page. What is shown in the same place has the same.
+    public let part: String
+    let value: WritableKeyPath<Adjustments, Int> & Sendable
+    private let unit: Unit
+
+    private enum Unit { case none, stops, tenths, degrees }
+
+    private init(_ id: String, _ title: String? = nil, _ limits: ClosedRange<Int> = -100...100, unit: Unit = .none, part: String? = nil,
+                 value: WritableKeyPath<Adjustments, Int> & Sendable) {
+        (self.id, self.title, self.limits, self.unit) = (id, title ?? id.capitalized, limits, unit)
+        (self.part, self.value) = (part ?? id, value)
+    }
+
+    public static func == (one: Setting, other: Setting) -> Bool { one.id == other.id }
+    public func hash(into hasher: inout Hasher) { hasher.combine(id) }
+
+    public static let exposure = Setting("exposure", nil, -200...200, unit: .stops, value: \.exposure)
+    public static let contrast = Setting("contrast", value: \.contrast)
+    public static let highlights = Setting("highlights", value: \.highlights)
+    public static let shadows = Setting("shadows", value: \.shadows)
+    public static let temperature = Setting("temperature", value: \.temperature)
+    public static let tint = Setting("tint", value: \.tint)
+    public static let saturation = Setting("saturation", value: \.saturation)
+    public static let angle = Setting("angle", "Straighten", -150...150, unit: .tenths, value: \.angle)
+    public static let whites = Setting("whites", value: \.whites)
+    public static let blacks = Setting("blacks", value: \.blacks)
+    public static let balance = Setting("balance", value: \.grading.balance)
+    public static let sharpness = Setting("sharpness", "Sharpening", value: \.sharpness)
+    /// Less than its camera made of a picture there is not.
+    public static let sharpnessOfPicture = Setting("sharpness", "Sharpening", 0...100, value: \.sharpness)
+    public static let noise = Setting("noise", "Noise reduction", 0...100, value: \.noise)
 
     public static let light: [Setting] = [.exposure, .contrast, .highlights, .shadows]
     public static let colour: [Setting] = [.temperature, .tint, .saturation]
+    public static let ends: [Setting] = [.whites, .blacks]
+    /// Those that are always somewhere in the panel.
+    public static let allCases: [Setting] = light + colour + ends + [Setting.angle, .balance, .sharpness, .noise]
 
-    public var title: String { self == .angle ? "Straighten" : rawValue.capitalized }
-    /// How far it goes either way.
-    public var limit: Int {
-        switch self {
-        case .exposure: 200
-        case .angle: 150
-        default: 100
-        }
+    public static func of(_ band: Adjustments.Ranges.Band) -> [Setting] {
+        [Setting("range-\(band)-hue", "Hue", part: "range-hue", value: \.ranges[band].hue),
+         Setting("range-\(band)-saturation", "Saturation", part: "range-saturation", value: \.ranges[band].saturation),
+         Setting("range-\(band)-brightness", "Brightness", part: "range-brightness", value: \.ranges[band].brightness)]
     }
 
-    var value: WritableKeyPath<Adjustments, Int> {
-        switch self {
-        case .exposure: \.exposure
-        case .contrast: \.contrast
-        case .highlights: \.highlights
-        case .shadows: \.shadows
-        case .temperature: \.temperature
-        case .tint: \.tint
-        case .saturation: \.saturation
-        case .angle: \.angle
-        }
+    public static func of(_ part: Adjustments.Grading.Part) -> [Setting] {
+        [Setting("grading-\(part)-hue", "Hue", 0...359, unit: .degrees, part: "grading-hue", value: \.grading[part].hue),
+         Setting("grading-\(part)-strength", "Strength", 0...100, part: "grading-strength", value: \.grading[part].strength)]
     }
 
-    /// "+0.55" for the stops of an exposure, "-1.5°" for an angle, "-12" for everything else.
+    /// "+0.55" for the stops of an exposure, "-1.5°" for an angle, "210°" for a hue and "-12" for everything
+    /// else. What only goes one way has no sign.
     public func text(_ value: Int) -> String {
-        let sign = value > 0 ? "+" : value < 0 ? "-" : ""
+        let sign = value > 0 && limits.lowerBound < 0 ? "+" : value < 0 ? "-" : ""
         let size = abs(value)
-        if self == .angle { return "\(sign)\(size / 10).\(size % 10)°" }
-        guard self == .exposure else { return sign + String(size) }
-        return "\(sign)\(size / 100).\(size % 100 < 10 ? "0" : "")\(size % 100)"
+        return switch unit {
+        case .none: sign + String(size)
+        case .stops: "\(sign)\(size / 100).\(size % 100 < 10 ? "0" : "")\(size % 100)"
+        case .tenths: "\(sign)\(size / 10).\(size % 10)°"
+        case .degrees: "\(size)°"
+        }
     }
 }
 
 extension Adjustments {
     /// The latest version of these values that this Folium can read.
-    static let newest: UInt32 = 2
+    static let newest: UInt32 = 3
     /// The lowest one that can say these. So an older Folium goes on reading what it knows (ADR 035).
-    var format: UInt32 { turns != 0 || angle != 0 || crop != nil || ratio == .free ? 2 : 1 }
+    var format: UInt32 {
+        if (whites, blacks, sharpness, noise) != (0, 0, 0, 0) || curves != Curves() || ranges != Ranges() || grading != Grading() { return 3 }
+        return turns != 0 || angle != 0 || crop != nil || ratio == .free ? 2 : 1
+    }
 
-    /// Whether nothing is set.
-    public var isPlain: Bool { self == Adjustments() }
+    /// Whether nothing is set that can be seen.
+    public var isPlain: Bool { withoutIdleHues == Adjustments() }
+
+    private var withoutIdleHues: Adjustments {
+        var set = self
+        if grading.isNothing { set.grading = Grading() }
+        return set
+    }
 
     public subscript(slider: Setting) -> Int {
         get { self[keyPath: slider.value] }
-        set { self[keyPath: slider.value] = max(-slider.limit, min(newValue, slider.limit)) }
+        set { self[keyPath: slider.value] = max(slider.limits.lowerBound, min(newValue, slider.limits.upperBound)) }
     }
 
     /// The shape, the crop, the turns and the angle of other values, and everything else of these.
@@ -64,6 +101,17 @@ extension Adjustments {
 
     /// The same without the crop, the turns and the angle.
     var unframed: Adjustments { framed(as: Adjustments()) }
+
+    /// The light and the colours of a preset, with the crop and the detail of these. How sharp a photo is
+    /// and how much noise it has is no matter of taste.
+    func applying(_ preset: Preset) -> Adjustments {
+        var set = preset.set.framed(as: self)
+        (set.sharpness, set.noise) = (sharpness, noise)
+        return set
+    }
+
+    /// Whether this is what a preset makes of a photo.
+    func isLook(of preset: Preset) -> Bool { withoutIdleHues == applying(preset) }
 
     /// As it is stored.
     var text: String {

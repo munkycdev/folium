@@ -53,6 +53,7 @@ extension EditModel {
         guard canCrop, !isCropping else { return }
         letGo()
         (stage, isDark) = (.after, false)
+        zoom.end()
         (isCropping, croppingSteps, croppingStarts) = (true, 0, [0: values])
         sketch()
     }
@@ -91,7 +92,7 @@ extension EditModel {
     /// The hand draws the frame. Nothing is stored before it lets go.
     public func draw(_ handle: CropHandle, _ grip: Grip, by way: CGSize) {
         guard grip.page == generation, grip.turns == values.turns, state == .ready, isCropping, let leaning = leaning(values) else { return }
-        isDrawing = true
+        hand = .crop
         let new = leaning.drag(grip.frame, handle, by: way, keepsShape: values.ratio != .free).crop
         // Whoever only touches it has set nothing.
         if values.crop == nil, new == grip.frame.crop { return }

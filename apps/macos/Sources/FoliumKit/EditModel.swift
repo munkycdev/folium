@@ -48,7 +48,7 @@ public final class EditModel {
         public let isWhole: Bool
 
         @concurrent
-        fileprivate static func of(_ picture: Developed, _ set: Adjustments, isExact: Bool, _ side: Int, isWhole: Bool = false) async -> Shown {
+        static func of(_ picture: Developed, _ set: Adjustments, isExact: Bool, _ side: Int, isWhole: Bool = false) async -> Shown {
             Shown(picture: picture, histogram: Histogram(picture, isWhole: isWhole), set: set, isExact: isExact, side: side, isWhole: isWhole)
         }
     }
@@ -71,14 +71,29 @@ public final class EditModel {
     public private(set) var looks: [Int: Shown] = [:]
     public var stage = Stage.after {
         didSet {
-            if stage != .after { endCropping() }
+            if stage != .after {
+                endCropping()
+                zoom.end()
+            }
             rest()
         }
     }
     /// Where the line between before and after is, from 0 to 1.
     public var split = 0.5
     /// Leaves only the picture on the screen.
-    public var isDark = false { didSet { if isDark { endCropping() } } }
+    public var isDark = false {
+        didSet {
+            guard isDark else { return }
+            endCropping()
+            zoom.end()
+        }
+    }
+    /// Whether a part of the photo is shown at its actual size, and which one.
+    public let zoom = Zoom()
+    /// That part, and which one it is.
+    public internal(set) var closeUp: CloseUp?
+    /// The place for the picture, in pixels of the screen.
+    public var frame = CGSize(width: 1600, height: 1200) { didSet { if frame != oldValue { rest() } } }
     /// Whether the frame of the crop lies over the photo.
     public internal(set) var isCropping = false
     /// How many steps of *Undo* there are since then. Below 0 is what was before.
@@ -110,13 +125,13 @@ public final class EditModel {
     private var kept = Adjustments()
     /// What could not be stored, by file. It comes back when the file is opened again.
     private var unsaved: [Int64: Adjustments] = [:]
-    /// The slider that the hand holds.
-    private var held: Setting?
-    /// Whether the hand holds the frame of the crop.
-    var isDrawing = false
+    /// What the hand holds: a slider, the frame of the crop or a point of a curve.
+    enum Hand: Equatable { case slider(Setting), crop, curve(Adjustments.Curves.Channel) }
+    var hand: Hand?
+    private var held: Setting? { if case .slider(let slider) = hand { slider } else { nil } }
     /// The crop from before the photo began to lean. It comes back as far as the photo goes back.
     private var leansFrom: Adjustments.Crop?
-    public var isMoving: Bool { held != nil || isDrawing }
+    public var isMoving: Bool { hand != nil }
     /// Counts what is opened, so that nothing arrives at another photo. A drag remembers it.
     public private(set) var generation = 0
     /// Counts what was done, so that a slow answer does not undo something newer.
@@ -185,7 +200,7 @@ public final class EditModel {
     public func goBack() async {
         guard state == .stopped, let asset = file?.asset else { return }
         // A slider that is still held is left out as well.
-        (held, isDrawing, values) = (nil, false, kept)
+        (hand, values) = (nil, kept)
         if unsaved.removeValue(forKey: asset) == nil { _ = await attempt { try $0.undoEdit(asset: asset) } }
         await again()
     }
@@ -224,9 +239,11 @@ public final class EditModel {
 
     private func begin(_ state: State) -> Int {
         generation += 1
-        (self.state, held, isDrawing) = (state, nil, false)
+        (self.state, hand) = (state, nil)
         (after, before, looks, size) = (nil, nil, [:], nil)
         (isCropping, croppingStarts) = (false, [:])
+        zoom.end()
+        closeUp = nil
         nudging?.cancel()
         nudging = nil
         return generation
@@ -308,7 +325,7 @@ public final class EditModel {
     public var isReady: Bool { state == .ready }
 
     /// The preset that these values are.
-    public var look: Int? { Preset.all.firstIndex { $0.set == values.unframed } }
+    public var look: Int? { Preset.all.firstIndex { values.isLook(of: $0) } }
 
     /// The version that is on the page, if it is one.
     public var version: Int64? {
@@ -323,7 +340,7 @@ public final class EditModel {
         guard page == nil || page == generation, state == .ready || state == .stopped && isMoving else { return }
         endNudge()
         if slider == .angle, held != .angle { leansFrom = values.crop }
-        held = slider
+        hand = .slider(slider)
         values[slider] = value
         if slider == .angle { values.crop = fitted(leansFrom, values) }
         seeChanges()
@@ -334,7 +351,7 @@ public final class EditModel {
     public func letGo(on page: Int? = nil) {
         guard page == nil || page == generation else { return }
         nudging?.cancel()
-        (held, isDrawing, nudging) = (nil, false, nil)
+        (hand, nudging) = (nil, nil)
         commit()
     }
 
@@ -342,7 +359,7 @@ public final class EditModel {
     public func change(_ change: (inout Adjustments) -> Void) {
         guard state == .ready else { return }
         endNudge()
-        (held, isDrawing) = (nil, false)
+        hand = nil
         let angle = values.angle
         change(&values)
         if values.angle != angle { values.crop = fitted(values.crop, values) }
@@ -353,7 +370,7 @@ public final class EditModel {
     }
 
     public func apply(_ preset: Preset) {
-        change { $0 = preset.set.framed(as: $0) }
+        change { $0 = $0.applying(preset) }
     }
 
     /// Takes everything back in one step.
@@ -400,11 +417,12 @@ public final class EditModel {
             let newer = values
             values = set
             if let held { values[held] = newer[held] }
+            if case .curve(let channel) = hand { values.curves[channel] = newer.curves[channel] }
             if held == .angle { (leansFrom, values.crop) = (set.crop, fitted(set.crop, values)) }
             // A frame that was drawn on a photo that stood another way is not worth anything now.
-            if isDrawing, newer.turns == set.turns {
+            if hand == .crop, newer.turns == set.turns {
                 (values.crop, values.ratio) = (fitted(newer.crop, values), newer.ratio)
-            } else { isDrawing = false }
+            } else if hand == .crop { hand = nil }
             if version != nil || croppingStarts.keys.allSatisfy({ $0 > place }) { croppingStarts[place] = set }
             seeChanges()
             sketch()
@@ -431,7 +449,7 @@ public final class EditModel {
     private func store(_ set: Adjustments, _ asset: Int64) async {
         guard let darkroom else { return }
         do {
-            let words = try await darkroom.describe(set, over: instructions(for: set))
+            let words = try await darkroom.describe(set, over: stored(for: set))
             let new = NewPhotoEdit(format: set.format, adjustments: set.text, instructions: words.instructions,
                                    release: words.release, isPlain: set.isPlain)
             let folium = folium
@@ -446,8 +464,12 @@ public final class EditModel {
 
     /// What was stored may hold more than Folium's own values, and stays with them. A photo without
     /// changes starts anew.
-    private func instructions(for set: Adjustments) -> String? {
-        set.unframed.isPlain ? nil : draft?.edit?.state.instructions
+    func stored(for set: Adjustments) -> Darkroom.Before? {
+        set.unframed.isPlain ? nil : draft?.edit.flatMap(Self.before)
+    }
+
+    private static func before(_ edit: PhotoEdit) -> Darkroom.Before? {
+        set(of: edit).map { Darkroom.Before(instructions: edit.state.instructions, adjustments: $0) }
     }
 
     /// Everything that is stored waits for what was done before it.
@@ -617,7 +639,7 @@ public final class EditModel {
                 let (set, side, isWhole) = (values, wantedSide, isCropping)
                 do {
                     // Nothing comes back when a preset was asked for at the same moment.
-                    guard let made = try await darkroom.show(set, over: instructions(for: set), longSide: side, view: isWhole ? .whole : .crop)
+                    guard let made = try await darkroom.show(set, over: stored(for: set), longSide: side, view: isWhole ? .whole : .crop)
                     else { continue }
                     let shown = await Shown.of(made, set, isExact: false, side, isWhole: isWhole)
                     if mine == generation { show(shown) }
@@ -638,12 +660,13 @@ public final class EditModel {
         size = shown.set.turns % 2 == 0 ? CGSize(width: photo[0], height: photo[1]) : CGSize(width: photo[1], height: photo[0])
     }
 
-    private enum Need { case after, whole, before, look(Int) }
+    private enum Need { case after, whole, close, before, look(Int) }
 
     /// What the page still lacks while nothing moves, the most important first.
     private var need: Need? {
         guard let after, isCurrent(after) else { return nil }
         if isCropping { return after.isExact && after.side >= wantedSide ? nil : .whole }
+        if lacksClose { return .close }
         // Both have to have the same shape before anything gets sharper.
         if stage != .after && before?.set != plain { return .before }
         if !after.isExact || after.side < wantedSide { return .after }
@@ -681,15 +704,16 @@ public final class EditModel {
         switch need {
         case .after:
             let set = values
-            guard let made = try await darkroom.settle(set, over: instructions(for: set), longSide: side) else { return }
+            guard let made = try await darkroom.settle(set, over: stored(for: set), longSide: side) else { return }
             let shown = await Shown.of(made, set, isExact: true, side)
             if mine == generation, set == values, !isCropping { show(shown) }
         // The frame is set on a sketch that takes its time. It is never kept.
         case .whole:
             let set = values
-            guard let made = try await darkroom.show(set, over: instructions(for: set), longSide: side, view: .wholeAndFine) else { return }
+            guard let made = try await darkroom.show(set, over: stored(for: set), longSide: side, view: .wholeAndFine) else { return }
             let shown = await Shown.of(made, set, isExact: true, side, isWhole: true)
             if mine == generation, isCurrent(shown) { show(shown) }
+        case .close: try await makeClose(darkroom, mine)
         case .before:
             let set = plain
             if let after, after.set == set, after.isExact { return before = after }
@@ -764,7 +788,7 @@ public final class EditModel {
             guard room() >= Self.reserve else { return .failed("There is too little room on this Mac.") }
             guard let set = Self.set(of: version) else { return .failed("A newer Folium has made this version.") }
             do {
-                let made = try await darkroom.finish(set, over: version.state.instructions)
+                let made = try await darkroom.finish(set, over: Self.before(version))
                 try await keep(made, version)
                 return .done
             } catch { return .failed(error.sentence) }
@@ -828,7 +852,7 @@ public final class EditModel {
         }
         try await finisher.open(bytes, isRaw: isRaw)
         try Task.checkCancellation()
-        let made = try await finisher.finish(set, over: edit.state.instructions)
+        let made = try await finisher.finish(set, over: Self.before(edit))
         try await keep(made, edit)
         return true
     }

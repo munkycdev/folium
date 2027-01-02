@@ -18,6 +18,16 @@ public struct Adjustments: Hashable, Sendable {
     public var angle = 0
     /// What is left. Nothing is the largest part of this shape around the middle.
     public var crop: Crop?
+    /// Where white begins and where black ends.
+    public var whites = 0
+    public var blacks = 0
+    public var curves = Curves()
+    public var ranges = Ranges()
+    public var grading = Grading()
+    /// Below 0 less than a RAW file starts with, above 0 more.
+    public var sharpness = 0
+    /// How much noise of a RAW file is taken away, 0 to 100.
+    public var noise = 0
 
     public enum Ratio: String, Codable, Sendable {
         case asShot = "as-shot"
@@ -43,6 +53,7 @@ public struct Adjustments: Hashable, Sendable {
 extension Adjustments: Codable {
     private enum Key: String, CodingKey {
         case exposure, contrast, highlights, shadows, temperature, tint, saturation, ratio, turns, angle, crop
+        case whites, blacks, curves, ranges, grading, sharpness, noise
     }
 
     /// The first eight are always there, as Folium has written them from the start. Each that came later
@@ -60,6 +71,13 @@ extension Adjustments: Codable {
         if turns != 0 { try to.encode(turns, forKey: .turns) }
         if angle != 0 { try to.encode(angle, forKey: .angle) }
         try to.encodeIfPresent(crop, forKey: .crop)
+        if whites != 0 { try to.encode(whites, forKey: .whites) }
+        if blacks != 0 { try to.encode(blacks, forKey: .blacks) }
+        if curves != Curves() { try to.encode(curves, forKey: .curves) }
+        if ranges != Ranges() { try to.encode(ranges, forKey: .ranges) }
+        if grading != Grading() { try to.encode(grading, forKey: .grading) }
+        if sharpness != 0 { try to.encode(sharpness, forKey: .sharpness) }
+        if noise != 0 { try to.encode(noise, forKey: .noise) }
     }
 
     public init(from decoder: any Decoder) throws {
@@ -76,6 +94,13 @@ extension Adjustments: Codable {
         angle = try from.decodeIfPresent(Int.self, forKey: .angle) ?? 0
         // One without a size is none. The helper sees it the same way.
         crop = try from.decodeIfPresent(Crop.self, forKey: .crop).flatMap { $0.w > 0 && $0.h > 0 ? $0 : nil }
+        whites = try from.decodeIfPresent(Int.self, forKey: .whites) ?? 0
+        blacks = try from.decodeIfPresent(Int.self, forKey: .blacks) ?? 0
+        curves = try from.decodeIfPresent(Curves.self, forKey: .curves) ?? Curves()
+        ranges = try from.decodeIfPresent(Ranges.self, forKey: .ranges) ?? Ranges()
+        grading = try from.decodeIfPresent(Grading.self, forKey: .grading) ?? Grading()
+        sharpness = try from.decodeIfPresent(Int.self, forKey: .sharpness) ?? 0
+        noise = try from.decodeIfPresent(Int.self, forKey: .noise) ?? 0
     }
 }
 
@@ -223,8 +248,18 @@ public actor Darkroom {
         guard case .opened = try await ask(.open(isRaw: isRaw), photo).0 else { throw DarkroomError.interrupted }
     }
 
+    /// A state as it was stored: the instructions of the engine, and the values that led to them.
+    public struct Before: Encodable, Sendable {
+        let instructions: String
+        let adjustments: Adjustments
+
+        public init(instructions: String, adjustments: Adjustments) {
+            (self.instructions, self.adjustments) = (instructions, adjustments)
+        }
+    }
+
     /// What to store with these values.
-    public func describe(_ set: Adjustments, over before: String? = nil) async throws -> Described {
+    public func describe(_ set: Adjustments, over before: Before? = nil) async throws -> Described {
         let (got, _) = try await ask(.describe(Look(adjustments: set, before: before, longSide: nil)))
         guard case .described(let words) = got else { throw DarkroomError.interrupted }
         return Described(instructions: words.instructions, release: words.release)
@@ -235,20 +270,21 @@ public actor Darkroom {
     public enum View: Sendable { case crop, whole, wholeAndFine }
 
     /// Shows these values quickly, or returns nil if newer ones came before they could be seen.
-    public func show(_ set: Adjustments, over before: String? = nil, longSide: Int? = nil, view: View = .crop) async throws -> Developed? {
+    public func show(_ set: Adjustments, over before: Before? = nil, longSide: Int? = nil, view: View = .crop) async throws -> Developed? {
         let (got, pixels) = try await ask(.show(Look(adjustments: set, before: before, longSide: longSide, view: view)))
         return Self.picture(got, pixels)
     }
 
     /// Shows these values exactly, now that the slider rests. A slider that moves again does not wait
-    /// for it. Returns nil if newer ones came first.
-    public func settle(_ set: Adjustments, over before: String? = nil, longSide: Int? = nil) async throws -> Developed? {
-        let (got, pixels) = try await ask(.settle(Look(adjustments: set, before: before, longSide: longSide)))
+    /// for it. Returns nil if newer ones came first. `part` is what to show at its actual size, in shares
+    /// of what the crop leaves.
+    public func settle(_ set: Adjustments, over before: Before? = nil, longSide: Int? = nil, part: CropFrame? = nil) async throws -> Developed? {
+        let (got, pixels) = try await ask(.settle(Look(adjustments: set, before: before, longSide: longSide, part: part.map { [$0.x, $0.y, $0.w, $0.h] })))
         return Self.picture(got, pixels)
     }
 
     /// Develops these values for good.
-    public func finish(_ set: Adjustments, over before: String? = nil, longSide: Int? = nil) async throws -> Developed {
+    public func finish(_ set: Adjustments, over before: Before? = nil, longSide: Int? = nil) async throws -> Developed {
         let (got, pixels) = try await ask(.finish(Look(adjustments: set, before: before, longSide: longSide)))
         guard let picture = Self.picture(got, pixels) else { throw DarkroomError.interrupted }
         return picture
@@ -354,19 +390,20 @@ private struct Request: Encodable {
 
 private struct Look: Encodable {
     let adjustments: Adjustments
-    let before: String?
+    let before: Darkroom.Before?
     let longSide: Int?
     var whole = false
     var fine = false
+    var part: [Double]?
 
     enum CodingKeys: String, CodingKey {
-        case adjustments, before, whole, fine
+        case adjustments, before, whole, fine, part
         case longSide = "long_side"
     }
 }
 
 extension Look {
-    init(adjustments: Adjustments, before: String?, longSide: Int?, view: Darkroom.View) {
+    init(adjustments: Adjustments, before: Darkroom.Before?, longSide: Int?, view: Darkroom.View) {
         self.init(adjustments: adjustments, before: before, longSide: longSide, whole: view != .crop, fine: view == .wholeAndFine)
     }
 }

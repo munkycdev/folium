@@ -36,11 +36,11 @@ struct DarkroomTests {
         let plain = try await darkroom.finish(Adjustments())
         #expect((plain.width, plain.height, plain.pixels.count) == (50, 50, 7500))
         #expect(abs(Int(plain.pixels[0]) - 90) <= 1)
-        let bright = try await darkroom.finish(exposure(100), over: plain.instructions, longSide: 25)
+        let bright = try await darkroom.finish(exposure(100), over: .init(instructions: plain.instructions, adjustments: Adjustments()), longSide: 25)
         #expect((bright.width, bright.height) == (20, 25) && bright.pixels[0] > 105)
         #expect(bright.release.hasPrefix("greycard "))
         // What was stored makes the same picture again.
-        #expect(try await darkroom.finish(exposure(100), over: bright.instructions, longSide: 25) == bright)
+        #expect(try await darkroom.finish(exposure(100), over: .init(instructions: bright.instructions, adjustments: exposure(100)), longSide: 25) == bright)
         await darkroom.close()
         await #expect(throws: DarkroomError.notDeveloped("No photo is open.")) { try await darkroom.finish(Adjustments()) }
     }
@@ -63,7 +63,7 @@ struct DarkroomTests {
         }
         try await darkroom.open(grey(8), isRaw: false)
         #expect(try await darkroom.finish(Adjustments()).width == 8, "the next one opens")
-        await #expect { try await darkroom.finish(Adjustments(), over: "{") } throws: {
+        await #expect { try await darkroom.finish(Adjustments(), over: .init(instructions: "{", adjustments: Adjustments())) } throws: {
             if case DarkroomError.unknownInstructions = $0 { true } else { false }
         }
         await darkroom.close()
