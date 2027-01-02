@@ -11,7 +11,7 @@ extension FacesModel {
             let finder = PretendFinder.shared
             return FacesModel(library: library, finder: finder, settings: Snapshot.settings, isOnAtFirst: !isChecked, isAllowed: !isFirstLook) { finder.mac }
         }
-        return FacesModel(library: library, finder: FaceLink(), settings: Snapshot.settings) { .now }
+        return FacesModel(library: library, finder: FaceLink(service: InstalledApp.facesService), settings: Snapshot.settings) { .now }
     }
 }
 
@@ -357,15 +357,17 @@ struct WhoIsThisDialog: View {
     }
 
     var body: some View {
-        DialogHead(eyebrow: counted(Int(question.faces), "face that looks alike", "faces that look alike"), title: "Who is this?", close: close)
+        DialogHead(eyebrow: faces.count == 1 ? "A face in this photo" : counted(Int(question.faces), "face that looks alike", "faces that look alike"), title: "Who is this?", close: close)
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 6), spacing: 9) {
             ForEach(Array(faces.enumerated()), id: \.element) { index, face in
                 FaceTile(people: people, face: face, isTicked: ticked.contains(face), part: "face-\(index)") { ticks.toggle(face, of: faces) }
             }
         }
         .padding(.top, 17)
-        Text("Take the tick off everybody else. \(ticked.count) of \(faces.count) ticked.")
-            .font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit().padding(.top, 9)
+        if faces.count > 1 {
+            Text("Take the tick off everybody else. \(ticked.count) of \(faces.count) ticked.")
+                .font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit().padding(.top, 9)
+        }
         Field(name: "Name", prompt: "Who is it?", text: $name, done: save).padding(.top, 13)
             .onChange(of: name) { isAnother = false }
         let meant = people.meant(by: typed, about: question.about)
@@ -466,7 +468,7 @@ struct ErasePersonDialog: View {
         DialogHead(eyebrow: "People", title: "Erase this name?", close: close)
         Words("\(name) is erased from Folium's catalog, and that cannot be taken back. No photo is changed, and none is removed. Folium does not ask about these faces again.")
             .padding(.top, 11)
-        Words("Older recovery points still have the name, and so has a catalog that was set aside when you brought one back. If you only want the name out of sight, take it off instead.")
+        Words("Older recovery points still have the name, and so has a catalog that was set aside when you brought one back. Albums, keywords and pins that you called so keep the word. If you only want the name out of sight, take it off instead.")
             .padding(.top, 8)
         HStack(spacing: 8) {
             Spacer()

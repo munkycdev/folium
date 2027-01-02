@@ -110,6 +110,9 @@ impl SqliteCatalog {
         {
             return Ok(true);
         }
+        if self.is_name(word)? {
+            return Ok(true);
+        }
         for column in ["camera", "lens"] {
             let names = self.names_of(column)?;
             if names.iter().any(|name| name.split_whitespace().any(|w| w.to_lowercase() == word)) {

@@ -106,6 +106,18 @@ struct PeopleModelTests {
         #expect(people.people.isEmpty)
     }
 
+    @Test func aSearchKnowsWhomItIsAbout() async throws {
+        let (people, library, _) = try await made()
+        await name(people, 0, new("Anna"))
+        await library.find("anna")
+        await people.readSought()
+        #expect(people.sought.people == [people.people[0].id] && people.sought.maybe > 0)
+        #expect(library.total == 12 + Int(people.sought.maybe))
+        await library.find("dscf6070")
+        await people.readSought()
+        #expect(people.sought.people.isEmpty && people.sought.maybe == 0)
+    }
+
     @Test func aFaceIsCutOutWithWhatIsAroundIt() {
         func cut(_ x: UInt32, _ y: UInt32, _ side: UInt32, isWide: Bool = false) -> FaceCut {
             FaceCut(FaceShown(photo: 1, file: 1, wide: 3000, high: 2000, spot: FaceSpot(x: x, y: y, width: side, height: side)), isWide: isWide)

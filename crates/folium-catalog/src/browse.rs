@@ -42,6 +42,8 @@ pub struct Filter {
     pub place_or_time: Option<i64>,
     /// Captures in which this person is, as somebody confirmed.
     pub person: Option<i64>,
+    /// A name in a search finds only whom somebody has confirmed.
+    pub only_confirmed: bool,
     /// What counts as well as words of `name`, in keywords and suggested tags only.
     pub near: Vec<NearWords>,
 }
@@ -440,7 +442,8 @@ impl Conditions {
             new.and("c.captured < :before AND c.captured <> ''", ":before", before.clone());
         }
         for (n, word) in filter.name.iter().flat_map(|t| sought_words(t)).enumerate() {
-            new.word(catalog, n, word, near(&filter.near, word))?;
+            let people = catalog.found_as(word, filter.only_confirmed)?;
+            new.word(catalog, n, word, near(&filter.near, word), people)?;
         }
         if let Some(volume) = &filter.unarchived_on {
             let kind = filter.kind.map_or(31, kind_bit);
@@ -500,8 +503,9 @@ impl Conditions {
         n: usize,
         word: &str,
         near: &[String],
+        people: Option<String>,
     ) -> Result<()> {
-        let mut found = Vec::new();
+        let mut found: Vec<String> = people.into_iter().collect();
         let start = self.sql.len();
         // Quoted, so the photographer's text is never read as search syntax.
         // The index needs three characters.

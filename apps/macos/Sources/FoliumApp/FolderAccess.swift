@@ -17,6 +17,8 @@ enum InstalledApp {
 
     /// The part of it that may ask MapTiler for the map, and nothing else (ADR 028).
     static let mapService = identifier + ".map"
+    /// The part that looks for faces in small pictures, and for that alone (ADR 045).
+    static let facesService = identifier + ".faces"
 
     /// The part of it that sends shared albums to Folium's own site and holds the key for that (ADR 030).
     static let shares = SharesSystem(place: place(SharesSystem.name), line: SiteLink(service: identifier + ".send"))

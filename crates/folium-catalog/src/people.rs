@@ -2,9 +2,10 @@
 //! `folium_domain::known_people`. Here it is kept for this session, so that a search need not do it again.
 
 use crate::turns::{SHOWN, Turns, list};
-use crate::{CatalogError, Result, SqliteCatalog, failed};
+use crate::{CatalogError, Filter, Result, SqliteCatalog, Unit, failed};
 use folium_domain::{
     FaceAnswer, FacePlace, FaceWord, KnownFace, KnownPeople, PictureShape, known_people,
+    sought_words,
 };
 use rusqlite::{Connection, OptionalExtension, Params, Row, params};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -700,6 +701,75 @@ impl SqliteCatalog {
             };
             !name.is_empty() && text.windows(name.len()).any(|part| part.iter().zip(&name).all(is))
         }))
+    }
+
+    /// Whom a word of a search means: everybody with a name that has a word which begins so.
+    fn called(&self, word: &str) -> Result<Vec<i64>> {
+        let word = word.to_lowercase();
+        let mut found = Vec::new();
+        for person in self.named_people()? {
+            if person
+                .1
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|part| part.to_lowercase().starts_with(&word))
+                && !found.contains(&person.0)
+            {
+                found.push(person.0);
+            }
+        }
+        Ok(found)
+    }
+
+    /// Who counts, with each name that leads there.
+    fn named_people(&self) -> Result<Vec<(i64, String)>> {
+        self.all(
+            "WITH RECURSIVE same(root, id) AS (
+                 SELECT id, id FROM people WHERE joined_to IS NULL AND NOT taken_off AND erased_at IS NULL
+                 UNION SELECT s.root, p.id FROM same s JOIN people p ON p.joined_to = s.id)
+             SELECT s.root, p.name || ' ' || p.apart FROM same s JOIN people p ON p.id = s.id WHERE p.erased_at IS NULL",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+    }
+
+    /// The condition under which a word of a search finds a photo because of somebody who is in it.
+    pub(crate) fn found_as(&self, word: &str, only_confirmed: bool) -> Result<Option<String>> {
+        let people = self.called(word)?;
+        if people.is_empty() {
+            return Ok(None);
+        }
+        self.with_people(|_| ())?;
+        let people = people.iter().map(i64::to_string).collect::<Vec<_>>().join(", ");
+        let sure = if only_confirmed { " AND sure" } else { "" };
+        Ok(Some(format!(
+            "c.id IN (SELECT photo_id FROM temp.people_found WHERE person IN ({people}) AND stands{sure})"
+        )))
+    }
+
+    /// Whether a whole word of a search is somebody's name.
+    pub(crate) fn is_name(&self, word: &str) -> Result<bool> {
+        let is = |name: &String| {
+            name.split(|c: char| !c.is_alphanumeric()).any(|part| part.to_lowercase() == word)
+        };
+        Ok(self.named_people()?.iter().any(|(_, name)| is(name)))
+    }
+
+    /// Whom a search is about, and how many of its photos it finds only because macOS holds a face for that person.
+    pub fn people_sought(&self, filter: &Filter) -> Result<(Vec<i64>, u64)> {
+        let mut people = Vec::new();
+        for word in filter.name.iter().flat_map(|text| sought_words(text)) {
+            // A single letter begins many names.
+            let called = if word.chars().count() > 1 { self.called(word)? } else { Vec::new() };
+            people.extend(called.into_iter().filter(|id| !people.contains(id)).collect::<Vec<_>>());
+        }
+        if people.is_empty() {
+            return Ok((people, 0));
+        }
+        let photos = |only_confirmed| -> Result<u64> {
+            let filter = Filter { only_confirmed, ..filter.clone() };
+            Ok(self.timeline(&filter, Unit::Year)?.iter().map(|part| part.captures).sum())
+        };
+        Ok((people, photos(false)? - photos(true)?))
     }
 
     /// The number under which the photos of a person are found. After joining it is that of the other one.

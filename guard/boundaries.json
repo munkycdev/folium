@@ -34,7 +34,7 @@
     "apps/macos/Sources/FoliumApp/Suggesting.swift": "916f18d6ba57ead1f2c75fa9aa58c72e3f0142af9bed7a2851da105e92753fc1",
     "apps/macos/Sources/FoliumApp/Plug.swift": "221dd423451891ec1fd304d740dfba9c41adc3d186b51b4ec10eef2135c229e2",
     "apps/macos/Sources/FoliumSave/main.swift": "b85f63c5e6714df3d7a8c2453ab183bd042361f99773d6fa50cea6cfd459738b",
-    "apps/macos/Sources/FoliumFaces/main.swift": "97592b88bd222272673a7c2e9b594d85cc683bbde1d056c513a365a9e5436ce4",
+    "apps/macos/Sources/FoliumFaces/main.swift": "097a2652adde7745d46d48130536ba35d86350272ec54735dad84419c4ff6d70",
     "apps/macos/Sources/FoliumApp/WordMeanings.swift": "efd81a6d10aac5ed8762d58beda7346efc231e11c99e8d4cd8bf3a21354ff52d"
   },
   "page": {

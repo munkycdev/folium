@@ -123,6 +123,10 @@ None of this was asked for by name. All of it can be changed without touching wh
 | Names that were taken off are listed at the bottom, to bring back or to erase | Otherwise nobody could erase a name that is out of sight |
 | Erasing a name ends the list of steps that can be taken back | An older step could not bring the name back |
 | A shared album whose name has somebody's name in it starts without a title. It can be typed | Guests get no names by themselves |
+| The inspector shows each face that was found as a small round picture with *Anna*, *Anna?*, *Who is this?* or *Left out*, at most eight and then *more*. The menu of each has the answers | A face without a group can only be named there |
+| A search finds somebody by the beginning of each word of the name, and a whole name takes no near words | As with other names |
+| Behind a search for a name stands how many photos it has only because a face looks alike, and *Only Anna* leads to the confirmed ones. It offers no Smart Album | The album would not have these photos |
+| The question before erasing says that albums, keywords and pins that somebody called so keep the word | They were typed by hand and belong to other things |
 | The page says that pets can't be told apart, and that a search finds dogs and cats | The page is called People & pets |
 
 ## What Dave decided, and what is a default

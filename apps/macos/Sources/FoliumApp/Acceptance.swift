@@ -808,6 +808,8 @@ struct Acceptance {
         state["people"] = named.map { "\($0.title) \($0.photos)" }
         state["named"] = named.count
         state["questions"] = (try? library.folium.whoIsThis(most: 60, shown: 1))?.count ?? -1
+        let here = library.selected.count == 1 ? library.selection.flatMap { try? library.folium.peopleIn(photo: $0) } : nil
+        state["here"] = shown["here"] == nil ? [] : here?.faces.map { $0.words(models.people) } ?? []
         let answers = (try? library.folium.simulatedFaceAnswers()) ?? []
         (state["refused"], state["left-out"]) = (answers.count > 2 ? Int(answers[1]) : -1, answers.count > 2 ? Int(answers[2]) : -1)
         state["faces-seen"] = Int(models.faces.progress?.seen ?? 0)

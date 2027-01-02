@@ -444,3 +444,29 @@ fn a_title_for_guests_is_checked_for_names() {
     catalog.erase_person(tom).unwrap();
     assert!(!catalog.names_somebody("Tom").unwrap());
 }
+
+#[test]
+fn a_search_finds_people_by_name() {
+    let (mut catalog, all) = with(4);
+    let found = |catalog: &SqliteCatalog, text: &str| {
+        catalog.count_files(&Filter { name: Some(text.into()), ..Filter::default() }).unwrap()
+    };
+    let sought = |catalog: &SqliteCatalog, text: &str| {
+        catalog.people_sought(&Filter { name: Some(text.into()), ..Filter::default() }).unwrap()
+    };
+    let anna = catalog.add_person(&name("Anna Lee")).unwrap();
+    is(&mut catalog, anna, all[0]);
+    assert_eq!((found(&catalog, "anna"), found(&catalog, "LEE an")), (4, 4));
+    assert_eq!(found(&catalog, "nna"), 0, "a name is found by how its words begin");
+    assert_eq!(sought(&catalog, "anna lee"), (vec![anna], 3));
+    assert_eq!(sought(&catalog, "a"), (vec![], 0));
+    assert!(catalog.sought("anna").unwrap()[0].is_certain, "no near word takes its place");
+    catalog.suggest_people(false);
+    assert_eq!((found(&catalog, "anna"), sought(&catalog, "anna")), (1, (vec![anna], 0)));
+    let annie = catalog.add_person(&name("Annie")).unwrap();
+    catalog.join_people(annie, anna).unwrap();
+    assert_eq!(sought(&catalog, "annie"), (vec![anna], 0));
+    assert_eq!(found(&catalog, "annie"), 1);
+    catalog.take_person_off(anna, true).unwrap();
+    assert_eq!((found(&catalog, "anna"), found(&catalog, "annie")), (0, 0));
+}

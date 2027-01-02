@@ -91,7 +91,7 @@ struct InspectorPanel: View {
 }
 
 /// A group of the inspector, with a line above it.
-private struct Block<Content: View>: View {
+struct Block<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -331,6 +331,7 @@ private struct DetailsTab: View {
     var body: some View {
         Block { capture }
         Block { keywords }
+        if !models.isFirstLook, let photo = library.selection { PeopleHere(models: models, photo: photo, asking: $asking) }
         if let photo = library.selection { Block { PhotoLocation(models: models, capture: photo, captured: details.captured) } }
         Block { locations }
         if !details.pairs.isEmpty || details.lacksMotion || !models.albums.albums.isEmpty {

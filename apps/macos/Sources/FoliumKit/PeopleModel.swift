@@ -15,6 +15,8 @@ public final class PeopleModel {
     public private(set) var questions: [WhoIsThis] = []
     /// Faces that may be the person whose page is open.
     public private(set) var maybe: [FaceShown] = []
+    /// Whom the search on the screen is about, and how many of its photos it has only because a face looks alike.
+    public private(set) var sought = PeopleSought(people: [], maybe: 0)
     /// Nobody is missing from the page only because it was not read yet.
     public private(set) var isRead = false
 
@@ -50,6 +52,21 @@ public final class PeopleModel {
         // A later question knows better.
         guard mine == asked, case .success(let (people, off, questions, maybe)) = found else { return }
         (self.people, self.off, self.questions, self.maybe, isRead) = (people, off, questions, maybe, true)
+    }
+
+    /// Who is in a photo, or nil if nothing is known about it.
+    public func here(_ photo: Int64) async -> PeopleOfPhoto? {
+        let folium = folium
+        return await Task.detached { try? folium.peopleIn(photo: photo) }.value
+    }
+
+    /// Reads whom the search is about.
+    public func readSought() async {
+        let (folium, view) = (folium, library.view)
+        let found = view.search.isEmpty ? nil : await Task.detached { try? folium.peopleSought(filter: view.filter) }.value
+        guard library.view == view else { return }
+        sought = found ?? PeopleSought(people: [], maybe: 0)
+        if let first = sought.people.first, person(first) == nil { await load(view.filters.person) }
     }
 
     // MARK: Names
@@ -122,7 +139,7 @@ public final class PeopleModel {
     /// None of these faces is this person.
     public func refuse(_ faces: [FaceShown], as person: Int64) async {
         guard !faces.isEmpty, let name = self.person(person)?.title else { return }
-        await answer("\(counted(faces.count, "face is", "faces are")) not \(name)", "Undo Not This Person", faces, .isNot(person: person))
+        await answer(faces.count == 1 ? "This is not \(name)" : "\(counted(faces.count, "face is", "faces are")) not \(name)", "Undo Not This Person", faces, .isNot(person: person))
     }
 
     /// Nobody needs to be asked about these faces.

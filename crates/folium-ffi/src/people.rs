@@ -1,5 +1,6 @@
 //! People by name (ADR 045). The app shows pictures to macOS, tells this where the faces are, and asks who is who.
 
+use crate::library::LibraryFilter;
 use crate::{Folium, FoliumError, count, refused};
 use folium_catalog::{FaceLook, FoundFace, NewName, SeenFace};
 use folium_domain::{FacePlace, FaceWord, PictureShape};
@@ -162,6 +163,15 @@ pub struct PeopleOfPhoto {
     pub faces: Vec<FaceOfPhoto>,
 }
 
+/// Whom a search is about.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PeopleSought {
+    /// The people.
+    pub people: Vec<i64>,
+    /// Photos that are there only because of a face that nobody has confirmed.
+    pub maybe: u32,
+}
+
 /// A name, and a word that tells this person from others of the name.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct PersonName {
@@ -296,6 +306,13 @@ impl Folium {
     pub fn people_off(&self) -> Result<Vec<PersonWithName>, FoliumError> {
         let off = self.engine().catalog().people_off().map_err(refused)?;
         Ok(off.into_iter().map(with_name).collect())
+    }
+
+    /// Whom a search is about. No rule can ask for them, so a Smart Album would not have these photos.
+    pub fn people_sought(&self, filter: LibraryFilter) -> Result<PeopleSought, FoliumError> {
+        let (people, maybe) =
+            self.engine().catalog().people_sought(&filter.into()).map_err(refused)?;
+        Ok(PeopleSought { people, maybe: count(maybe as usize) })
     }
 
     /// Whether a text has somebody's name in it. A shared album starts without such a title.

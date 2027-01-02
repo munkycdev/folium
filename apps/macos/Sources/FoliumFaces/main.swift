@@ -119,7 +119,9 @@ import ImageIO
 
         /// Only a folder that `open` has made for a collection.
         private func empty(_ name: String) async throws {
-            try await FaceGroupAnalyzer.purge(workingDirectory: Self.folder(name))
+            let place = try Self.folder(name)
+            // macOS has an error for a folder that is not there, and then nothing is left to empty.
+            if FileManager.default.fileExists(atPath: place.path) { try await FaceGroupAnalyzer.purge(workingDirectory: place) }
             UserDefaults.standard.set(Self.left.filter { $0 != name }, forKey: Self.leaving)
         }
 

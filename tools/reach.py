@@ -44,6 +44,7 @@ TABLE = {
     APP + "GuestView.swift": ("shared", "MainWindow ShareDialogs SharedScreen", "guest-preview"),
     APP + "FolderPages.swift": ("own own-start", "Dialogs FoliumApp Sidebar", "own own-start folder-card"),
     APP + "PeoplePage.swift": ("people", "Dialogs ExploreScreen FoliumApp", "explore-people"),
+    APP + "PeopleHere.swift": ("people", "CatalogScreen Inspector", ""),
     APP + "SuggestedTags.swift": ("tags", "Acceptance Dialogs Inspector MainWindow", ""),
 }
 # What a part of the engine or a model is about, and the screens that show it. A path can be in several.

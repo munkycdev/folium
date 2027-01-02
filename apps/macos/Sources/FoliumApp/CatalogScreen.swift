@@ -215,6 +215,7 @@ struct FilterChips: View {
                 chip("“\(library.search)”", "search") { Task { await library.find("") } }
                 NearWordsChip(models: models, chip: chip)
             }
+            PeopleSoughtChip(models: models)
             ForEach(Array(library.view.filters.chips.enumerated()), id: \.offset) { index, chip in
                 self.chip(chip.name, "\(index)") { Task { await library.narrow { chip.off(&$0.filters) } } }
             }
@@ -234,7 +235,8 @@ struct FilterChips: View {
                 }
                 .part("clear-filters")
             }
-            if library.view.canBeRule && library.total > 0 {
+            // No rule can ask for a person, so the album would not have these photos.
+            if library.view.canBeRule && library.total > 0 && (library.search.isEmpty || models.people.sought.people.isEmpty) {
                 Button { asking = .album(.smart) } label: {
                     HStack(spacing: 6) {
                         Icon(.sparkle, 14)
