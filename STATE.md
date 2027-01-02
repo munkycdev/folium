@@ -380,7 +380,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   The trial passed: every way around the locks was refused, neither the computer nor its network could be reached, and the checks, the guard and the helper passed in the machine. `setup.ps1` made the machine there
   and refused a made up token. A real sign-in is NOT VERIFIED.
   The site's images move to GitHub's registry, which costs nothing (ADR 032). Octopus has the token for it from Dave. The next release tries it on staging first. The registry in Azure and the staging site stay until Dave says yes.
-  Next action: Dave runs `setup.ps1` once with a token of Buildkite. Then the steps of the Linux checks move to the queue `mac`, before the trial ends around 28 January.
+  The steps of the Linux checks are on the queue `mac` now, and the site's run only when the site changed. Next action: measure how many of Buildkite's 2,000 free minutes a few ordinary days use, before the trial ends around 28 January.
   Changes that can't reach the installed app don't wait for GitHub's scarce Macs any more (Dave, 1 January: "From now on"; ADR 011). `tools/reach.py` decides that, and the nights still try the app.
   Dave moved the switch forward ("switch now", 29 December, 10:36 PM Pacific): changes merge on Entire now, and `entire.yml` brings `main` back to GitHub,
   whose checks a change needs as before (ADR 032, *Where changes merge*). The change of the switch merged on GitHub, because it changes a workflow, and Entire
