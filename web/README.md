@@ -34,7 +34,7 @@ $env:KEY = 'mac.key'; node tests/look.mjs http://localhost:5088 pictures
 
 ## Going live
 
-`infra/setup.ps1` makes everything in Azure once and prints the two DNS records. It also puts the first version live. Later ones go live by themselves: each merge into `main` that changes `web/` does it once the checks of the workflow *web* pass there. The workflow then asks the site for what nobody may see without a code (`infra/probe.sh`). If a version gives it away, does not answer or does not start, the one that answered before comes back. For that it uses a test album that is always there.
+`infra/setup.ps1` makes everything in Azure once and prints the two DNS records. It also puts the first version live. Later ones go live by themselves: each merge into `main` that changes `web/` does it once its checks pass, by way of Buildkite and Octopus Deploy (ADR 032). Octopus then asks the site for what nobody may see without a code (`infra/probe.sh`). If a version gives it away, does not answer or does not start, the one that answered before comes back. For that it uses a test album that is always there.
 
 | | |
 | --- | --- |
@@ -42,4 +42,4 @@ $env:KEY = 'mac.key'; node tests/look.mjs http://localhost:5088 pictures
 | `infra/setup.ps1 -Publisher KEY` | lets one Mac publish. With `-Until NUMBER` it takes over from the Mac before, whose last entry had that number. The new Mac can neither show nor close what the other one has shared, so close those albums first |
 | `tools/test-album.cs` | makes a small album under a key of its own, so that `infra/probe.sh` can ask the site for a real one. Its first lines say how |
 | `infra/setup.ps1 -CloseGuests` | shuts all guests out at once, for a Mac that is lost. `-OpenGuests` takes it back |
-| `infra/octopus.ps1 -Server ADDRESS` | makes the staging site and what Octopus Deploy needs to put each version there (ADR 032). The live site is not part of it yet |
+| `infra/octopus.ps1 -Server ADDRESS` | makes what Octopus Deploy needs to put each version on the site (ADR 032) |
