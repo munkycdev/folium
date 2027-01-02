@@ -202,8 +202,9 @@ if ($imageKey) {
 }
 $variables.Variables = $others + $wanted
 Octopus PUT "$in/projects/$($project.Id)/variables" $variables | Out-Null
-if ($imageKey) {
+if ($imageKey -and ($had | Where-Object { $_.Name -eq 'Project.Registry' -and $_.Value -eq $Images })) {
     # A release keeps the values of the moment it was made, so one that failed with the old token gets the new one too.
+    # Not one from before this registry, because its own scripts could not sign in there.
     $newest = @((Octopus GET "$in/projects/$($project.Id)/releases?take=1").Items)[0]
     if ($newest) { Octopus POST "$in/releases/$($newest.Id)/snapshot-variables" @{} | Out-Null }
 }
