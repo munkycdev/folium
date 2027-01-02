@@ -21,7 +21,7 @@ GitHub's repository stays public. Its Macs are free only then, and Folium used a
 
 1. **Copy.** GitHub copies `main` and the branches of open pull requests to Entire. GitHub still decides and deploys.
 2. **Buildkite beside GitHub.** Both check the same changes. Buildkite takes over once every difference between their verdicts is explained and a fault made on purpose has failed on both.
-3. **Octopus Deploy.** First to a staging site, then to the live one.
+3. **Octopus Deploy.** First to a staging site, then to the live one (the staging site has gone since).
 4. **Entire decides.** Moved forward by Dave to 29 December. Changes merge there and the copy turns around. GitHub loses everything but the Macs when phases 2 and 3 have proven the rest.
 5. **Dave chooses** what stays.
 
@@ -85,25 +85,24 @@ Dave wants to spend about $5 a month, and Buildkite's own machines would cost $6
 - **The tools are in an image that stays,** made by `checks.sh` from nothing but itself and the version of Rust. Without it each job fetched them again, and the first one on the Mac needed 9 minutes for Ubuntu's list of packages alone. The helper's image also has the sources of Greycard and of what it needs, about 150 MB, made from `develop/Cargo.toml` and `Cargo.lock` alone. No job can write into an image. What follows a changed line is made anew, so Ubuntu's updates come with a new base image. `inside.sh` comes from the change, so a new tool has to be on `main` before a change can use it.
 - **The one secret is the agent's token.** Dave types it into the script, it is kept in the machine only, and it can do no more than sign in to the queue `mac`.
 
-## Octopus Deploy, first on a staging site and then live
+## Octopus Deploy
 
-`web/infra/octopus.ps1` makes everything once: a second small site in Azure and the project in Octopus. With `-Live` it adds the live site as a second stop.
+`web/infra/octopus.ps1` makes the project in Octopus once, and its sign-in to Azure.
 
-After each merge the step *To Octopus* hands over what the step *The site* has just tried: the image, with the scripts that put it live. If `web/` is the same as in the last release there is no new one. Octopus puts a release on the staging site by itself, asks the site for what nobody may see, and goes back if an answer is wrong. Only if all was right does it do the same with the live site. The step waits for that, so a rollout that failed shows on Buildkite.
+After each merge the step *To Octopus* hands over what the step *The site* has just tried: the image, with the scripts that put it live. If `web/` is the same as in the last release there is no new one. Octopus puts a release live by itself, asks the site for what nobody may see, and goes back if an answer is wrong. The step waits for that, so a rollout that failed shows on Buildkite.
 
 - **The scripts are ours,** `rollout.sh` and `probe.sh`, and not Octopus's own step for Container Apps, which would also write the settings. One of them shuts guests out in an emergency.
 - **One image, never built twice.** Its checksum is taken where it was tried. The rollout stops if the registry has another one.
-- **Nobody signs in with a stored secret,** except to GitHub's registry. Buildkite vouches for the job, and Octopus believes only the step `release` of a build that is named `main` and that a push started. A build that somebody starts by hand can carry the name with any commit, so it makes no release, and neither does a night. Azure can't tell branches of Buildkite apart, only pipelines, so Buildkite gets no access to Azure at all. Octopus vouches for its deployment to Azure, which believes only this project and this environment, and lets it change the staging site.
-- **The images are on GitHub's registry,** `ghcr.io/munkycdev/folium-web`, since it costs nothing and anybody may fetch them. They were in a registry of Azure for two days, which costs about $5 a month (Dave, 2 January 2027: "I don't want to spend more than like $5 a month"). Octopus adds them with a token of Dave's account, which Octopus keeps and shows to nobody. GitHub has no smaller right than one for all packages of an account, so whoever had the token could also replace the images of Dave's other apps. The other way was that GitHub builds the image and needs no token. Dave chose the token, so that GitHub does nothing but what needs a Mac. The registry in Azure stays until no site runs an image from it or could go back to one. Then it goes together with the staging site, once Dave says yes.
-- **The staging site sleeps** while nobody asks for it, has storage of its own and one drawn album, whose codes are no secret. It costs cents.
-- **A bad version can be asked for.** With `bad` in the variable `Project.AddsImage` of Staging, the rollout makes a copy of the tested image that starts and then answers nobody. It has to go back by itself. The live site never makes images, so it can't get one this way.
-- **The live site has a sign-in of its own,** which may change that site only and add no image. It gets the image that staging has just run. Before the switch, two good versions and a bad one had been on staging, and the bad one went back by itself. GitHub's rollout ended in the same step in which Octopus got the live site, so never two put versions there.
+- **Nobody signs in with a stored secret,** except to GitHub's registry. Buildkite vouches for the job, and Octopus believes only the step `release` of a build that is named `main` and that a push started. A build that somebody starts by hand can carry the name with any commit, so it makes no release, and neither does a night. Azure can't tell branches of Buildkite apart, only pipelines, so Buildkite gets no access to Azure at all. Octopus vouches for its deployment to Azure, which believes only this project and this environment, and lets it change this one site.
+- **The images are on GitHub's registry,** `ghcr.io/munkycdev/folium-web`, since it costs nothing and anybody may fetch them. They were in a registry of Azure for two days, which costs about $5 a month (Dave, 2 January 2027: "I don't want to spend more than like $5 a month"). Octopus adds them with a token of Dave's account, which Octopus keeps and shows to nobody. GitHub has no smaller right than one for all packages of an account, so whoever had the token could also replace the images of Dave's other apps. The other way was that GitHub builds the image and needs no token. Dave chose the token, so that GitHub does nothing but what needs a Mac.
+- **There is no staging site.** There was one from 31 December 2026 to 2 January 2027, to prove all this before Octopus got the live site. Dave asked for its end as soon as the rest was validated: "Folium is a single-user system so I don't want to pay extra for staging validation instead of going straight to production." Dave chose "Yes, remove both" on 2 January 2027, 9:12 AM Pacific, for the staging site and the registry in Azure.
+- **What that gives up:** a version that starts, passes its checks on Buildkite and is still wrong in Azure now meets guests first. It stays for about a minute and a half, until its wrong answers bring the one before back. That was seen once with the real Azure, on the staging site on 1 January, and never on the live one. A version that does not start meets nobody, because the one before goes on answering. Versions can no longer be made bad on purpose, because the only place left to try one is the live site.
 
-`web/infra/try_release.py` tries the release and the way back with stand-ins. `octopus.ps1` was tried twice in a row against stand-ins for Azure and Octopus: the second run made nothing new. The larger `setup.ps1` asks Azure for the same as before for the live site, compared command by command.
+`web/infra/try_release.py` tries the release and the way back with stand-ins, and `octopus.ps1` was tried twice in a row against stand-ins for Azure and Octopus: the second run made nothing new.
 
 ## Not proven
 
-- Everything about Octopus with the real Azure and the real Octopus: the sign-ins, the rights of the roles, and whether a sleeping site counts as ready for `rollout.sh`.
+- The way back on the live site. The script is the one that went back on the staging site.
 - Whether Claude's cloud sessions can push to Entire. Entire has no sign-in without a secret for them, so they would need a stored one, for at most a year. Their machines reach Entire's server. The way over GitHub works without it.
 - What Entire writes when `main` can't simply move forward: which kind of commit, and under which address. Step 2 avoids it.
 - Buildkite's link to Entire, which is a preview.

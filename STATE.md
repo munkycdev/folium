@@ -379,8 +379,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   tries each of them, and whether it reaches the computer it runs on or its network. NOT VERIFIED: the machine on the Mac itself.
   The trial passed: every way around the locks was refused, neither the computer nor its network could be reached, and the checks, the guard and the helper passed in the machine. `setup.ps1` made the machine there
   and refused a made up token. A real sign-in is NOT VERIFIED.
-  The site's images move to GitHub's registry, which costs nothing (ADR 032). Octopus has the token for it from Dave. The registry in Azure and the staging site stay until Dave says yes.
+  The site's images move to GitHub's registry, which costs nothing (ADR 032). Octopus has the token for it from Dave. The registry in Azure and the staging site stayed until Dave said yes.
   The first release from there, 1.0.121, went to staging and live by 1:36 AM Pacific on 2 January. All 11 questions had the right answers on the live site. It was the first one since GitHub's old sign-in to Azure was removed.
+  **No staging site any more.** The Linux checks run on the Mac since 4:33 AM, so all else was validated, and Dave chose "Yes, remove both" (2 January, 9:12 AM). From this change on Octopus puts each version straight on the live
+  site, asks it the same questions and goes back by itself. `octopus.ps1`, `setup.ps1` and `golive.sh` know one site only. Tried with stand-ins for Azure and Octopus. Dave deletes the staging site and the registry in Azure,
+  once one release has gone straight to live. NOT VERIFIED: the way back on the live site.
   Dave ran `setup.ps1` at 1:26 AM. The Mac took its first job and lost it a minute later, because the machine belonged to the terminal window and ended with it. So the script lets macOS run it now. It runs that way since 2:15 AM,
   and the real Mac was asked again: no folder of it is visible in the machine, and a program that listens on the Mac can't be reached. NOT VERIFIED: the repaired script itself on the Mac, and a restart of the Mac.
   The checks with the guard passed on the Mac in 3.5 minutes (Buildkite's build 122), after 34 minutes of downloads, since its line gets 50 KB a second from Ubuntu's server. So the tools are in an image now that stays there.
