@@ -157,13 +157,14 @@ echo "docker $*" >> "$NOTES"
 # A container on Octopus's machine can't use a folder of ours: twice it ended with "Permission denied" there.
 case " $* " in *" -v "* | *" --volume "* | *" --mount "*) echo "Permission denied" >&2; exit 1 ;; esac
 case "$1 $2" in
-  "run --detach") echo box; exit ;;
-  "create "*) echo holds; exit ;;
+  "run --detach") echo box | tee -a "$FOLDER/left"; exit ;;
+  "create "*) echo holds | tee -a "$FOLDER/left"; exit ;;
   "cp "*)
+    case " $BAD " in *" copy "*) exit 1 ;; esac
     [ "$3" = holds:/ko-app/crane ] || exit 1
-    printf '#!/usr/bin/env bash\necho "crane $*" >> "$NOTES"\ncase "$1" in auth) [ "$(cat)" = registry-token ] ;; push) [ -e "$2" ] && echo "reg.example/folium-web@$PUSHED" ;; esac\n' > "$4"
+    printf '#!/usr/bin/env bash\necho "crane $*" >> "$NOTES"\ncase "$1" in auth) [ "$(cat)" = registry-token ] ;; push) [ -e "$2" ] && echo "reg.example/folium-web@$PUSHED" ;; mutate) echo "reg.example/folium-web@sha256:bad" ;; esac\n' > "$4"
     chmod +x "$4"; exit ;;
-  "rm --force") [ "$3" = box ] && touch "$FOLDER/removed"; exit ;;
+  "rm --force") for one in "${@:3}"; do sed -i "/^$one$/d" "$FOLDER/left"; done; exit ;;
   "exec -i") [ "$3" = box ] || exit 1 ;;
 esac
 case "$*" in
@@ -183,6 +184,7 @@ class GoLive(unittest.TestCase):
                     file.write(text)
                 os.chmod(os.path.join(folder, name), 0o755)
             os.mkdir(os.path.join(folder, "tools"))
+            os.mkdir(os.path.join(folder, "tmp"))
             put("tools/docker", DOCKER)
             put("tools/curl", "#!/usr/bin/env bash\ntrue\n")
             put("digest", "sha256:new\n")
@@ -197,8 +199,10 @@ class GoLive(unittest.TestCase):
                                  'Project.ProbeAlbum) echo "a/b GOOD GONE" ;; Project.Site) echo https://site.example ;; *) echo "$1" ;; esac; }\nsource "$FOLDER/octopus.sh"\n')
             notes = os.path.join(folder, "notes")
             done = subprocess.run([os.path.join(folder, "tools/octopus")], capture_output=True, text=True, timeout=60, cwd="/", env={
-                **os.environ, "PATH": os.path.join(folder, "tools") + ":" + os.environ["PATH"], "FOLDER": folder, "NOTES": notes, "BAD": " ".join(bad), "PUSHED": pushed, "ADDS": adds})
-            self.assertIn("removed", os.listdir(folder), "the sign-in stays behind")
+                **os.environ, "PATH": os.path.join(folder, "tools") + ":" + os.environ["PATH"], "FOLDER": folder, "TMPDIR": os.path.join(folder, "tmp"), "NOTES": notes, "BAD": " ".join(bad), "PUSHED": pushed, "ADDS": adds})
+            with open(os.path.join(folder, "left")) as file:
+                self.assertEqual(file.read(), "", "a container stays behind")
+            self.assertEqual(os.listdir(os.path.join(folder, "tmp")), [], "a sign-in stays behind")
             with open(notes) as file:
                 lines = file.read().splitlines()
             with open(os.path.join(folder, "runs")) as file:
@@ -220,13 +224,20 @@ class GoLive(unittest.TestCase):
             self.assertEqual(steps[-2:], ["rollout " + self.OLD, "probe https://site.example a/b GOOD GONE"])
             self.assertIn("is back", done.stdout)
 
+    def test_a_bad_version_can_be_asked_for(self):
+        bad = "reg.example/folium-web@sha256:bad"
+        done, steps, all_steps, runs = self.run_it(adds="bad", bad=["open:" + bad])
+        self.assertEqual((done.returncode, runs), (1, self.OLD))
+        self.assertEqual([step for step in steps if step.startswith("rollout")], ["rollout " + bad, "rollout " + self.OLD])
+        self.assertIn("crane mutate %s --env AllowedHosts=nobody.invalid --tag reg.example/folium-web:Octopus.Release.Number-bad" % self.NEW, all_steps)
+
     def test_a_way_back_that_fails_is_said(self):
         done, _, _, _ = self.run_it(bad=["open:" + self.NEW, "open:" + self.OLD])
         self.assertEqual(done.returncode, 1)
         self.assertIn("THE WAY BACK FAILED TOO", done.stdout)
 
-    def test_nothing_is_touched_if_the_image_is_another_one_or_there_is_no_way_back(self):
-        for given in ({"pushed": "sha256:other"}, {"runs": ""}):
+    def test_nothing_is_touched_if_the_image_is_missing_or_another_one_or_there_is_no_way_back(self):
+        for given in ({"pushed": "sha256:other"}, {"runs": ""}, {"bad": ["copy"]}):
             done, steps, _, _ = self.run_it(**given)
             self.assertEqual((done.returncode, steps), (1, []))
 
