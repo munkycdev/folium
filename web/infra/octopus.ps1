@@ -176,7 +176,7 @@ $wanted = @(foreach ($place in $places) {
             'Project.App'        = 'The container app', $place.App, 'String'
             'Project.Group'      = 'Its resource group', $place.Group, 'String'
             'Project.Registry'   = 'Where the images are', $images.loginServer, 'String'
-            'Project.AddsImage'  = 'Whether this environment brings the image into the registry', $place.Adds, 'String'
+            'Project.AddsImage'  = 'Whether this environment brings the image into the registry: yes or no. With bad it makes a version that has to go back, to try that', $place.Adds, 'String'
             'Project.Site'       = 'The address that is asked afterwards', $place.Address, 'String'
             'Project.ProbeAlbum' = 'A photo, a code that opens it and one that was taken back. Not secret', $place.Album, 'String'
         }
