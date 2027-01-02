@@ -358,6 +358,17 @@ public actor Darkroom {
     func stopHelper(_ signal: Int32 = SIGKILL) {
         if let process { kill(process.processIdentifier, signal) } else { line?.worker.stop() }
     }
+    /// It stops at what it has to do now, and once more when it is asked for that again. What it may have
+    /// answered meanwhile is not heard. False if it has nothing to do.
+    func stopAtThis() -> Bool {
+        guard isAsked else { return false }
+        for _ in 0..<2 {
+            guard let stopped = line else { break }
+            stopped.worker.stop()
+            heard(stopped, nil)
+        }
+        return true
+    }
     var process: Process? { line?.worker.process }
 
     // MARK: The conversation
