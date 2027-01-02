@@ -26,11 +26,10 @@ provision:
         chain closed {
           ct state established,related accept
           ip daddr { 192.168.5.2, 192.168.5.3 } meta l4proto { tcp, udp } th dport 53 accept
-          udp dport 67 accept
           ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } reject
           ip6 daddr fc00::/7 reject
         }
-        chain out { type filter hook output priority -10; oifname { "lo", "docker0" } accept; jump closed; }
+        chain out { type filter hook output priority -10; oifname { "lo", "docker0" } accept; ip daddr { 192.168.5.2, 255.255.255.255 } udp dport 67 accept; jump closed; }
         chain through { type filter hook forward priority -10; oifname "docker0" accept; jump closed; }
       }
       RULES
@@ -41,15 +40,17 @@ provision:
       echo kernel.apparmor_restrict_unprivileged_userns=0 > /etc/sysctl.d/99-folium.conf
       sysctl -q -p /etc/sysctl.d/99-folium.conf
 
-      if ! command -v buildkite-agent > /dev/null; then
+      # A start can break off in the middle of this, so it asks for each package.
+      if [ "$(dpkg-query --show --showformat='${db:Status-Status}\n' buildkite-agent docker.io git 2> /dev/null | grep -cx installed)" != 3 ]; then
         key=32A37959C2FA5C3C99EFBC32A79206696452D198 ring=/usr/share/keyrings/buildkite-agent-archive-keyring.gpg
         curl -fsSL --retry 5 --retry-all-errors "https://keys.openpgp.org/vks/v1/by-fingerprint/$key" | gpg --batch --yes --dearmor -o "$ring"
         gpg --batch --show-keys --with-colons "$ring" | grep -q "^fpr:*$key:" || { rm -f "$ring"; echo "That is not Buildkite's key."; exit 1; }
         echo "deb [signed-by=$ring] https://apt.buildkite.com/buildkite-agent stable main" > /etc/apt/sources.list.d/buildkite-agent.list
+        dpkg --configure -a
         apt-get update -qq
         apt-get install -y -qq --no-install-recommends buildkite-agent docker.io git
-        systemctl disable --quiet --now buildkite-agent
       fi
+      systemctl disable --quiet --now buildkite-agent # it starts at the end of this, and not by itself
       usermod -aG docker buildkite-agent
       install -d -o buildkite-agent -g buildkite-agent /gitmirror # where checks.sh expects it, as on Buildkite's own machines
 
@@ -99,7 +100,7 @@ provision:
       set -euo pipefail
       # Only who may push to the repository can make a branch there. A change from a copy is never on one, whatever it is called.
       git fetch --quiet --prune origin '+refs/heads/*:refs/remotes/origin/*'
-      [ "$(git rev-parse HEAD)" = "$BUILDKITE_COMMIT" ] || { echo "This is not the commit that was asked for." >&2; exit 1; }
+      [ "$BUILDKITE_COMMIT" = HEAD ] || [ "$(git rev-parse HEAD)" = "$BUILDKITE_COMMIT" ] || { echo "This is not the commit that was asked for." >&2; exit 1; }
       [ -n "$(git for-each-ref --contains HEAD refs/remotes/origin)" ] || { echo "This commit is on no branch of the repository." >&2; exit 1; }
       main=$(git rev-parse --verify "refs/remotes/origin/main^{commit}")
       if [ "$BUILDKITE_BRANCH" = main ]; then

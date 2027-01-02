@@ -68,15 +68,19 @@ Inside sudo nft list table inet folium | Out-Null
 Write-Host '  running, and it sees no folder of this Mac'
 
 Step "Buildkite's agent"
-if (-not (Test-Inside sudo test -s /etc/buildkite-agent/token)) {
+$new = -not (Test-Inside sudo test -s /etc/buildkite-agent/token)
+if ($new) {
     $token = Read-Host '  Agent token (it is not shown)' -MaskInput
     if (-not $token) { throw 'Without a token the agent cannot sign in.' }
     $token.Trim() | limactl shell --workdir / $machine sudo sh -c 'umask 077; tr -d "\r\n" > /etc/buildkite-agent/token; chown buildkite-agent: /etc/buildkite-agent/token'
 }
 Inside sudo systemctl restart buildkite-agent
-for ($attempt = 1; -not (Test-Inside sudo sh -c 'journalctl -u buildkite-agent --since "-2min" | grep -q "Waiting for instructions"'); $attempt++) {
+# Only what the agent wrote since this start counts.
+$ready = 'journalctl _SYSTEMD_INVOCATION_ID=$(systemctl show --property InvocationID --value buildkite-agent) | grep -q "Waiting for instructions"'
+for ($attempt = 1; -not (Test-Inside sudo sh -c $ready); $attempt++) {
     if ($attempt -ge 20) {
         Inside sudo journalctl -u buildkite-agent -n 20 --no-pager -o cat
+        if (-not $new) { throw 'The agent did not sign in. It goes on trying, so look at your network first. For another token, run this with -Renew.' }
         Inside sudo sh -c 'systemctl stop buildkite-agent; rm -f /etc/buildkite-agent/token'
         throw 'The agent did not sign in. Was it the right token? Run this again to give another one.'
     }
