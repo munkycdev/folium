@@ -5,7 +5,7 @@
 //! are made. None is removed for another. The finished picture of an edit is no preview: it
 //! is kept for good, and in full size.
 
-use crate::{Result, SqliteCatalog, ThumbnailJob, failed};
+use crate::{Result, SqliteCatalog, ThumbnailJob, failed, small_originals};
 use folium_domain::VolumeId;
 use rusqlite::{OptionalExtension, Row, params};
 
@@ -168,15 +168,17 @@ impl SqliteCatalog {
     }
 
     /// Whether another preview may be kept. The pictures take at most a quarter of
-    /// what the disk could give them.
+    /// what the disk could give them, with the small originals.
     pub fn has_room(&self, free: u64) -> Result<bool> {
         let size = |name| {
             self.db
                 .query_row(&format!("PRAGMA thumbnails.{name}"), [], |r| r.get::<_, u64>(0))
                 .map_err(failed)
         };
-        let used = size("page_count")? * size("page_size")?;
-        Ok(used < ROOM.min((used + free) / 4))
+        // Small originals have room of their own, whether they use it or not.
+        let all = size("page_count")? * size("page_size")?;
+        let used = all.saturating_sub(self.taken_by_small()?);
+        Ok(used < (ROOM - small_originals::ROOM).min((all + free) * 3 / 16))
     }
 
     /// Keeps a preview, or records that the file cannot be shown.

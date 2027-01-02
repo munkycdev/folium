@@ -48,6 +48,14 @@ pub(crate) fn attach(db: &Connection, catalog: Option<&Path>) -> Result<()> {
                  jpeg    BLOB,
                  large   BLOB
              ) STRICT;
+             -- For editing without the file (ADR 038). Without one the engine makes none of it.
+             CREATE TABLE IF NOT EXISTS thumbnails.small_originals (
+                 asset_id INTEGER PRIMARY KEY,
+                 sha256   TEXT NOT NULL,
+                 release  TEXT NOT NULL,
+                 size     INTEGER NOT NULL,
+                 small    BLOB
+             ) STRICT;
              -- What a model said about the picture of a file (ADR 034), one word on a line.
              CREATE TABLE IF NOT EXISTS thumbnails.looks (
                  asset_id  INTEGER PRIMARY KEY,

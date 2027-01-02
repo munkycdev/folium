@@ -3,7 +3,10 @@
 
 use crate::library::{Image, file_name};
 use crate::{ARCHIVE, Folium, FoliumError, refused};
-use folium_catalog::{Draft, Edit, EditableFile, Finished, NewEdit, Preset, PresetValues, Stroke};
+use folium_catalog::{
+    Draft, Edit, EditableFile, Finished, NewEdit, Preset, PresetValues, SmallOriginals, Stroke,
+    WithoutSmall,
+};
 use folium_domain::{ContentDigest, VolumeId};
 
 /// Where a file can be read now.
@@ -203,6 +206,26 @@ pub struct LargeEdit {
     pub jpeg: Vec<u8>,
 }
 
+/// A file that gets a small original next (ADR 038).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct WithoutSmallOriginal {
+    /// Its photo.
+    pub capture: i64,
+    /// The file.
+    pub asset: i64,
+    /// Whether it is a RAW file.
+    pub is_raw: bool,
+}
+
+/// How many of the photos that should have a small original have it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SmallOriginalsReady {
+    /// Those that can be edited without the drive.
+    pub ready: u64,
+    /// All of them.
+    pub wanted: u64,
+}
+
 impl Folium {
     /// Reads a finished picture while the catalog is free for others.
     pub(crate) fn read_finished(&self, finished: &Finished) -> Option<Vec<u8>> {
@@ -285,6 +308,70 @@ impl Folium {
             Image::Away => EditableContent::Away,
             Image::TooLarge | Image::Unreadable => EditableContent::Unreadable,
         })
+    }
+
+    /// The files of a photo that can be edited without the drive, because this release of the engine
+    /// has made a small original of them.
+    pub fn small_originals(&self, capture: i64, release: String) -> Result<Vec<i64>, FoliumError> {
+        self.engine().catalog().have_small_originals(capture, &release).map_err(refused)
+    }
+
+    /// That of a file. It is no copy of the file, and no picture either.
+    pub fn small_original(
+        &self,
+        asset: i64,
+        release: String,
+    ) -> Result<Option<Vec<u8>>, FoliumError> {
+        self.engine().catalog().small_original(asset, &release).map_err(refused)
+    }
+
+    /// Keeps one that the app has made of a file if there is room, or notes that there can be none.
+    pub fn keep_small_original(
+        &self,
+        asset: i64,
+        release: String,
+        small: Option<Vec<u8>>,
+        free: u64,
+    ) -> Result<(), FoliumError> {
+        let mut engine = self.engine();
+        let catalog = engine.catalog_mut();
+        if small.is_some() && !catalog.has_room_for_small(free).map_err(refused)? {
+            return Ok(());
+        }
+        catalog.keep_small_original(asset, &release, small.as_deref()).map_err(refused)
+    }
+
+    /// The next file that should get one: of a photo in the Lightbox, a pick, one with four or five
+    /// stars, or one that was edited. `None` without the drive, without room, and when all have theirs.
+    /// `passed` were tried in vain.
+    pub fn next_small_original(
+        &self,
+        release: String,
+        passed: Vec<i64>,
+        free: u64,
+    ) -> Result<Option<WithoutSmallOriginal>, FoliumError> {
+        if !self.drive.is_here() {
+            return Ok(None);
+        }
+        let engine = self.engine();
+        let catalog = engine.catalog();
+        if !catalog.has_room_for_small(free).map_err(refused)? {
+            return Ok(None);
+        }
+        let found = catalog.next_small_original(&VolumeId::new(ARCHIVE), &release, &passed);
+        Ok(found.map_err(refused)?.map(|WithoutSmall { photo, asset, is_raw }| {
+            WithoutSmallOriginal { capture: photo, asset, is_raw }
+        }))
+    }
+
+    /// How many of those photos have one.
+    pub fn small_originals_ready(
+        &self,
+        release: String,
+    ) -> Result<SmallOriginalsReady, FoliumError> {
+        let SmallOriginals { ready, wanted } =
+            self.engine().catalog().small_originals(&release).map_err(refused)?;
+        Ok(SmallOriginalsReady { ready, wanted })
     }
 
     /// Where the work on a file stands.

@@ -171,3 +171,32 @@ fn a_raw_file_with_only_a_small_picture_inside_is_known_until_there_is_a_large_o
     folium.store_preview(asset, Some(large), 1 << 40).unwrap();
     assert_eq!(folium.soft_picture(soft).unwrap(), None, "2000 by 3000");
 }
+
+#[test]
+fn a_small_original_is_kept_for_when_the_drive_is_away() {
+    let (folium, photo) = library();
+    let (engine, free) = (|| "engine 1".to_owned(), 1 << 40);
+    let next =
+        |passed: &[i64]| folium.next_small_original(engine(), passed.to_vec(), free).unwrap();
+    assert_eq!(next(&[]), None, "nobody has chosen a photo");
+    let raw = folium.files_to_edit(photo).unwrap()[0].clone();
+    folium.store_edit(raw.asset, brighter(10), vec![]).unwrap();
+    let wanted = next(&[]).unwrap();
+    assert_eq!((wanted.capture, wanted.asset, wanted.is_raw), (photo, raw.asset, true));
+    assert_eq!(next(&[raw.asset]), None, "it was tried in vain");
+    assert_eq!(folium.next_small_original(engine(), vec![], 0).unwrap(), None, "no room");
+
+    folium.keep_small_original(raw.asset, engine(), Some(vec![7; 9]), 0).unwrap();
+    assert_eq!(folium.small_original(raw.asset, engine()).unwrap(), None, "no room");
+    let before = folium.mac.contents_of(ARCHIVE);
+    folium.keep_small_original(raw.asset, engine(), Some(vec![7; 9]), free).unwrap();
+    let ready = folium.small_originals_ready(engine()).unwrap();
+    assert_eq!((next(&[]), ready.ready, ready.wanted), (None, 1, 1));
+
+    folium.simulate_archive(None);
+    assert_eq!(folium.files_to_edit(photo).unwrap()[0].at, EditableAt::DriveAway);
+    assert_eq!(folium.small_originals(photo, engine()).unwrap(), [raw.asset]);
+    assert_eq!(folium.small_original(raw.asset, engine()).unwrap(), Some(vec![7; 9]));
+    assert_eq!(folium.small_original(raw.asset, "engine 2".into()).unwrap(), None);
+    assert_eq!(folium.mac.contents_of(ARCHIVE), before, "nothing of it is on the drive");
+}
