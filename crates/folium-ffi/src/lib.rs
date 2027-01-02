@@ -317,6 +317,9 @@ pub struct Folium {
     busy: AtomicU32,
     /// Synthetic folders for exports, by their paths.
     folders: Mutex<HashMap<String, (SyntheticFolder, bool)>>,
+    /// Held while an export that waited is made or taken back. Another one would take its file for a part
+    /// that a crash has left.
+    exporting: Mutex<()>,
     /// Shared albums, where Folium has them.
     sharing: OnceLock<shared::Sharing>,
 }
@@ -403,6 +406,7 @@ impl Folium {
             checks_identical: AtomicBool::new(false),
             busy: AtomicU32::new(0),
             folders: Mutex::default(),
+            exporting: Mutex::default(),
             sharing: OnceLock::new(),
         }
     }

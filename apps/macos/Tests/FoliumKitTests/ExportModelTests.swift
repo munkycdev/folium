@@ -321,4 +321,45 @@ struct ExportModelTests {
         #expect(export.state == .away && export.waiting.isEmpty)
         #expect(export.trouble?.contains("only to this Mac's own disk") == true)
     }
+
+    @Test func closingTheDialogWhileTheFileIsMadeMakesNoSecondOne() async throws {
+        let version = try await versionAway()
+        export.exportLater(version, to: folder)
+        try await until { export.state == .closed }
+        export.open(version)
+        folium.simulateArchive(volume: "field")
+        try await until { export.state == .ready && export.order != nil }
+        export.exportNow()
+        export.close()
+        for _ in 0..<20 { await export.rest() }
+        try await until { !export.isWriting }
+        #expect(names == ["DSCF6070 Version 1.jpg"])
+        #expect(export.notice?.text == "DSCF6070 Version 1.jpg is in Prints.")
+    }
+
+    @Test func aFailedTryInTheDialogIsNotRepeatedBehindIt() async throws {
+        let version = try await versionAway()
+        export.exportLater(version, to: folder)
+        try await until { export.state == .closed }
+        folium.simulateExportFolder(path: folder, fault: .gone)
+        export.open(version)
+        folium.simulateArchive(volume: "field")
+        try await until { export.state == .ready && export.order != nil }
+        export.exportNow()
+        try await until { export.trouble != nil }
+        #expect(export.hasFailed && export.state == .ready)
+        let before = export.notice
+        export.close()
+        await export.rest()
+        #expect(export.notice == before && export.waits(version.id))
+    }
+
+    @Test func aFolderThatIsPickedWhileTheDriveComesBackCounts() async throws {
+        let version = try await versionAway()
+        folium.simulateArchive(volume: "field")
+        try await until { export.state != .away }
+        export.send(version, to: folder)
+        try await until { export.state == .closed }
+        #expect(names == ["DSCF6070 Version 1.jpg"])
+    }
 }

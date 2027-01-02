@@ -45,6 +45,12 @@ Found by the same reading, and binding for any way:
 | The file gets the name that the version has when the file is made | Yes, the same as on the screen then |
 | Putting away a version that waits | Not before the export is taken back |
 | If the folder is gone | The export waits. Folium does not make the folder again |
+| A waiting export goes out while Edit is open | No, when Edit is closed. The message says so |
+| Another folder for a waiting export | Take it back and export again |
+| After something went wrong | One message. Folium tries again at its next start, or when somebody asks. After an incomplete file only when somebody asks |
+| An incomplete file after a crash | It stays in the folder under its name, and the whole one gets a number. Nothing says so |
+| What is remembered | Folder, file name, checksum and time of each export that waited, also after it is over. Ordinary exports leave no trace, as before |
+| After moving to another Mac | The export waits and says that the folder is not there, even if one of that name is. Take it back and export again |
 | After restoring an older catalog | Waiting exports pause until somebody begins them again |
 
 ## Not in this step

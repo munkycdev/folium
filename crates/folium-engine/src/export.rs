@@ -57,6 +57,7 @@ pub fn export<F: ExportFolder>(
 }
 
 /// Whether a file that was begun before a crash is there and holds all of `picture`. It is only read.
+/// What cannot be read is no such file, and the next one gets another name.
 pub fn is_made<F: ExportFolder>(
     folder: &mut F,
     name: &ExportName,
@@ -64,10 +65,9 @@ pub fn is_made<F: ExportFolder>(
 ) -> Result<bool, ExportError> {
     match folder.read_back(name) {
         Ok(found) => Ok(found == picture),
-        Err(ArchiveError::NotFound | ArchiveError::Exists) => Ok(false),
+        Err(ArchiveError::NotFound | ArchiveError::Exists | ArchiveError::Failed(_)) => Ok(false),
         Err(ArchiveError::Full) => Err(ExportError::Full),
         Err(ArchiveError::Unavailable | ArchiveError::WrongVolume) => Err(ExportError::FolderGone),
-        Err(ArchiveError::Failed(why)) => Err(ExportError::Failed(why)),
     }
 }
 

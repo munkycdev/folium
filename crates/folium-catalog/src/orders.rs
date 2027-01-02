@@ -69,11 +69,36 @@ pub(crate) fn waits(db: &Connection, edit: i64) -> Result<Option<ExportOrder>> {
         .map_err(failed)
 }
 
-/// After a recovery point nobody knows which of them were carried out since then.
-pub(crate) fn pause_all(db: &Connection) -> Result<()> {
+/// How many recovery points this file has come out of, one after another. Only such a file has a seal.
+fn copies(db: &Connection) -> Result<i64> {
+    let has_seal: bool = db
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'recovery_seal')",
+            [],
+            |r| r.get(0),
+        )
+        .map_err(failed)?;
+    if !has_seal {
+        return Ok(0);
+    }
+    db.query_row("SELECT count(*) FROM recovery_seal", [], |r| r.get(0)).map_err(failed)
+}
+
+/// After a recovery point nobody knows which of them were carried out since then. Every start asks for
+/// this, because whoever restored may have been cut off before it.
+pub(crate) fn pause_restored(db: &Connection) -> Result<()> {
+    let copies = copies(db)?;
+    if copies == 0 {
+        return Ok(());
+    }
     db.execute(
-        &format!("INSERT INTO export_steps (order_id, kind) SELECT id, 'paused' FROM ({OPEN})"),
-        [],
+        &format!(
+            "INSERT INTO export_steps (order_id, kind, copy)
+             SELECT o.id, 'paused', ?1 FROM ({OPEN}) w JOIN export_orders o ON o.id = w.id
+             WHERE o.copy < ?1 AND NOT EXISTS
+                 (SELECT 1 FROM export_steps p WHERE p.order_id = o.id AND p.copy = ?1)"
+        ),
+        [copies],
     )
     .map(drop)
     .map_err(failed)
@@ -100,13 +125,14 @@ impl SqliteCatalog {
         if !is_version {
             return Err(CatalogError("only a version can be exported later".into()));
         }
+        let copies = copies(&self.db)?;
         let tx = self.db.transaction().map_err(failed)?;
         if waits(&tx, edit)?.is_some() {
             return Err(CatalogError("this version already waits for its export".into()));
         }
         tx.execute(
-            "INSERT INTO export_orders (edit_id, folder, folder_number) VALUES (?1, ?2, ?3)",
-            params![edit, folder, number.cast_signed()],
+            "INSERT INTO export_orders (edit_id, folder, folder_number, copy) VALUES (?1, ?2, ?3, ?4)",
+            params![edit, folder, number.cast_signed(), copies],
         )
         .map_err(failed)?;
         tx.commit().map_err(failed)

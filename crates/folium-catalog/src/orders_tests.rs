@@ -86,7 +86,36 @@ fn after_a_recovery_point_every_order_waits_for_somebody() {
     catalog.note_export(id, OrderStep::Done).unwrap();
     let restored = folder.path().join("restored.sqlite");
     drop(SqliteCatalog::restore(&point.path, &restored).unwrap());
-    let again = SqliteCatalog::open(&restored).unwrap();
+    let mut again = SqliteCatalog::open(&restored).unwrap();
     assert!(again.export_order(waits).unwrap().unwrap().is_paused);
     assert!(catalog.export_orders().unwrap().is_empty());
+    // What somebody asks for in the restored catalog does not pause with the next start.
+    again.note_export(id, OrderStep::Again).unwrap();
+    drop(again);
+    let mut again = SqliteCatalog::open(&restored).unwrap();
+    assert!(!again.export_order(waits).unwrap().unwrap().is_paused);
+    again.note_export(id, OrderStep::Withdrawn).unwrap();
+    again.order_export(waits, "/Prints", 7).unwrap();
+    drop(again);
+    let again = SqliteCatalog::open(&restored).unwrap();
+    assert!(!again.export_order(waits).unwrap().unwrap().is_paused, "it is newer than the copy");
+    // After another recovery point it does.
+    let second = again.save_recovery_point(folder.path()).unwrap();
+    let twice = folder.path().join("twice.sqlite");
+    let twice = SqliteCatalog::restore(&second.path, &twice).unwrap();
+    assert!(twice.export_order(waits).unwrap().unwrap().is_paused);
+}
+
+#[test]
+fn a_restore_that_was_cut_off_pauses_them_with_the_next_start() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut catalog = SqliteCatalog::open(&folder.path().join("catalog.sqlite")).unwrap();
+    let waits = with_version(&mut catalog);
+    catalog.order_export(waits, "/Prints", 7).unwrap();
+    let point = catalog.save_recovery_point(folder.path()).unwrap();
+    // Only the copy was made, and nothing after it.
+    let cut_off = folder.path().join("catalog-2.sqlite");
+    crate::recovery::restore_file(&point.path, &cut_off, &crate::recovery::CATALOG).unwrap();
+    let catalog = SqliteCatalog::open(&cut_off).unwrap();
+    assert!(catalog.export_order(waits).unwrap().unwrap().is_paused);
 }

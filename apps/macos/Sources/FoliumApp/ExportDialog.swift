@@ -25,7 +25,8 @@ struct ExportDialog: View {
         if let order = model.order {
             Words(order.isPaused
                 ? "An export of this version to \(order.folder) has stopped. Look into that folder first, then export again or take it back."
-                : "This version goes to \(order.folder) by itself when the original is back.").padding(.top, 13)
+                : model.hasFailed ? "This version goes to \(order.folder), which did not work so far. Folium tries again at its next start, or now if you export it here."
+                : "This version goes to \(order.folder) by itself when \(model.condition).").padding(.top, 13)
         }
         if let trouble {
             Text(trouble)
@@ -94,7 +95,7 @@ struct ExportDialog: View {
             switch await ExportFolder.pick(startingAt: last, for: model.plan?.fileName ?? "") {
             case .folder(let folder):
                 last = folder
-                if model.state == .away { model.exportLater(version, to: folder) } else { model.export(version, to: folder) }
+                model.send(version, to: folder)
             case .noWindow: model.hasNoFolderWindow()
             case .cancelled: break
             }

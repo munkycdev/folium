@@ -231,7 +231,7 @@ fn history_cannot_be_deleted() {
                  (preset_id, name, format, adjustments, with_exposure, with_balance)
                  VALUES (1, 'Mist', 1, '{}', 1, 1);
              INSERT INTO tag_answers (capture_id, word, answer) VALUES (1, 'dog', 'no');
-             INSERT INTO export_orders (edit_id, folder, folder_number) SELECT id, '/Prints', 1 FROM edits;
+             INSERT INTO export_orders (edit_id, folder, folder_number, copy) SELECT id, '/Prints', 1, 0 FROM edits;
              INSERT INTO export_steps (order_id, kind) SELECT id, 'done' FROM export_orders;
              INSERT INTO folders (volume) VALUES ('folder');
              INSERT INTO folder_problems (volume, path, reason, first_look, last_look)

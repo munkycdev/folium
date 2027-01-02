@@ -283,6 +283,7 @@ impl Folium {
 
     /// Takes the waiting export of a version back. Nothing is written later.
     pub fn withdraw_export(&self, edit: i64) -> Result<(), FoliumError> {
+        let _alone = self.exporting.lock().unwrap_or_else(PoisonError::into_inner);
         let order = self.waiting_order(edit)?;
         self.engine().catalog_mut().note_export(order.id, OrderStep::Withdrawn).map_err(refused)
     }
@@ -295,6 +296,7 @@ impl Folium {
         asked: bool,
     ) -> Result<ExportOutcome, FoliumError> {
         self.only_synthetic()?;
+        let _alone = self.exporting.lock().unwrap_or_else(PoisonError::into_inner);
         let order = self.waiting_order(edit)?;
         if order.is_paused {
             if !asked {

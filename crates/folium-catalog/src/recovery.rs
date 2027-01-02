@@ -22,7 +22,7 @@ pub(crate) struct Kind {
     pub(crate) schema: usize,
 }
 
-const CATALOG: Kind =
+pub(crate) const CATALOG: Kind =
     Kind { name: "Folium catalog", ending: "foliumcatalog", schema: MIGRATIONS.len() };
 
 /// A recovery point whose contents were read back and matched its seal.
@@ -101,7 +101,6 @@ impl SqliteCatalog {
             ))
             .map_err(failed)?;
         new.renditions = Store::beside(Some(to));
-        crate::orders::pause_all(&new.db)?;
         crate::thumbnails::attach(&new.db, Some(to))?;
         Ok(new)
     }

@@ -178,6 +178,10 @@ struct MainWindow: View {
             .background { WindowSetup(isFocused: navigator.isBare || navigator.isDark || edit.isDark, isFixed: navigator.isMapLarge, isAsking: hasDialog) }
             .modifier(Keys(models: models, asking: $asking, searching: $searching))
             .modifier(Upkeep(models: models))
+            .onChange(of: models.export.wanted) { _, wanted in
+                models.export.wanted = nil
+                if let wanted, !hasDialog { asking = .export(wanted) }
+            }
             .onChange(of: goesOn, initial: true) { library.goesOn = goesOn }
             .onChange(of: question, initial: true) { _, card in
                 // A new card has a question for the photographer.
@@ -287,10 +291,6 @@ private struct Upkeep: ViewModifier {
                 }
             }
             .task { await models.shares.keepSending() }
-            .onChange(of: models.export.wanted) { _, wanted in
-                models.export.wanted = nil
-                if let wanted, !hasDialog { asking = .export(wanted) }
-            }
             .task {
                 // A check moves the folder itself.
                 guard let own = models.own, Acceptance.requested == nil else { return }

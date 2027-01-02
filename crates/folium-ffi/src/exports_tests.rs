@@ -214,6 +214,19 @@ fn a_file_that_was_made_before_a_crash_is_not_made_again() {
 }
 
 #[test]
+fn two_at_once_make_one_file() {
+    let bench = Bench::new("Warm").finish();
+    for round in 1..=20 {
+        bench.order();
+        let made = std::thread::scope(|scope| {
+            let go = || bench.folium.carry_out_export(bench.edit, ROOM, true).is_ok();
+            [scope.spawn(go), scope.spawn(go)].map(|one| one.join().unwrap())
+        });
+        assert_eq!((made.iter().filter(|ok| **ok).count(), bench.files().len()), (1, round));
+    }
+}
+
+#[test]
 fn a_part_of_a_file_stays_and_the_whole_one_gets_a_number() {
     let bench = Bench::new("Warm").finish();
     bench.order();

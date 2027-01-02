@@ -71,7 +71,7 @@ struct FoliumApp: App {
         .commands {
             CommandGroup(replacing: .saveItem) {
                 Button("Close") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w")
-                if let models, !models.home.isFolder { WaitingExports(model: models.export) }
+                if let models, !models.home.isFolder { WaitingExports(model: models.export, isEditing: models.navigator.module == .edit) }
             }
         }
     }
@@ -158,6 +158,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// Exports that wait for their original, so that nobody has to open each photo to find them.
 struct WaitingExports: View {
     let model: ExportModel
+    /// Edit needs the helper for its own photo, so that no other one can be finished.
+    let isEditing: Bool
 
     var body: some View {
         Divider()
@@ -166,7 +168,7 @@ struct WaitingExports: View {
                 Button("\(order.fileName), to \(order.folder)…") { model.wanted = order.edit }
             }
         }
-        .disabled(model.waiting.isEmpty)
+        .disabled(model.waiting.isEmpty || isEditing)
     }
 }
 

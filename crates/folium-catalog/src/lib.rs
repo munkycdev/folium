@@ -276,6 +276,7 @@ impl SqliteCatalog {
             recovery::save(&db, folder)?;
         }
         bring_up_to_date(&mut db, MIGRATIONS, version)?;
+        orders::pause_restored(&db)?;
         Ok(Self {
             db,
             verified: None,
