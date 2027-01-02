@@ -1,5 +1,5 @@
 name: lima-trial
-on: { push: { branches: [claude/linux-lima-trial] } }
+on: { push: { branches: [claude/linux-lima-trial-2] } }
 permissions: { contents: read }
 jobs:
   lima:
