@@ -27,6 +27,7 @@ def sign(place, *rights):
     run("codesign", "--force", "--sign", "-", "--entitlements", at("rights.plist"), os.path.dirname(place))
 sign(service, "files.user-selected.read-write")
 sign(app, "files.user-selected.read-only")
+run("swiftc", "-O", os.path.join(HERE, "Find.swift"), "-o", at("find"))
 print("the hand may press keys:", hand.is_allowed(), flush=True)
 import ctypes
 class Point(ctypes.Structure): _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
@@ -58,9 +59,11 @@ for way in ("file", "taken", "taken-refused"):
         subprocess.run(["screencapture", "-x", at("%s-%d.png" % (way, wait))])
         if process.poll() is not None: break
         print("in front:", subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip(), hand.in_front(), flush=True)
-        # First the keys, and if the window does not have them, the mouse.
-        if wait < 2: hand.press("return")
-        else: click(640, 321)
+        # First the keys, and if the window does not have them, the mouse on the word.
+        if wait == 0: hand.press("return"); continue
+        seen = subprocess.run([at("find"), at("%s-%d.png" % (way, wait)), "Replace", "Save"], capture_output=True, text=True)
+        print("the mouse goes to:", seen.stdout.strip() or seen.stderr[-200:])
+        if seen.stdout.strip(): click(*map(int, seen.stdout.split()[1:]))
     try: process.wait(20)
     except subprocess.TimeoutExpired: print("IT STILL WAITS"); process.kill()
     print("=====", way); print(open(out).read() if os.path.exists(out) else "no output")
