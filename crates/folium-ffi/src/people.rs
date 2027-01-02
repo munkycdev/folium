@@ -114,6 +114,17 @@ pub struct NamedPerson {
     pub maybe: u32,
     /// A confirmed face.
     pub cover: Option<FaceShown>,
+    /// Who was said to be the same person. Each can be parted again.
+    pub joined: Vec<PersonWithName>,
+}
+
+/// A name and whose it is.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PersonWithName {
+    /// The number.
+    pub id: i64,
+    /// The name.
+    pub name: PersonName,
 }
 
 /// Faces that macOS holds for one person, about which somebody has to be asked.
@@ -184,6 +195,10 @@ impl FaceShown {
         let face = self.spot.map(|spot| place(spot).map(|place| (shape, place))).transpose()?;
         Ok(SeenFace { photo: self.photo, file: self.file, face })
     }
+}
+
+fn with_name((id, NewName { name, apart }): (i64, NewName)) -> PersonWithName {
+    PersonWithName { id, name: PersonName { name, apart } }
 }
 
 impl From<PersonName> for NewName {
@@ -272,8 +287,31 @@ impl Folium {
                 photos: count(p.photos as usize),
                 maybe: count(p.maybe as usize),
                 cover: p.cover.map(Into::into),
+                joined: p.joined.into_iter().map(with_name).collect(),
             })
             .collect())
+    }
+
+    /// The names that were taken off and can be brought back or erased.
+    pub fn people_off(&self) -> Result<Vec<PersonWithName>, FoliumError> {
+        let off = self.engine().catalog().people_off().map_err(refused)?;
+        Ok(off.into_iter().map(with_name).collect())
+    }
+
+    /// Whether a text has somebody's name in it. A shared album starts without such a title.
+    pub fn names_somebody(&self, text: String) -> Result<bool, FoliumError> {
+        self.engine().catalog().names_somebody(&text).map_err(refused)
+    }
+
+    /// The picture in which faces of a file were looked for, as a JPEG. A face is cut out of it.
+    pub fn picture_with_faces(&self, file: i64) -> Result<Option<Vec<u8>>, FoliumError> {
+        self.engine().catalog().picture_with_faces(file).map_err(refused)
+    }
+
+    /// How many answers count: who somebody is, who somebody is not, and who does not matter. For checks.
+    pub fn simulated_face_answers(&self) -> Result<Vec<u32>, FoliumError> {
+        let all = self.engine().catalog().count_face_answers().map_err(refused)?;
+        Ok(all.into_iter().map(|number| count(number as usize)).collect())
     }
 
     /// The groups about which somebody has to be asked, each with so many faces to see.

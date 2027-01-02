@@ -50,7 +50,9 @@ struct FoliumApp: App {
                       lastChange: LastChange(library: library, albums: albums), moves: MovesModel(importer: importer, changes: library.changes),
                       edit: edit, export: export, shares: shares, places: PlacesModel(folium: folium),
                       map: .forThisStart(isFirstLook: Home(folium).isFolder && own == nil), player: MoviePlayer(library: library),
-                      tagging: .forThisStart(library, isFirstLook: Home(folium).isFolder && own == nil), own: own)
+                      tagging: .forThisStart(library, isFirstLook: Home(folium).isFolder && own == nil),
+                      faces: .forThisStart(library, isFirstLook: Home(folium).isFolder && own == nil),
+                      people: PeopleModel(library: library, cut: cutFace), own: own)
     }
 
     var body: some Scene {

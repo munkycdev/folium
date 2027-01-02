@@ -91,6 +91,8 @@ pub struct Person {
     pub maybe: u64,
     /// The largest confirmed face.
     pub cover: Option<SeenFace>,
+    /// Who is the same person, as somebody said, and under which name.
+    pub joined: Vec<(i64, NewName)>,
 }
 
 /// A face as it was shown, or a whole photo. An answer is given about exactly this.
@@ -620,6 +622,15 @@ impl SqliteCatalog {
             }
             covers
         })?;
+        let joined = self.all(
+            "WITH RECURSIVE same(root, id) AS (
+                 SELECT id, id FROM people WHERE joined_to IS NULL
+                 UNION SELECT s.root, p.id FROM same s JOIN people p ON p.joined_to = s.id)
+             SELECT s.root, p.id, p.name, p.apart FROM same s JOIN people p ON p.id = s.id
+             WHERE s.root <> s.id AND p.erased_at IS NULL ORDER BY folium_base(p.name), p.apart, p.id",
+            [],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, NewName { name: r.get(2)?, apart: r.get(3)? })),
+        )?;
         self.all(
             &format!(
                 "SELECT p.id, p.name, p.apart, count(c.id) FILTER (WHERE f.sure),
@@ -638,9 +649,76 @@ impl SqliteCatalog {
                     photos: r.get(3)?,
                     maybe: r.get(4)?,
                     cover: covers.get(&id).map(|(_, seen)| *seen),
+                    joined: joined
+                        .iter()
+                        .filter(|(to, ..)| *to == id)
+                        .map(|(_, one, name)| (*one, name.clone()))
+                        .collect(),
                 })
             },
         )
+    }
+
+    /// The names that were taken off and not erased.
+    pub fn people_off(&self) -> Result<Vec<(i64, NewName)>> {
+        self.all(
+            "SELECT id, name, apart FROM people WHERE taken_off AND joined_to IS NULL AND erased_at IS NULL
+             ORDER BY folium_base(name), apart, id",
+            [],
+            |r| Ok((r.get(0)?, NewName { name: r.get(1)?, apart: r.get(2)? })),
+        )
+    }
+
+    /// How many answers count that say who somebody is, who somebody is not, and that somebody does not matter. For checks.
+    pub fn count_face_answers(&self) -> Result<[u64; 3]> {
+        self.db
+            .query_row(
+                "SELECT count(*) FILTER (WHERE answer = 'is'), count(*) FILTER (WHERE answer = 'is not'),
+                     count(*) FILTER (WHERE answer = 'left out') FROM face_answers WHERE NOT taken_back",
+                [],
+                |r| Ok([r.get(0)?, r.get(1)?, r.get(2)?]),
+            )
+            .map_err(failed)
+    }
+
+    /// Whether a text has somebody's name in it, also one that was taken off. Guests get no names by themselves.
+    pub fn names_somebody(&self, text: &str) -> Result<bool> {
+        let words = |text: &str| -> Vec<String> {
+            text.split(|c: char| !c.is_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .map(str::to_lowercase)
+                .collect()
+        };
+        let text = words(text);
+        let names = self.all("SELECT name FROM people WHERE erased_at IS NULL", [], |r| {
+            r.get::<_, String>(0)
+        })?;
+        Ok(names.iter().map(|name| words(name)).any(|name| {
+            // "Annas" as well, because that is how a name gets its s.
+            let is = |(one, other): (&String, &String)| {
+                one == other || one.strip_suffix('s') == Some(other)
+            };
+            !name.is_empty() && text.windows(name.len()).any(|part| part.iter().zip(&name).all(is))
+        }))
+    }
+
+    /// The number under which the photos of a person are found. After joining it is that of the other one.
+    pub(crate) fn who_counts(&self, person: i64) -> Result<i64> {
+        self.with_people(|_| ())?;
+        Ok(self.in_the_end(person).unwrap_or(person))
+    }
+
+    /// The picture in which faces of a file were looked for, if Folium still has it in that shape: the large one before the small.
+    pub fn picture_with_faces(&self, file: i64) -> Result<Option<Vec<u8>>> {
+        self.db
+            .prepare_cached(
+                "SELECT coalesce(v.jpeg, p.jpeg) FROM assets a
+                 JOIN thumbnails.pictures p ON p.asset_id = a.id AND p.sha256 = a.sha256
+                 LEFT JOIN thumbnails.previews v ON v.asset_id = a.id AND v.sha256 = a.sha256
+                 WHERE a.id = ?1",
+            )
+            .and_then(|mut s| s.query_row([file], |r| r.get(0)).optional())
+            .map_err(failed)
     }
 
     /// The groups about which somebody has to be asked, those with the most faces first.

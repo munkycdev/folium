@@ -22,6 +22,8 @@ public final class FacesModel {
     public private(set) var isOn: Bool
     public private(set) var state = State.off
     public private(set) var progress: FacesProgress?
+    /// What macOS keeps to compare faces was thrown away, and nothing was looked at since.
+    public private(set) var isForgotten = false
     /// How many pictures were looked at since the start.
     public private(set) var looks = 0
 
@@ -90,7 +92,8 @@ public final class FacesModel {
     public func forget() async -> Bool {
         guard !isOn else { return false }
         let done = await finder.forget()
-        if done { isReady = false }
+        if done { (isReady, isForgotten) = (false, true) }
+        library.say(done ? "macOS keeps nothing about faces for Folium now" : "macOS could not throw it away. Try again later.")
         return done
     }
 
@@ -163,6 +166,7 @@ public final class FacesModel {
         }.value
         guard stored != nil else { return wait() }
         looks += 1
+        isForgotten = false
         hasNews = true
         if let now = progress, now.waiting > 0 { progress = FacesProgress(seen: now.seen + 1, waiting: now.waiting - 1) }
         guard await group(isLast: false) else { return wait() }

@@ -16,6 +16,8 @@ struct Models {
     let map: OnlineMap
     let player: MoviePlayer
     let tagging: TaggingModel
+    let faces: FacesModel
+    let people: PeopleModel
     /// The folder of somebody's own that Folium shows, in the installed app.
     var own: OwnFolder?
     @MainActor var home: Home { Home(library.folium) }
@@ -270,6 +272,7 @@ private struct Upkeep: ViewModifier {
             // A scene says itself which photos have a large picture. Otherwise a slow Mac has more.
             .task { await models.library.follow(makesPreviews: Showcase.requested == nil) }
             .task(priority: .utility) { await models.tagging.run() }
+            .task(priority: .utility) { await models.faces.run() }
             .task(priority: .utility) { await models.makeSmallOriginals() }
             .onChange(of: models.navigator.module, initial: true) { _, module in
                 if module != .edit { models.edit.close() }

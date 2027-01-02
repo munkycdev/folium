@@ -40,6 +40,8 @@ pub struct Filter {
     /// Captures at this place, and those without a position that were taken within an hour of
     /// one there. A rule asks for a place alone.
     pub place_or_time: Option<i64>,
+    /// Captures in which this person is, as somebody confirmed.
+    pub person: Option<i64>,
     /// What counts as well as words of `name`, in keywords and suggested tags only.
     pub near: Vec<NearWords>,
 }
@@ -474,6 +476,13 @@ impl Conditions {
         }
         if let Some(place) = filter.place_or_time {
             new.and(&format!("(c.place_id = :place OR {BY_TIME})"), ":place", place);
+        }
+        if let Some(person) = filter.person {
+            new.and(
+                "c.id IN (SELECT photo_id FROM temp.people_found WHERE person = :person AND sure AND stands)",
+                ":person",
+                catalog.who_counts(person)?,
+            );
         }
         if filter.within.iter().filter(|w| matches!(w.set, Set::Collection(_))).count() > 1 {
             return Err(failed("only one album can be looked at together"));

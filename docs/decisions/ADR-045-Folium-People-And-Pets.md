@@ -101,11 +101,29 @@ Worked out on 2 January 2027 after the trial. A separate Claude challenged the f
 
 **Erasing a name** empties the name and the word beside it, for everybody who is joined with that person, in this file and in the one where changes wait, and what is erased is overwritten. That setting holds for the catalog and not for the large file of small pictures. The answers stay, as answers about a person without a name that nobody sees. Undo cannot bring the name back. The question says so, and that older recovery points keep it, and so does a catalog that was set aside when one was brought back.
 
-**The small program** has four orders: say the mark of its place, look at one picture, group, and forget everything. It checks that the picture is a whole JPEG, writes it as a new file in its own temporary folder, waits for macOS, and takes that one file away again. If it is stopped in between, such a small picture stays in that folder, which macOS clears by itself. The `purge` of the framework stands only under *forget everything*, and only for the folder that the program made for it. It never learns a name, a path or a date.
+**The small program** has four orders: say the mark of its place, look at one picture, group, and forget everything. It checks that the picture is a whole JPEG, writes it as a new file in its own temporary folder, waits for macOS, and takes that one file away again. That file always has the same name, so if the program is stopped in between, the next start takes it away. The `purge` of the framework stands only under *forget everything*, and only for the folder that the program made for it. It never learns a name, a path or a date.
 
 **In steps. The first three merge together**, so that the tables are in nobody's catalog before the page has shown that they suffice: the two tables, the rules and the engine's side. Then the small program, the guard and the looking in the background. Then the page with the switch, the page of a person, and the rule for titles of shared albums. Then the inspector and the search. Until the third step nothing looks for faces in the installed app, because nobody could turn it off.
 
 **Measured** with 100,000 made up photos, a face in each and 400 groups, in a build for tests: working everything out takes 1.2 s once after a start, a click less than 4 ms with all that follows from it, and the questions of the page 0.2 s. A video is looked at by its still picture, as for tags.
+
+**Tried as the real service on 2 January 2027**, closed off in a made up bundle with drawn faces: 30 pictures took 0.03 s each, and it needs at most 29 MB. Three things came out. macOS cannot empty a folder with a space in its path, so the collection is not in *Application Support*. If emptying fails, Folium says so, goes on with a new collection, and tries again at the next start. And after the program is ended by force macOS waits 10 s before it starts it again.
+
+### Chosen while the page was built
+
+None of this was asked for by name. All of it can be changed without touching what is stored.
+
+| What somebody sees | Why |
+| --- | --- |
+| The page lists at most six questions, the largest first, and the others follow when these are answered | A page full of strangers hides the people with names |
+| *Nobody I need to name* leaves out the ticked faces only | The others may be somebody who matters |
+| If a name is there already, nothing can be saved until it is said whether it is the same person. Somebody else needs a word that tells them apart | A guess would mix two people |
+| Taking back a new name erases it. The answers stay as taken back | A name given by mistake should be kept nowhere |
+| A view of a person can't be pinned or become a Smart Album | The name would stay in the sidebar after it was erased |
+| Names that were taken off are listed at the bottom, to bring back or to erase | Otherwise nobody could erase a name that is out of sight |
+| Erasing a name ends the list of steps that can be taken back | An older step could not bring the name back |
+| A shared album whose name has somebody's name in it starts without a title. It can be typed | Guests get no names by themselves |
+| The page says that pets can't be told apart, and that a search finds dogs and cats | The page is called People & pets |
 
 ## What Dave decided, and what is a default
 

@@ -10,7 +10,7 @@ import ImageIO
 /// the guard keeps it by its checksum (Dave, 2 January 2027, "from now on").
 ///
 /// NEVER delete photos. This program reaches no photo: it gets a small picture as bytes, and macOS lets it touch nothing but
-/// its own place. There it takes away the one temporary picture that it has just made, and it empties the collection of macOS
+/// its own place. There it takes away the one temporary picture that it makes, and it empties the collection of macOS
 /// when Folium asks for that.
 #if canImport(MediaIntelligence)
     @available(macOS 27, *)
@@ -27,19 +27,30 @@ import ImageIO
             return try await work()
         }
 
-        /// A folder for the collection and for nothing else, because emptying it takes everything in it.
+        /// A folder for the collection and for nothing else, because emptying it takes everything in it. macOS 27 cannot empty
+        /// one with a space in its path, so it is not in "Application Support".
         private static func folder(_ name: String) throws -> URL {
-            let all = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            let all = try FileManager.default.url(for: .libraryDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
             return all.appending(path: "Faces/\(name)", directoryHint: .isDirectory)
         }
 
         func begin() async throws -> String {
             try await alone {
-                // Emptying was cut off the last time.
-                if let name = UserDefaults.standard.string(forKey: Self.leaving) { try await empty(name) }
+                takeAwayPicture()
+                // Emptying was cut off the last time. If it fails again, Folium goes on with another collection all the same.
+                for name in Self.left { try? await empty(name) }
                 return try open().name
             }
         }
+
+        /// Collections that have to be emptied still.
+        private static var left: [String] { UserDefaults.standard.stringArray(forKey: leaving) ?? [] }
+
+        /// There is one picture at a time, always of this name. If the program was ended meanwhile, the next one finds it here.
+        private static let file = FileManager.default.temporaryDirectory.appending(path: "picture.jpg")
+
+        /// That picture, and nothing else in this program.
+        private func takeAwayPicture() { unlink(Self.file.path) }
 
         private func open() throws -> (name: String, analyzer: FaceGroupAnalyzer) {
             if let name = UserDefaults.standard.string(forKey: Self.named), let old = try? Self.folder(name), FileManager.default.fileExists(atPath: old.path) {
@@ -66,12 +77,11 @@ import ImageIO
                 // macOS takes half a picture for one without faces.
                 guard let size = Self.size(picture) else { return nil }
                 let analyzer = try open().analyzer
-                let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).jpg")
-                try picture.write(to: file, options: .withoutOverwriting)
-                // The picture of two lines above, and nothing else in this program.
-                defer { unlink(file.path) }
+                takeAwayPicture()
+                try picture.write(to: Self.file, options: .withoutOverwriting)
+                defer { takeAwayPicture() }
                 var found: [FaceGroupAnalyzer.Face]?
-                for try await (asset, faces) in try await analyzer.insertOrUpdateAssets([MediaIntelligenceImageAsset(id: .init(name), kind: .url(file))])
+                for try await (asset, faces) in try await analyzer.insertOrUpdateAssets([MediaIntelligenceImageAsset(id: .init(name), kind: .url(Self.file))])
                 where asset.rawValue == name {
                     found = faces
                 }
@@ -93,19 +103,24 @@ import ImageIO
 
         func forget() async throws {
             try await alone {
-                guard let name = UserDefaults.standard.string(forKey: Self.named) else { return }
                 analyzer = nil
-                // From here on it is another collection, also if this is cut off.
-                UserDefaults.standard.set(name, forKey: Self.leaving)
-                UserDefaults.standard.set(nil, forKey: Self.named)
-                try await empty(name)
+                if let name = UserDefaults.standard.string(forKey: Self.named) {
+                    // From here on it is another collection, also if this is cut off.
+                    UserDefaults.standard.set(Self.left + [name], forKey: Self.leaving)
+                    UserDefaults.standard.set(nil, forKey: Self.named)
+                }
+                var fault: (any Error)?
+                for name in Self.left {
+                    do { try await empty(name) } catch { fault = error }
+                }
+                if let fault { throw fault }
             }
         }
 
         /// Only a folder that `open` has made for a collection.
         private func empty(_ name: String) async throws {
             try await FaceGroupAnalyzer.purge(workingDirectory: Self.folder(name))
-            UserDefaults.standard.set(nil, forKey: Self.leaving)
+            UserDefaults.standard.set(Self.left.filter { $0 != name }, forKey: Self.leaving)
         }
 
         /// From the lower left corner and parts of one to the upper left and ten-thousandths.

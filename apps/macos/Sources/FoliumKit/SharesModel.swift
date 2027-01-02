@@ -249,7 +249,9 @@ public final class SharesModel {
                 for index in draft?.items.indices ?? 0..<0 { draft?.items[index].picture = .waiting }
                 return true
             }
-            var new = ShareDraft(title: onlySelection ? "" : name ?? "",
+            // Guests get nobody's name by itself. Who wants it there can type it.
+            let isSafe = name.map { (try? folium.namesSomebody(text: $0)) == false } ?? true
+            var new = ShareDraft(title: onlySelection || !isSafe ? "" : name ?? "",
                                  items: photos.map { .init(id: $0, isIn: offer.chosen.contains($0)) }, album: album)
             (new.offer, new.most, new.videos) = (offer, most, all - stills.count)
             if fitting.count > most { new.all = fitting.count }

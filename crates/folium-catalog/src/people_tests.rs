@@ -1,7 +1,7 @@
 //! People by name (ADR 045).
 
 use crate::tagging_tests::{add, join};
-use crate::{FaceLook, FaceProgress, FoundFace, NewName, SeenFace, SqliteCatalog};
+use crate::{FaceLook, FaceProgress, Filter, FoundFace, NewName, SeenFace, SqliteCatalog};
 use folium_domain::{FacePlace, FaceWord, PictureShape};
 use std::time::{Duration, Instant};
 
@@ -409,4 +409,38 @@ fn a_large_library_of_faces() {
     timed("a click", &mut || _ = is(&mut catalog, anna, 1));
     timed("and what follows", &mut || assert_eq!(catalog.photos_with(anna).unwrap().len(), 250));
     timed("one photo", &mut || _ = catalog.people_in(5).unwrap());
+}
+
+#[test]
+fn a_view_of_a_person_has_the_confirmed_photos_alone() {
+    let (mut catalog, all) = with(4);
+    let (anna, other) =
+        (catalog.add_person(&name("Anna")).unwrap(), catalog.add_person(&name("Annie")).unwrap());
+    is(&mut catalog, anna, all[0]);
+    let found = |catalog: &SqliteCatalog, person| {
+        catalog.count_files(&Filter { person: Some(person), ..Filter::default() }).unwrap()
+    };
+    assert_eq!((found(&catalog, anna), found(&catalog, other)), (1, 0));
+    // Whoever is joined is found under both numbers, so that a view that is open stays right.
+    let parted = catalog.join_people(anna, other).unwrap();
+    assert_eq!((found(&catalog, anna), found(&catalog, other)), (1, 1));
+    assert_eq!(catalog.people().unwrap()[0].joined, [(anna, name("Anna"))]);
+    catalog.part_people(parted).unwrap();
+    assert_eq!((found(&catalog, anna), found(&catalog, other)), (1, 0));
+    catalog.take_person_off(anna, true).unwrap();
+    assert_eq!(catalog.people_off().unwrap(), [(anna, name("Anna"))]);
+    catalog.erase_person(anna).unwrap();
+    assert_eq!((found(&catalog, anna), catalog.people_off().unwrap().len()), (0, 0));
+}
+
+#[test]
+fn a_title_for_guests_is_checked_for_names() {
+    let (mut catalog, _) = with(1);
+    catalog.add_person(&name("Anna Lee")).unwrap();
+    let tom = catalog.add_person(&name("Tom")).unwrap();
+    let has = |text: &str| catalog.names_somebody(text).unwrap();
+    assert!(has("With ANNA lee, 2026") && has("Tom's boat") && has("Toms boat") && has("tom"));
+    assert!(!has("Anna") && !has("Tomorrow") && !has("Atoms") && !has(""));
+    catalog.erase_person(tom).unwrap();
+    assert!(!catalog.names_somebody("Tom").unwrap());
 }

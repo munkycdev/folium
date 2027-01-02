@@ -321,6 +321,15 @@ struct Acceptance {
             case "wait-for-tags":
                 for _ in 0..<600 where models.tagging.state != .finished { try? await Task.sleep(for: .milliseconds(100)) }
                 if models.tagging.state != .finished { problem("not all photos were looked at") }
+            // What macOS has for finding faces, played along.
+            case "finder":
+                PretendFinder.shared.become(words[0])
+                if models.faces.isOn != (words[0] != "off") { await models.faces.turn(on: words[0] != "off") }
+            case "wait-for-faces":
+                for _ in 0..<600 where models.faces.state != .finished { try? await Task.sleep(for: .milliseconds(100)) }
+                if models.faces.state != .finished { problem("not all photos were looked at for faces") }
+                // Until the page has read them.
+                try? await Task.sleep(for: .milliseconds(1500))
             // A source has a photo again that was deleted there, or everything.
             case "source":
                 models.library.folium.simulateBackAtSource(all: words[0] == "all")
@@ -740,7 +749,7 @@ struct Acceptance {
             "albums": models.albums.albums.count,
             "order": "\(library.view.order)",
             "total": library.total,
-            "chosen": library.view.filters.chips.count,
+            "chosen": library.view.filters.chips.count + (library.view.filters.person == nil ? 0 : 1),
             "selected": library.selected.count,
             // Without both, macOS passes on no drags, no hovering and no typing.
             "front": NSApp.isActive && hasKeys,
@@ -795,6 +804,15 @@ struct Acceptance {
         state["suggested"] = models.tagging.shown.map { "\($0.tag) \($0.photos)" }
         state["tags-seen"] = Int(models.tagging.progress?.seen ?? 0)
         state["tags-unseen"] = Int(models.tagging.progress?.waiting ?? 0)
+        let named = (try? library.folium.people()) ?? []
+        state["people"] = named.map { "\($0.title) \($0.photos)" }
+        state["named"] = named.count
+        state["questions"] = (try? library.folium.whoIsThis(most: 60, shown: 1))?.count ?? -1
+        let answers = (try? library.folium.simulatedFaceAnswers()) ?? []
+        (state["refused"], state["left-out"]) = (answers.count > 2 ? Int(answers[1]) : -1, answers.count > 2 ? Int(answers[2]) : -1)
+        state["faces-seen"] = Int(models.faces.progress?.seen ?? 0)
+        state["faces-unseen"] = Int(models.faces.progress?.waiting ?? 0)
+        state["pins"] = library.pins.count
         state["shared"] = models.shares.albums.map { "\($0.name): \($0.standing)" }
         // Whether the code on the page opens the album at the site, and not what the page says about it.
         state["guest-sees"] = models.shares.shown?.mainCode?.code.flatMap { library.folium.simulatedGuestSees(code: $0) } ?? "nothing"

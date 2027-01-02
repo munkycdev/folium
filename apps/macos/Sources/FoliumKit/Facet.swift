@@ -40,9 +40,8 @@ extension ExplorePage {
     /// Folium cannot read yet.
     public var missing: String? {
         switch self {
-        case .people: "Recognising people and pets is not built yet."
         case .recent: "Folium does not remember yet which photos you have not seen for a while."
-        case .home, .anniversary, .places, .timeline, .subjects, .trips, .gear, .seasons, .hours, .colours: nil
+        case .home, .anniversary, .places, .timeline, .people, .subjects, .trips, .gear, .seasons, .hours, .colours: nil
         }
     }
 

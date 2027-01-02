@@ -124,6 +124,8 @@ public struct GridFilters: Hashable, Codable, Sendable {
     /// `2025-10-08`, `2025-10` or `2025`.
     public var period: String?
     public private(set) var findings: [Finding] = []
+    /// Somebody who is in the photos. Only the number, because a name can be erased.
+    public var person: Int64?
     /// Whether photos without a position join the chosen place if they were taken near one of its
     /// photos in time. Nil in a view that was pinned before there were places.
     private var withNearInTime: Bool?
@@ -170,6 +172,7 @@ public struct GridFilters: Hashable, Codable, Sendable {
         case nil: break
         }
         if let period { rules.append(SmartRule.taken(in: period)) }
+        filter.person = person
         if includesNearInTime {
             filter.placeOrTime = place
             rules += findings.filter { $0.page != .places }.map(\.rule)
@@ -294,8 +297,8 @@ public struct LibraryView: Hashable, Codable, Sendable {
         }
         if filter.notArchived { rules.append(.condition(criterion: .archived(wanted: false))) }
         // An album, an import and the Lightbox are no rules, and neither is "only on the drive",
-        // what is gone, or what is near in time.
-        if filter.placeOrTime != nil || filter.departed || filter.import != nil || filter.album != nil || filter.lightbox || filter.onlyOnArchive || rules.isEmpty { return nil }
+        // what is gone, what is near in time, or a person.
+        if filter.placeOrTime != nil || filter.person != nil || filter.departed || filter.import != nil || filter.album != nil || filter.lightbox || filter.onlyOnArchive || rules.isEmpty { return nil }
         return rules.count == 1 ? rules[0] : .allOf(rules: rules)
     }
 

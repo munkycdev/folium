@@ -164,7 +164,7 @@ private struct PickerTile: View {
 }
 
 /// Whether something is chosen, apart from its colour.
-private struct PickerCheck: View {
+struct PickerCheck: View {
     let isChosen: Bool
 
     var body: some View {

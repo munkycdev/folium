@@ -1210,6 +1210,10 @@ public final class LibraryModel {
     // MARK: Pinned views
 
     public func pinView(named name: String) async {
+        // The name would stay in the sidebar after it was erased.
+        guard view.filters.person == nil else {
+            return say("The photos of a person cannot be pinned. They are under People & pets.")
+        }
         guard let text = view.pinned else { return }
         await change("Pinned to the sidebar") { folium in
             let id = try folium.pinView(name: name, view: text)
@@ -1282,6 +1286,17 @@ public final class LibraryModel {
             fail(error)
             return false
         }
+    }
+
+    /// Changes what is known about people. Without a way back no older change can be taken back either.
+    @discardableResult
+    func changePeople(_ text: String, hasWayBack: Bool = true, _ command: @escaping (Folium) throws -> Change) async -> Bool {
+        var isDone = false
+        await inTurn {
+            isDone = await self.change(text, command)
+            if isDone, !hasWayBack { self.changes.cut("An erased name cannot be brought back.") }
+        }
+        return isDone
     }
 
     private func fail(_ error: any Error) {

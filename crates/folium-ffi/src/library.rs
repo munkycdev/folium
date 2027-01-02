@@ -65,6 +65,9 @@ pub struct LibraryFilter {
     /// there. A rule asks for a place alone.
     #[uniffi(default = None)]
     pub place_or_time: Option<i64>,
+    /// Photos in which this person is, as somebody confirmed. No rule can ask for that.
+    #[uniffi(default = None)]
+    pub person: Option<i64>,
     /// What counts as well as words of `name`, in keywords and suggested tags.
     #[uniffi(default = [])]
     pub near: Vec<NearWords>,
@@ -168,6 +171,7 @@ impl From<LibraryFilter> for folium_catalog::Filter {
         Self {
             within: set.into_iter().chain(also).collect(),
             place_or_time: filter.place_or_time,
+            person: filter.person,
             near: near(filter.near),
             batch: filter.import,
             departed: filter.departed,

@@ -218,6 +218,9 @@ struct FilterChips: View {
             ForEach(Array(library.view.filters.chips.enumerated()), id: \.offset) { index, chip in
                 self.chip(chip.name, "\(index)") { Task { await library.narrow { chip.off(&$0.filters) } } }
             }
+            if let id = library.view.filters.person {
+                chip(models.people.person(id)?.title ?? "Somebody", "person") { Task { await library.narrow { $0.filters.person = nil } } }
+            }
             if !library.search.isEmpty, let unseen = models.tagging.unseen {
                 Text("\(counted(unseen, "photo")) not looked at for tags yet")
                     .font(.ui(12)).lineLimit(1).layoutPriority(-1).padding(.leading, 6)
@@ -255,6 +258,10 @@ struct FilterChips: View {
         .padding(.leading, 18)
         .padding(.trailing, 18)
         .padding(.top, models.navigator.showsFilters ? 10 : 12)
+        // A start can begin with somebody's photos, and then nobody has read the names yet.
+        .task(id: library.view.filters.person) {
+            if let id = library.view.filters.person, models.people.person(id) == nil { await models.people.load(id) }
+        }
     }
 
     private func chip(_ name: String, _ part: String, _ off: @escaping () -> Void) -> some View {

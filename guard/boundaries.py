@@ -448,7 +448,7 @@ MUTATIONS = [
     ("the part that looks for faces gets a second file", "is a second file in the part that looks for faces",
      edit("apps/macos/Sources/FoliumFaces/Generated/X.swift", lambda _: "func unlink(_ path: String) -> Int32 { -1 }\n")),
     ("the part that looks for faces takes another file away", "uses what no other file may and is not the file that was checked",
-     edit("apps/macos/Sources/FoliumFaces/main.swift", lambda s: s.replace("unlink(file.path)", "unlink(name)"))),
+     edit("apps/macos/Sources/FoliumFaces/main.swift", lambda s: s.replace("unlink(Self.file.path)", "unlink(name)"))),
     ("the part that looks for faces empties a library", "forbidden call: deleteAllAssets",
      edit("apps/macos/Sources/FoliumFaces/main.swift", lambda s: s + "\n// analyzer.deleteAllAssets()\nlet x = { a.deleteAllAssets() }\n")),
     ("another file looks for faces", "import not allowed: MediaIntelligence",

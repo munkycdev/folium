@@ -13,6 +13,8 @@ struct ExploreScreen: View {
         PhotoDesk(models: models, asking: $asking) {
             if models.navigator.page == .places {
                 PlacesPage(models: models, asking: $asking, height: height)
+            } else if models.navigator.page == .people {
+                PeoplePage(models: models, asking: $asking)
             } else {
                 ExploreHead(models: models)
             }
@@ -352,7 +354,15 @@ private struct ExploreHead: View {
         ProgressView().controlSize(.small).accessibilityLabel("Looking").frame(maxWidth: .infinity, minHeight: height)
     }
 
-    private func note(_ title: String, _ detail: String) -> some View {
+    private func note(_ title: String, _ detail: String) -> some View { PageNote(title: title, detail: detail) }
+}
+
+/// Stands in the place of the cards if there are none.
+struct PageNote: View {
+    let title: String
+    let detail: String
+
+    var body: some View {
         VStack(spacing: 7) {
             Text(title).font(.display(26)).foregroundStyle(Palette.lit).accessibilityAddTraits(.isHeader)
             Text(detail).font(.ui(12.5)).foregroundStyle(Palette.quiet)
@@ -499,6 +509,8 @@ struct FacetCard: View {
     let cover: Data?
     var colour: PhotoColour?
     let part: String
+    /// Whether it leads somewhere without a photo too.
+    var canBeEmpty = false
     let action: () -> Void
     @State private var isHovered = false
 
@@ -542,8 +554,8 @@ struct FacetCard: View {
         }
         .buttonStyle(Undimmed())
         .compositingGroup()
-        .opacity(count == 0 ? 0.4 : 1)
-        .disabled(count == 0)
+        .opacity(count == 0 && !canBeEmpty ? 0.4 : 1)
+        .disabled(count == 0 && !canBeEmpty)
         .onHover { isHovered = $0 }
         .accessibilityLabel(detail.isEmpty ? title : "\(title), \(detail)")
         .accessibilityValue(counted(Int(count), "photo"))

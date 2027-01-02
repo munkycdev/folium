@@ -30,7 +30,7 @@ TABLE = {
     APP + "EditScreen.swift": ("edit crop color masks presets away", "EditColour EditMasking Inspector MainWindow", "edit edit-raw rail-edit"),
     APP + "EditColour.swift": ("color away", "EditScreen", ""),
     APP + "EditMasking.swift": ("masks", "EditColour EditScreen", ""),
-    APP + "ExploreScreen.swift": ("explore", "MainWindow", "explore gear rail-explore"),
+    APP + "ExploreScreen.swift": ("explore people", "MainWindow PeoplePage", "explore gear rail-explore"),
     APP + "PlacesScreen.swift": ("places", "ExploreScreen Inspector", "places explore-places"),
     APP + "ExportDialog.swift": ("export", "Acceptance Dialogs FoliumApp", "edit-export"),
     KIT + "Anniversary.swift": ("explore", "ExploreScreen", ""),
@@ -43,6 +43,7 @@ TABLE = {
     APP + "ShareDialogs.swift": ("shared", "Dialogs", "share"),
     APP + "GuestView.swift": ("shared", "MainWindow ShareDialogs SharedScreen", "guest-preview"),
     APP + "FolderPages.swift": ("own own-start", "Dialogs FoliumApp Sidebar", "own own-start folder-card"),
+    APP + "PeoplePage.swift": ("people", "Dialogs ExploreScreen FoliumApp", "explore-people"),
     APP + "SuggestedTags.swift": ("tags", "Acceptance Dialogs Inspector MainWindow", ""),
 }
 # What a part of the engine or a model is about, and the screens that show it. A path can be in several.
@@ -62,8 +63,8 @@ AREAS = [
      r"Comparison|Zoom|Arrangement|PhotoDrag|Poster|Videos|(catalog|ffi)/src/lib\.rs|media\.rs|text\.rs|words\.rs|/Wording|Notice|Toast|MainWindow|Dialogs\.swift|Folders|/[Ss]eries", "catalog"),
     (r"Poster|Overlays|previews|card_pictures|ffi/src/library\.rs", "movies"),
     (r"Shares|src/shared|guest_picture|domain/src/(entry|invite)|SiteLink|FoliumSite|FoliumSend", "shared"),
-    (r"[Pp]eople|[Ff]aces?[^t]|FoliumFaces|Person[A-Z.]|/turns", "tags"),
-    (r"[Tt]agging|Tagger|/turns|/tags\.rs|Suggesting|Plug\.swift|NearWords|Meanings|/sought", "tags"),
+    (r"[Pp]eople|[Ff]aces?[^t]|FaceFinder|PretendFinder|FoliumFaces|Person[A-Z.]|Patience|/turns", "people"),
+    (r"[Tt]agging|Tagger|Patience|/turns|/tags\.rs|Suggesting|Plug\.swift|NearWords|Meanings|/sought", "tags"),
     (r"Explore|Facet|/trips|[Cc]olours(_tests)?\.|/colour\.", "explore"),
     (r"first_look|FirstLook|folium-reader|/drive\.rs", "first-look"),
     (r"/own\.rs|catalog/src/folder\.rs|[Oo]wnFolder|OwnShowcase|FolderAccess|PretendFolders|folium-reader/src/folder|/Home\.swift|FoliumApp\.swift", "own own-start"),

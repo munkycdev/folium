@@ -1,3 +1,4 @@
+import FoliumBindings
 import FoliumKit
 import SwiftUI
 
@@ -30,6 +31,8 @@ enum Asking: Equatable {
     case map
     /// Whether the AI of macOS looks at the photos (ADR 034).
     case suggestedTags
+    /// Who the faces of a group are, another name for somebody, and whether a name has to go for good (ADR 045).
+    case whoIsThis(WhoIsThis), personName(Int64), erasePerson(Int64, String)
     /// Shared albums (ADR 030).
     case share(Sharing)
     /// When these photos were taken. `fromList` leads back to the undated photos.
@@ -143,6 +146,9 @@ struct Dialog: View {
         case .addDate(let photos, let fromList):
             AddDateDialog(models: models, photos: photos) { self.asking = fromList ? .undated : nil }
         case .map: MapSettingsDialog(map: models.map, close: close)
+        case .whoIsThis(let question): WhoIsThisDialog(models: models, question: question, close: close)
+        case .personName(let id): if let person = models.people.person(id) { PersonNameDialog(people: models.people, person: person, close: close) }
+        case .erasePerson(let id, let name): ErasePersonDialog(people: models.people, person: id, name: name, close: close)
         case .suggestedTags: SuggestedTagsDialog(tagging: models.tagging, close: close)
         case .help: Guide(archive: models.isFirstLook ? Guide.firstLook : models.home.isFolder ? Guide.folder : nil, close: close)
         }
@@ -161,6 +167,8 @@ struct Field: View {
     var isSecret = false
     /// Another number gives it the focus again.
     var turn = 0
+    /// Whether it has the focus at the beginning.
+    var isFirst = true
     let done: () -> Void
     @FocusState private var isTyping: Bool
 
@@ -188,6 +196,7 @@ struct Field: View {
                 .part(part)
         }
         .task(id: turn) {
+            guard isFirst else { return }
             // SwiftUI turns the first requests down while a slow Mac still puts up the dialog.
             for _ in 1...40 where !isTyping {
                 isTyping = true

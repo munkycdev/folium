@@ -9,6 +9,7 @@ public final class PretendFinder: FaceFinder {
         var faces: [String: [SightedFaces.Face]] = [:]
         var collection = 1, groupings = 0
         var isOld = false, fails = false, mixes = false
+        var mac = MacState()
     }
 
     private let play = Mutex(Play())
@@ -17,9 +18,14 @@ public final class PretendFinder: FaceFinder {
 
     public var groupings: Int { play.withLock(\.groupings) }
 
-    /// What a check wants of it.
+    public var mac: MacState { play.withLock(\.mac) }
+
+    /// What a check wants of it, and of the Mac.
     public func become(_ state: String) {
-        play.withLock { ($0.isOld, $0.fails, $0.mixes) = (state == "old-system", state == "failing", state == "mixing") }
+        play.withLock {
+            $0.mac = MacState(isPluggedIn: state != "unplugged")
+            ($0.isOld, $0.fails, $0.mixes) = (state == "old-system", state == "failing", state == "mixing")
+        }
     }
 
     public static func people(in name: String) -> [String] {
