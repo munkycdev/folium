@@ -746,7 +746,7 @@ public final class EditModel {
     /// Chooses what the Catalog shows for a photo: a version, or the original.
     public func choose(_ version: PhotoEdit?, for photo: Int64) {
         stand { [self] in
-            let done = await attempt { folium -> (isAwaited: Bool, back: Change)? in
+            let done = await attempt { folium -> (isAwaited: Bool, isHere: Bool, back: Change)? in
                 let current = try folium.preferredEdit(capture: photo)
                 guard let asset = try version?.asset ?? current?.asset ?? folium.filesToEdit(capture: photo).first?.asset
                 else { return nil }
@@ -754,13 +754,14 @@ public final class EditModel {
                 let back = Change(title: "Undo Choice of Version", photo: photo) {
                     try $0.preferEdit(asset: current?.asset ?? asset, edit: current?.id)
                 }
-                return (try folium.awaitedEdit(capture: photo) != nil, back)
+                let isHere = try folium.filesToEdit(capture: photo).contains { $0.asset == asset && $0.at == .here }
+                return (try folium.awaitedEdit(capture: photo) != nil, isHere, back)
             }
             guard let done, let done else { return }
             if photo == self.photo { chosen = version?.id }
             say(version == nil ? "Original selected." : !done.isAwaited ? "Version selected." : state == .closed
                 ? "Version selected. The Catalog shows it as soon as its picture is finished."
-                : isSmall || state == .away ? "Version selected. Its picture for the Catalog is finished when the original is here."
+                : !done.isHere ? "Version selected. Its picture for the Catalog is finished when the original is back."
                 : "Version selected. Its picture for the Catalog is finished when Edit closes.", done.back)
             finishVersions()
         }

@@ -73,6 +73,8 @@ extension EditModel {
             case .away: return nil
             case .read(let bytes):
                 guard let opened = try? await darkroom.open(bytes, isRaw: next.isRaw) else { return false }
+                // Somebody may have asked for the helper just before it was there.
+                guard !Task.isCancelled else { return nil }
                 return await keepSmall(next.asset, opened, from: darkroom)
             default: return false
             }

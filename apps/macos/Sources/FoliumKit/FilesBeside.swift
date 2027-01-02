@@ -146,6 +146,8 @@ extension EditModel {
         while !Task.isCancelled {
             lent += 1
             stopFinishing()
+            filling?.cancel()
+            _ = await filling?.value
             await beside.develop(with: helper)
             lent -= 1
             finishVersions()

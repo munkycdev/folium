@@ -51,7 +51,7 @@ struct SmallOriginalTests {
         #expect(await edit.finishNow(version) == .away)
         edit.choose(version, for: photo)
         try await bench.settle()
-        #expect(edit.notice?.text == "Version selected. Its picture for the Catalog is finished when the original is here.")
+        #expect(edit.notice?.text == "Version selected. Its picture for the Catalog is finished when the original is back.")
         edit.toggleClose()
         #expect(!edit.zoom.isOn && edit.notice?.text == "The actual size needs the original.")
         edit.close()
