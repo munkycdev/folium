@@ -210,6 +210,7 @@ public final class EditModel {
     /// Opens a photo with the file that was worked on last, or the one that is asked for.
     public func open(_ photo: Int64, file wanted: Int64? = nil) async {
         if photo == self.photo, state != .closed, wanted == nil || wanted == file?.asset { return }
+        if holdsSinceStep { await line?.value }
         commit()
         let isInHaste = state == .opening
         let mine = begin(.opening)
@@ -264,6 +265,8 @@ public final class EditModel {
 
     public func close() {
         guard state != .closed else { return }
+        let page = generation
+        if holdsSinceStep { return stand { [self] in if page == generation { close() } } }
         commit()
         let mine = begin(.closed)
         (photo, isDark) = (nil, false)
@@ -273,6 +276,9 @@ public final class EditModel {
             finishVersions()
         }
     }
+
+    /// What the hand does by now belongs to what an *Undo* leads to, and the catalog has not answered yet.
+    private var holdsSinceStep: Bool { masking.waitsForStep > 0 && hand != nil }
 
     private func begin(_ state: State) -> Int {
         generation += 1
