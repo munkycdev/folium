@@ -55,9 +55,6 @@ param(
     [ValidateRange(0, [long]::MaxValue)]
     [long] $Until,
 
-    # The site that every version has to pass before it goes live. It has a store of its own and no domain.
-    [switch] $Staging,
-
     [switch] $CloseGuests,
     [switch] $OpenGuests
 )
@@ -77,17 +74,6 @@ function Set-SiteSetting([string[]] $settings) {
         Start-Sleep -Seconds 5
     }
     throw "$($state.latestRevisionName) did not start, so the settings do not count yet. See: az containerapp logs show -n $App -g $ResourceGroup --revision $($state.latestRevisionName)"
-}
-
-if ($Staging) {
-    if ($BindDomain) { throw 'The staging site has no domain.' }
-    if (-not $PSBoundParameters.ContainsKey('ResourceGroup')) { $ResourceGroup = 'rg-folium-staging' }
-    if (-not $PSBoundParameters.ContainsKey('App')) { $App = 'ca-folium-staging' }
-}
-# Octopus would put unproven versions on the live site.
-$other = $Staging ? @('ca-folium-web', 'rg-folium') : @('ca-folium-staging', 'rg-folium-staging')
-if ($App -in $other -or $ResourceGroup -in $other) {
-    throw "$App in ${ResourceGroup}: one of these names is taken by the other site. -Staging is for the staging site only."
 }
 
 # Nothing else is looked at first, because this may be urgent.
@@ -135,36 +121,33 @@ if (-not $site) {
     catch {
         throw "${Image}:main can't be pulled without signing in ($($_.Exception.Message)). If the package is private, make it public at https://github.com/users/munkycdev/packages/container/folium-web/settings (Change visibility). Then run this again."
     }
-    # One replica that is always on, so that nobody waits for a start. The staging site sleeps while nobody asks for it.
-    $always = $Staging ? 0 : 1
+    # One replica that is always on, so that nobody waits for a start.
     az containerapp create -n $App -g $ResourceGroup --environment $environment.id --image $first `
-        --ingress external --target-port 8080 --min-replicas $always --max-replicas 1 --cpu 0.25 --memory 0.5Gi -o none
+        --ingress external --target-port 8080 --min-replicas 1 --max-replicas 1 --cpu 0.25 --memory 0.5Gi -o none
     $site = Find containerapp show -n $App -g $ResourceGroup
 }
 $address = $site.properties.configuration.ingress.fqdn
 Write-Host "  running at https://$address"
 
-if (-not $Staging) {
-    Step 'Domain'
-    $binding = @(Find containerapp hostname list -n $App -g $ResourceGroup) | Where-Object name -eq $Domain
-    if ($binding.bindingType -eq 'SniEnabled') { Write-Host "  https://$Domain has its certificate" }
-    elseif ($BindDomain) {
-        if (-not $binding) { az containerapp hostname add -n $App -g $ResourceGroup --hostname $Domain -o none }
-        az containerapp hostname bind -n $App -g $ResourceGroup --hostname $Domain --environment $environment.id --validation-method CNAME -o none
-        Write-Host "  https://$Domain is live"
-    }
-    else {
-        $under = $Domain.Split('.')[0]
-        Write-Host "  Add these in Namecheap (munkyc.dev, Advanced DNS), then run this again with -BindDomain:"
-        Write-Host "    CNAME record   host $under         value $address"
-        Write-Host "    TXT record     host asuid.$under   value $($environment.properties.customDomainConfiguration.customDomainVerificationId)"
-    }
+Step 'Domain'
+$binding = @(Find containerapp hostname list -n $App -g $ResourceGroup) | Where-Object name -eq $Domain
+if ($binding.bindingType -eq 'SniEnabled') { Write-Host "  https://$Domain has its certificate" }
+elseif ($BindDomain) {
+    if (-not $binding) { az containerapp hostname add -n $App -g $ResourceGroup --hostname $Domain -o none }
+    az containerapp hostname bind -n $App -g $ResourceGroup --hostname $Domain --environment $environment.id --validation-method CNAME -o none
+    Write-Host "  https://$Domain is live"
+}
+else {
+    $under = $Domain.Split('.')[0]
+    Write-Host "  Add these in Namecheap (munkyc.dev, Advanced DNS), then run this again with -BindDomain:"
+    Write-Host "    CNAME record   host $under         value $address"
+    Write-Host "    TXT record     host asuid.$under   value $($environment.properties.customDomainConfiguration.customDomainVerificationId)"
 }
 
 if ($Albums) {
     Step 'Storage for shared albums'
     $subscription = az account show --query id -o tsv
-    $storage = Get-OwnName 'stfolium' ($Staging ? $App : '')
+    $storage = Get-OwnName 'stfolium'
     $container = 'albums'
     if (-not (Find storage account show -n $storage -g $ResourceGroup)) {
         az storage account create -n $storage -g $ResourceGroup -l $location --kind StorageV2 --sku Standard_LRS --access-tier Hot -o none
@@ -188,7 +171,7 @@ if ($Albums) {
     Write-Host "  $storage, private, keeps every version, locked against removal"
 
     $may = @('Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action', 'Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read')
-    $role = 'Folium albums, read and add' + ($Staging ? ', staging' : '') # a name counts for the whole directory
+    $role = 'Folium albums, read and add'
     $groupScope = "/subscriptions/$subscription/resourceGroups/$ResourceGroup"
     if (-not (Find role definition list --name $role --scope $groupScope)) {
         WithJsonFile @{
@@ -203,9 +186,7 @@ if ($Albums) {
 
     # What the site may really do, also by a group or a right from further up. It has to be exactly the two rights.
     $rights = @(Find role assignment list --assignee $visitor --all) + @(Find role assignment list --assignee $visitor --scope $place --include-inherited --include-groups)
-    # It may also fetch from the registry in Azure that held its images before GitHub's, until that is gone.
-    $images = "$((Find group show -n 'rg-folium').id)/providers/Microsoft.ContainerRegistry/registries/$(Get-OwnName 'crfolium')"
-    $other = @($rights | Where-Object { -not (($_.roleDefinitionName -eq $role -and $_.scope -eq $place) -or ($_.roleDefinitionName -eq 'AcrPull' -and $_.scope -eq $images)) })
+    $other = @($rights | Where-Object { $_.roleDefinitionName -ne $role -or $_.scope -ne $place })
     if ($other) { throw "The site has more rights than it needs, so the albums are not connected: $($other.ForEach({ "$($_.roleDefinitionName) on $($_.scope)" }) -join '; ')" }
     $allowed = @((Find role definition list --name $role --scope $groupScope).permissions)
     if ($allowed.Count -ne 1 -or $allowed[0].actions -or (Compare-Object @($allowed[0].dataActions) $may)) {
@@ -235,4 +216,4 @@ if ($Publisher) {
     Write-Host '  this Mac may publish, and no other'
 }
 
-if (-not $Staging) { Write-Host "`n  Octopus puts versions there (octopus.ps1 -Live)" }
+Write-Host "`n  Octopus puts versions there (octopus.ps1)"

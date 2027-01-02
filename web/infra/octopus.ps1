@@ -1,60 +1,46 @@
 <#
 .SYNOPSIS
-    Makes the staging site, and what Octopus Deploy needs to put each version there.
+    Makes what Octopus Deploy needs to put each version on folium.munkyc.dev.
 
 .DESCRIPTION
-    Sign in first with az login. Every step looks at what is there already, so running it again only adds
-    what is missing. It removes nothing, and leaves the live site alone unless you say -Live.
+    Sign in first with az login, and run setup.ps1 -Albums before this if the site is not there yet. Every step looks at what is
+    there already, so running it again only adds what is missing. It removes nothing, and the site keeps its version until the
+    next release.
 
     It asks for a key of your Octopus account, made under your name > Profile > My API Keys. It is used while this runs and
     kept nowhere, so let it end after a day.
 
     Afterwards Buildkite signs in to Octopus with a token of the running job, and only a build of main can. Octopus signs in
-    to Azure the same way, and may change the staging site, nothing else.
+    to Azure the same way, and may change this one site, nothing else.
 
     The one stored secret is a token of GitHub, with which Octopus adds images to GitHub's registry. It asks for it once, and
     Octopus keeps it and shows it to nobody. Make a classic token with the scope write:packages and no other:
     https://github.com/settings/tokens/new?scopes=write:packages&description=Folium%20images%20from%20Octopus
 
-    With -Live it does the same for the live site, with a sign-in of its own that may change only that site. The live
-    site keeps its version until the next release.
-
-    In Azure this makes a second small site that sleeps while nobody asks for it, and its own storage with one drawn album.
-
 .EXAMPLE
     ./web/infra/octopus.ps1 -Server https://NAME.octopus.app
 
 .EXAMPLE
-    ./web/infra/octopus.ps1 -Server https://NAME.octopus.app -Live
-
-.EXAMPLE
     # Asks for a new token of GitHub, because the old one has ended.
-    ./web/infra/octopus.ps1 -Server https://NAME.octopus.app -Live -NewImageKey
+    ./web/infra/octopus.ps1 -Server https://NAME.octopus.app -NewImageKey
 #>
 #Requires -Version 7.3
 [CmdletBinding(PositionalBinding = $false)]
 param(
     [Parameter(Mandatory)] [uri] $Server,
-    [string] $ResourceGroup = 'rg-folium-staging',
-    [string] $App = 'ca-folium-staging',
+    [string] $ResourceGroup = 'rg-folium',
+    [string] $App = 'ca-folium-web',
+    [string] $Address = 'https://folium.munkyc.dev',
+    # A photo of its test album, a code that opens it, and one that was taken back. Not secret: the photos are in the public domain.
+    # Without them nobody could notice a site that shows albums to everybody.
+    [string] $Album = 'ijtvmcqmsfrbsj36m92sv87peaf5882x/rezbp3wcq8my5we69gj56nmkgafvkx35 OLYMPIC-W3QB-WPW3-QRJN OLYMPIC-BDDY-SKDV-77VM',
 
     # Holds the images of all versions, which anybody may fetch. It costs nothing.
     [string] $Images = 'ghcr.io/munkycdev',
     [switch] $NewImageKey,
 
-    # Octopus puts each version on the live site too, as soon as the staging site has passed.
-    [switch] $Live,
-    [string] $LiveGroup = 'rg-folium',
-    [string] $LiveApp = 'ca-folium-web',
-    [string] $LiveAddress = 'https://folium.munkyc.dev',
-    # A photo of its test album, a code that opens it, and one that was taken back. Not secret: the photos are in the public domain.
-    [string] $LiveAlbum = 'ijtvmcqmsfrbsj36m92sv87peaf5882x/rezbp3wcq8my5we69gj56nmkgafvkx35 OLYMPIC-W3QB-WPW3-QRJN OLYMPIC-BDDY-SKDV-77VM',
-
     # Whose jobs on main may make a release.
-    [string] $Pipeline = 'organization:munkyc:pipeline:folium',
-
-    # The key of the drawn album stays here, because only it can say more about the album.
-    [string] $AlbumFolder = (Join-Path $HOME '.folium-staging')
+    [string] $Pipeline = 'organization:munkyc:pipeline:folium'
 )
 
 . "$PSScriptRoot/azure.ps1"
@@ -96,64 +82,19 @@ $issuer = (Invoke-RestMethod "$url/.well-known/openid-configuration").issuer
 Write-Host "  $url, space $($found.Name)"
 $before = @(Octopus GET "$in/projects/all") | ForEach-Object { $_ } | Where-Object Name -eq 'Folium site'
 $had = $before ? @((Octopus GET "$in/projects/$($before.Id)/variables").Variables) : @()
-# Both sites have to look for an image in the same place.
-if (-not $Live -and ($had | Where-Object { $_.Name -eq 'Project.Site' -and $_.Value -eq $LiveAddress })) { throw 'Octopus has the live site already, so run this with -Live.' }
 # Before anything changes, because a wrong token ends this.
 $imageKey = $NewImageKey -or -not ($had | Where-Object Name -eq 'Project.RegistryKey') ? (Read-ImageKey) : $null
 
-Step 'The staging site'
-$repository = Resolve-Path "$PSScriptRoot/../.."
-& "$PSScriptRoot/setup.ps1" -Staging -ResourceGroup $ResourceGroup -App $App -Albums
+Step 'The site'
 $site = Find containerapp show -n $App -g $ResourceGroup
-$address = "https://$($site.properties.configuration.ingress.fqdn)"
-
-# A real album that every version is asked for. Without one nobody could notice a site that shows albums to everybody.
-$probe = Join-Path $AlbumFolder 'probe'
-if (-not (Test-Path $probe)) {
-    Step 'A drawn album for it'
-    New-Item -ItemType Directory -Force $AlbumFolder | Out-Null
-    $public = Join-Path $AlbumFolder 'public'
-    if (-not (Test-Path $public)) {
-        dotnet run "$repository/web/tools/test-album.cs" key $AlbumFolder | Select-Object -Last 1 | Set-Content $public
-        foreach ($size in 'small', 'large') { Copy-Item "$repository/crates/folium-domain/src/fixtures/guests/guest.jpg" (Join-Path $AlbumFolder "drawn.$size.jpg") }
-    }
-    & "$PSScriptRoot/setup.ps1" -Staging -ResourceGroup $ResourceGroup -App $App -Publisher (Get-Content $public)
-    # A right that was just granted takes Azure some minutes to know everywhere. Until then the site has no storage and says 503.
-    $began = Get-Date
-    for ($again = $false; ; Start-Sleep -Seconds 15) {
-        try { $answer = (Invoke-WebRequest "$address/a/nobody" -SkipHttpErrorCheck -TimeoutSec 40).StatusCode } catch { $answer = $_.Exception.Message }
-        if ($answer -eq 403) { break }
-        $waited = ((Get-Date) - $began).TotalMinutes
-        if ($waited -ge 15) { throw "The site still can't read its storage after 15 minutes ($answer). Its log says why: az containerapp logs show -n $App -g $ResourceGroup --tail 50" }
-        Write-Host "  waiting until the site may read its storage ($answer)"
-        if ($waited -ge 5 -and -not $again) {
-            # The storage can miss a new role although Azure shows it everywhere. Saving it again with other words passes it on (STATE.md).
-            Write-Host '  saving the role again, with the same rights'
-            $again = $true
-            $given = Find role assignment list --assignee $site.identity.principalId --all | Where-Object roleDefinitionName -like 'Folium albums, *'
-            $role = Find role definition list --name $given.roleDefinitionName --scope (Find group show -n $ResourceGroup).id
-            $role.description = "Read files and add new ones. Not replace, change or remove any. Saved again $(Get-Date -Format 'yyyy-MM-dd HH:mm')."
-            WithJsonFile $role { param($file) az role definition update --role-definition "@$file" -o none }
-        }
-    }
-    dotnet run "$repository/web/tools/test-album.cs" publish $AlbumFolder $address
-}
-$album = (Get-Content $probe -Raw).Trim()
-if ($album.Split(' ').Count -ne 3) { throw "$probe does not hold a photo and two codes." }
-
-if ($Live) {
-    $liveSite = Find containerapp show -n $LiveApp -g $LiveGroup
-    if (-not $liveSite.identity.principalId) { throw "$LiveApp is not there, or has no storage for albums yet. See setup.ps1." }
-}
+if (-not $site.identity.principalId) { throw "$App is not there, or has no storage for albums yet. See setup.ps1." }
+Write-Host "  $App, asked at $Address"
 
 Step 'What Octopus deploys'
-$staging = Need "$in/environments" 'Staging' @{ Description = 'Every version of the site goes here first.' }
-$lifecycle = Need "$in/lifecycles" 'Folium site' @{
-    Description = 'Staging at once. The live site is not part of it yet (-Live).'
-    Phases      = @(@{ Name = 'Staging'; AutomaticDeploymentTargets = @($staging.Id); OptionalDeploymentTargets = @(); MinimumEnvironmentsBeforePromotion = 0; IsOptionalPhase = $false })
-}
-if ($Live) {
-    $second = Need "$in/environments" 'Live' @{ Description = 'folium.munkyc.dev. A version comes here by itself once staging has passed.' }
+$live = Need "$in/environments" 'Live' @{ Description = 'folium.munkyc.dev. Each version comes here by itself.' }
+$lifecycle = Need -Renew "$in/lifecycles" 'Folium site' @{
+    Description = 'The live site at once. A version that gives a wrong answer there goes back by itself.'
+    Phases      = @(@{ Name = 'Live'; AutomaticDeploymentTargets = @($live.Id); OptionalDeploymentTargets = @(); MinimumEnvironmentsBeforePromotion = 0; IsOptionalPhase = $false })
 }
 $group = Need "$in/projectgroups" 'Folium'
 $project = Need "$in/projects" 'Folium site' @{
@@ -161,34 +102,28 @@ $project = Need "$in/projects" 'Folium site' @{
     ProjectGroupId = $group.Id; LifecycleId = $lifecycle.Id; TenantedDeploymentMode = 'Untenanted'
 }
 
-$places = @(@{ Name = 'staging'; Environment = $staging; Site = $site; App = $App; Group = $ResourceGroup; Address = $address; Album = $album; Adds = 'yes' })
-# Staging has brought the image into the registry by then, so this one does not get the key for it.
-if ($Live) { $places += @{ Name = 'live'; Environment = $second; Site = $liveSite; App = $LiveApp; Group = $LiveGroup; Address = $LiveAddress; Album = $LiveAlbum; Adds = 'no' } }
 $subscription = Find account show
-$wanted = @(foreach ($place in $places) {
-        # Only a deployment of this project to this environment. The names are those that Octopus puts into its token.
-        $who = Get-Registration "Folium $($place.Name) deploy" $issuer @{
-            octopus = "space:$($found.Slug):project:$($project.Slug):environment:$($place.Environment.Slug):type:deployment"
-        }
-        Grant-Deploy $who.Principal $place.Site.id $place.Site.properties.environmentId | Out-Null
-        $account = Need -Renew "$in/accounts" "Azure, $($place.Name) site" @{
-            AccountType = 'AzureOidc'; Description = "No secret. May change the $($place.Name) site."
-            SubscriptionNumber = $subscription.id; TenantId = $subscription.tenantId; ClientId = $who.Client; Audience = 'api://AzureADTokenExchange'
-            DeploymentSubjectKeys = @('space', 'project', 'environment', 'type'); HealthCheckSubjectKeys = @('space', 'account', 'type'); AccountTestSubjectKeys = @('space', 'account', 'type')
-            EnvironmentIds = @($place.Environment.Id); TenantedDeploymentParticipation = 'Untenanted'; TenantIds = @(); TenantTags = @()
-        }
-        $values = [ordered]@{
-            'Project.Azure'      = 'What signs in to Azure', $account.Id, 'AzureAccount'
-            'Project.App'        = 'The container app', $place.App, 'String'
-            'Project.Group'      = 'Its resource group', $place.Group, 'String'
-            'Project.Registry'   = 'Where the images are', $Images, 'String'
-            'Project.AddsImage'  = 'Whether this environment brings the image into the registry: yes or no. With bad it makes a version that has to go back, to try that', $place.Adds, 'String'
-            'Project.Site'       = 'The address that is asked afterwards', $place.Address, 'String'
-            'Project.ProbeAlbum' = 'A photo, a code that opens it and one that was taken back. Not secret', $place.Album, 'String'
-        }
-        foreach ($one in $values.GetEnumerator()) {
-            @{ Name = $one.Key; Description = $one.Value[0]; Value = $one.Value[1]; Type = $one.Value[2]; IsSensitive = $false; IsEditable = $true; Scope = @{ Environment = @($place.Environment.Id) } }
-        }
+# Only a deployment of this project to this environment. The names are those that Octopus puts into its token.
+$who = Get-Registration 'Folium live deploy' $issuer @{
+    octopus = "space:$($found.Slug):project:$($project.Slug):environment:$($live.Slug):type:deployment"
+}
+Grant-Deploy $who.Principal $site.id $site.properties.environmentId | Out-Null
+$account = Need -Renew "$in/accounts" 'Azure, live site' @{
+    AccountType = 'AzureOidc'; Description = 'No secret. May change the live site.'
+    SubscriptionNumber = $subscription.id; TenantId = $subscription.tenantId; ClientId = $who.Client; Audience = 'api://AzureADTokenExchange'
+    DeploymentSubjectKeys = @('space', 'project', 'environment', 'type'); HealthCheckSubjectKeys = @('space', 'account', 'type'); AccountTestSubjectKeys = @('space', 'account', 'type')
+    EnvironmentIds = @($live.Id); TenantedDeploymentParticipation = 'Untenanted'; TenantIds = @(); TenantTags = @()
+}
+$values = [ordered]@{
+    'Project.Azure'      = 'What signs in to Azure', $account.Id, 'AzureAccount'
+    'Project.App'        = 'The container app', $App, 'String'
+    'Project.Group'      = 'Its resource group', $ResourceGroup, 'String'
+    'Project.Registry'   = 'Where the images are', $Images, 'String'
+    'Project.Site'       = 'The address that is asked afterwards', $Address, 'String'
+    'Project.ProbeAlbum' = 'A photo, a code that opens it and one that was taken back. Not secret', $Album, 'String'
+}
+$wanted = @(foreach ($one in $values.GetEnumerator()) {
+        @{ Name = $one.Key; Description = $one.Value[0]; Value = $one.Value[1]; Type = $one.Value[2]; IsSensitive = $false; IsEditable = $true; Scope = @{ Environment = @($live.Id) } }
     })
 $variables = Octopus GET "$in/projects/$($project.Id)/variables"
 $others = @($variables.Variables | Where-Object { $there = $_; -not ($wanted | Where-Object { $_.Name -eq $there.Name -and @($there.Scope.Environment) -contains $_.Scope.Environment[0] }) })
@@ -197,7 +132,7 @@ if ($imageKey) {
     $others = @($others | Where-Object Name -ne 'Project.RegistryKey')
     $wanted += @{
         Name = 'Project.RegistryKey'; Description = "GitHub's token that adds images, and nothing else"; Value = $imageKey; Type = 'Sensitive'; IsSensitive = $true; IsEditable = $true
-        Scope = @{ Environment = @($staging.Id) }
+        Scope = @{ Environment = @($live.Id) }
     }
 }
 $variables.Variables = $others + $wanted
@@ -256,24 +191,6 @@ $given = @((Octopus GET "$in/teams/$($team.Id)/scopeduserroles?take=100").Items)
 foreach ($one in $roles) {
     if ($given.UserRoleId -contains $one.Role.Id) { continue }
     Octopus POST "$in/scopeduserroles" @{ TeamId = $team.Id; UserRoleId = $one.Role.Id; SpaceId = $in; ProjectIds = $one.Projects; ProjectGroupIds = @(); EnvironmentIds = @(); TenantIds = @() } | Out-Null
-}
-
-if ($Live) {
-    Step 'The live site'
-    # Last, when Octopus has all it needs for it. A release keeps the values of the moment it was made. One from before this run
-    # may have none for the live site, so it must not go on to it.
-    for ($attempt = 1; @((Octopus GET "$in/tasks?project=$($project.Id)&active=true&take=1").Items).Count; $attempt++) {
-        if ($attempt -ge 80) { throw 'Octopus has been busy with a release for 20 minutes. Look at it there, then run this again.' }
-        if ($attempt % 4 -eq 1) { Write-Host '  waiting until Octopus has finished the release that it began...' }
-        Start-Sleep -Seconds 15
-    }
-    Need -Renew "$in/lifecycles" 'Folium site' @{
-        Description = 'Staging at once, and the live site as soon as staging has passed.'
-        Phases      = @(foreach ($one in $staging, $second) {
-                @{ Name = $one.Name; AutomaticDeploymentTargets = @($one.Id); OptionalDeploymentTargets = @(); MinimumEnvironmentsBeforePromotion = 0; IsOptionalPhase = $false }
-            })
-    } | Out-Null
-    Write-Host "  each new version goes to $LiveAddress too, once staging has passed"
 }
 
 Write-Host "`nDone. Tell Claude these two lines, which are not secret:" -ForegroundColor Green
