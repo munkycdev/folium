@@ -3,7 +3,7 @@
   "window": [1400, 860],
   "parts": {"header": [0, 0, 1400, 60], "rail": [0, 60, 55, 770], "sidebar": [55, 60, 216, 770], "first-look": [0, 830, 1400, 30]},
   "text": [],
-  "colours": {"the line": [900, 850, "#18211C"], "canvas": [600, 85, "#181A19"]},
+  "colours": {"the line": [900, 850, "#18211C"], "canvas": [850, 85, "#181A19"]},
   "checks": [
     {"id": "photos", "says": "The photos of the image are there with their pictures, also a RAW file of an unknown camera with the picture inside it, turned as the camera was held, and one that begins with a small stamp in the size of its photo. Only a RAW file without such a picture has none, and the page says that nothing is archived", "do": [["click", "cell-0"], ["wait"]], "expect": {"total": 10, "names-without-picture": ["DSCF0004.DNG"], "names-coarse": ["Drawing.png", "Saved.webp"], "names-upright": ["DSC00007.ARW", "DSCF0002.JPG", "IMG_0006.HEIC"], "text:Temporary copies. Nothing here is archived. Keep your originals.": true, "text:Test image": true, "text:Field SSD": false, "text:Verified": false, "text:Synthetic Mac": false, "part:drive": false, "part:sidebar-archive": false, "part:sidebar-import": false, "part:add-source": false}},
     {"id": "files", "says": "A file says where it was read, and not that it is safe", "do": [["click", "cell-0"], ["wait"], ["click", "tab-files"], ["wait"]], "expect": {"part:file-0": true, "text:Test image": true, "text:Read from here": true, "text:Only known location": true, "text:Checksum matched": false, "text:Verified": false, "part:files-archive": false}},
