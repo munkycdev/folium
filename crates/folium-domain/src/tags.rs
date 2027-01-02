@@ -31,7 +31,8 @@ const COLOURS: [&str; 21] = [
     "yellow",
 ];
 /// They say what every photo is, or nothing.
-const EMPTY: [&str; 13] = [
+const EMPTY: [&str; 15] = [
+    "absence",
     "and",
     "background",
     "foreground",
@@ -45,6 +46,7 @@ const EMPTY: [&str; 13] = [
     "scene",
     "thing",
     "unknown",
+    "void",
 ];
 /// Folium says that somebody is there, and nothing else about them. This is what these become.
 const PERSON: [&str; 16] = [
@@ -504,7 +506,7 @@ mod tests {
         for word in ["dogs", "green", "black and white", "12 mm", "very large old tree", "b2"] {
             assert_eq!(without_persons(word).as_deref(), Some(word));
         }
-        assert_eq!(tidy_tags(["black and white", "green"]), Vec::<String>::new());
+        assert_eq!(tidy_tags(["black and white", "green", "void", "absence"]), Vec::<String>::new());
     }
 
     #[test]
