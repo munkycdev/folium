@@ -9,20 +9,27 @@
     It asks for a key of your Octopus account, made under your name > Profile > My API Keys. It is used while this runs and
     kept nowhere, so let it end after a day.
 
-    Afterwards nothing needs a stored secret: Buildkite signs in to Octopus with a token of the running job, and only a build of
-    main can. Octopus signs in to Azure the same way, and may change the staging site and add images, nothing else.
+    Afterwards Buildkite signs in to Octopus with a token of the running job, and only a build of main can. Octopus signs in
+    to Azure the same way, and may change the staging site, nothing else.
+
+    The one stored secret is a token of GitHub, with which Octopus adds images to GitHub's registry. It asks for it once, and
+    Octopus keeps it and shows it to nobody. Make a classic token with the scope write:packages and no other:
+    https://github.com/settings/tokens/new?scopes=write:packages&description=Folium%20images%20from%20Octopus
 
     With -Live it does the same for the live site, with a sign-in of its own that may change only that site. The live
     site keeps its version until the next release.
 
-    In Azure this makes a second small site that sleeps while nobody asks for it, its own storage with one drawn album, and a
-    registry for the images, which costs about 5 dollars a month.
+    In Azure this makes a second small site that sleeps while nobody asks for it, and its own storage with one drawn album.
 
 .EXAMPLE
     ./web/infra/octopus.ps1 -Server https://NAME.octopus.app
 
 .EXAMPLE
     ./web/infra/octopus.ps1 -Server https://NAME.octopus.app -Live
+
+.EXAMPLE
+    # Asks for a new token of GitHub, because the old one has ended.
+    ./web/infra/octopus.ps1 -Server https://NAME.octopus.app -Live -NewImageKey
 #>
 #Requires -Version 7.3
 [CmdletBinding(PositionalBinding = $false)]
@@ -31,8 +38,9 @@ param(
     [string] $ResourceGroup = 'rg-folium-staging',
     [string] $App = 'ca-folium-staging',
 
-    # Holds the images of all versions.
-    [string] $RegistryGroup = 'rg-folium',
+    # Holds the images of all versions, which anybody may fetch. It costs nothing.
+    [string] $Images = 'ghcr.io/munkycdev',
+    [switch] $NewImageKey,
 
     # Octopus puts each version on the live site too, as soon as the staging site has passed.
     [switch] $Live,
@@ -71,11 +79,27 @@ function Need([string] $kind, [string] $name, [Collections.IDictionary] $more = 
     Octopus POST $kind (@{ $by = $name } + $more)
 }
 
+# The token, if it can add images and do nothing else with the account.
+function Read-ImageKey {
+    $given = (Read-Host "  Token of GitHub with write:packages (it is not shown)" -MaskInput).Trim()
+    $scopes = (Invoke-WebRequest 'https://api.github.com/' -Headers @{ Authorization = "Bearer $given" }).Headers['X-OAuth-Scopes'] -split ',\s*' | Where-Object { $_ }
+    if ('write:packages' -notin $scopes -or @($scopes | Where-Object { $_ -notin 'write:packages', 'read:packages' })) {
+        throw "This token may do: $($scopes -join ', '). It has to be a classic one with write:packages and nothing else. Delete it at GitHub and make another."
+    }
+    $given
+}
+
 Step 'Octopus'
 $in = 'Spaces-1' # the first one of every Octopus, which .buildkite/release.sh expects too
 $found = Octopus GET "spaces/$in"
 $issuer = (Invoke-RestMethod "$url/.well-known/openid-configuration").issuer
 Write-Host "  $url, space $($found.Name)"
+$before = @(Octopus GET "$in/projects/all") | ForEach-Object { $_ } | Where-Object Name -eq 'Folium site'
+$had = $before ? @((Octopus GET "$in/projects/$($before.Id)/variables").Variables) : @()
+# Both sites have to look for an image in the same place.
+if (-not $Live -and ($had | Where-Object { $_.Name -eq 'Project.Site' -and $_.Value -eq $LiveAddress })) { throw 'Octopus has the live site already, so run this with -Live.' }
+# Before anything changes, because a wrong token ends this.
+$imageKey = $NewImageKey -or -not ($had | Where-Object Name -eq 'Project.RegistryKey') ? (Read-ImageKey) : $null
 
 Step 'The staging site'
 $repository = Resolve-Path "$PSScriptRoot/../.."
@@ -117,22 +141,6 @@ if (-not (Test-Path $probe)) {
 $album = (Get-Content $probe -Raw).Trim()
 if ($album.Split(' ').Count -ne 3) { throw "$probe does not hold a photo and two codes." }
 
-Step 'The registry for the images'
-$registry = Get-OwnName 'crfolium'
-if (-not (Find acr show -n $registry -g $RegistryGroup)) {
-    az acr create -n $registry -g $RegistryGroup --sku Basic --admin-enabled false --role-assignment-mode rbac -o none
-}
-$images = Find acr show -n $registry -g $RegistryGroup
-# A site fetches its image as itself.
-function Connect-Registry([object] $site, [string] $app, [string] $group) {
-    Grant $site.identity.principalId 'AcrPull' $images.id
-    if (@($site.properties.configuration.registries).server -notcontains $images.loginServer) {
-        az containerapp registry set -n $app -g $group --server $images.loginServer --identity system -o none
-    }
-}
-Connect-Registry $site $App $ResourceGroup
-Write-Host "  $($images.loginServer)"
-
 if ($Live) {
     $liveSite = Find containerapp show -n $LiveApp -g $LiveGroup
     if (-not $liveSite.identity.principalId) { throw "$LiveApp is not there, or has no storage for albums yet. See setup.ps1." }
@@ -154,7 +162,7 @@ $project = Need "$in/projects" 'Folium site' @{
 }
 
 $places = @(@{ Name = 'staging'; Environment = $staging; Site = $site; App = $App; Group = $ResourceGroup; Address = $address; Album = $album; Adds = 'yes' })
-# Staging has brought the image into the registry by then, so this one needs no right to add any.
+# Staging has brought the image into the registry by then, so this one does not get the key for it.
 if ($Live) { $places += @{ Name = 'live'; Environment = $second; Site = $liveSite; App = $LiveApp; Group = $LiveGroup; Address = $LiveAddress; Album = $LiveAlbum; Adds = 'no' } }
 $subscription = Find account show
 $wanted = @(foreach ($place in $places) {
@@ -163,9 +171,8 @@ $wanted = @(foreach ($place in $places) {
             octopus = "space:$($found.Slug):project:$($project.Slug):environment:$($place.Environment.Slug):type:deployment"
         }
         Grant-Deploy $who.Principal $place.Site.id $place.Site.properties.environmentId | Out-Null
-        if ($place.Adds -eq 'yes') { Grant $who.Principal 'AcrPush' $images.id | Out-Null }
         $account = Need -Renew "$in/accounts" "Azure, $($place.Name) site" @{
-            AccountType = 'AzureOidc'; Description = "No secret. May change the $($place.Name) site$($place.Adds -eq 'yes' ? ' and add images' : '')."
+            AccountType = 'AzureOidc'; Description = "No secret. May change the $($place.Name) site."
             SubscriptionNumber = $subscription.id; TenantId = $subscription.tenantId; ClientId = $who.Client; Audience = 'api://AzureADTokenExchange'
             DeploymentSubjectKeys = @('space', 'project', 'environment', 'type'); HealthCheckSubjectKeys = @('space', 'account', 'type'); AccountTestSubjectKeys = @('space', 'account', 'type')
             EnvironmentIds = @($place.Environment.Id); TenantedDeploymentParticipation = 'Untenanted'; TenantIds = @(); TenantTags = @()
@@ -174,7 +181,7 @@ $wanted = @(foreach ($place in $places) {
             'Project.Azure'      = 'What signs in to Azure', $account.Id, 'AzureAccount'
             'Project.App'        = 'The container app', $place.App, 'String'
             'Project.Group'      = 'Its resource group', $place.Group, 'String'
-            'Project.Registry'   = 'Where the images are', $images.loginServer, 'String'
+            'Project.Registry'   = 'Where the images are', $Images, 'String'
             'Project.AddsImage'  = 'Whether this environment brings the image into the registry: yes or no. With bad it makes a version that has to go back, to try that', $place.Adds, 'String'
             'Project.Site'       = 'The address that is asked afterwards', $place.Address, 'String'
             'Project.ProbeAlbum' = 'A photo, a code that opens it and one that was taken back. Not secret', $place.Album, 'String'
@@ -185,8 +192,22 @@ $wanted = @(foreach ($place in $places) {
     })
 $variables = Octopus GET "$in/projects/$($project.Id)/variables"
 $others = @($variables.Variables | Where-Object { $there = $_; -not ($wanted | Where-Object { $_.Name -eq $there.Name -and @($there.Scope.Environment) -contains $_.Scope.Environment[0] }) })
+# Octopus never gives the key back, and keeps the one it has if it is sent without a value.
+if ($imageKey) {
+    $others = @($others | Where-Object Name -ne 'Project.RegistryKey')
+    $wanted += @{
+        Name = 'Project.RegistryKey'; Description = "GitHub's token that adds images, and nothing else"; Value = $imageKey; Type = 'Sensitive'; IsSensitive = $true; IsEditable = $true
+        Scope = @{ Environment = @($staging.Id) }
+    }
+}
 $variables.Variables = $others + $wanted
 Octopus PUT "$in/projects/$($project.Id)/variables" $variables | Out-Null
+if ($imageKey -and ($had | Where-Object { $_.Name -eq 'Project.Registry' -and $_.Value -eq $Images })) {
+    # A release keeps the values of the moment it was made, so one that failed with the old token gets the new one too.
+    # Not one from before this registry, because its own scripts could not sign in there.
+    $newest = @((Octopus GET "$in/projects/$($project.Id)/releases?take=1").Items)[0]
+    if ($newest) { Octopus POST "$in/releases/$($newest.Id)/snapshot-variables" @{} | Out-Null }
+}
 
 $pool = @(Octopus GET "$in/workerpools/all") | ForEach-Object { $_ } | Where-Object Name -eq 'Hosted Ubuntu'
 if (-not $pool) { throw 'This Octopus has no pool Hosted Ubuntu.' }
@@ -246,7 +267,6 @@ if ($Live) {
         if ($attempt % 4 -eq 1) { Write-Host '  waiting until Octopus has finished the release that it began...' }
         Start-Sleep -Seconds 15
     }
-    Connect-Registry $liveSite $LiveApp $LiveGroup
     Need -Renew "$in/lifecycles" 'Folium site' @{
         Description = 'Staging at once, and the live site as soon as staging has passed.'
         Phases      = @(foreach ($one in $staging, $second) {

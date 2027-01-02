@@ -376,7 +376,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   minutes. That alone does not fit into 2,000. At this pace the paid plan costs about $90 to $105 a month on the larger machine and $65 to $75 on the smaller one, which is an estimate.
   Dave wants to spend about $5 a month and chose the Mac for the Linux checks ("On your Mac, free", 2 January). The closed Linux machine for it is written (ADR 032, *The checks on Dave's Mac*).
   The checks, the guard and the helper pass on an ARM processor. A separate Claude found four ways around the machine's locks before it ever ran, and all are closed. A trial in such a machine on GitHub
-  tries each of them, and whether it reaches the computer it runs on or its network. NOT VERIFIED: the machine on the Mac itself, and `setup.ps1`, which was only read and parsed.
+  tries each of them, and whether it reaches the computer it runs on or its network. NOT VERIFIED: the machine on the Mac itself.
+  The trial passed: every way around the locks was refused, neither the computer nor its network could be reached, and the checks, the guard and the helper passed in the machine. `setup.ps1` made the machine there
+  and refused a made up token. A real sign-in is NOT VERIFIED.
+  The site's images move to GitHub's registry, which costs nothing (ADR 032). Octopus has the token for it from Dave. The next release tries it on staging first. The registry in Azure and the staging site stay until Dave says yes.
   Next action: Dave runs `setup.ps1` once with a token of Buildkite. Then the steps of the Linux checks move to the queue `mac`, before the trial ends around 28 January.
   Changes that can't reach the installed app don't wait for GitHub's scarce Macs any more (Dave, 1 January: "From now on"; ADR 011). `tools/reach.py` decides that, and the nights still try the app.
   Dave moved the switch forward ("switch now", 29 December, 10:36 PM Pacific): changes merge on Entire now, and `entire.yml` brings `main` back to GitHub,
