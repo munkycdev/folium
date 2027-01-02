@@ -399,3 +399,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   found 24 points in the design and the code, all repaired. **Skipped:** nobody has used the frame with a real trackpad or with VoiceOver, and the speed on
   Dave's RAW files is not measured. **Not corrected:** the lens, which ADR 023 had said wrongly.
 - **Next.** Curves, whites and blacks, color ranges, color grading, sharpening, noise and the actual size in Edit (the second half of ADR 035).
+
+Open validation items from the handoff still stand: RAW fidelity on macOS, source
+permissions and fidelity, individual pet recognition, OneDrive app-folder backup,
+and measured performance. The library count remains unknown.
