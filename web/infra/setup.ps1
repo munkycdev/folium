@@ -120,7 +120,8 @@ Write-Host "  $ResourceGroup"
 Step 'Container app'
 $site = Find containerapp show -n $App -g $ResourceGroup
 if (-not $site) {
-    # CI makes the first image when web/ reaches main. Later ones go live with each merge that changes web/.
+    # It begins with the last image that GitHub built, of 1 January 2027, which stays there. Octopus replaces it with the next
+    # version that it puts here (octopus.ps1).
     $name = $Image -replace '^ghcr\.io/', ''
     try {
         $token = (Invoke-RestMethod "https://ghcr.io/token?scope=repository:${name}:pull").token
@@ -128,11 +129,11 @@ if (-not $site) {
             Authorization = "Bearer $token"
             Accept        = 'application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json'
         }
-        # By its checksum, because "main" is another image after each merge, and nobody could go back to this one.
+        # By its checksum, so that going back always finds this same image.
         $first = "$Image@$($found.Headers['Docker-Content-Digest'])"
     }
     catch {
-        throw "${Image}:main can't be pulled without signing in ($($_.Exception.Message)). Either the workflow web has not finished on main yet, or the package is private: make it public at https://github.com/users/munkycdev/packages/container/folium-web/settings (Change visibility). Then run this again."
+        throw "${Image}:main can't be pulled without signing in ($($_.Exception.Message)). If the package is private, make it public at https://github.com/users/munkycdev/packages/container/folium-web/settings (Change visibility). Then run this again."
     }
     # One replica that is always on, so that nobody waits for a start. The staging site sleeps while nobody asks for it.
     $always = $Staging ? 0 : 1
