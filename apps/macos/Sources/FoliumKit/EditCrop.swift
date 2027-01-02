@@ -20,6 +20,8 @@ extension EditModel {
     /// another shape was chosen it is not known.
     public var cropFrame: CropFrame? {
         if let crop = values.crop { return CropFrame(crop) }
+        // Every picture says where that of the photo itself is.
+        if values.ratio.shape == nil { return ownFrame }
         guard let after, after.set.crop == nil, after.set.ratio == values.ratio, stands(after) else { return nil }
         return CropFrame(after.picture.frame.crop)
     }
@@ -51,7 +53,7 @@ extension EditModel {
         guard canCrop, !isCropping else { return }
         letGo()
         (stage, isDark) = (.after, false)
-        (isCropping, beforeCropping, croppingSteps) = (true, values, 0)
+        (isCropping, croppingSteps, croppingStarts) = (true, 0, [0: values])
         sketch()
     }
 
@@ -59,13 +61,15 @@ extension EditModel {
     public func endCropping() {
         guard isCropping else { return }
         letGo()
-        (isCropping, beforeCropping) = (false, nil)
+        (isCropping, croppingStarts) = (false, [:])
         sketch()
     }
 
     /// Leaves the crop, the turns and the angle as they were before. Light and colour stay.
     public func cancelCropping() {
-        guard let old = beforeCropping else { return }
+        // What the hand or a key still does is a step like the others.
+        letGo()
+        guard let old = croppingStarts.filter({ $0.key <= croppingSteps }).max(by: { $0.key < $1.key })?.value else { return endCropping() }
         endCropping()
         change { $0 = $0.framed(as: old) }
     }

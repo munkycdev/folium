@@ -187,7 +187,7 @@ mod tests {
             from + (to - from) * ((seed >> 40) as f32 / (1_u64 << 24) as f32)
         };
         let mut tried = 0;
-        let mut check = |size: (f32, f32), angle: i32, [x, y, w, h]: [i32; 4]| {
+        let check = |size: (f32, f32), angle: i32, [x, y, w, h]: [i32; 4]| {
             let ratio = Ratio::Free;
             let set =
                 Adjustments { angle, ratio, crop: Some(Crop { x, y, w, h }), ..Default::default() };

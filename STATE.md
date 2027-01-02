@@ -392,8 +392,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   0.04 s, and "baby elephant" became *child*. Each fault has a test now. `tools/tagger.py` tries the real model on Dave's Mac with drawn pictures: all 15 named, also in
   the sandbox without a network. 15 window checks with a model that plays along. **NOT VERIFIED:** what the model says about real photos, how long thousands of them
   take, and low power mode, heat and the plug on a real Mac.
-- **Next.** Dave chooses what comes after the suggested tags: stars and keywords of Lightroom, or the real archive drive.
-
-Open validation items from the handoff still stand: RAW fidelity on macOS, source
-permissions and fidelity, individual pet recognition, OneDrive app-folder backup,
-and measured performance. The library count remains unknown.
+- **Order of what is missing** (Dave, 1 January 2027): Lightroom's stars and keywords are dropped, because Dave never used them. The real archive
+  drive comes only after all features. So: editing, finding and choosing, sharing, then archiving and backup, both built and tested with made up drives.
+- **Straighten, turn and crop** (ADR 035), on `claude/edit-crop-and-color` (PR 66). *Straighten*, two quarter turns, and *Adjust crop* with a frame over the
+  whole photo. The stored text gets format 2 only if one of them is used, so an older Folium goes on reading the rest. Three looks by separate Claudes
+  found 24 points in the design and the code, all repaired. **Skipped:** nobody has used the frame with a real trackpad or with VoiceOver, and the speed on
+  Dave's RAW files is not measured. **Not corrected:** the lens, which ADR 023 had said wrongly.
+- **Next.** Curves, whites and blacks, color ranges, color grading, sharpening, noise and the actual size in Edit (the second half of ADR 035).

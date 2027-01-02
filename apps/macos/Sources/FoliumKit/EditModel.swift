@@ -79,11 +79,13 @@ public final class EditModel {
     public var split = 0.5
     /// Leaves only the picture on the screen.
     public var isDark = false { didSet { if isDark { endCropping() } } }
-    /// Whether the frame of the crop lies over the photo, and what was set before that.
+    /// Whether the frame of the crop lies over the photo.
     public internal(set) var isCropping = false
-    var beforeCropping: Adjustments?
-    /// How many steps of *Undo* there are since then.
+    /// How many steps of *Undo* there are since then. Below 0 is what was before.
     var croppingSteps = 0
+    /// Where Escape leads to, by the step from which on that holds: to where the crop began, and to what
+    /// was opened or taken back since.
+    var croppingStarts: [Int: Adjustments] = [:]
     /// An arrow key has moved the frame. What follows at once belongs to the same step.
     var nudging: Task<Void, Never>?
     /// The size of the photo before its quarter turns, as soon as there is a picture of it.
@@ -224,7 +226,7 @@ public final class EditModel {
         generation += 1
         (self.state, held, isDrawing) = (state, nil, false)
         (after, before, looks, size) = (nil, nil, [:], nil)
-        (isCropping, beforeCropping) = (false, nil)
+        (isCropping, croppingStarts) = (false, [:])
         nudging?.cancel()
         nudging = nil
         return generation
@@ -358,7 +360,7 @@ public final class EditModel {
     public func reset() {
         change { $0 = Adjustments() }
         // Escape does not bring back what was taken back on purpose.
-        if isCropping { (beforeCropping, croppingSteps) = (values, 0) }
+        if isCropping { croppingStarts[croppingSteps] = values }
     }
 
     /// Whoever changes something wants to see it.
@@ -380,7 +382,8 @@ public final class EditModel {
         guard state == .ready, !isMoving, let asset = file?.asset else { return }
         commit()
         steps += 1
-        if isUndo { croppingSteps -= 1 } else if isRedo, canRedo { croppingSteps += 1 }
+        if isUndo { croppingSteps -= 1 } else if !isRedo || canRedo { croppingSteps += 1 }
+        let place = croppingSteps
         let mine = steps
         stand { [self] in
             let isOpen = version != nil && version == draft?.edit?.version && unsaved[asset] == nil
@@ -402,8 +405,7 @@ public final class EditModel {
             if isDrawing, newer.turns == set.turns {
                 (values.crop, values.ratio) = (fitted(newer.crop, values), newer.ratio)
             } else { isDrawing = false }
-            // Escape leads to where the crop began, or to what was opened or taken back since.
-            if isCropping, croppingSteps < 0 || !isUndo && !isRedo { (beforeCropping, croppingSteps) = (set, 0) }
+            if version != nil || croppingStarts.keys.allSatisfy({ $0 > place }) { croppingStarts[place] = set }
             seeChanges()
             sketch()
         }
@@ -420,6 +422,8 @@ public final class EditModel {
         }
         let set = values
         (kept, steps, croppingSteps) = (set, steps + 1, croppingSteps + 1)
+        // What could be done again until now is gone.
+        croppingStarts = croppingStarts.filter { $0.key < croppingSteps }
         stand { [self] in await store(set, asset) }
         rest()
     }
@@ -600,8 +604,8 @@ public final class EditModel {
         guard let shown, shown.isWhole == isCropping else { return false }
         if !isCropping { return shown.set == values }
         let isSame = { (set: Adjustments) in (set.unframed, set.turns, set.angle) == (self.values.unframed, self.values.turns, self.values.angle) }
-        // Where the frame is that nobody has set, only the helper knows.
-        return isSame(shown.set) && (values.crop != nil || (shown.set.crop, shown.set.ratio) == (nil, values.ratio))
+        // Where the frame of another shape is that nobody has moved, only the helper knows.
+        return isSame(shown.set) && (values.crop != nil || values.ratio.shape == nil || (shown.set.crop, shown.set.ratio) == (nil, values.ratio))
     }
 
     /// Shows the values as fast as the helper can, one picture at a time and always the latest.
@@ -871,7 +875,7 @@ public final class EditModel {
         if let asset = file?.asset, values != Self.set(of: draft?.edit) { unsaved[asset] = values }
         state = Self.state(after: error)
         // There is no photo to draw a frame on, and the keys belong to the page again.
-        (isCropping, beforeCropping) = (false, nil)
+        (isCropping, croppingStarts) = (false, [:])
     }
 
     private func attempt<T: Sendable>(_ question: @escaping @Sendable (Folium) throws -> T) async -> T? {

@@ -649,6 +649,30 @@ struct EditModelTests {
         #expect(edit.values.isPlain && edit.cropFrame == .all)
     }
 
+    /// The same after the crop was stored and opened again, and right after the whole photo is there.
+    @Test func aStoredCropIsDrawnOutAgain() async throws {
+        try await open()
+        edit.startCropping()
+        try await settle()
+        try draw(.bottomRight, -0.3, -0.3)
+        edit.letGo()
+        edit.endCropping()
+        try await settle()
+        edit.startCropping()
+        try await settle()
+        try draw(.bottomRight, 0.5, 0.5)
+        #expect(edit.drawnFrame == .all, "it stays under the hand")
+        edit.letGo()
+        #expect(edit.values.isPlain && edit.grip() != nil)
+        try draw(.bottomRight, -0.3, -0.3)
+        edit.letGo()
+        #expect(edit.values.crop?.w == 70_000)
+        edit.endCropping()
+        edit.undo()
+        try await settle()
+        #expect(edit.values.isPlain && edit.after?.set == edit.values && edit.after?.isExact == true)
+    }
+
     /// Where the frame is after another shape only the next picture says.
     @Test func aFrameIsNotTakenBeforeItIsKnown() async throws {
         try await open()
@@ -723,6 +747,28 @@ struct EditModelTests {
         edit.cancelCropping()
         try await settle()
         #expect(edit.values.isPlain, "the crop began without one")
+
+        edit.move(.angle, to: 40)
+        edit.letGo()
+        edit.startCropping()
+        try await settle()
+        edit.undo()
+        edit.redo()
+        try await settle()
+        edit.cancelCropping()
+        #expect(edit.values.angle == 40, "it was there when the crop began")
+        edit.startCropping()
+        try await settle()
+        try draw(.bottomRight, -0.2, -0.2)
+        edit.letGo()
+        edit.reset()
+        edit.undo()
+        try await settle()
+        #expect(edit.values.crop != nil)
+        edit.cancelCropping()
+        #expect(edit.values.crop == nil && edit.values.angle == 40, "the frame was drawn since then")
+        edit.reset()
+        try await settle()
 
         edit.startCropping()
         try await settle()

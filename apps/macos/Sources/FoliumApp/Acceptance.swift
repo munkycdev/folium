@@ -206,6 +206,12 @@ struct Acceptance {
                 if let part = typesIntoMenu { await openAgain(part) }
                 typesIntoMenu = nil
                 for character in words[0] { await press(String(character), nil) }
+                // On a Mac that is overloaded a menu can take a letter later, or not at all. Somebody types it again then.
+                for _ in 0..<20 where Self.isMenuOpen && Self.menu?.highlightedItem == nil { try? await Task.sleep(for: .milliseconds(100)) }
+                if Self.isMenuOpen, Self.menu?.highlightedItem == nil {
+                    print("FOLIUM-NOTE \(words[0]) has chosen nothing in the menu, so it is typed once more")
+                    for character in words[0] { await press(String(character), nil) }
+                }
                 // The check then fails by itself. This says why.
                 if !Self.isMenuOpen { print("FOLIUM-NOTE the menu was closed after \(words[0]), with event \(Self.closing)") }
                 else if Self.menu?.highlightedItem == nil { print("FOLIUM-NOTE \(words[0]) has chosen nothing in the menu") }

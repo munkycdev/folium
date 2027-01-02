@@ -209,3 +209,15 @@ an earlier *Not This One* of the other file of a pair; and a late answer could s
 The window checks were run on Dave's Mac against the build without the screens: 13 of 15 failed, as they should. One of the other two asked too
 little and asks more now. The other tests a search that the engine could already do by then. A sentence that should have kept the model from
 reading words in a picture changed nothing in the trial with the real model and made its other answers worse, so it is gone.
+
+## The crop in Edit, 1 January 2027
+
+| Look | What it found | What came of it |
+|---|---|---|
+| The design, before the code | 10: a crop would have jumped to the middle while a slider moves, and a literal reading of the stored text would have shut out an older Folium | All in ADR 035 |
+| Two at the end, one on what is stored and the engine, one on the page | 12: on a straightened photo the largest frame could not be moved at all, a crop near an edge shrank to nothing while the photo was straightened, and a rare one at the edge was still taken from the middle | Repaired, each with a test |
+| One look at the repairs | 2: a crop that was drawn out to the whole photo snapped back and then stuck, and *Undo* with *Redo* moved the place that Escape leads to | Repaired, each with a test, and not reviewed again |
+
+The builder's own test drew thousands of frames on leaning photos and asked only whether they stay on the photo. A frame that never moves passes that. A test
+of a movement has to ask whether something moves. And the repair of one reviewer's smallest finding made the largest new fault, which the test written for it
+did not see, because it began with a fresh photo and not with a stored crop.
