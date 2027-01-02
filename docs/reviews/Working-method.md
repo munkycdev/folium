@@ -279,3 +279,13 @@ A window check of masks failed on the first Mac that ran it, and the check was w
 numbers are tried on Linux first now, in `aHardStrokeTakesAllOfASoftOneAway`.
 
 Crop, color, masks, presets, editing without the drive and these exports go in as one change. Each round on the Macs takes about 45 minutes, and one after another they would have needed it three times.
+
+## Trips, 2 January 2027
+
+| Look | What it found | What came of it |
+|---|---|---|
+| The design, before the code | 16, tried on made up lives | In ADR 041 |
+| One at the end | 6: an outing beside home, or outings in all directions, counted as a second home and their trips vanished. One photo that somebody sent was a trip | Repaired, one of them put into the table of choices |
+| One look at the repairs, and a second | 3, one of them new: three months in one foreign city became a home. Then 2 small ones | Repaired, each with a life that fails without it |
+
+The rule for a second home was written without trying the lives that it must not catch. The first look at the design had tried only the lives in its own list. What a rule must leave alone belongs into the tests as much as what it must find.

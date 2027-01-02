@@ -11,9 +11,12 @@ public struct Facet: Identifiable, Sendable {
     public internal(set) var cover: Data?
     /// `2025-10` for a month of the timeline, and the first day of a trip.
     public internal(set) var period: String?
+    var isTrip = false
     /// The home that a trip was away from.
     public internal(set) var home: String?
     public var id: String { title + detail }
+    /// What it is called where nothing stands below. Two trips can have one name, so it has their days.
+    public var name: String { isTrip ? "\(title), \(detail)" : title }
 
     init(_ title: String, _ detail: String, _ criterion: RuleCriterion) {
         (self.title, self.detail, rule) = (title, detail, .condition(criterion: criterion))
@@ -22,7 +25,7 @@ public struct Facet: Identifiable, Sendable {
     /// Its days are its rule, so photos that do not say where they were taken belong to it too.
     init(_ trip: TripInfo) {
         self.init(trip.name, trip.days(), .taken(from: trip.first, before: periodAfter(trip.last)))
-        (photos, period, home) = (trip.photos, trip.first, trip.home)
+        (photos, period, isTrip, home) = (trip.photos, trip.first, true, trip.home)
     }
 }
 

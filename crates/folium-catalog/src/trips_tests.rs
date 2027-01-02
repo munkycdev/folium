@@ -15,6 +15,10 @@ const KYOTO: i64 = 10;
 const OSAKA: i64 = 11;
 const TOKYO: i64 = 12;
 const SPOKANE: i64 = 13;
+const GAMBLE: i64 = 14;
+const RIDGE: i64 = 15;
+/// Spots around Seattle start here.
+const OUTINGS: i64 = 100;
 
 fn places() -> HashMap<i64, TripPlace> {
     let all = [
@@ -31,8 +35,17 @@ fn places() -> HashMap<i64, TripPlace> {
         (OSAKA, 34.69, 135.5, "Osaka", "Osaka", "Japan"),
         (TOKYO, 35.68, 139.69, "Tokyo", "Tokyo", "Japan"),
         (SPOKANE, 47.66, -117.43, "Spokane", "Washington", "United States"),
+        (GAMBLE, 47.85, -122.58, "Port Gamble", "Washington", "United States"),
+        (RIDGE, 47.933, -123.41, "Hurricane Ridge", "Washington", "United States"),
     ];
+    // 20 to 170 km from Seattle, in all directions.
+    let outings = (0..60).map(|n| {
+        let (way, far) = (f64::from(n) * 2.4, f64::from(20 + n * 53 % 150) / 111.0);
+        let (north, east) = (far * way.sin(), far * way.cos() / 0.674);
+        (OUTINGS + i64::from(n), 47.61 + north, -122.33 + east, "Outing", "", "")
+    });
     all.into_iter()
+        .chain(outings)
         .map(|(id, latitude, longitude, name, region, country)| {
             let point = point(Position::new(latitude, longitude).unwrap());
             let [name, region, country] = [name, region, country].map(str::to_owned);
@@ -123,6 +136,124 @@ fn a_cottage_is_a_home_too() {
 }
 
 #[test]
+fn outings_from_home_are_no_second_home() {
+    let mut life = Life::default();
+    life.every(9, "2025-01-03", "2025-12-30", SEATTLE, 5)
+        .on("2025-03-01", PARIS, 12)
+        .on("2025-05-02", LISBON, 12)
+        .on("2025-09-01", SPOKANE, 12)
+        .on("2025-07-04", RIDGE, 40);
+    assert_eq!(life.trips().len(), 4);
+    // A place nearby has the days of home around it. It must not stand closer to the mountains.
+    life.on("2025-06-02", GAMBLE, 1);
+    assert_eq!(life.trips().len(), 4);
+
+    let mut life = Life::default();
+    life.every(9, "2024-01-03", "2025-12-30", SEATTLE, 5);
+    let days = (number("2024-01-05").unwrap()..number("2025-12-30").unwrap()).step_by(14);
+    let places = places();
+    let mut far = 0;
+    for (day, place) in days.zip(OUTINGS..) {
+        life.on(&text(day), place, 12);
+        far += usize::from(apart(&places, SEATTLE, place) > AWAY);
+    }
+    assert!(far > 20);
+    assert_eq!(life.trips().len(), far);
+
+    // The same mountain again and again, and once for longer.
+    let mut life = Life::default();
+    life.every(9, "2025-01-03", "2025-12-30", SEATTLE, 5);
+    for day in ["2025-02-02", "2025-05-02", "2025-08-02", "2025-11-02"] {
+        life.on(day, RIDGE, 12);
+    }
+    life.every(1, "2025-10-01", "2025-10-05", RIDGE, 12);
+    assert_eq!(life.trips().len(), 5);
+
+    // Hardly any photos at home, and the mountain in most months.
+    let mut life = Life::default();
+    for month in 1..=12 {
+        life.on(&format!("2025-{month:02}-10"), SEATTLE, 5);
+        if month <= 8 {
+            life.on(&format!("2025-{month:02}-20"), RIDGE, 12);
+        }
+    }
+    assert_eq!(life.trips().len(), 8);
+}
+
+#[test]
+fn months_in_a_foreign_city_are_one_trip() {
+    for (step, city, excursion) in [(9, PARIS, LISBON), (2, KYOTO, OSAKA)] {
+        for last in ["2025-04-02", "2025-04-25"] {
+            let mut life = Life::default();
+            life.every(step, "2025-01-03", "2025-01-29", SEATTLE, 5)
+                .every(step, "2025-05-03", "2025-12-30", SEATTLE, 5)
+                .every(1, "2025-01-30", last, city, 20)
+                .every(10, "2025-02-05", "2025-03-30", excursion, 8);
+            // Somebody else takes photos at home meanwhile.
+            life.every(step, "2025-01-31", "2025-04-02", SEATTLE, 5);
+            let name = &places()[&city].name;
+            assert_eq!(life.trips(), [format!("{name} 2025-01-30..{last}")]);
+        }
+    }
+}
+
+#[test]
+fn home_stays_home_beside_a_more_regular_mountain() {
+    let mut life = Life::default();
+    for month in 1..=12 {
+        life.on(&format!("2025-{month:02}-20"), RIDGE, 12);
+        for day in [3, 9, 15].into_iter().filter(|_| month != 2 && month != 7) {
+            life.on(&format!("2025-{month:02}-{day:02}"), SEATTLE, 12);
+        }
+    }
+    assert!(life.trips().iter().all(|trip| !trip.contains("Seattle")), "{:?}", life.trips());
+}
+
+#[test]
+fn photos_at_home_do_not_make_a_long_stay_many() {
+    let mut life = Life::default();
+    life.every(3, "2025-01-01", "2025-12-30", SEATTLE, 5);
+    for day in (number("2025-01-30").unwrap()..=number("2025-04-25").unwrap()).filter(|d| d % 5 > 0)
+    {
+        life.on(&text(day), PARIS, 20);
+    }
+    let found = life.trips();
+    assert!(!found.is_empty() && found.iter().all(|trip| trip.contains("Paris")), "{found:?}");
+}
+
+#[test]
+fn home_is_where_most_of_it_happens() {
+    // Five quarters of a city, and a park outside that has more days than each of them.
+    let position = |latitude, longitude| {
+        let point = point(Position::new(latitude, longitude).unwrap());
+        TripPlace { point, name: String::new(), region: String::new(), country: String::new() }
+    };
+    let mut places: HashMap<_, _> =
+        (0..5).map(|n| (n, position(47.6 + 0.01 * n as f64, -122.33))).collect();
+    places.insert(5, position(47.6, -123.0));
+    places.insert(6, position(47.6, -121.96));
+    let mut life = Life::default();
+    for quarter in 0..5 {
+        life.every(35, &format!("2025-01-{:02}", 1 + 7 * quarter), "2025-12-30", quarter, 5);
+    }
+    life.every(30, "2025-01-04", "2025-12-30", 5, 5).on("2025-06-05", 6, 40);
+    assert_eq!(trips(&life.0, &places), []);
+}
+
+#[test]
+fn a_picture_that_somebody_sent_is_no_trip() {
+    let mut life = Life::default();
+    life.every(9, "2025-01-03", "2025-12-30", SEATTLE, 5).on("2025-06-08", None, 50).on(
+        "2025-06-08",
+        PARIS,
+        1,
+    );
+    assert_eq!(life.trips(), [""; 0]);
+    life.on("2025-06-09", PARIS, 2);
+    assert_eq!(life.trips(), ["Paris 2025-06-08..2025-06-09"]);
+}
+
+#[test]
 fn who_moves_has_another_home() {
     let mut life = Life::default();
     life.every(5, "2024-01-02", "2024-12-28", SEATTLE, 12)
@@ -144,10 +275,10 @@ fn a_partner_at_home_does_not_cut_a_trip_up() {
 #[test]
 fn a_camera_without_gps_belongs_to_the_days_and_joins_no_two_trips() {
     let mut life = Life::default();
-    life.every(9, "2025-01-03", "2025-12-30", SEATTLE, 5).on("2025-06-07", FORKS, 1).on(
+    life.every(9, "2025-01-03", "2025-12-30", SEATTLE, 5).on("2025-06-07", FORKS, 3).on(
         "2025-06-13",
         FORKS,
-        1,
+        3,
     );
     for day in 1..=30 {
         life.on(&format!("2025-06-{day:02}"), None, 20);

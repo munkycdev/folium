@@ -17,12 +17,12 @@ Both work like every other page of Explore: a click narrows the photos to them, 
 ## Trips
 
 3. **A trip is a stretch of days away from home.** It is worked out from the days and places that the catalog knows. Nothing about it is stored, so better rules or better places give better trips, and nothing has to be taken back.
-4. **Home** is an area of 60 km around a place. For each month Folium looks at the half year before and after it, and takes the area with photos in the most different months, and among equal ones that with the most days. It has to be at least four months. **An area that somebody comes back to** on at least four separate visits in at least four different months of that time is a home too, such as a cottage. If a year has no home, that of the whole library counts, and if there is none at all, every stretch of two days or more with places is a trip. The page says where home is, as *Away from Seattle*, so that a wrong guess can be seen.
-5. **A day is away** if at least 3 photos, and at least a quarter of those with a place, are more than 75 km from every home. So photos that somebody else took at home on the same days do not cut a trip up.
+4. **Home** is an area of 60 km around a place. For each month Folium looks at the half year before and after it, and takes the area with photos in the most different months, and among equal ones that with the most days. It has to be at least four months. Its middle is the spot of 15 km with the most days in it. **A second home**, such as a cottage, is such a spot more than 60 km away, to which somebody comes back from the first in at least four different months of that time, and either stays overnight at least four times or comes in as many months, or on as many days, as there are photos at home. So day trips to the same mountain do not make it a home, and nor do three months in one foreign city. If a year has no home, that of the whole library counts, and if there is none at all, every stretch of two days or more with places is a trip. The page says where home is, as *Away from Seattle*, so that a wrong guess can be seen.
+5. **A day is away** if at least a quarter of its photos with a place are more than 75 km from every home. So photos that somebody else took at home on the same days do not cut a trip up.
 6. **What ends a trip**: a day with photos at home and not enough away, or more than two days without any photo that has a place. Four such days if the trip goes on within 100 km.
-7. **A trip has at least 10 photos**, rejected ones not counted, and can be one day long.
+7. **A trip has at least 10 photos**, rejected ones not counted, and can be one day long. At least 3 of them say that they were taken away from home. One alone can be a picture that somebody sent.
 8. **The rule behind it is its days**: taken from the first to the last. So photos of a camera without GPS belong to it. An album saved from it keeps these days for good.
-9. **Its name** comes from the photos that are away: *Seabrook*, or *Forks & Lake Crescent* if the first has less than half. If these two have less than half together, it is the state or region with at least half, else the country, else the two places. The days stand below it. Two trips can have the same name, so the page tells them apart by their days.
+9. **Its name** comes from the photos that are away: *Seabrook*, or *Forks & Lake Crescent* if the first has less than half. If these two have less than half together, it is the state or region with at least half, else the country, else the two places. The days stand below it. Two trips can have the same name, so the page and the filter above the photos tell them apart by their days.
 10. **By year**, the latest first, as in the timeline. All of them, not only the latest. Beside the year stands *Away from Seattle*, so that a wrong home can be seen.
 11. **One question to the engine** for all cards, whose work does not grow with the number of trips.
 12. *Events* in the title stays, because the mockup has it, but what is not a journey is not found yet. A full day at home is suggested in *For you*, as before. Until that changes the page is called *Trips*.
@@ -54,7 +54,9 @@ Tried on 18 made up scenes: skin, sand and snow have none of these, a forest is 
 |---|---|
 | How far away a trip begins | 75 km from home |
 | A day trip | Counts, from 10 photos on |
-| A cottage or a family that is visited often | Is a home, so going there is no trip |
+| A cottage or a family with many nights there | Is a home from four stays over night within a year, so going there is no trip |
+| The same mountain for a day, many times | A trip each time, unless it is in every month with photos at home. Then it counts as a home |
+| Two outings in different directions, with two days without photos between them | One trip |
 | The first months after moving | The new home can look like a trip for a few months |
 | Photos without GPS | Belong to the trip whose days they share |
 | Photos that somebody else took at home on those days | Belong to it too, because the rule is the days. They do not give it its name |
@@ -71,5 +73,5 @@ People and pets, *Recently rediscovered*, similar shots. Trips in *For you*: the
 
 - Made up lives: eleven days at home a year and two holidays; a village whose photos have five place names; 86 days in one foreign city; a cottage at most weekends; a move; a partner who takes photos at home meanwhile; a camera without GPS between two day trips; a journey across New Year; nobody's home at all.
 - No trip is called after a place where nobody was.
-- A large library. Measured with 200,000 photos scattered over 3,000 places of one area, far worse than a real one: 1.2 seconds for all trips, of which half is reading the days. The page shows that it is looking meanwhile.
+- A large library. Measured with 200,000 photos scattered over 3,000 places of one area, far worse than a real one: 1.6 seconds for all trips, of which a third is reading the days. The page shows that it is looking meanwhile.
 - In the running app: the page against the mockup, a card chosen and taken back, two trips with one name told apart, and an album saved from one.

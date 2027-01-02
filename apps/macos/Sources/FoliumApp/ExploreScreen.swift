@@ -270,7 +270,7 @@ private struct ExploreHead: View {
             ForEach(Array(facets.enumerated()), id: \.element.id) { index, facet in
                 FacetCard(title: facet.title, detail: facet.detail, count: facet.photos, cover: facet.cover,
                           part: "facet-\(first + index)") {
-                    choose(facet.title, facet.rule)
+                    choose(facet.name, facet.rule)
                 }
             }
         }

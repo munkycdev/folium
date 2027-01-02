@@ -433,6 +433,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Exports that wait for the original** (2 January, ADR 039, `claude/export-waits`): while the drive is away the dialog takes an order for a version and a folder. The file is made by itself when the
   picture is finished, once, also after a crash or a restart. Built with made up folders only, as all of export. A separate Claude challenged the design before any code, and 12 faults were corrected.
   **UI NOT VERIFIED.** The checks `export-waits`, `export-taken-back` and `export-waits-trouble` have not run yet.
+- **Trips** (2 January, ADR 041, `claude/explore-trips-colours`): a page of Explore with a card for each stretch of days away from home, worked out from days and places, nothing stored. Every engine
+  check passes. **UI NOT VERIFIED.** The checks `trips-look`, `trips-choose` and `trips-homeless` have not run yet and were not seen to fail.
 - **Next.** Try macOS's own window for saving a file from a service that may write nothing else, on a Mac of GitHub with made up pictures. Then ask Dave about exports in the installed app. The first
   question (2 January) was taken back unanswered: the right to Downloads covers everything that is there, and the question did not say so.
 

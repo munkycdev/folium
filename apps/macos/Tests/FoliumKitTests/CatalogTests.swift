@@ -774,6 +774,7 @@ struct CatalogTests {
         let trips = await albums.facets(of: .trips, in: model.view)
         #expect(trips.map(\.title) == ["Hurricane Ridge", "Hurricane Ridge", "Rialto Beach & Sol Duc Falls"])
         #expect(Set(trips.map(\.id)).count == 3, "two with one name are two cards")
+        #expect(trips.last?.name == trips.last.map { $0.title + ", " + $0.detail }, "and two filters")
         #expect(trips.allSatisfy { $0.photos >= 10 && $0.cover != nil && $0.home == "Seattle" })
         let years = YearOfFacets.years(of: trips, latestFirst: true)
         #expect(years.map(\.id) == ["2026", "2025"] && years.flatMap(\.facets).map(\.id) == trips.map(\.id))
@@ -781,7 +782,7 @@ struct CatalogTests {
 
         for trip in trips {
             await model.narrow {
-                $0.filters.choose(Finding(page: .trips, title: trip.title, rule: trip.rule), on: .trips)
+                $0.filters.choose(Finding(page: .trips, title: trip.name, rule: trip.rule), on: .trips)
             }
             #expect(model.total == Int(trip.photos), "the card says how many photos it leaves")
             let again = await albums.facets(of: .trips, in: model.view)

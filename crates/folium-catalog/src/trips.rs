@@ -1,12 +1,15 @@
 //! Stretches of days away from home (ADR 041), worked out from the days and places of photos.
 
-use crate::browse::{Conditions, Filter};
+use crate::browse::{Conditions, Filter, PHOTO};
 use crate::{Result, SqliteCatalog};
 use folium_domain::Position;
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-/// Places within this many kilometres are one area.
+/// Places within this many kilometres of it are home too.
 const AREA: f64 = 60.0;
+/// A second home is a narrower spot, or outings in all directions would add up to one.
+const SPOT: f64 = 15.0;
 /// Further from home than this is away.
 const AWAY: f64 = 75.0;
 /// A trip that goes on within this distance may pause for longer.
@@ -15,13 +18,15 @@ const SAME_REGION: f64 = 100.0;
 const AROUND: i64 = 182;
 /// Somebody has photos at home in at least this many months.
 const MONTHS: usize = 4;
-/// And comes back to a second home at least this often.
-const VISITS: usize = 4;
+/// And stays overnight in a second home at least this often.
+const STAYS: usize = 4;
 /// Days without a photo that has a place, which a trip survives, and if it goes on nearby.
 const PAUSE: i64 = 2;
 const LONG_PAUSE: i64 = 4;
-/// A trip has at least this many photos.
+/// A trip has at least this many photos, and so many that say they were taken away from home. One
+/// alone can be a picture that somebody sent.
 const ENOUGH: u64 = 10;
+const ENOUGH_AWAY: u64 = 3;
 /// A home is among the places with photos on the most days.
 const CANDIDATES: usize = 40;
 
@@ -77,9 +82,9 @@ impl SqliteCatalog {
         )?;
         let places = places.into_iter().flatten().collect();
         let days = self.all(
-            "SELECT substr(captured, 1, 10) AS day, place_id, count(*) FROM captures
-             WHERE lead_id IS NULL AND departed IS NULL AND NOT rejected AND length(captured) >= 10
-             GROUP BY day, place_id",
+            &format!("SELECT substr(c.captured, 1, 10) AS day, c.place_id, count(*) FROM captures c
+             WHERE c.lead_id IS NULL AND c.departed IS NULL AND NOT c.rejected AND length(c.captured) >= 10 AND {PHOTO}
+             GROUP BY day, c.place_id"),
             [],
             |r| Ok(DayAtPlace { day: r.get(0)?, place: r.get(1)?, photos: r.get(2)? }),
         )?;
@@ -144,7 +149,7 @@ fn trips(days: &[DayAtPlace], places: &HashMap<i64, TripPlace>) -> Vec<Trip> {
             .map(|(id, photos)| (*id, *photos))
             .collect();
         let (away, all) = (far.values().sum::<u64>(), day.placed.values().sum::<u64>());
-        if away == 0 || away < all.min(3) || away * 4 < all {
+        if away == 0 || away * 4 < all {
             is_open = false;
             continue;
         }
@@ -179,7 +184,9 @@ fn trips(days: &[DayAtPlace], places: &HashMap<i64, TripPlace>) -> Vec<Trip> {
             .range(stretch.first..=stretch.last)
             .map(|(_, day)| day.elsewhere + day.placed.values().sum::<u64>());
         // Without a home, one day somewhere says nothing.
-        photos.sum::<u64>() >= ENOUGH && (stretch.home.is_some() || stretch.first < stretch.last)
+        photos.sum::<u64>() >= ENOUGH
+            && stretch.far.values().sum::<u64>() >= ENOUGH_AWAY
+            && (stretch.home.is_some() || stretch.first < stretch.last)
     };
     let told = |stretch: &Stretch| Trip {
         name: name(&stretch.far, places),
@@ -245,7 +252,7 @@ impl Homes {
     fn name(&self, home: i64, places: &HashMap<i64, TripPlace>) -> Option<String> {
         let near = self.days.iter().filter(|(id, _)| apart(places, **id, home) <= AREA);
         let named = near.filter(|(id, _)| !places[id].name.is_empty());
-        let most = named.max_by_key(|(id, days)| (days.len(), std::cmp::Reverse(**id)))?;
+        let most = named.max_by_key(|(id, days)| (days.len(), Reverse(**id)))?;
         Some(places[most.0].name.clone())
     }
 }
@@ -255,7 +262,7 @@ fn found(
     calendar: &BTreeMap<i64, Day>,
     days: &BTreeMap<i64, Vec<i64>>,
     time: &std::ops::RangeInclusive<i64>,
-    near: &mut HashMap<i64, Vec<i64>>,
+    near: &mut HashMap<(i64, bool), Vec<i64>>,
     places: &HashMap<i64, TripPlace>,
 ) -> Vec<i64> {
     let of = |days: &[i64]| {
@@ -264,43 +271,65 @@ fn found(
     };
     let within = days.iter().map(|(id, days)| (of(days).len(), *id));
     let mut within = within.filter(|(days, _)| *days > 0).collect::<Vec<_>>();
-    within.sort_by_key(|(days, id)| (std::cmp::Reverse(*days), *id));
+    within.sort_by_key(|(days, id)| (Reverse(*days), *id));
     let every = calendar.range(time.clone()).filter(|(_, day)| !day.placed.is_empty());
     let every = every.map(|(day, _)| (*day, month(*day))).collect::<Vec<_>>();
     let (Some((start, _)), Some((end, _))) = (every.first(), every.last()) else {
         return Vec::new();
     };
     let since = |day: i64| usize::try_from(day - start).unwrap_or_default();
-    let mut areas = Vec::new();
-    for (_, center) in within.iter().take(CANDIDATES) {
-        let near = near.entry(*center).or_insert_with(|| {
-            days.keys().filter(|id| apart(places, **id, *center) <= AREA).copied().collect()
+    let mut days_around = |center: i64, reach: f64| {
+        let near = near.entry((center, reach < AREA)).or_insert_with(|| {
+            days.keys().filter(|id| apart(places, **id, center) <= reach).copied().collect()
         });
         let mut is_here = vec![false; since(*end) + 1];
         for day in near.iter().flat_map(|id| &days[id][of(&days[id])]) {
             is_here[since(*day)] = true;
         }
-        // Each day here after one that was elsewhere begins a visit.
-        let (mut months, mut count, mut visits) = (0, 0, 0);
-        let (mut latest, mut was_here) = (None, false);
+        is_here
+    };
+    // In how many months and on how many days somebody was there.
+    let often = |is_here: &[bool]| {
+        let here = every.iter().filter(|(day, _)| is_here[since(*day)]);
+        (here.clone().map(|(_, month)| month).collect::<BTreeSet<_>>().len(), here.count())
+    };
+    let areas = within.iter().take(CANDIDATES);
+    let areas = areas.map(|(_, id)| (often(&days_around(*id, AREA)), Reverse(*id)));
+    let areas = areas.filter(|((months, _), _)| *months >= MONTHS);
+    let Some(((regular, most), Reverse(area))) = areas.max() else { return Vec::new() };
+    // Its middle is where most of it happened, and not where the most outings are near.
+    let middle = within.iter().take(CANDIDATES).filter(|(_, id)| apart(places, *id, area) <= AREA);
+    let middle = middle.map(|(_, id)| (often(&days_around(*id, SPOT)).1, Reverse(*id))).max();
+    let first = middle.map_or(area, |(_, Reverse(id))| id);
+    let at_home = days_around(first, AREA);
+    let mut homes = vec![first];
+    let others = within.iter().filter(|(_, id)| apart(places, *id, first) > AREA);
+    for (_, center) in others.take(CANDIDATES) {
+        let is_here = days_around(*center, SPOT);
+        // A visit goes on until somebody is at home again. One that lasts for months is one.
+        let (mut visits, mut stays) = (BTreeSet::new(), 0);
+        let (mut is_visiting, mut is_staying, mut before) = (false, false, None);
         for (day, month) in &every {
-            let here = is_here[since(*day)];
-            if here {
-                count += 1;
-                visits += usize::from(!was_here);
-                months += usize::from(latest != Some(month));
-                latest = Some(month);
+            if is_here[since(*day)] {
+                if !is_visiting {
+                    visits.insert(month);
+                    (is_visiting, is_staying) = (true, false);
+                }
+                if before == Some(day - 1) && !is_staying {
+                    (stays, is_staying) = (stays + 1, true);
+                }
+                before = Some(*day);
+            } else if at_home[since(*day)] && before.is_none_or(|last| day - last > PAUSE) {
+                (is_visiting, before) = (false, None);
             }
-            was_here = here;
         }
-        if months >= MONTHS {
-            areas.push((months, count, visits, *center));
+        // Who takes more photos at the cottage is at home in town too, even if no night shows it.
+        let is_usual = visits.len() >= regular || often(&is_here).1 >= most;
+        if visits.len() >= MONTHS && (stays >= STAYS || is_usual) {
+            homes.push(*center);
         }
     }
-    areas.sort_by_key(|(months, days, _, center)| (std::cmp::Reverse((*months, *days)), *center));
-    let first = areas.first().map(|area| area.3);
-    let others = areas.iter().skip(1).filter(|area| area.2 >= VISITS).map(|area| area.3);
-    first.into_iter().chain(others).collect()
+    homes
 }
 
 /// What a trip is called, after the places with the most photos away from home.
