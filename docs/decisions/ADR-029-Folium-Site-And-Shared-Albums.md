@@ -13,11 +13,11 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 **Why not a static page**, as munkyc.dev is. ADR 008 asks for a check of the invitation on every request of a guest, thumbnails included. A static host cannot do that, so the page would have to move as soon as the first album exists. ADR 001 had chosen ASP.NET Core on Azure for sharing.
 
-**Why it can live in this repository.** It shares no code with the app. Its checks are in a workflow of their own (`web.yml`), a change of `web/` starts no Mac, and nothing in `web/` can reach a catalog, a drive or a source. The guard's rules for the app do not change.
+**Why it can live in this repository.** It shares no code with the app. Its checks are in a script of their own (`.buildkite/site.sh`), a change of `web/` starts no Mac, and nothing in `web/` can reach a catalog, a drive or a source. The guard's rules for the app do not change.
 
 **How it ends.** With the bar that every app of munkyc.dev has, below the page's own footer: a link to munkyc.dev that says "this app has siblings". It is copied from Bibliotaph, and looks the same in light and dark. Its two fonts hold only the letters of these words, so a check pins the words.
 
-**Where it runs.** One container in the Container Apps environment that Bibliotaph uses, with images in GitHub's registry. `web/infra/setup.ps1` makes the place, and each merge that changes `web/` goes live by itself once its checks pass on `main`. Dave decided that on 29 December 2026 (card, 1:19 PM Pacific, "From now on, after every merge"). GitHub signs in without a secret and may change this one app only.
+**Where it runs.** One container in the Container Apps environment that Bibliotaph uses, with images in a registry of our own. `web/infra/setup.ps1` makes the place, and each merge that changes `web/` goes live by itself, by way of Buildkite and Octopus Deploy, once its checks and the staging site pass (ADR 032). Dave decided that on 29 December 2026 (card, 1:19 PM Pacific, "From now on, after every merge"). Octopus signs in without a secret and may change this one app only.
 
 ## What comes next
 

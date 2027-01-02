@@ -132,7 +132,7 @@ def reaches_helper(paths):
 
 
 def is_apart(path):
-    """What cannot change the app: words, and the site, which web.yml checks."""
+    """What cannot change the app: words, and the site, which Buildkite checks."""
     return path.startswith("web/") or path == ".github/workflows/web.yml" or path.endswith(".md") and (path.startswith("docs/") or "/" not in path)
 
 

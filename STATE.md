@@ -354,7 +354,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   works there in a container of its own, because Buildkite's refuses `pivot_root`. The guard is unchanged. Both jobs passed there, and a webhook starts them for each change.
   On 30 December every run of both was compared. The Linux jobs always agreed. Those of the site differed on three commits, because a new question had not been copied
   to Buildkite. It is there now, and a fault made on purpose failed on both. Dave does not want to wait for a week of nights, so Buildkite took over the app's Linux checks
-  the same day, and GitHub no longer runs them. The site is checked on both until Octopus rolls out the live one.
+  the same day, and GitHub no longer runs them. The site was checked on both until Octopus rolled out the live one.
   Phase 3 is written (ADR 032, *Octopus Deploy*): `web/infra/octopus.ps1` makes a staging site and the project in Octopus, and Buildkite hands each new version of the site over.
   A separate Claude reviewed it and its repairs are in. Dave ran the script on 31 December. Azure made everything of the staging site, but the site could not
   read its storage for 18 hours: the storage never heard of the new role, although role and assignment were right. Dave saved the same role again on 1 January, and the site could read
@@ -363,8 +363,12 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   worked. Two faults showed only there. Buildkite may not read a release's own list of its steps, so it asks the lifecycle now. And Docker on Octopus's machine gives its containers
   no access to a folder there. The first repair of that took `/tmp` for the cause and was wrong: release 1.0.79 stopped at the same place. The same error came here with a Docker that maps
   users (`--userns-remap`), and there the rollout now gets past it: it shares no folder any more. Nothing had touched the staging site by then. The same merge was the first on Entire that changed `web/`, and GitHub rolled the live site out as before.
-  `octopus.ps1 -Live` makes the live site the second environment, tried only against stand-ins. GitHub still rolls out the live site.
-  **Octopus put its first version on the staging site** on 1 January, 3:09 PM Pacific (release 1.0.83, 9a753dc): it started, and all questions had the right answers. **NOT VERIFIED:** a bad version that goes back there. `bad` in `Project.AddsImage` makes one.
+  `octopus.ps1 -Live` makes the live site the second environment.
+  **Octopus put its first version on the staging site** on 1 January, 3:09 PM Pacific (release 1.0.83, 9a753dc): it started, and all questions had the right answers. The next one (1.0.90) too.
+  **A bad version went back by itself** at 4:27 PM (release 1.0.90-goes-back, made with `bad` in `Project.AddsImage`): it started and answered 400 to everything, Octopus brought 1.0.90 back, asked all
+  questions again and ended red. Guests would have met the bad one for about a minute and a half. On the live site that can only happen to a version that staging has passed. 
+  **The live site comes from Octopus** since 1 January, 10:21 PM Pacific (release 1.0.96, 0bae439). Dave ran `octopus.ps1 -Live`, the next merge went to staging and then live, and all 11 questions had the right answers on both.
+  GitHub's rollout was off by then, and its checks of the site are gone too. **NOT VERIFIED:** a bad version on the live site. The script that goes back there is the same one. Still open: GitHub's old sign-in to Azure, which nothing uses any more.
   Changes that can't reach the installed app don't wait for GitHub's scarce Macs any more (Dave, 1 January: "From now on"; ADR 011). `tools/reach.py` decides that, and the nights still try the app.
   Dave moved the switch forward ("switch now", 29 December, 10:36 PM Pacific): changes merge on Entire now, and `entire.yml` brings `main` back to GitHub,
   whose checks a change needs as before (ADR 032, *Where changes merge*). The change of the switch merged on GitHub, because it changes a workflow, and Entire
