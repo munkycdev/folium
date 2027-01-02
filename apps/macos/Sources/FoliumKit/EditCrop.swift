@@ -84,7 +84,7 @@ extension EditModel {
     /// The hand takes the frame. Nil while the page still shows the photo another way.
     public func grip() -> Grip? {
         endNudge()
-        guard isCropping, after?.set.turns == values.turns, let frame = cropFrame else { return nil }
+        guard isCropping, let after, stands(after), let frame = cropFrame else { return nil }
         return Grip(frame: frame, page: generation, turns: values.turns)
     }
 
@@ -107,7 +107,7 @@ extension EditModel {
     /// Moves the frame by a hundredth of the photo. A key that is held is one step.
     public func nudge(right: Int, down: Int, isRepeated: Bool = false) {
         if !isRepeated { endNudge() }
-        guard !isMoving || nudging != nil, isCropping, after?.set.turns == values.turns, let frame = cropFrame else { return }
+        guard !isMoving || nudging != nil, isCropping, let after, stands(after), let frame = cropFrame else { return }
         draw(.inside, Grip(frame: frame, page: generation, turns: values.turns), by: CGSize(width: Double(right) / 100, height: Double(down) / 100))
         nudging?.cancel()
         nudging = Task {
@@ -119,7 +119,8 @@ extension EditModel {
     /// What the arrow keys did is done.
     func endNudge() { if nudging != nil { letGo() } }
 
-    /// Another shape stays where the frame is. *As shot* brings the whole photo back.
+    /// Another shape stays where the frame is, and one that nobody has moved is the largest around the
+    /// middle again. *As shot* brings the whole photo back.
     public func choose(_ ratio: Adjustments.Ratio) {
         endNudge()
         let (frame, leaning) = (cropFrame, leaning(values))
@@ -128,7 +129,8 @@ extension EditModel {
                 set.crop = nil
             } else if ratio == .free {
                 // It starts as the frame that is there. That of the photo itself needs no crop.
-                if set.ratio != .asShot { set.crop = set.crop ?? frame?.crop }
+                // Right after another shape was chosen no picture shows its frame yet.
+                if let shape = set.ratio.shape { set.crop = set.crop ?? frame?.crop ?? leaning?.largest(shape).crop }
             } else if let crop = set.crop, let shape = ratio.shape, let leaning {
                 set.crop = leaning.reshaped(CropFrame(crop), to: shape).crop
             }
