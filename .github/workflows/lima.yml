@@ -1,0 +1,21 @@
+name: lima-trial
+on: { push: { branches: [claude/linux-lima-trial] } }
+permissions: { contents: read }
+jobs:
+  lima:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          sudo apt-get update -qq; sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf > /dev/null
+          sudo chmod 666 /dev/kvm
+          curl -fsSL https://github.com/lima-vm/lima/releases/download/v2.3.2/lima-2.3.2-Linux-x86_64.tar.gz | sudo tar -C /usr/local -xz
+          limactl --version
+          limactl create --tty=false --name=folium-linux .buildkite/mac/linux.yaml
+          time limactl start --tty=false folium-linux || { tail -50 ~/.lima/folium-linux/serial*.log; exit 1; }
+          limactl list --json
+      - run: bash .github/lima.sh
+      - if: always()
+        run: limactl shell --workdir / folium-linux sudo tail -60 /var/log/cloud-init-output.log
