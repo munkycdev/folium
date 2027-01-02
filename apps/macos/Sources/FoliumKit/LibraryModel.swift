@@ -990,13 +990,76 @@ public final class LibraryModel {
         await inTurn {
             await self.change(text) { folium in
                 let done = try changes.map { change in
-                    (change, try folium.setKeyword(captures: photos, name: change.name, on: change.on))
+                    if change.on { return (change, try folium.setKeyword(captures: photos, name: change.name, on: true), [Int64]()) }
+                    // Who takes a keyword off does not want it back as a suggestion.
+                    let off = try folium.takeOffKeyword(captures: photos, name: change.name)
+                    return (change, off.photos, off.answered)
                 }
                 return Change(title: title, photo: photos.count == 1 ? photos[0] : nil) { folium in
-                    for (change, changed) in done where !changed.isEmpty {
+                    for (change, changed, answered) in done where !changed.isEmpty {
                         _ = try folium.setKeyword(captures: changed, name: change.name, on: !change.on)
+                        if !answered.isEmpty { try folium.forgetTagAnswer(answered: answered, tag: change.name) }
                     }
                 }
+            }
+        }
+    }
+
+    // MARK: Suggested tags
+
+    /// Makes suggestions keywords of those of the selected photos that they were made for.
+    public func keepSuggestedTags(_ tags: [String]) async {
+        let photos = marked
+        guard !photos.isEmpty, !tags.isEmpty else { return }
+        await inTurn {
+            var kept = Set<Int64>()
+            await self.change("Tagged \(counted(kept.count, "item"))") { folium in
+                let done = try tags.map { KeptTag(tag: $0, photos: try folium.keepSuggestedTag(captures: photos, tag: $0)) }
+                kept = Set(done.flatMap(\.photos))
+                return Self.keeping(done, photo: photos.count == 1 ? photos[0] : nil)
+            }
+        }
+    }
+
+    /// Says that the selected photos must not get a suggestion.
+    public func refuseSuggestedTag(_ tag: String) async {
+        let photos = marked
+        guard !photos.isEmpty else { return }
+        await inTurn {
+            await self.change("“\(tag)” is not suggested for \(photos.count == 1 ? "this photo" : "these photos") any more") { folium in
+                let answered = try folium.refuseSuggestedTag(captures: photos, tag: tag)
+                return Change(title: "Undo Not This One", photo: photos.count == 1 ? photos[0] : nil) {
+                    try $0.forgetTagAnswer(answered: answered, tag: tag)
+                }
+            }
+        }
+    }
+
+    /// The photos that are shown and were found only by a suggestion, and the keywords they would need. A Smart Album would
+    /// not have them.
+    public func onlySuggested() async -> FoundBySuggestion? {
+        guard !view.search.isEmpty else { return nil }
+        let (folium, filter) = (folium, view.filter)
+        return await Task.detached { try? folium.onlySuggested(filter: filter) }.value
+    }
+
+    /// Makes keywords of the suggestions by which the search found photos.
+    public func keepFoundTags() async {
+        let filter = view.filter
+        await inTurn {
+            var kept = Set<Int64>()
+            await self.change("Tagged \(counted(kept.count, "item"))") { folium in
+                let done = try folium.keepFoundTags(filter: filter)
+                kept = Set(done.flatMap(\.photos))
+                return Self.keeping(done, photo: nil)
+            }
+        }
+    }
+
+    private static func keeping(_ kept: [KeptTag], photo: Int64?) -> Change {
+        Change(title: "Undo Keep Tags", photo: photo) { folium in
+            for one in kept where !one.photos.isEmpty {
+                _ = try folium.setKeyword(captures: one.photos, name: one.tag, on: false)
             }
         }
     }

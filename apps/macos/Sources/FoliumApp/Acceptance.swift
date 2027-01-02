@@ -275,6 +275,14 @@ struct Acceptance {
                 models.importer.simulateArchive(words[0] == "in" ? "field" : nil)
                 await models.importer.settle()
                 await models.library.reload()
+            // The model that plays along looks at photos, or the Mac lets it wait.
+            case "tagger":
+                PretendTagger.shared.become(words[0])
+                let isOn = words[0] != "off"
+                if models.tagging.isOn != isOn { await models.tagging.turn(on: isOn) }
+            case "wait-for-tags":
+                for _ in 0..<600 where models.tagging.state != .finished { try? await Task.sleep(for: .milliseconds(100)) }
+                if models.tagging.state != .finished { problem("not all photos were looked at") }
             // A source has a photo again that was deleted there, or everything.
             case "source":
                 models.library.folium.simulateBackAtSource(all: words[0] == "all")
@@ -721,6 +729,9 @@ struct Acceptance {
         state["moved"] = Int(library.folium.movesState().moved)
         state["in-duplicates"] = (try? library.folium.identicalPictures()).map { Int($0.inDuplicates) }
         state["in-undated"] = (try? library.folium.undatedPhotos())?.count
+        state["suggested"] = models.tagging.shown.map { "\($0.tag) \($0.photos)" }
+        state["tags-seen"] = Int(models.tagging.progress?.seen ?? 0)
+        state["tags-unseen"] = Int(models.tagging.progress?.waiting ?? 0)
         state["shared"] = models.shares.albums.map { "\($0.name): \($0.standing)" }
         // Whether the code on the page opens the album at the site, and not what the page says about it.
         state["guest-sees"] = models.shares.shown?.mainCode?.code.flatMap { library.folium.simulatedGuestSees(code: $0) } ?? "nothing"

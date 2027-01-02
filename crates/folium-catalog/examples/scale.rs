@@ -8,7 +8,7 @@
 //! involved. Results depend on the machine.
 
 use folium_catalog::{
-    Cursor, Filter, NewEdit, NextPreview, Order, Set, SqliteCatalog, Unit, Within,
+    Cursor, Filter, NewEdit, NextPreview, Order, Seen, Set, SqliteCatalog, TagLook, Unit, Within,
 };
 use folium_domain::{Bounds, Criterion, MediaKind, Rule, VolumeId, YearDay};
 use folium_engine::feeds::FeedStore;
@@ -242,12 +242,65 @@ fn main() -> Result<(), Box<dyn Error>> {
         steps.push(step.elapsed());
     }
     report("store a state and undo it", &steps);
+    tags(&mut catalog, captures)?;
+    drop(catalog);
+    let mut catalog = SqliteCatalog::open(&path)?;
+    let started = Instant::now();
+    catalog.show_suggested_tags(true)?;
+    report("put all suggestions in order", &[started.elapsed()]);
     let started = Instant::now();
     let point = catalog.save_recovery_point(dir.path())?;
     report("save and check a recovery point", &[started.elapsed()]);
     let started = Instant::now();
     SqliteCatalog::restore(&point.path, &dir.path().join("restored.db"))?;
     report("restore and open it", &[started.elapsed()]);
+    Ok(())
+}
+
+/// A model has looked at every photo and found six things in it (ADR 034).
+fn tags(catalog: &mut SqliteCatalog, captures: u32) -> Result<(), Box<dyn Error>> {
+    const KINDS: [&str; 8] = ["tree", "bird", "boat", "road", "house", "flower", "cloud", "dog"];
+    catalog.show_suggested_tags(true)?;
+    let mut steps = Vec::new();
+    for photo in 1..=captures {
+        let thing = |n: u32| {
+            let n = photo.wrapping_mul(2_654_435_761).rotate_left(n * 5) % 1600;
+            let letter = |n: u32| char::from(b'a' + (n % 26) as u8);
+            format!("{}{} {}", letter(n / 8), letter(n / 208), KINDS[(n % 8) as usize])
+        };
+        let words = (0..6).map(thing).collect();
+        let look = TagLook {
+            asset: photo.into(),
+            model: "m".into(),
+            side: 1024,
+            seen: Seen::Words(words),
+        };
+        let step = Instant::now();
+        catalog.store_look(&look)?;
+        steps.push(step.elapsed());
+    }
+    report("keep what the model said of a photo", &steps);
+    let filter = |word: &str| Filter { name: Some(word.into()), ..Filter::default() };
+    for (what, word) in [("rare", "qc boat"), ("common", "dog"), ("begun", "do")] {
+        let filter = filter(word);
+        measure(&format!("search a {what} suggestion"), || {
+            catalog.page(&filter, None, 200).map(|p| p.len())
+        })?;
+        measure(&format!("search a {what} suggestion, by day"), || {
+            catalog.timeline(&filter, Unit::Day).map(|t| t.len())
+        })?;
+    }
+    measure("suggestions for a photo", || catalog.suggested_tags(&[42]).map(|t| t.len()))?;
+    let many: Vec<i64> = (1..=5000).collect();
+    measure("suggestions for 5,000 photos", || catalog.suggested_tags(&many).map(|t| t.len()))?;
+    measure("how far the looking is", || catalog.tag_progress().map(|t| t.seen))?;
+    measure("the next photo to look at", || catalog.next_to_see(&[]).map(|t| t.is_some()))?;
+    measure("only suggested", || catalog.only_suggested(&filter("dog")).map(|t| t.photos.len()))?;
+    catalog.set_keyword(&many, "aa dog", true)?;
+    let started = Instant::now();
+    catalog.take_off_keyword(&many, "aa dog")?;
+    report("take a keyword off 5,000 photos", &[started.elapsed()]);
+    measure("search after that", || catalog.page(&filter("dog"), None, 200).map(|p| p.len()))?;
     Ok(())
 }
 

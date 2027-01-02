@@ -179,6 +179,12 @@ struct FilterChips: View {
             ForEach(Array(library.view.filters.chips.enumerated()), id: \.offset) { index, chip in
                 self.chip(chip.name, "\(index)") { Task { await library.narrow { chip.off(&$0.filters) } } }
             }
+            if !library.search.isEmpty, let unseen = models.tagging.unseen {
+                Text("\(counted(unseen, "photo")) not looked at for tags yet")
+                    .font(.ui(12)).lineLimit(1).layoutPriority(-1).padding(.leading, 6)
+                    .help("The search finds more as Folium goes on. See Suggested tags in the view options.")
+                    .part("search-unseen")
+            }
             Spacer()
             if library.view.isNarrowed {
                 Button { Task { await library.narrow { ($0.filters, $0.search) = (GridFilters(), "") } } } label: {

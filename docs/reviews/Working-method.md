@@ -191,3 +191,21 @@ The nightly full run found this fault, not the checks of any change. It had been
 
 The repair of the tool that clicks for the window checks, on the same day, had one reviewer too. The reviewer found that a second click could hide a menu that
 Folium itself closes. Now the tool clicks again only after a click that took too long, and says so in the log.
+
+### Suggested tags, 1 January 2027
+
+Stored data and a change to the guard, so a design challenge before the code, two reviewers at the end, and one look at the repairs.
+
+| Look | What it found | What came of it |
+|---|---|---|
+| The design, before the code | "Not this one" had no place to be kept, and the model's words belong beside the catalog, because they can be made again | Both in ADR 034 |
+| Two at the end, one on what Dave agreed to and the guard, one on the code | 18: 28 seconds to take a keyword off 5,000 photos, "baby elephant" became *child*, pictures that always fail stopped the work for hours, two ways around the guard | 17 repaired, each with a test. That the Mac may go to sleep is written down as a choice |
+| One look at the repairs | 6: a repair of the word lists let "elderly couple" through again, and an album saved from "mount" would never have had the photos with *Mountain* | Repaired, and not reviewed again but for the checksum of the sealed file |
+
+Entire's own reviewers then read the finished change and left 7 remarks. Three were real and had been missed by all three looks: a keyword came off
+and its suggestion was put away in two steps, so a full disk between them left something that could not be undone; taking this back could also take back
+an earlier *Not This One* of the other file of a pair; and a late answer could show suggestions after the switch was off. They are repaired, each with a test.
+
+The window checks were run on Dave's Mac against the build without the screens: 13 of 15 failed, as they should. One of the other two asked too
+little and asks more now. The other tests a search that the engine could already do by then. A sentence that should have kept the model from
+reading words in a picture changed nothing in the trial with the real model and made its other answers worse, so it is gone.

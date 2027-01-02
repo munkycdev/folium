@@ -387,7 +387,14 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **The larger map**, merged on 30 December (ADR 025, *The larger map*), which Dave chose on 30 December. A button gives the whole window to the
   map, and Escape or the same button brings the page back. It stays the same map, with its place, turn and tilt. Twelve new window checks, ten of them
   written before the code, and the rehearsal of the installed app looks at the real page in the large size.
-- **Next.** Dave chooses what comes after the larger map: stars and keywords of Lightroom, suggested tags, or the real archive drive.
+- **Suggested tags** (ADR 034), on `claude/suggested-tags`, which Dave chose on 31 December. The language model that macOS has on the Mac looks at each
+  photo's small picture in the background, one at a time, while the Mac is plugged in. What it saw stands below the keywords, a click keeps it, and a
+  search finds it. What the model said lies beside the catalog, and only what the photographer said about it is in the catalog (table `tag_answers`). One file may
+  use the model and one may ask for the plug, both kept by the guard. Two separate Claudes reviewed it: taking a keyword off 5,000 photos took 28 s and now takes
+  0.04 s, and "baby elephant" became *child*. Each fault has a test now. `tools/tagger.py` tries the real model on Dave's Mac with drawn pictures: all 15 named, also in
+  the sandbox without a network. 15 window checks with a model that plays along. **NOT VERIFIED:** what the model says about real photos, how long thousands of them
+  take, and low power mode, heat and the plug on a real Mac.
+- **Next.** Dave chooses what comes after the suggested tags: stars and keywords of Lightroom, or the real archive drive.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

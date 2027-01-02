@@ -209,6 +209,40 @@ fn members(db: &Connection, photo: i64) -> Result<Vec<i64>> {
         .map_err(failed)
 }
 
+/// Does what `set_keyword` does, as part of something larger.
+pub(crate) fn put_keyword(
+    db: &Connection,
+    captures: &[i64],
+    name: &str,
+    on: bool,
+) -> Result<Vec<i64>> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(CatalogError("a keyword needs a name".into()));
+    }
+    db.execute("INSERT INTO keywords (name) VALUES (?1) ON CONFLICT DO NOTHING", [name])
+        .map_err(failed)?;
+    let mut changed = Vec::new();
+    for &capture in captures {
+        let capture = lead(db, capture)?;
+        let rows = db
+            .prepare_cached(
+                "INSERT INTO capture_keywords (capture_id, keyword_id, present)
+                 SELECT c.id, k.id, ?3 FROM captures c JOIN keywords k ON k.name = ?2
+                 LEFT JOIN capture_keywords h ON h.capture_id = c.id AND h.keyword_id = k.id
+                 WHERE (c.id = ?1 OR c.lead_id = ?1) AND coalesce(h.present, 0) <> ?3
+                 ON CONFLICT (capture_id, keyword_id) DO UPDATE
+                 SET present = excluded.present, changed_at = unixepoch()",
+            )
+            .and_then(|mut s| s.execute(params![capture, name, on]))
+            .map_err(failed)?;
+        if rows > 0 {
+            changed.push(capture);
+        }
+    }
+    Ok(changed)
+}
+
 impl SqliteCatalog {
     /// Marks photos, all or none of them. All files of a photo get the mark. Returns what
     /// each file had by itself before, for `unmark`.
@@ -269,31 +303,8 @@ impl SqliteCatalog {
 
     /// Adds a keyword to photos, or takes it off. Returns the photos that changed.
     pub fn set_keyword(&mut self, captures: &[i64], name: &str, on: bool) -> Result<Vec<i64>> {
-        let name = name.trim();
-        if name.is_empty() {
-            return Err(CatalogError("a keyword needs a name".into()));
-        }
         let tx = self.db.transaction().map_err(failed)?;
-        tx.execute("INSERT INTO keywords (name) VALUES (?1) ON CONFLICT DO NOTHING", [name])
-            .map_err(failed)?;
-        let mut changed = Vec::new();
-        for &capture in captures {
-            let capture = lead(&tx, capture)?;
-            let rows = tx
-                .prepare_cached(
-                    "INSERT INTO capture_keywords (capture_id, keyword_id, present)
-                     SELECT c.id, k.id, ?3 FROM captures c JOIN keywords k ON k.name = ?2
-                     LEFT JOIN capture_keywords h ON h.capture_id = c.id AND h.keyword_id = k.id
-                     WHERE (c.id = ?1 OR c.lead_id = ?1) AND coalesce(h.present, 0) <> ?3
-                     ON CONFLICT (capture_id, keyword_id) DO UPDATE
-                     SET present = excluded.present, changed_at = unixepoch()",
-                )
-                .and_then(|mut s| s.execute(params![capture, name, on]))
-                .map_err(failed)?;
-            if rows > 0 {
-                changed.push(capture);
-            }
-        }
+        let changed = put_keyword(&tx, captures, name, on)?;
         tx.commit().map_err(failed)?;
         Ok(changed)
     }
