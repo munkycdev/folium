@@ -363,7 +363,7 @@ fn a_stroke_that_is_missing_or_wrong_is_said() {
     for bad in [
         Stroke { radius: 0, ..stroke(5, &[1, 2]) },
         stroke(5, &[1, 2, 3]),
-        stroke(5, &vec![0; 4_000_002]),
+        stroke(5, &vec![0; 20_000_002]),
     ] {
         assert!(matches!(photo.paint(&bad), Err(Failure::NotDeveloped(_))));
     }
