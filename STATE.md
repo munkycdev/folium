@@ -366,7 +366,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   `octopus.ps1 -Live` makes the live site the second environment.
   **Octopus put its first version on the staging site** on 1 January, 3:09 PM Pacific (release 1.0.83, 9a753dc): it started, and all questions had the right answers. The next one (1.0.90) too.
   **A bad version went back by itself** at 4:27 PM (release 1.0.90-goes-back, made with `bad` in `Project.AddsImage`): it started and answered 400 to everything, Octopus brought 1.0.90 back, asked all
-  questions again and ended red. Guests would have met the bad one for about a minute and a half. On the live site that can only happen to a version that staging has passed. 
+  questions again and ended red. Guests would have met the bad one for about a minute and a half. Until 2 January that could only happen on the live site to a version that staging had passed.
   **The live site comes from Octopus** since 1 January, 10:21 PM Pacific (release 1.0.96, 0bae439). Dave ran `octopus.ps1 -Live`, the next merge went to staging and then live, and all 11 questions had the right answers on both.
   GitHub's rollout was off by then, and its checks of the site are gone too. **NOT VERIFIED:** a bad version on the live site. The script that goes back there is the same one. Release 1.0.100 (7d8e7dc) was the first after
   GitHub had no part in the site any more, and it went live the same way at 11:00 PM. Dave then removed GitHub's old sign-in to Azure, its rights and its variables, which nothing used any more. That is Dave's word, because
@@ -384,6 +384,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   **No staging site any more.** The Linux checks run on the Mac since 4:33 AM, so all else was validated, and Dave chose "Yes, remove both" (2 January, 9:12 AM). From this change on Octopus puts each version straight on the live
   site, asks it the same questions and goes back by itself. `octopus.ps1`, `setup.ps1` and `golive.sh` know one site only. Tried with stand-ins for Azure and Octopus. Dave deletes the staging site and the registry in Azure,
   once one release has gone straight to live. NOT VERIFIED: the way back on the live site.
+  Until the registry is gone, `setup.ps1 -Albums` stops and names the right to it. Shutting guests out and changing the Mac that publishes work as before.
   Dave ran `setup.ps1` at 1:26 AM. The Mac took its first job and lost it a minute later, because the machine belonged to the terminal window and ended with it. So the script lets macOS run it now. It runs that way since 2:15 AM,
   and the real Mac was asked again: no folder of it is visible in the machine, and a program that listens on the Mac can't be reached. NOT VERIFIED: the repaired script itself on the Mac, and a restart of the Mac.
   The checks with the guard passed on the Mac in 3.5 minutes (Buildkite's build 122), after 34 minutes of downloads, since its line gets 50 KB a second from Ubuntu's server. So the tools are in an image now that stays there.

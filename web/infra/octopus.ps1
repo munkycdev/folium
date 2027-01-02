@@ -82,8 +82,9 @@ $issuer = (Invoke-RestMethod "$url/.well-known/openid-configuration").issuer
 Write-Host "  $url, space $($found.Name)"
 $before = @(Octopus GET "$in/projects/all") | ForEach-Object { $_ } | Where-Object Name -eq 'Folium site'
 $had = $before ? @((Octopus GET "$in/projects/$($before.Id)/variables").Variables) : @()
-# Before anything changes, because a wrong token ends this.
-$imageKey = $NewImageKey -or -not ($had | Where-Object Name -eq 'Project.RegistryKey') ? (Read-ImageKey) : $null
+# Before anything changes, because a wrong token ends this. One that Octopus keeps for another environment doesn't count.
+$known = @(Octopus GET "$in/environments/all") | ForEach-Object { $_ } | Where-Object Name -eq 'Live'
+$imageKey = $NewImageKey -or -not ($had | Where-Object { $_.Name -eq 'Project.RegistryKey' -and @($_.Scope.Environment) -contains $known.Id }) ? (Read-ImageKey) : $null
 
 Step 'The site'
 $site = Find containerapp show -n $App -g $ResourceGroup
