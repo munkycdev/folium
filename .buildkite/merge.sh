@@ -1,6 +1,6 @@
 # Sourced by the checks. A branch is judged as it would be after its merge, like GitHub does with a pull request.
 set -euo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+cd "$(git rev-parse --show-toplevel)" # not where this file is: the Mac takes it from main, to a place of its own
 if [ "$BUILDKITE_BRANCH" != main ] && [ -z "${BASE:-}" ]; then
   # The full name, because a tag called origin/main would win otherwise.
   BASE=$(git rev-parse --verify "${MAIN_AT:-refs/remotes/origin/main}^{commit}")
