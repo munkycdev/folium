@@ -7,7 +7,7 @@ source "$(dirname "$0")/merge.sh"
 
 # The tools are in an image, because Dave's Mac keeps it from job to job, and Ubuntu's server can need half an hour for them.
 # It is made from this file and the version of Rust alone. So a change can't leave anything in it for the next one.
-rust=$(sed -n 's/^channel = "\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p' rust-toolchain.toml)
+rust=$(git show HEAD:rust-toolchain.toml | sed -n 's/^channel = "\([0-9]*\.[0-9]*\.[0-9]*\)"$/\1/p')
 [ -n "$rust" ] || { echo "rust-toolchain.toml names no version of Rust."; exit 1; }
 echo "--- Tools"
 load=; if docker buildx version > /dev/null 2>&1; then load=--load; fi # its builder keeps the image otherwise
@@ -32,6 +32,7 @@ ARG RUST
 RUN rustup toolchain install "$RUST" --profile minimal --component rustfmt --component clippy
 USER root
 IMAGE
+docker image prune --force --filter until=720h > /dev/null # those that a newer one has replaced, after a month
 # The checkout borrows its history from the mirror. The guard needs that to read the base revision.
 docker run --rm --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
   -v "$PWD:/folium" -v /gitmirror:/gitmirror:ro -w /folium -e "BASE=${BASE:-}" -e "WHAT=${1:-engine}" \
