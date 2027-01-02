@@ -131,7 +131,7 @@ fn a_first_look_reads_pictures_and_edits_them_in_its_own_catalog() {
         release: "greycard 0".into(),
         is_plain: false,
     };
-    let edit = folium.store_edit(files[0].asset, state).unwrap().edit.unwrap();
+    let edit = folium.store_edit(files[0].asset, state, vec![]).unwrap().edit.unwrap();
     // No file leaves the trial, not even one that Folium made.
     let home = tempfile::tempdir().unwrap();
     assert!(folium.export_edit(edit.id, home.path().display().to_string(), u64::MAX).is_err());

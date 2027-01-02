@@ -3,7 +3,7 @@
 
 use crate::library::{Image, file_name};
 use crate::{ARCHIVE, Folium, FoliumError, refused};
-use folium_catalog::{Draft, Edit, EditableFile, Finished, NewEdit};
+use folium_catalog::{Draft, Edit, EditableFile, Finished, NewEdit, Stroke};
 use folium_domain::{ContentDigest, VolumeId};
 
 /// Where a file can be read now.
@@ -61,6 +61,37 @@ pub struct NewPhotoEdit {
     pub release: String,
     /// Whether nothing is set.
     pub is_plain: bool,
+}
+
+/// A stroke of the brush on a photo (ADR 036).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PaintedStroke {
+    /// A random number, by which the states name it.
+    pub id: i64,
+    /// Half its width, in hundred-thousandths of the width of the photo.
+    pub radius: i32,
+    /// How much of it is soft, 0 to 100.
+    pub softness: i32,
+    /// How much it paints, 1 to 100.
+    pub strength: i32,
+    /// Whether it takes away instead of adding.
+    pub takes_away: bool,
+    /// Right, down, right, down and so on, up to 500 points.
+    pub points: Vec<i32>,
+}
+
+impl From<PaintedStroke> for Stroke {
+    fn from(stroke: PaintedStroke) -> Self {
+        let PaintedStroke { id, radius, softness, strength, takes_away, points } = stroke;
+        Self { id, radius, softness, strength, takes_away, points }
+    }
+}
+
+impl From<Stroke> for PaintedStroke {
+    fn from(stroke: Stroke) -> Self {
+        let Stroke { id, radius, softness, strength, takes_away, points } = stroke;
+        Self { id, radius, softness, strength, takes_away, points }
+    }
 }
 
 /// A stored state of a file.
@@ -215,8 +246,21 @@ impl Folium {
         self.engine().catalog().draft(asset).map(draft).map_err(refused)
     }
 
-    /// Stores the next state of a file.
-    pub fn store_edit(&self, asset: i64, state: NewPhotoEdit) -> Result<PhotoDraft, FoliumError> {
+    /// Everything that was ever painted on a file.
+    pub fn painted_strokes(&self, asset: i64) -> Result<Vec<PaintedStroke>, FoliumError> {
+        let strokes = self.engine().catalog().strokes(asset).map_err(refused)?;
+        Ok(strokes.into_iter().map(Into::into).collect())
+    }
+
+    /// Stores the next state of a file, together with what was painted since the last one.
+    #[uniffi::method(default(strokes = []))]
+    pub fn store_edit(
+        &self,
+        asset: i64,
+        state: NewPhotoEdit,
+        strokes: Vec<PaintedStroke>,
+    ) -> Result<PhotoDraft, FoliumError> {
+        let strokes: Vec<Stroke> = strokes.into_iter().map(Into::into).collect();
         let mut engine = self.engine();
         let catalog = engine.catalog_mut();
         let new = NewEdit {
@@ -225,6 +269,7 @@ impl Folium {
             instructions: &state.instructions,
             release: &state.release,
             is_plain: state.is_plain,
+            strokes: &strokes,
         };
         catalog
             .store_edit(asset, new)

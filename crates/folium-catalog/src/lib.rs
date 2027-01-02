@@ -29,6 +29,7 @@ mod renditions;
 mod rules;
 mod scans;
 pub mod shared;
+mod strokes;
 #[cfg(feature = "synthetic")]
 mod synthetic;
 mod tagging;
@@ -60,6 +61,7 @@ pub use previews::NextPreview;
 pub use recovery::{Condition, PossiblePoint, RecoveryPoint, is_damage};
 pub use renditions::{Finished, Kept, Store};
 pub use scans::ScanReport;
+pub use strokes::Stroke;
 pub use tagging::{OnlySuggested, PictureToSee, Seen, SuggestedTag, TagLook, TagProgress, TookOff};
 pub use thumbnails::ThumbnailJob;
 pub use unsaved::Unsaved;
@@ -95,6 +97,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/017_places.sql"),
     include_str!("../migrations/018_folder.sql"),
     include_str!("../migrations/019_tag_answers.sql"),
+    include_str!("../migrations/020_strokes.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.

@@ -126,7 +126,7 @@ fn the_version_that_the_catalog_shows_is_what_guests_get() {
         release: "greycard 0".into(),
         is_plain: false,
     };
-    bench.folium.store_edit(asset, state).unwrap();
+    bench.folium.store_edit(asset, state, vec![]).unwrap();
     let edit = bench.folium.save_edit_version(asset, "Warm".into()).unwrap();
     bench.folium.prefer_edit(asset, Some(edit)).unwrap();
     let source = || bench.folium.guest_source(photo).unwrap();

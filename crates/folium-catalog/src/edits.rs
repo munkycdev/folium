@@ -3,6 +3,7 @@
 //! Every state is kept, and rows are only added. An edit belongs to one file and not to the photo,
 //! so that nothing is lost when a RAW and a JPEG are paired or parted.
 
+use crate::strokes::{self, Stroke};
 use crate::{Result, SqliteCatalog, departed, failed};
 use folium_engine::ports::CatalogError;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -20,6 +21,8 @@ pub struct NewEdit<'a> {
     pub release: &'a str,
     /// Whether nothing is set.
     pub is_plain: bool,
+    /// What was painted since the last state.
+    pub strokes: &'a [Stroke],
 }
 
 /// A stored state.
@@ -176,6 +179,8 @@ impl SqliteCatalog {
     /// Stores the next state of a file, together with the step to it.
     pub fn store_edit(&mut self, asset: i64, new: NewEdit<'_>) -> Result<i64> {
         self.work_on(asset, |tx| {
+            strokes::keep(tx, asset, new.strokes)?;
+            strokes::are_there(tx, asset, new.adjustments)?;
             let parent = stands(tx, asset)?.and_then(|(edit, _)| edit);
             tx.execute(
                 "INSERT INTO edits

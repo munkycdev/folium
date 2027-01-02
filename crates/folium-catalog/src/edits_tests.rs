@@ -1,6 +1,6 @@
 //! Edits of a photo, as the catalog keeps them. The words of the engine are made up here.
 
-use crate::{Edit, Filter, NewEdit, SqliteCatalog};
+use crate::{Edit, Filter, NewEdit, SqliteCatalog, Stroke};
 use folium_domain::ContentDigest;
 use rusqlite::params;
 use std::fs::File;
@@ -35,6 +35,7 @@ fn new(value: &str) -> NewEdit<'_> {
         instructions: "engine",
         release: "greycard 0",
         is_plain,
+        strokes: &[],
     }
 }
 
@@ -374,4 +375,76 @@ fn only_a_version_and_the_choice_need_a_finished_picture() {
     assert_eq!(needed(&catalog), [two]);
     catalog.prefer(a, None).unwrap();
     assert_eq!(needed(&catalog), [0; 0]);
+}
+
+fn stroke(id: i64, points: &[i32]) -> Stroke {
+    let points = points.to_vec();
+    Stroke { id, radius: 2500, softness: 50, strength: 100, takes_away: false, points }
+}
+
+/// A state of format 4 whose masks name these strokes.
+fn painted(masks: &[&[i64]]) -> String {
+    let masks: Vec<String> =
+        masks.iter().map(|s| format!(r#"{{"id":1,"strokes":{s:?}}}"#)).collect();
+    format!(r#"{{"masks":[{}]}}"#, masks.join(","))
+}
+
+#[test]
+fn a_stroke_is_stored_once_with_the_first_state_that_names_it() {
+    let folder = folder("strokes");
+    let path = folder.join("strokes.folium");
+    let mut catalog = SqliteCatalog::open(&path).unwrap();
+    let (a, b) = (add(&catalog, "a.RAF"), add(&catalog, "b.RAF"));
+    let largest = (1 << 53) - 1;
+    let long: Vec<i32> = (-500..500).collect();
+    let (first, second) = (stroke(largest, &[-5, 70_000, 9, 9]), stroke(7, &long));
+    let mut store = |asset, adjustments: &str, strokes: &[Stroke]| {
+        catalog.store_edit(asset, NewEdit { format: 4, strokes, ..new(adjustments) })
+    };
+    store(a, &painted(&[&[largest]]), std::slice::from_ref(&first)).unwrap();
+    // The next state names both and brings one. To bring the other again changes nothing.
+    store(a, &painted(&[&[largest, 7], &[7]]), &[second.clone(), first.clone()]).unwrap();
+    store(a, &painted(&[&[7]]), &[]).unwrap();
+    // No state is stored that could not be drawn again, and a stroke is never another one.
+    let before = store(a, &painted(&[&[7, 8]]), &[]).unwrap_err();
+    assert!(before.to_string().contains("not stored"), "{before}");
+    assert!(store(b, &painted(&[&[7]]), &[]).is_err());
+    assert!(store(b, &painted(&[&[7]]), std::slice::from_ref(&second)).is_err());
+    assert!(store(a, &painted(&[&[7]]), &[stroke(7, &[1, 2])]).is_err());
+    for bad in [stroke(9, &[]), stroke(9, &[1, 2, 3]), stroke(9, &[0; 1002]), stroke(0, &[1, 2])] {
+        assert!(store(a, &painted(&[]), &[bad]).is_err());
+    }
+    assert!(store(a, &painted(&[&[9]]), &[Stroke { radius: 0, ..stroke(9, &[1, 2]) }]).is_err());
+    drop(catalog);
+
+    let mut catalog = SqliteCatalog::open(&path).unwrap();
+    assert_eq!(catalog.strokes(a).unwrap(), [second, first]);
+    assert_eq!(catalog.strokes(b).unwrap(), []);
+    assert_eq!(at(&catalog, a), is(&painted(&[&[7]]), true, false));
+    assert_eq!(
+        catalog.undo_edit(a).unwrap().edit.unwrap().adjustments,
+        painted(&[&[largest, 7], &[7]])
+    );
+    let refused = catalog.db.execute("UPDATE strokes SET radius = 1", []).unwrap_err();
+    assert!(refused.to_string().contains("history stays"));
+}
+
+#[test]
+fn a_stroke_is_not_kept_without_its_state() {
+    let mut catalog = SqliteCatalog::in_memory().unwrap();
+    let a = add(&catalog, "a.RAF");
+    catalog
+        .db
+        .execute_batch(
+            "CREATE TEMP TRIGGER full BEFORE INSERT ON main.drafts
+             BEGIN SELECT raise(ABORT, 'disk full'); END",
+        )
+        .unwrap();
+    let (state, strokes) = (painted(&[&[7]]), [stroke(7, &[1, 2])]);
+    let new = NewEdit { format: 4, strokes: &strokes, ..new(&state) };
+    assert!(catalog.store_edit(a, new).is_err());
+    assert_eq!(catalog.strokes(a).unwrap(), []);
+    catalog.db.execute_batch("DROP TRIGGER temp.full").unwrap();
+    catalog.store_edit(a, new).unwrap();
+    assert_eq!(catalog.strokes(a).unwrap(), strokes);
 }

@@ -236,6 +236,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             instructions: "{}",
             release: "greycard 0",
             is_plain: false,
+            strokes: &[],
         };
         catalog.store_edit(file, new)?;
         catalog.undo_edit(file)?;

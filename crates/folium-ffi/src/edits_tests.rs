@@ -47,8 +47,8 @@ fn a_photo_is_edited_from_its_raw_file_and_no_file_is_touched() {
     let read = folium.read_to_edit(photo, raw.asset).unwrap();
     assert_eq!(read, EditableContent::Read { photo: content.clone() }, "all of it");
 
-    let first = folium.store_edit(raw.asset, brighter(10)).unwrap().edit.unwrap();
-    let second = folium.store_edit(raw.asset, brighter(20)).unwrap();
+    let first = folium.store_edit(raw.asset, brighter(10), vec![]).unwrap().edit.unwrap();
+    let second = folium.store_edit(raw.asset, brighter(20), vec![]).unwrap();
     assert!(second.can_undo && !second.can_redo);
     assert_eq!(folium.undo_edit(raw.asset).unwrap().edit.unwrap(), first);
     assert_eq!(folium.redo_edit(raw.asset).unwrap(), second);
@@ -82,11 +82,11 @@ fn the_file_that_was_worked_on_comes_first() {
     let (folium, photo) = library();
     let jpeg = folium.files_to_edit(photo).unwrap()[1].clone();
     assert!(!jpeg.is_raw && !jpeg.has_edits);
-    folium.store_edit(jpeg.asset, brighter(10)).unwrap();
+    folium.store_edit(jpeg.asset, brighter(10), vec![]).unwrap();
     let first = folium.files_to_edit(photo).unwrap()[0].clone();
     assert_eq!((first.asset, first.has_edits), (jpeg.asset, true));
     // One try that was taken back does not make it the first for ever.
-    folium.store_edit(jpeg.asset, brighter(0)).unwrap();
+    folium.store_edit(jpeg.asset, brighter(0), vec![]).unwrap();
     let first = folium.files_to_edit(photo).unwrap()[0].clone();
     assert!(first.is_raw && !first.has_edits);
 }
@@ -153,7 +153,7 @@ fn a_raw_file_with_only_a_small_picture_inside_is_known_until_there_is_a_large_o
     assert_eq!(folium.soft_picture(pair).unwrap(), None);
 
     // A finished version is shown instead of the RAW file.
-    let edit = folium.store_edit(asset, brighter(10)).unwrap().edit.unwrap();
+    let edit = folium.store_edit(asset, brighter(10), vec![]).unwrap().edit.unwrap();
     folium.prefer_edit(asset, Some(edit.id)).unwrap();
     assert!(folium.soft_picture(soft).unwrap().is_some(), "it is not finished yet");
     let (release, jpeg) = ("greycard 0".into(), b"finished".to_vec());

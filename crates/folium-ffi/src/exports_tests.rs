@@ -36,7 +36,7 @@ impl Bench {
             release: "greycard 0".into(),
             is_plain: false,
         };
-        folium.store_edit(asset, state).unwrap();
+        folium.store_edit(asset, state, vec![]).unwrap();
         let edit = folium.save_edit_version(asset, name.into()).unwrap();
         folium.simulate_export_folder(FOLDER.into(), None);
         Self { folium, edit }

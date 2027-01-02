@@ -160,7 +160,7 @@ fn stars_albums_and_edits_are_there_after_a_restart_and_without_the_disk() {
         release: "greycard 0".into(),
         is_plain: false,
     };
-    folium.store_edit(file, state).unwrap();
+    folium.store_edit(file, state, vec![]).unwrap();
     let request = folium.next_thumbnail(vec![photo.capture]).unwrap().unwrap();
     folium.store_thumbnail(request.asset, Some(request.image)).unwrap();
     drop(folium);
