@@ -55,7 +55,9 @@ extension EditModel {
     }
 
     private func develop(_ file: EditablePhoto, of photo: Int64, longSide: Int?) async -> Developed? {
-        await alone { [self] in await attempt(file, of: photo, longSide: longSide, in: $0) }
+        // Somebody waits for this, and for the smaller copies nobody does.
+        filling?.cancel()
+        return await alone { [self] in await attempt(file, of: photo, longSide: longSide, in: $0) }
     }
 
     /// One after the other, because two helpers would share the memory. It ends early when its task is cancelled.

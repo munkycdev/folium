@@ -57,4 +57,5 @@ Open a photo in Edit while the drive is away, and go on working: light and color
 | At most 5 GB, about 600 to 800 photos. Then no more are made, and none gives its place to another | Nothing is removed by itself, not even what can be made again |
 | They are made in the background only while the Mac is plugged in | The same as for suggested tags |
 | When the drive is back, the page stays with the smaller copy until the button is pressed | The picture would change under the hand |
+| *Export*, or the pictures for a shared album, change the page to the original by themselves if it is there. An open crop or mask is closed by that, and by the button | They need the original at once, and what was set goes with it |
 | Sharpening, noise and the actual size cannot be used | The smaller copy has too few pixels to judge them |

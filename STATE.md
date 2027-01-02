@@ -421,7 +421,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Editing while the drive is away** (ADR 038), on `claude/edit-without-the-drive`. Folium keeps a smaller copy of what the light and color of a photo start from,
   2048 pixels long, beside the small pictures. Edit opens it when the file is away, and what is stored is the same as with the original. Finished pictures wait
   for the original, and the helper refuses to make one without it. Six window checks, written before the page. **UI NOT VERIFIED** yet.
-  ADR 038 lists five choices that Dave has not seen. **Skipped:** RAW files of a real camera, and how long thousands of photos take.
+  Two separate Claudes reviewed it, all repaired. ADR 038 lists six choices that Dave has not seen. **Skipped:** RAW files of a real camera, and how long thousands of photos take.
 - **Next.** Exports that wait for the original, and the export in the installed app, which needs an answer from Dave first.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source

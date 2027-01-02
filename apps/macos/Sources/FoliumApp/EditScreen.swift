@@ -63,7 +63,7 @@ private struct EditBar: View {
                 Text("Opening…").font(.ui(12)).foregroundStyle(Palette.quiet).padding(.leading, 10)
             }
             Spacer(minLength: 12)
-            IconButton(name: "Actual size · Z", sign: .search, isOn: edit.zoom.isOn, width: 26, size: 17) { edit.toggleClose() }
+            IconButton(name: edit.isSmall ? "Actual size needs the original" : "Actual size · Z", sign: .search, isOn: edit.zoom.isOn, width: 26, size: 17) { edit.toggleClose() }
                 .disabled(!edit.zoom.isOn && !edit.canLookClose)
                 .part("edit-zoom")
                 .padding(.trailing, 10)

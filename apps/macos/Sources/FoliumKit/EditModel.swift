@@ -186,11 +186,15 @@ public final class EditModel {
     /// The last picture that was asked for a RAW file with only a small one.
     var sharpening: Task<Void, Never>?
     /// The small original that is made in the background, and that of the page, which waits until it rests.
-    var filling: Task<Bool, Never>?
+    var filling: Task<Bool?, Never>?
     var shrinking: Task<Void, Never>?
     /// The files that have a small original, or can have none.
     var shrunk: Set<Int64> = []
     var damaged: Set<Int64> = []
+    /// For tests: what happens between the choice of a photo and its reading.
+    var whenChosen: (() -> Void)?
+    /// By this number the helper knows the photo of the page, if it has the original.
+    private(set) var opened: Int?
     /// How long the page rests before that.
     var pause = Duration.milliseconds(1500)
     /// The files that Folium cannot develop, and those of which it has no larger picture to give.
@@ -298,7 +302,7 @@ public final class EditModel {
         generation += 1
         (self.state, hand) = (state, nil)
         (after, before, looks, size) = (nil, nil, [:], nil)
-        (isSmall, originalIsHere, smalls) = (false, false, [])
+        (isSmall, originalIsHere, smalls, opened) = (false, false, [], nil)
         shrinking?.cancel()
         shrinking = nil
         isCropping = false
@@ -348,7 +352,10 @@ public final class EditModel {
         guard mine == generation else { return }
         switch content {
         case .read(let bytes):
-            do { try await darkroom.open(bytes, isRaw: file.isRaw) } catch {
+            do {
+                let number = try await darkroom.open(bytes, isRaw: file.isRaw)
+                if mine == generation { opened = number }
+            } catch {
                 if mine == generation { state = Self.state(after: error) }
                 return
             }
@@ -753,6 +760,7 @@ public final class EditModel {
             if photo == self.photo { chosen = version?.id }
             say(version == nil ? "Original selected." : !done.isAwaited ? "Version selected." : state == .closed
                 ? "Version selected. The Catalog shows it as soon as its picture is finished."
+                : isSmall || state == .away ? "Version selected. Its picture for the Catalog is finished when the original is here."
                 : "Version selected. Its picture for the Catalog is finished when Edit closes.", done.back)
             finishVersions()
         }
@@ -977,6 +985,7 @@ public final class EditModel {
     /// Finishes a version that somebody waits for. While its photo is on the page the helper there does
     /// it, because two of them would share the memory. Otherwise it is made with those of the Catalog.
     public func finishNow(_ version: PhotoEdit) async -> Finishing {
+        filling?.cancel()
         if state == .ready, file?.asset == version.asset, isSmall {
             // No picture of a small original is ever kept as a finished one.
             if originalIsHere { await changeToOriginal() }

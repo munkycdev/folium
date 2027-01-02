@@ -245,6 +245,8 @@ public actor Darkroom {
     private var waiting: [UInt64: Waiting] = [:]
     /// What is open, for a helper that has to start again.
     private var open: (content: Data, want: Want)?
+    /// How many were opened. By it somebody can ask for the photo they mean.
+    private var opened = 0
     private var mayStartAgain = true
     private var strokes: [Int64: Known] = [:]
     private let patience: Duration
@@ -257,20 +259,21 @@ public actor Darkroom {
 
     /// Opens a photo in place of the one before. What is being finished has some seconds to get
     /// there. A helper that is still busy then, or only shows something, makes way for another.
-    public func open(_ photo: Data, isRaw: Bool) async throws { try await take(photo, .open(isRaw: isRaw)) }
+    @discardableResult public func open(_ photo: Data, isRaw: Bool) async throws -> Int { try await take(photo, .open(isRaw: isRaw)) }
 
     /// Opens the small original of a photo in place of the one before (ADR 038). It has no finished picture.
-    public func restore(_ small: Data) async throws { try await take(small, .restore) }
+    public func restore(_ small: Data) async throws { _ = try await take(small, .restore) }
 
-    /// Makes a small original of the photo that is open.
-    public func shrink() async throws -> Data {
+    /// Makes a small original of the photo that `open` has given this number, and never of another.
+    public func shrink(_ photo: Int) async throws -> Data {
+        guard photo == opened else { throw DarkroomError.interrupted }
         let (got, small) = try await ask(.shrink)
         guard case .shrunk(let release) = got else { throw DarkroomError.interrupted }
         guard release == Self.release else { throw DarkroomError.notDeveloped("This helper belongs to another Folium.") }
         return small
     }
 
-    private func take(_ content: Data, _ want: Want) async throws {
+    private func take(_ content: Data, _ want: Want) async throws -> Int {
         let latest = ContinuousClock.now + patience
         while waiting.values.contains(where: \.isFinish), ContinuousClock.now < latest {
             try await Task.sleep(for: .milliseconds(20))
@@ -280,10 +283,12 @@ public actor Darkroom {
             line = nil
             for one in letGo() { one.answered.resume(returning: (.passedOver, Data())) }
         }
-        (open, mayStartAgain) = ((content, want), true)
+        (open, mayStartAgain, opened) = ((content, want), true, opened + 1)
+        let mine = opened
         // The helper forgets the strokes with the photo.
         forgetTold()
         guard case .opened = try await ask(want, content).0 else { throw DarkroomError.interrupted }
+        return mine
     }
 
     /// Strokes that masks name from now on. One that has become longer may come again.

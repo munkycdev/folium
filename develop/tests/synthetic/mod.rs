@@ -38,6 +38,8 @@ pub struct Camera {
     pub lift: Option<f32>,
     /// How many stops the ramp goes above the brightest that it can tell apart.
     pub over: f32,
+    /// Whether it sees only black and white.
+    pub is_grey: bool,
     /// Whether the lower half is reddish and has fine lines.
     pub is_lively: bool,
 }
@@ -45,7 +47,15 @@ pub struct Camera {
 impl Default for Camera {
     fn default() -> Self {
         let (pattern, orientation) = (CfaPattern::rggb(), Orientation::Normal);
-        Self { pattern, orientation, white: WHITE, lift: None, over: -0.5, is_lively: false }
+        Self {
+            pattern,
+            orientation,
+            white: WHITE,
+            lift: None,
+            over: -0.5,
+            is_grey: false,
+            is_lively: false,
+        }
     }
 }
 
@@ -85,7 +95,11 @@ fn frame(width: usize, height: usize, camera: &Camera) -> RawFrame {
         width,
         height,
         channels: 1,
-        layout: SensorLayout::Cfa(camera.pattern.clone()),
+        layout: if camera.is_grey {
+            SensorLayout::Monochrome
+        } else {
+            SensorLayout::Cfa(camera.pattern.clone())
+        },
         samples: Samples::U16(Vec::new()),
         levels: Levels {
             black: LevelPattern::uniform(0.0, 1),

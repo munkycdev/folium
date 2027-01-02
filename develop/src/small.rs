@@ -26,6 +26,9 @@ const SIDE: u32 = 2048;
 const BITS: u8 = 12;
 const MOST: f32 = 4095.0;
 const BLACK: f32 = 256.0;
+/// What the engine says of a camera that has no colours.
+const NO_CHANGE: ([f32; 3], [[f32; 3]; 3]) =
+    ([1.0; 3], [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
 /// No light of a photo is brighter than this, where 1 is white.
 const BRIGHTEST: f32 = 64.0;
 
@@ -113,7 +116,11 @@ pub(crate) fn pack(shot: &Shot, base: &Base) -> Result<Vec<u8>, String> {
         light: shot.light.map(pair),
         clip_level: base.input.clip_level,
         scene,
-        white: white.map(|w| White { global: pair(w.global), camera: w.camera() }),
+        // The engine gives one that changes nothing for a black and white camera, and for a picture.
+        white: white.map(|w| White {
+            global: pair(w.global),
+            camera: w.camera().filter(|camera| *camera != NO_CHANGE),
+        }),
         profile: base.profile.as_deref().map(Profile::of),
         picture: (width as u32, height as u32),
         top,

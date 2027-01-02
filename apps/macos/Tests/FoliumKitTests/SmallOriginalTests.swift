@@ -50,6 +50,10 @@ struct SmallOriginalTests {
         let words = version.state.instructions
         #expect(await edit.finishNow(version) == .away)
         edit.choose(version, for: photo)
+        try await bench.settle()
+        #expect(edit.notice?.text == "Version selected. Its picture for the Catalog is finished when the original is here.")
+        edit.toggleClose()
+        #expect(!edit.zoom.isOn && edit.notice?.text == "The actual size needs the original.")
         edit.close()
         try await bench.settle()
         #expect(edit.hasUnfinished, "no small picture passes for a finished one")
@@ -112,6 +116,32 @@ struct SmallOriginalTests {
         await edit.open(bench.pair, file: other.asset)
         try await bench.settle()
         #expect(edit.state == .ready && edit.isSmall && edit.smallNote == "The drive is away. You are editing a smaller copy.")
+    }
+
+    /// The page may have another photo by the time the helper is asked.
+    @Test func aSmallOriginalIsOnlyMadeOfThePhotoThatIsMeant() async throws {
+        guard case .read(let bytes) = try folium.readToEdit(capture: photo, asset: asset()) else { throw DarkroomError.interrupted }
+        let darkroom = Darkroom(try #require(helper))
+        let first = try await darkroom.open(bytes, isRaw: false)
+        let second = try await darkroom.open(bytes, isRaw: false)
+        await #expect(throws: DarkroomError.interrupted) { try await darkroom.shrink(first) }
+        #expect(try await darkroom.shrink(second).count > 100)
+        await darkroom.close()
+    }
+
+    @Test func aDriveThatLeavesMeanwhileCostsNoPhotoItsTurn() async throws {
+        _ = try folium.markPhotos(captures: [photo], mark: .rating(stars: 5))
+        var choices = 0
+        edit.whenChosen = {
+            choices += 1
+            if choices == 1 { folium.simulateArchive(volume: nil) }
+        }
+        let work = Task { await edit.keepMakingSmallOriginals { true } }
+        defer { work.cancel() }
+        try await until("it has tried") { choices == 1 && edit.filling == nil }
+        #expect(try small() == nil)
+        folium.simulateArchive(volume: "field")
+        try await until("it is made") { (try? small()) != nil }
     }
 
     @Test func thoseThatMatterGetOneInTheBackground() async throws {

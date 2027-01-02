@@ -24,9 +24,9 @@ pub struct WithoutSmall {
 /// the photo and `a` its file: the one that was edited, or else the RAW file.
 const WANTED: &str = "SELECT c.id AS photo, a.id AS file, a.kind = 1, CASE WHEN c.gathered THEN 0 WHEN c.flagged THEN 1
          WHEN c.rating > 3 THEN 2 ELSE 3 END AS rank, c.captured
-     FROM (SELECT id FROM captures WHERE lead_id IS NULL AND gathered
-           UNION SELECT id FROM captures WHERE lead_id IS NULL AND flagged
-           UNION SELECT id FROM captures WHERE lead_id IS NULL AND rating > 3
+     FROM (SELECT id FROM captures WHERE lead_id IS NULL AND departed IS NULL AND gathered
+           UNION SELECT id FROM captures WHERE lead_id IS NULL AND departed IS NULL AND flagged
+           UNION SELECT id FROM captures WHERE lead_id IS NULL AND departed IS NULL AND rating > 3
            UNION SELECT e.photo_id FROM drafts d JOIN assets e ON e.id = d.asset_id) w
      CROSS JOIN captures c ON c.id = w.id
      CROSS JOIN assets a ON a.id = (SELECT b.id FROM assets b WHERE b.photo_id = c.id AND b.kind IN (1, 2)
@@ -61,6 +61,19 @@ impl SqliteCatalog {
 
     /// Whether another one may be kept. They take at most a sixteenth of what the disk could give.
     pub fn has_room_for_small(&self, free: u64) -> Result<bool> {
+        // The file of the small pictures could not be opened, so they are in memory. These are too large for that.
+        let is_makeshift: bool = self
+            .db
+            .query_row(
+                "SELECT max(name = 'main' AND file <> '') AND max(name = 'thumbnails' AND file = '')
+                 FROM pragma_database_list",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(failed)?;
+        if is_makeshift {
+            return Ok(false);
+        }
         let used = self.taken_by_small()?;
         Ok(used < ROOM.min(used.saturating_add(free) / 16))
     }

@@ -958,7 +958,7 @@ private struct Keys: ViewModifier {
         case ([], "]") where edit.mask != nil: edit.masking.brush.size += 10
         case ([], " ") where edit.showsMask && edit.zoom.isOn: edit.masking.movesPhoto = true
         case ([], "\u{1B}") where edit.zoom.isOn: edit.toggleClose()
-        case ([], "z"): if edit.zoom.isOn || edit.canLookClose { edit.toggleClose() }
+        case ([], "z"): if edit.zoom.isOn || edit.canLookClose || edit.isSmall { edit.toggleClose() }
         case (.shift, _) where edit.zoom.isOn && Self.moves(key):
             guard moveZoom(key, edit.zoom) else { return false }
             edit.rest()

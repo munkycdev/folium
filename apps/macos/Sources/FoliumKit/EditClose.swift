@@ -30,6 +30,7 @@ extension EditModel {
 
     /// Shows the actual size around a place, in shares of the picture, or the whole picture again.
     public func toggleClose(at place: CGPoint = Zoom.centre) {
+        if isSmall, !zoom.isOn { return say("The actual size needs the original.") }
         guard zoom.isOn || canLookClose else { return }
         letGoOfMask()
         if !zoom.isOn {

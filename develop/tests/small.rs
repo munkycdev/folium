@@ -93,6 +93,10 @@ fn cameras() -> Vec<(&'static str, Camera)> {
         ("upside down", Camera { orientation: Orientation::Rotate180, ..bayer() }),
         ("the other way", Camera { orientation: Orientation::Rotate270, ..bayer() }),
         ("X-Trans", Camera { pattern: CfaPattern::xtrans(), ..bayer() }),
+        (
+            "black and white",
+            Camera { is_grey: true, white: [1.0; 3], over: 1.5, ..Default::default() },
+        ),
         ("strong gains", Camera { white: [2.0, 1.0, 1.6], ..bayer() }),
         ("kept for bright parts", Camera { lift: Some(1.0), white: [2.0, 1.0, 1.6], ..bayer() }),
     ]

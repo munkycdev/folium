@@ -253,3 +253,13 @@ cause, each for the steps that somebody had described.
 | Two at the end, one on how it is built, one on what Dave agreed to | 8 to repair: taking back two updates led to the wrong settings, *Undo* jumped to another photo, a preset could still be saved empty, and small pictures misled | Repaired, each with a test where one is possible on Linux |
 
 The design had already named the preset that is emptied and "takes back only that". The code kept to the words for the case that the first look had described, and not for the next one: the same preset without exposure, and two updates instead of one.
+
+## Editing without the drive, 2 January 2027
+
+| Look | What it found | What came of it |
+|---|---|---|
+| The design, before the code | It was corrected after the riskiest part was tried: what the page starts from has to be kept, and not a smaller RAW file | ADR 038 |
+| Two at the end, one on what is stored and the engine, one on the page | 12 to repair: a smaller copy could be kept under the photo that was open before, black and white cameras got a color cast, two window checks could never pass, a message promised a finished picture too early, and a drive that left cost a photo its turn | Repaired, with tests where a test can show it |
+
+Both found the first one independently, by reading. It never happened in 240 quick changes of photo, and would have stayed for good once it had. The cause was a
+question to the helper that did not say which photo it meant.
