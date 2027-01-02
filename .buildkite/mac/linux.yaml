@@ -62,6 +62,11 @@ provision:
       git-mirrors-path="/gitmirror"
       no-plugins=true
       no-local-hooks=true
+      no-git-submodules=true
+      checkout-override-mode="strict"
+      # The list of steps comes from the change too, and some names would run a program before any of the locks below.
+      enable-environment-variable-allowlist=true
+      allowed-environment-variables="^BUILDKITE(_[A-Z0-9_]+)?$,^CI$,^MAIN_AT$,^OCTOPUS_(URL|ACCOUNT)$"
       CONFIG
 
       # The repository is public, so this machine trusts nobody's word about a job, also not that of Buildkite's settings.
@@ -90,15 +95,33 @@ provision:
       #!/bin/bash
       sudo /usr/local/sbin/folium-ready
       HOOK
-      # The checks give the checkout to a user of their own. The next job could not clean it up. And a Mac that slept leaves the clock behind.
+      # What a job does here outside of its container is decided by main and not by the change. So a change can't leave anything
+      # behind for the next one. What runs in the container, inside.sh and the checks, comes from the change as everywhere.
+      cat > /etc/buildkite-agent/hooks/command <<'HOOK'
+      #!/bin/bash
+      set -euo pipefail
+      main=$(git rev-parse --verify "refs/remotes/origin/main^{commit}")
+      if [ "$BUILDKITE_BRANCH" = main ]; then
+        git merge-base --is-ancestor HEAD "$main" || { echo "This commit is not on main." >&2; exit 1; }
+      elif [ -n "${MAIN_AT:-}" ]; then
+        git merge-base --is-ancestor "$MAIN_AT" "$main" || { echo "MAIN_AT is not on main." >&2; exit 1; }
+      fi
+      from=$(mktemp -d)
+      trap 'rm -rf "$from"' EXIT
+      for name in checks.sh merge.sh; do git show "$main:.buildkite/$name" > "$from/$name"; done
+      what=${BUILDKITE_COMMAND#bash .buildkite/checks.sh}
+      unset BASE # only merge.sh sets it
+      bash "$from/checks.sh" ${what# }
+      HOOK
+      # A checkout that a change had in its hands is never used again. And a Mac that slept leaves the clock behind.
       cat > /usr/local/sbin/folium-ready <<'READY'
       #!/bin/bash
-      mkdir -p /var/lib/buildkite-agent/builds
-      chown -R -h buildkite-agent: /var/lib/buildkite-agent/builds
+      rm -rf /var/lib/buildkite-agent/builds
+      install -d -o buildkite-agent -g buildkite-agent /var/lib/buildkite-agent/builds
       systemctl restart systemd-timesyncd || true
       READY
       chown root: /etc/buildkite-agent/hooks/* /usr/local/sbin/folium-ready
-      chmod 755 /etc/buildkite-agent/hooks/{environment,post-checkout,pre-exit} /usr/local/sbin/folium-ready
+      chmod 755 /etc/buildkite-agent/hooks/{environment,post-checkout,command,pre-exit} /usr/local/sbin/folium-ready
       echo "buildkite-agent ALL=(root) NOPASSWD: /usr/local/sbin/folium-ready" > /etc/sudoers.d/folium
       chmod 440 /etc/sudoers.d/folium
       if [ -s /etc/buildkite-agent/token ]; then systemctl restart buildkite-agent; fi
