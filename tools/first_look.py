@@ -1,6 +1,7 @@
 """Lets Folium read up to 500 copies of photos, and makes sure that nothing can change them (ADR 024).
 
   python3 -B tools/first_look.py FOLDER        a first look at the copies in this folder
+  python3 -B tools/first_look.py --lens FOLDER whether Folium reads rightly what Sony and Fujifilm note about a lens (ADR 040)
   python3 -B tools/first_look.py --synthetic   the same with files that are made here, and every way to change one is tried
 
 The copies are only read: once to note their checksums, once to make a disk image, and once more at the end to compare. macOS
@@ -389,6 +390,34 @@ def start(trial, program, wait):
     return is_complete
 
 
+def build_lens():
+    """Builds the program that measures how far a lens bends. It opens no window and writes nothing."""
+    place = os.path.join(TREE, "develop")
+    builder.find_cargo()
+    builder.run(["cargo", "build", "--release", "--locked", "--example", "lens"], cwd=place)
+    return os.path.join(place, "target", "release", "examples", "lens")
+
+
+def measure(trial, program, found):
+    """Lets it measure up to 25 files of each kind and prints its numbers. Returns whether it came to the end."""
+    chosen = []
+    for kind in (".arw", ".raf"):
+        all_ = sorted(path for path in found if path.lower().endswith(kind))
+        chosen += all_[::max(1, -(-len(all_) // 25))]
+    if not chosen:
+        raise Refused("There is no RAW file of a Sony or a Fujifilm camera in this folder.")
+    print("Measuring %d files. Each takes some seconds.\n" % len(chosen), flush=True)
+    for number, path in enumerate(chosen, 1):
+        trial.note("files that were measured", "%d  %s" % (number, path))
+        with open(os.path.join(trial.path, "what Folium said.txt"), "ab") as said:
+            done = subprocess.run([program, os.path.join(trial.mount, path)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                  stderr=said, text=True, errors="replace")
+        words = done.stdout.strip().replace("File 1: ", "", 1) if done.returncode == 0 else "the program stopped"
+        trial.note("lenses", "%d: %s" % (number, words))
+        print("%d: %s" % (number, words), flush=True)
+    return True
+
+
 @contextlib.contextmanager
 def kept(path):
     """Everything that is printed meanwhile goes to a file, also by the programs that are started. It could hold names."""
@@ -411,6 +440,10 @@ The copies take %.1f GB, and the disk image as much again. The catalog holds sma
 if the files say so. Folium does not encrypt it. Backups of this Mac include all of that until you remove the folder by hand:
   ~/Folium First Look/%s
 """
+BEFORE_LENS = """
+The copies take %.1f GB, and the disk image as much again. What is noted beside it holds file names and numbers, in
+  ~/Folium First Look/%s
+"""
 EYES = """
 The table is complete. It does not see what only you can see. Please look in the window at:
   - a RAW file beside its JPEG: select the photo and press Shift-C. An edited JPEG may look different
@@ -424,18 +457,21 @@ When you have seen enough, quit Folium with Command-Q. Then the copies are compa
 """
 
 
-def first_look(folder, is_synthetic=False, kept_helper=False, kind="release"):
+def first_look(folder, is_synthetic=False, kept_helper=False, kind="release", is_lens=False):
     folder, found = look(folder)
     size = sum(found.values())
     if shutil.disk_usage(os.path.expanduser("~")).free < 2 * size + 5 * 10**9:
         raise Refused("There is not enough room on this Mac for a second set of these copies.")
     trial = Trial()
-    print(BEFORE % (size / 10**9, os.path.basename(trial.path)), flush=True)
+    print((BEFORE_LENS if is_lens else BEFORE) % (size / 10**9, os.path.basename(trial.path)), flush=True)
     try:
         print("Building Folium. The first time that takes a while, because it compiles the program that develops RAW files.", flush=True)
         with kept(os.path.join(trial.path, "building.txt")):
-            builder.build(kept_helper, release=kind == "release")
-            program = builder.build_window(kind)
+            if is_lens:
+                program = build_lens()
+            else:
+                builder.build(kept_helper, release=kind == "release")
+                program = builder.build_window(kind)
         print("Reading the copies and making the disk image.", flush=True)
         # Somebody may have added a file meanwhile, and that one must be looked at as well.
         folder, found = look(folder)
@@ -454,9 +490,10 @@ def first_look(folder, is_synthetic=False, kept_helper=False, kind="release"):
                 print("%d ways to change it were tried, and %d worked. %s" % (count, len(done), ", ".join(done)), flush=True)
                 if done:
                     raise Refused("The image can be changed.")
-            print("Folium opens now and reads every file. After that it develops up to 12 of each kind, which takes some minutes.\n"
-                  "Leave it open until the table is complete.\n", flush=True)
-            is_complete = start(trial, program, wait=not is_synthetic)
+            if not is_lens:
+                print("Folium opens now and reads every file. After that it develops up to 12 of each kind, which takes some minutes.\n"
+                      "Leave it open until the table is complete.\n", flush=True)
+            is_complete = measure(trial, program, before) if is_lens else start(trial, program, wait=not is_synthetic)
             is_same = trial.is_unchanged(folder, before)
         finally:
             if not trial.detach():
@@ -576,6 +613,7 @@ def main():
     parser.error = lambda _: sys.exit("NOT DONE. Name one folder with copies, in quotation marks, or --synthetic.")
     parser.add_argument("folder", nargs="?")
     parser.add_argument("--synthetic", action="store_true")
+    parser.add_argument("--lens", action="store_true", help="measure only what the camera noted about its lens")
     parser.add_argument("--kept-helper", action="store_true", help="take the helper that is there")
     parser.add_argument("--build", choices=["debug", "release"], default="release", help="a check takes what it has built already")
     parser.add_argument("--self-test", action="store_true", help="whether the wrong folders are refused, on any computer")
@@ -588,11 +626,11 @@ def main():
         sys.exit("NOT DONE. This needs macOS.")
     try:
         if not args.synthetic:
-            sys.exit(0 if first_look(args.folder, False, args.kept_helper, args.build) else 1)
+            sys.exit(0 if first_look(args.folder, False, args.kept_helper, args.build, args.lens) else 1)
         # Among the temporary files, because nobody needs these again.
         with tempfile.TemporaryDirectory(prefix="folium-made-up-") as folder:
             make_up(folder)
-            sys.exit(0 if first_look(folder, True, args.kept_helper, args.build) else 1)
+            sys.exit(0 if first_look(folder, True, args.kept_helper, args.build, args.lens) else 1)
     except Refused as why:
         where = ""
         if why.path:

@@ -155,7 +155,6 @@ fn a_camera_says_what_it_corrected_itself() {
     assert_eq!(between(&[(0.5, 2.0), (1.0, 4.0)], 0.75), 3.0);
 }
 
-#[allow(dead_code)]
 #[path = "../examples/lens/measure.rs"]
 mod measure;
 
@@ -188,4 +187,48 @@ fn the_measuring_finds_a_bend_that_is_known() {
     assert!(off * 3606.0 < 1.5, "{} pixels", off * 3606.0);
     assert!(without * 3606.0 > 8.0, "{} pixels", without * 3606.0);
     assert!((size - 1.02).abs() < 0.002, "{size}");
+}
+
+#[path = "../examples/lens/look.rs"]
+mod look;
+
+/// The whole trial, on a photo that no camera made: a sensor behind a lens that pulls things in, and the JPEG
+/// that the camera straightened.
+#[test]
+fn the_trial_tells_right_numbers_from_wrong_ones() {
+    let (w, h) = (1000_usize, 750_usize);
+    let corner = (w as f64).hypot(h as f64) / 2.0;
+    let scene = |x: f64, y: f64| {
+        let wave = |a: f64, b: f64, c: f64| (x * a + y * b + c + (x * b * 0.7).sin() * 2.0).sin();
+        0.3 + 0.07 * (wave(0.31, 0.17, 0.0) + wave(-0.15, 0.43, 1.0) + wave(0.081, -0.113, 2.0))
+    };
+    let barrel = |from: f64| 1.0 - 0.0427 * from * from;
+    let seen = |at: usize, place: &dyn Fn(f64) -> f64| {
+        let (x, y) = ((at % w) as f64 - w as f64 / 2.0, (at / w) as f64 - h as f64 / 2.0);
+        let share = place((x.hypot(y) / corner).max(1e-9));
+        scene(x * share, y * share)
+    };
+    // This camera does not use 144 columns on the right, 4 rows above and 2 below.
+    let wide = w + 144;
+    let mut sensor = vec![1024_u16; wide * (h + 6)];
+    for at in 0..w * h {
+        let light = 1024.0 + 12_000.0 * seen(at, &|r| 1.0 / barrel(r));
+        sensor[(at / w + 4) * wide + at % w] = light as u16;
+    }
+    let light = (0..w * h).map(|at| (255.0 * seen(at, &|_| 0.97).powf(1.0 / 2.2)) as u8);
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 92)
+        .encode(&light.collect::<Vec<_>>(), w as u32, h as u32, image::ExtendedColorType::L8)
+        .unwrap();
+    let corners = with_distances(|_| 100.0);
+    let say = |share: f64| {
+        let numbers = with_distances(|r| share * (barrel(r) - 1.0) * 100.0);
+        let file = camera::fujifilm_photo(wide, &sensor, &jpeg, &numbers, &corners);
+        look::look(&file).unwrap()
+    };
+    let (right, wrong) = (say(1.0), say(-1.0));
+    println!("{}\n{}", right.text, wrong.text);
+    assert!(right.without > 8.0, "{}", right.text);
+    assert!(right.with.expect("a curve") < 3.0, "{}", right.text);
+    assert!(wrong.with.expect("a curve") > right.without, "{}", wrong.text);
 }
