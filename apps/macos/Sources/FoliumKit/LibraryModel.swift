@@ -105,6 +105,7 @@ public final class LibraryModel {
     /// Whether photos of the opened period were on the screen since.
     private var isInPeriod = false
     private var hours: [LibraryDay] = []
+    private var showsHours = false
     /// Where a drag along the timeline began, and whether Escape has ended it.
     private var drag: (start: Int, isCancelled: Bool)?
     /// The state of the catalog that is shown.
@@ -368,8 +369,15 @@ public final class LibraryModel {
             total = days.reduce(0) { $0 + Int($1.captures) }
             matchesGone = new.matchesGone
             if total != before { pageShapes = [:] }
-            hours = new.hours
+            // Another view has another timeline.
+            if answered != view { self.opened = [] }
+            // The screen still has the positions from before, so it says nothing about the opened period.
+            isInPeriod = false
+            let needsHours = new.hours.isEmpty && self.opened.last?.count == 10
+            if !needsHours { hours = new.hours }
             markTimeline()
+            // A day was opened while this was read.
+            if needsHours { Task { if await readHours() { markTimeline() } } }
             waitingPairs = new.waitingPairs
             archive = new.archive
             message = nil
@@ -480,21 +488,30 @@ public final class LibraryModel {
         guard view.followsTime else { return (marks, opened) = ([], []) }
         while let period = opened.last, !days.contains(where: { $0.day.hasPrefix(period) }) { opened.removeLast() }
         // Hours only tell apart what is in one day.
-        let isDay = days.count == 1 || opened.last?.count == 10
-        marks = Timeline.marks(days, hours: isDay ? hours : [], in: opened.last ?? "", fitting: marksShown)
+        showsHours = days.count == 1 || opened.last?.count == 10
+        marks = Timeline.marks(days, hours: showsHours ? hours : [], in: opened.last ?? "", fitting: marksShown)
     }
 
     /// Whether the timeline can show what is inside a mark.
-    public func canOpen(_ mark: DateMark) -> Bool { mark.captures > 1 && 4...10 ~= mark.period.count }
+    public func canOpen(_ mark: DateMark) -> Bool {
+        // Among the hours, a day has photos without a time.
+        mark.captures > 1 && (mark.period.count == 10 ? !showsHours : 4...7 ~= mark.period.count)
+    }
+
+    private func readHours() async -> Bool {
+        let (folium, view) = (folium, view)
+        let found = await Task.detached { (try? folium.libraryHours(filter: view.filter)) ?? [] }.value
+        guard view == self.view, !found.isEmpty else { return false }
+        hours = view.arranged(found)
+        return true
+    }
 
     /// Shows the months, days or hours of a mark in place of the others. The photos go to its first one.
     public func open(_ mark: DateMark) async {
         guard canOpen(mark), marks.contains(mark) else { return }
-        if mark.period.count == 10, hours.isEmpty {
-            let (folium, view, mine) = (folium, view, generation)
-            let found = await Task.detached { (try? folium.libraryHours(filter: view.filter)) ?? [] }.value
-            guard mine == generation, marks.contains(mark), !found.isEmpty else { return }
-            hours = view.arranged(found)
+        // Photos can come in meanwhile, and its position changes with them.
+        if mark.period.count == 10 {
+            guard await readHours(), !showsHours, marks.contains(where: { $0.period == mark.period }) else { return }
         }
         opened.append(mark.period)
         isInPeriod = false

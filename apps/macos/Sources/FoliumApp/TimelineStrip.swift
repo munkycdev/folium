@@ -180,7 +180,7 @@ struct TimelineStrip: View {
                     .font(.ui(11.5))
                     .foregroundStyle(Palette.quiet)
                 if library.canOpen(mark) {
-                    Text("Double-click for its \(mark.parts)").font(.ui(11)).foregroundStyle(Palette.soft)
+                    Text("Double-click to open").font(.ui(11)).foregroundStyle(Palette.soft)
                 }
             }
             .padding(9)
@@ -209,16 +209,19 @@ private struct DragArea: NSViewRepresentable {
         var moved: (CGFloat) -> Void = { _ in }
         var ended: () -> Void = {}
         var opened: (CGFloat) -> Void = { _ in }
+        private var isOpening = false
 
         override var isFlipped: Bool { true }
         override var mouseDownCanMoveWindow: Bool { false }
         // A photo takes a click while another app is in front, so the timeline does too.
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
         override func mouseDown(with event: NSEvent) {
-            if event.clickCount == 2 { opened(height(event)) } else { moved(height(event)) }
+            isOpening = event.clickCount.isMultiple(of: 2)
+            if isOpening { opened(height(event)) } else { moved(height(event)) }
         }
-        override func mouseDragged(with event: NSEvent) { moved(height(event)) }
-        override func mouseUp(with event: NSEvent) { ended() }
+        // A hand moves a little before it lets go.
+        override func mouseDragged(with event: NSEvent) { if !isOpening { moved(height(event)) } }
+        override func mouseUp(with event: NSEvent) { if !isOpening { ended() } }
 
         private func height(_ event: NSEvent) -> CGFloat { convert(event.locationInWindow, from: nil).y }
     }

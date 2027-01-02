@@ -99,6 +99,36 @@ struct TimelineStripTests {
         #expect(library.opened.isEmpty && !library.marks.isEmpty)
     }
 
+    @Test func photosThatComeInLeaveAPeriodOpen() async throws {
+        let library = try await library()
+        let year = try mark("2024", library)
+        await library.open(year)
+        await library.look(at: year.index..<year.index + 3)
+        library.folium.simulateSeries()
+        library.folium.simulateHomePhotos()
+        try library.folium.scanAndRead()
+        await library.reload()
+        #expect(library.opened == ["2024"] && library.marks.reduce(0) { $0 + $1.captures } == year.captures)
+        let moved = try #require(library.marks.first).index
+        #expect(moved > year.index + 3)
+        // The grid first says where it was, and then goes after its photos.
+        await library.look(at: year.index..<year.index + 3)
+        await library.look(at: moved..<moved + 3)
+        #expect(library.opened == ["2024"])
+    }
+
+    @Test func aDayThatIsOpenedDuringAReloadHasItsHours() async throws {
+        let library = try await library()
+        await library.open(try mark("2025", library))
+        await library.open(try mark("2025-10", library))
+        let day = try mark("2025-10-09", library)
+        async let reading: Void = library.reload()
+        async let opening: Void = library.open(day)
+        _ = await (reading, opening)
+        for _ in 0..<200 where library.marks.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(library.marks.count > 1 && library.marks.allSatisfy { $0.period.hasPrefix("2025-10-09T") })
+    }
+
     @Test func escapeClosesAPeriodBeforeItLeavesTheTimeline() async throws {
         let library = try await library()
         let navigator = Navigator(library: library)

@@ -65,9 +65,6 @@ extension DateMark {
         return date?.formatted(parts.count > 2 ? style.day() : style) ?? period
     }
 
-    /// What a double click on the timeline shows of it.
-    public var parts: String { period.count == 4 ? "months" : period.count == 7 ? "days" : "hours" }
-
     /// "6 photos · 1 video".
     public var contents: String {
         let photos = captures - videos

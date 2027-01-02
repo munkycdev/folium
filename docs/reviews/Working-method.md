@@ -311,3 +311,7 @@ Worth keeping: a reviewer who reads the app's code as strictly as the compiler s
 | One look at the repairs | 4: starred photos inside one long time lapse read it again and again, 1.7 s for a page. S could take the place of a later click | Repaired, one put into the table of choices |
 
 The made up bursts of the first tests had no export among them. What Folium itself adds to a library belongs among the made up photos of every feature that looks for likeness.
+
+## Opening a time on the timeline, 2 January 2027
+
+An ordinary feature, so one look at the end: 6 findings. Photos that came in closed an opened month by themselves, and a hand that moved a little on the second click sent the photos elsewhere. All repaired. The test had reloaded without new photos.
