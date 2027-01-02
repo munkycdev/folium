@@ -84,14 +84,19 @@ SWIFT_NEW = re.compile(
     r"archiveRootObject|savingURL|toFileAtPath)\b|\bCG(DataConsumer|Context)\s*\(\s*url\s*:|\b(FileManager|NSData|NSString)\b[^\n;]*\btoFile\b")
 # A test keeps its catalog in a folder of its own, among the temporary files.
 SWIFT_MAKERS = {"apps/macos/Tests/FoliumKitTests/LibraryModelTests.swift": "createDirectory"}
+# The one file of the app that makes a new file, in a program of its own, and only where somebody has just picked a place in the
+# window of macOS (Dave, 2 January 2027, "from now on, one file at a time", ADR 039). Its content is kept in boundaries.json.
+SAVING = "apps/macos/Sources/FoliumSave/main.swift"
+SAVES = {"NSSavePanel", "O_CREAT", "O_WRONLY"}
 # The two places that may start a program, the one that develops photos, and only in its sandbox (ADR 021 and 028).
 # `guard/helper.py` tries the first. The second is the service in the installed app, which macOS closes off itself.
 STARTERS = ("apps/macos/Sources/FoliumKit/Darkroom.swift", "apps/macos/Sources/FoliumDevelop/main.swift")
-# Only these talk to another program: Folium to its three services and the part with the map, and each of those to Folium.
+# Only these talk to another program: Folium to its four services and the part with the map, and each of those to Folium.
 LINKED = ("apps/macos/Sources/FoliumKit/Worker.swift", "apps/macos/Sources/FoliumDevelop/main.swift",
           "apps/macos/Sources/FoliumKit/MapLink.swift", "apps/macos/Sources/FoliumMap/main.swift",
           "apps/macos/Sources/FoliumApp/ReliefHost.swift", "apps/macos/Sources/FoliumRelief/Relief.swift",
-          "apps/macos/Sources/FoliumKit/SiteLink.swift", "apps/macos/Sources/FoliumSend/main.swift")
+          "apps/macos/Sources/FoliumKit/SiteLink.swift", "apps/macos/Sources/FoliumSend/main.swift",
+          "apps/macos/Sources/FoliumKit/SaveLink.swift", SAVING)
 LINK = re.compile(r"\b(NSXPC\w+|xpc_\w+|NSMachPort|CFMessagePort\w*|NSAppleEvent\w*|DistributedNotificationCenter)\b")
 # The one place where the installed app gets a folder of somebody's photos: the dialog of macOS, and what macOS remembers of it.
 # These words are allowed there and nowhere else.
@@ -100,12 +105,13 @@ PICKS = ("URL(resolvingBookmarkData:", "NSWorkspace.shared.notificationCenter", 
 # A folder that comes in another way comes with the right to change it.
 HANDED = re.compile(r"\b(bookmarkData|resolvingBookmarkData|startAccessingSecurityScopedResource|onOpenURL|registerForDraggedTypes|NSFilenamesPboardType|"
     r"handlesExternalEvents|fileImporter)\b|\.fileURL\b")
-# What macOS lets the installed app do, and the four programs inside of it. Everything else is refused, also by a fault.
+# What macOS lets the installed app do, and the programs inside of it. Everything else is refused, also by a fault.
 # Dave said yes to the online map in the installed app on 29 December 2026. The program that asks for it has no file.
 # On the same day Dave said yes to a web view that draws the map with relief, in a program of its own that sees no photo
 # (ADR 033). macOS runs no web view without the right to go online, so that program has it, and `PAGE` keeps it from using it.
 # And on that day to a part that sends the albums that somebody approved to folium.munkyc.dev, "from now on" (ADR 030). It
-# has no file either.
+# has no file either. On 2 January 2027 Dave said yes to a part that saves an export where somebody has just picked a place. It
+# is the only one that may write outside of its own place, and only there (ADR 039).
 BUNDLE = "apps/macos/Bundle/"
 RIGHTS = {
     "Folium.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.files.user-selected.read-only", "com.apple.security.files.bookmarks.app-scope"},
@@ -113,11 +119,12 @@ RIGHTS = {
     "Helper.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.inherit"},
     "Map.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.network.client"},
     "Send.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.network.client"},
+    "Save.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.files.user-selected.read-write"},
     "Relief.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.network.client"},
 }
 # Which program is signed with which of them. `tools/bundle.py` takes it from here, and compares what it has signed.
 SIGNED = {"FoliumApp": "Folium", "FoliumDevelop": "Service", "folium-develop": "Helper", "FoliumMap": "Map", "FoliumRelief": "Relief",
-          "FoliumSend": "Send"}
+          "FoliumSend": "Send", "FoliumSave": "Save"}
 # What each program is built from. None but Folium itself may get a part of Folium that knows a photo, so this is kept in
 # boundaries.json like the file that goes online.
 PARTS = "apps/macos/Package.swift"
@@ -153,8 +160,8 @@ SPECIAL = {PAGE: ("WebKit", "ExtensionKit", "ExtensionFoundation"), "apps/macos/
 # that asks macOS whether the Mac is plugged in. boundaries.json keeps the content of both, and they are looked through like
 # every other file as well.
 SUGGESTING, PLUG = "apps/macos/Sources/FoliumApp/Suggesting.swift", "apps/macos/Sources/FoliumApp/Plug.swift"
-CLOSED = (SUGGESTING, PLUG)
-SPECIAL.update({SUGGESTING: ("FoundationModels",), PLUG: ("IOKit",)})
+CLOSED = (SUGGESTING, PLUG, SAVING)
+SPECIAL.update({SUGGESTING: ("FoundationModels",), PLUG: ("IOKit",), SAVING: ("CryptoKit",)})
 # The model of the same framework that runs on Apple's servers. No file may name it, and none is exempt.
 CLOUD = re.compile(r"PrivateCloud\w*|private-cloud-compute", re.I)
 # These words stand in one file each and nowhere else, not even in a comment or in a folder that is skipped otherwise. So
@@ -290,7 +297,8 @@ def check(tree, policy):
             if path not in LINKED:
                 found += scan(path, code, LINK, "talks to another program")
             found += scan(path, code, SWIFT, "forbidden call")
-            found += [f for f in scan(path, code, SWIFT_NEW, "makes a file") if not f.endswith(": " + SWIFT_MAKERS.get(path, "-"))]
+            found += [f for f in scan(path, code, SWIFT_NEW, "makes a file") if not f.endswith(": " + SWIFT_MAKERS.get(path, "-"))
+                      and not (path == SAVING and f.rsplit(": ", 1)[1] in SAVES)]
             if path not in STARTERS:
                 found += scan(path, code, STARTS, "starts a program")
             if path in SEALED:
@@ -414,6 +422,22 @@ MUTATIONS = [
      edit(SITE, lambda s: s.replace("completionHandler(nil)", "completionHandler(request)"))),
     ("something new can be sent to the site", "not the file that was checked",
      edit(SAYINGS, lambda s: s.replace("    case look\n", "    case look\n    case original(Data)\n", 1))),
+    ("another file of the app saves", "makes a file: NSSavePanel",
+     edit("apps/macos/X.swift", lambda _: "let panel = NSSavePanel()\n")),
+    ("another file beside the one that saves makes a file", "makes a file: O_CREAT",
+     edit("apps/macos/Sources/FoliumSave/X.swift", lambda _: "let new = open(path, O_CREAT, 0o644)\n")),
+    ("the file that saves opens an old one", "not the file that was checked",
+     edit(SAVING, lambda s: s.replace("O_WRONLY | O_CREAT | O_EXCL", "O_WRONLY | O_CREAT"))),
+    ("the file that saves opens one for both", "makes a file: O_RDWR",
+     edit(SAVING, lambda s: s.replace("O_WRONLY | O_CREAT | O_EXCL", "O_RDWR"))),
+    ("the file that saves removes one", "forbidden call: unlink",
+     edit(SAVING, lambda s: s.replace("defer { close(back) }", "defer { close(back); unlink(file) }"))),
+    ("the file that saves lets macOS ask whether to replace", "not the file that was checked",
+     edit(SAVING, lambda s: s.replace("        panel.delegate = self\n", ""))),
+    ("the part that saves goes online", "has not the rights that were agreed on",
+     edit(BUNDLE + "Save.entitlements", lambda s: s.replace("<dict>", "<dict><key>com.apple.security.network.client</key><true/>"))),
+    ("Folium itself may write where somebody picks", "has not the rights that were agreed on",
+     edit(BUNDLE + "Folium.entitlements", lambda s: s.replace("user-selected.read-only", "user-selected.read-write"))),
     ("another file asks the model of macOS", "import not allowed: FoundationModels",
      edit("apps/macos/X.swift", lambda _: "import FoundationModels\n")),
     ("the file with the model asks something else", "uses what no other file may and is not the file that was checked",

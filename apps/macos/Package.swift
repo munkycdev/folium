@@ -30,6 +30,8 @@ var targets: [Target] = [
     targets.append(.executableTarget(name: "FoliumMap", dependencies: ["FoliumLink", "FoliumMapTiler"]))
     // The third, which sends shared albums and holds the key for it. It gets bytes and no file (ADR 030).
     targets.append(.executableTarget(name: "FoliumSend", dependencies: ["FoliumLink", "FoliumSite"]))
+    // The fourth, which alone may make a file, and only where somebody has just picked a place for it (ADR 039).
+    targets.append(.executableTarget(name: "FoliumSave", dependencies: ["FoliumLink"]))
     // The part that draws the map with relief (ADR 033). It has neither a photo nor the file that goes online. macOS starts
     // it in its own way, as it does every extension.
     targets.append(.executableTarget(name: "FoliumRelief", dependencies: ["FoliumLink"],

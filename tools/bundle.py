@@ -59,7 +59,7 @@ PAGE = os.path.join(PARTS, "Relief")
 
 
 def make(folder, kind, identifier=NAME, more_page=""):
-    """The whole app in this folder: Folium, its three services, the program that develops photos in one of them, the part that
+    """The whole app in this folder: Folium, its four services, the program that develops photos in one of them, the part that
     draws the map with relief, and the icon. `more_page` is what a rehearsal adds to the page of the map."""
     app = os.path.join(folder, "Folium.app")
     contents = os.path.join(app, "Contents")
@@ -76,7 +76,7 @@ def make(folder, kind, identifier=NAME, more_page=""):
         with open(os.path.join(place, "Info.plist"), "xb") as f:
             plistlib.dump({key: value for key, value in dict(about(name), **own).items() if value is not None}, f)
 
-    for name, last in (("FoliumDevelop", ".develop"), ("FoliumMap", ".map"), ("FoliumSend", ".send")):
+    for name, last in (("FoliumDevelop", ".develop"), ("FoliumMap", ".map"), ("FoliumSend", ".send"), ("FoliumSave", ".save")):
         service = os.path.join(contents, "XPCServices", identifier + last + ".xpc")
         inside = os.path.join(service, "Contents")
         put(name, inside)
@@ -88,6 +88,9 @@ def make(folder, kind, identifier=NAME, more_page=""):
         if name == "FoliumMap":
             # Otherwise macOS gives it a session of its own, without the Keychain of the person.
             more["XPCService"] = {"ServiceType": "Application", "JoinExistingSession": True}
+        if name == "FoliumSave":
+            # It shows a window, and a window needs this.
+            more["XPCService"] = {"ServiceType": "Application", "RunLoopType": "NSRunLoop"}
         tell(inside, "Service-Info.plist", CFBundleIdentifier=identifier + last, CFBundleExecutable=name, CFBundleName=name, **more)
         if name == "FoliumDevelop":
             put("folium-develop", inside, "Helpers", source=os.path.dirname(builder.HELPER))
@@ -259,7 +262,7 @@ int main(int count, char **words) {
 
 
 def who_goes_online(work):
-    """Which of the five programs macOS lets connect. `sandbox_check` always says no to that question, so another program
+    """Which of these programs macOS lets connect. `sandbox_check` always says no to that question, so another program
     with the very same rights tries it. `make` has compared the rights of the real ones."""
     place = os.path.join(work, "knock")
     os.mkdir(place)
@@ -269,7 +272,7 @@ def who_goes_online(work):
     # Always the same names, so that macOS makes a place for each only once.
     identifier, found = REHEARSAL + "knock", {}
     with socket.create_server(("127.0.0.1", 0)) as server:
-        for name in ("FoliumApp", "FoliumDevelop", "FoliumMap", "FoliumRelief", "FoliumSend"):
+        for name in ("FoliumApp", "FoliumDevelop", "FoliumMap", "FoliumRelief", "FoliumSend", "FoliumSave"):
             contents = os.path.join(place, name + ".app", "Contents")
             os.makedirs(os.path.join(contents, "MacOS"))
             with open(os.path.join(contents, "Info.plist"), "xb") as f:
@@ -289,7 +292,65 @@ def who_goes_online(work):
     return found
 
 
-def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None, with_shares=False):
+# What the hand types in the window for saving, after the name that Folium proposes was refused because it is taken.
+MINE = "My own name"
+
+
+def save(app, keep):
+    """Answers macOS's window for saving, which belongs to the service. Returns what was wrong."""
+    end = time.monotonic() + 30
+    while hand.in_front() != (running(app, "/MacOS/FoliumSave") or -1):
+        if time.monotonic() > end:
+            look_at_it(keep, "save-not-in-front")
+            return ["the window for saving did not get the keys"]
+        time.sleep(0.5)
+    time.sleep(3)
+    look_at_it(keep, "save-opened")
+    # The name that is proposed is taken. Then another one in its place.
+    for name, act in (("refused", lambda: hand.press("return")), ("named", lambda: (hand.press("a", command=True), hand.type_in(MINE))),
+                      ("saved", lambda: hand.press("return"))):
+        if hand.in_front() != running(app, "/MacOS/FoliumSave"):
+            return ["the window for saving was gone before it was %s" % name]
+        act()
+        time.sleep(2)
+        look_at_it(keep, "save-" + name)
+    return []
+
+
+def try_saving(app, folder, expect, ends_well, keep):
+    """An export where the proposed name is taken. Only on a Mac of GitHub, because it makes a file in Pictures."""
+    pictures = os.path.join(os.path.expanduser("~"), "Pictures")
+    os.makedirs(pictures, exist_ok=True)
+    old = os.path.join(pictures, "DSCF0001 Version 1.jpg")
+    with open(old, "xb") as f:
+        f.write(b"somebody else's picture")
+
+    def facts():
+        it = os.lstat(old)
+        more = quiet("xattr", "-l", old)
+        with open(old, "rb") as f:
+            return f.read(), it.st_ino, it.st_mtime_ns, it.st_ctime_ns, it.st_mode, more
+
+    before, others = facts(), set(os.listdir(pictures))
+    reports, problems, wrong = use(app, folder, [["wait-for-drive"], ["wait"], ["click", "search"], ["type", "DSCF0001"], ["key", "return"], ["wait"], ["click", "cell-0"], ["wait"],
+                                                 ["click", "rail-edit"], ["wait"], ["drag-across", "slider-exposure", 0.5, 0.7], ["wait"], ["key", "e", "shift-command"], ["wait"], ["report"],
+                                                 ["click", "dialog-done"], ["save"], ["wait"], ["report"]], picks=False, keep=keep, saves=True)
+    ends_well("an export ends well", problems)
+    if len(reports) == 2:
+        expect("the export says where the file is", any(MINE + ".jpg is in Pictures." in text for text in reports[1]["texts"]))
+    new = set(os.listdir(pictures)) - others
+    expect("there is one new file, under the name that was typed: %s" % sorted(new), new == {MINE + ".jpg"})
+    if new == {MINE + ".jpg"}:
+        with open(os.path.join(pictures, MINE + ".jpg"), "rb") as f:
+            made = f.read()
+        expect("it is a whole JPEG", made[:3] == b"\xff\xd8\xff" and made[-2:] == b"\xff\xd9")
+    expect("the file that had the proposed name is exactly as before, with its marks and times", facts() == before)
+    expect("Folium itself still can only read", wrong == [])
+    time.sleep(2)
+    expect("the part that saves has ended", running(app, "/MacOS/FoliumSave") is None)
+
+
+def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None, with_shares=False, saves=False):
     """Opens the app like somebody who double clicks it, answers its folder dialog, and returns what it said. The pictures
     that macOS makes of its window go into the list `drawn`, because only they show what another program draws in there."""
     drawn = [] if drawn is None else drawn
@@ -306,6 +367,9 @@ def use(app, folder, steps, picks, keep=None, with_map=False, drawn=None, with_s
                     if not answer(folder, running(app), keep):
                         unseen = ["Folium was not in front, so nobody answered its folder dialog"]
                         break
+                if saves and "FOLIUM-SAVES" in text:
+                    saves = False
+                    unseen += save(app, keep)
                 asks = re.findall(r"^FOLIUM-LOOK (\d+)$", text, re.M)
                 if looks + len(asks) > len(drawn):
                     drawn.append(photograph(asks[len(drawn) - looks], os.path.join(work, "look-%d.png" % len(drawn)), keep))
@@ -447,7 +511,7 @@ def rehearse(kind, keep=None, with_map=False):
             expect("no word says that a photo is archived", not any("erified" in text or "Archive" in text for text in reports[0]["texts"]))
         expect("Folium can only read the folder, and the others cannot even do that: %s" % ("nothing else was allowed" if wrong == [] else wrong), wrong == [])
         online = who_goes_online(work)
-        expect("macOS lets only the parts for the map and for shared albums go online: %s" % online, online == {"FoliumApp": "0", "FoliumDevelop": "0", "folium-develop": "0", "FoliumMap": "1", "FoliumRelief": "1", "FoliumSend": "1"})
+        expect("macOS lets only the parts for the map and for shared albums go online: %s" % online, online == {"FoliumApp": "0", "FoliumDevelop": "0", "folium-develop": "0", "FoliumMap": "1", "FoliumRelief": "1", "FoliumSend": "1", "FoliumSave": "0"})
         if with_map and len(reports) == 9:
             try_map(expect, reports[2:], drawn, asked, identifier, strangers)
             expect("the key is in the Keychain", has_key())
@@ -455,6 +519,10 @@ def rehearse(kind, keep=None, with_map=False):
         ends_well("the second start opens the folder by itself", problems)
         if len(reports) == 1:
             expect("the stars are still there", reports[0].get("lead-rating") == 4)
+        if made_up_map.is_lent():
+            try_saving(app, folder, expect, ends_well, keep)
+        else:
+            print("  NOT VERIFIED: macOS's window for saving. That needs a Mac of GitHub.")
         if with_map:
             count = len(asked())
             reports, problems, _ = use(app, folder, [["wait-for-drive"], ["wait"], *places, ["wait"], ["report"], ["click", "map-settings"], ["wait"],

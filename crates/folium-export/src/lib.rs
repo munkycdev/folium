@@ -91,6 +91,25 @@ impl PickedFolder {
         self.identity.1
     }
 
+    /// The number of its disk.
+    #[must_use]
+    pub fn disk(&self) -> u64 {
+        self.identity.0
+    }
+
+    /// Whether it is one of these folders or inside one. A folder that cannot be looked at counts as one
+    /// that it is in, and one that is gone does not.
+    #[must_use]
+    pub fn is_in(&self, folders: &[PathBuf]) -> bool {
+        folders.iter().any(|folder| {
+            let found = fs::canonicalize(folder).and_then(fs::symlink_metadata);
+            match found.map(|found| (found.dev(), found.ino())) {
+                Ok(it) => self.path.ancestors().any(|part| identity(part) == Some(it)),
+                Err(error) => error.kind() != ErrorKind::NotFound,
+            }
+        })
+    }
+
     fn is_same(&self) -> bool {
         identity(&self.path) == Some(self.identity)
     }

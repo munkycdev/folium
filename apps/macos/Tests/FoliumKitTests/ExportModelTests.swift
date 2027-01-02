@@ -363,3 +363,104 @@ struct ExportModelTests {
         #expect(names == ["DSCF6070 Version 1.jpg"])
     }
 }
+
+/// The installed app, where a service makes the file at a place that somebody picks (ADR 039, part two).
+extension ExportModelTests {
+    private func desk() -> (PretendSaver, ExportModel) {
+        let saver = PretendSaver()
+        folium.simulateExportFolder(path: PretendSaver.folder, fault: nil)
+        return (saver, ExportModel(folium: folium, edit: edit, desk: saver.desk(), room: { .max }))
+    }
+
+    private func settle(_ export: ExportModel) async throws {
+        try await until { !edit.isBusy && !export.isBusy }
+    }
+
+    @Test func aPlaceIsPickedForEachFile() async throws {
+        let (saver, export) = desk()
+        let version = try await version()
+        export.open(version)
+        try await settle(export)
+        var kept = ""
+        export.save(version, startingAt: PretendSaver.folder) { kept = $0 }
+        #expect(export.state == .writing)
+        try await until { export.state == .closed }
+        #expect(Array(saver.files.keys) == ["DSCF6070 Version 1.jpg"] && kept == PretendSaver.folder)
+        #expect(saver.starts == [PretendSaver.folder], "it begins where the last one went")
+        #expect(export.notice?.text == "DSCF6070 Version 1.jpg is in Prints.")
+        // The same name once more. Nothing is replaced, and no number is added behind anybody's back.
+        let before = saver.files
+        export.open(version)
+        try await settle(export)
+        export.save(version, startingAt: "/Users/you/gone") { _ in }
+        try await until { export.trouble != nil }
+        #expect(export.state == .ready && export.trouble?.contains("Nothing was replaced") == true && saver.files == before)
+        #expect(saver.starts.last == "/Users/you", "the last folder is gone, and nothing else is there")
+    }
+
+    @Test(arguments: [(PretendSaver.Answer.full, "too little room"), (.moved, "no longer there"), (.broken, "never removes a file"),
+                      (.silent, "Look in Prints before you export it again"), (.oddly, "has to end in .jpg")])
+    func whatGoesWrongIsSaid(_ answer: PretendSaver.Answer, _ words: String) async throws {
+        let (saver, export) = desk()
+        let version = try await version()
+        export.open(version)
+        try await settle(export)
+        saver.will(answer)
+        export.save(version, startingAt: "") { _ in }
+        try await until { export.trouble != nil }
+        #expect(export.state == .ready && export.trouble?.contains(words) == true && saver.files.isEmpty)
+        #expect(!export.isWriting && !export.isPlacing)
+    }
+
+    @Test func closingTheDialogClosesTheWindowOfMacOS() async throws {
+        let (saver, export) = desk()
+        let version = try await version()
+        export.open(version)
+        try await settle(export)
+        saver.will(.waits)
+        export.save(version, startingAt: "") { _ in }
+        try await until { export.isPlacing }
+        #expect(!export.isWriting, "whoever quits does not wait for a window")
+        export.close()
+        try await until { !export.isPlacing }
+        #expect(export.state == .closed && export.notice == nil && saver.files.isEmpty)
+        // And the next one works.
+        saver.will(.picks)
+        export.open(version)
+        try await settle(export)
+        export.save(version, startingAt: "") { _ in }
+        try await until { export.state == .closed }
+        #expect(saver.files.count == 1)
+    }
+
+    @Test func anExportThatWaitedIsSaidWhenItIsReadyAndNeverMadeByItself() async throws {
+        let (saver, export) = desk()
+        let version = try await version()
+        edit.close()
+        folium.simulateArchive(volume: nil)
+        export.open(version)
+        try await until { export.state == .away }
+        export.saveLater(version)
+        try await until { export.state == .closed }
+        #expect(export.waiting.map(\.folder) == [nil] && export.notice?.text == "Folium says when DSCF6070 Version 1.jpg is ready to export.")
+        await export.rest()
+        #expect(export.notice?.text.contains("is ready. See") == false)
+        folium.simulateArchive(volume: "field")
+        edit.finishVersions()
+        try await until { (try? folium.planExport(edit: version.id).isFinished) == true }
+        await export.rest()
+        #expect(export.notice?.text == "DSCF6070 Version 1.jpg is ready. See File, Exports That Wait.")
+        #expect(saver.starts.isEmpty && export.waits(version.id))
+        // It stops in the middle, and the list says so.
+        export.open(version)
+        try await until { export.state == .ready }
+        saver.will(.silent)
+        export.save(version, startingAt: "") { _ in }
+        try await until { export.trouble != nil }
+        #expect(export.order?.begun == "DSCF6070 Version 1.jpg")
+        saver.will(.picks)
+        export.save(version, startingAt: "") { _ in }
+        try await until { export.state == .closed }
+        #expect(export.waiting.isEmpty && saver.files.count == 1)
+    }
+}

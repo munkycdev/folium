@@ -32,7 +32,8 @@
   },
   "closed": {
     "apps/macos/Sources/FoliumApp/Suggesting.swift": "916f18d6ba57ead1f2c75fa9aa58c72e3f0142af9bed7a2851da105e92753fc1",
-    "apps/macos/Sources/FoliumApp/Plug.swift": "221dd423451891ec1fd304d740dfba9c41adc3d186b51b4ec10eef2135c229e2"
+    "apps/macos/Sources/FoliumApp/Plug.swift": "221dd423451891ec1fd304d740dfba9c41adc3d186b51b4ec10eef2135c229e2",
+    "apps/macos/Sources/FoliumSave/main.swift": "a6f0aae7827bf87047943a313e46663b03b7895cd3e859eb59fef153425eabd4"
   },
   "page": {
     "apps/macos/Bundle/Relief/page.html": "8d7641c28801a3ad7d0071fd81b623822e586427cdfa4ecfe9670a2712a631c9",
@@ -41,12 +42,12 @@
     "apps/macos/Bundle/Relief/maplibre-gl.mjs": "f99eb3be858d8282bb7d02c7b5523e733b5a1dbd2ed9fcd80ca0439d9ee2b2f5",
     "apps/macos/Bundle/Relief/maplibre-gl-worker.mjs": "e3fcb6ebf12f6192267019387b9d430c84303a78102e8270340f5366099dbd57"
   },
-  "exporter": "5e47d42ee32dba145aa7ac1b5ef080391f50f8e567c9f1c275552b612b57bd70",
+  "exporter": "10eb07e96864901e3fada3800a14368c5f387a06fdc8cf3324caf03bfee7ca24",
   "readers": {
     "crates/folium-reader/src/lib.rs": "13ebb15c9147eb8111986ae59a5d61f2d20f004691b220552aa5a7fe7ac70be7",
     "crates/folium-reader/src/folder.rs": "0da45ec3f03df1dbd29f4e74002eea7bc4682cfb65b1a61a00b04470164d9e62"
   },
-  "parts": "48e41c84151987398b1e7e32ff575c22b9461958de83dcd35962a2eac6d60634",
+  "parts": "cf8163e5932199334acb91b1d919eeba2415e14dfa9725509aeab307264bf3f2",
   "imports": [
     "AppKit", "AVFoundation", "CoreGraphics", "FoliumBindings", "FoliumKit", "FoliumLink", "FoliumMapTiler", "FoliumSite", "Foundation", "ImageIO", "Observation", "PackageDescription",
     "Security", "SwiftUI", "Synchronization", "Testing", "UniformTypeIdentifiers", "folium_ffiFFI"

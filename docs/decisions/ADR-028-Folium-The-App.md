@@ -37,7 +37,7 @@ Folium has a window, an engine and Edit, but started normally it shows a made up
 **The rest**
 
 15. **No word says that a photo is safe.** The words of the first look stay, without *copies* and *trial*. A line says *Folium only reads this folder. It is no backup.*
-16. **Not in this version:** import, cards, sources, the archive with its moves, and export. Export needs the right to write to a folder that is picked, and macOS gives that for every folder that is picked, also for that of the photos. It will need a service of its own.
+16. **Not in this version:** import, cards, sources, the archive with its moves, and, until 2 January 2027, export. Export has a service of its own since then (ADR 039, part two), because the right to write where somebody picks would otherwise hold for the folder of the photos too. Folium itself still can only read. But a file that somebody names in the window for saving is within reach of that service, and macOS would not stop it from changing one. There only Folium's own sealed code protects it: it refuses each name that is taken, and it cannot open a file for changing.
 17. **One command makes the app and puts it into `~/Applications`:** `python3 -B tools/app.py --install`. It is signed for this Mac only (*ad hoc*), and is given to nobody. An app of another maker with that name is not replaced. If macOS no longer accepts the remembered folder after an update, the app asks for it again and finds its catalog.
 
 ## Chosen while it was built

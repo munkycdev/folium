@@ -50,6 +50,29 @@ fn it_does_not_write_through_a_link() {
 }
 
 #[test]
+fn it_knows_a_folder_with_photos_by_its_number() {
+    let home = tempfile::tempdir().unwrap();
+    let (photos, trip) = (home.path().join("Photos"), home.path().join("Photos/Trip"));
+    fs::create_dir_all(&trip).unwrap();
+    let other = home.path().join("Prints");
+    fs::create_dir(&other).unwrap();
+    // The same folder by another way.
+    let link = home.path().join("same");
+    symlink(&photos, &link).unwrap();
+    let pick = |path: &Path| PickedFolder::pick(path, home.path()).unwrap();
+    for known in [&photos, &link] {
+        let known = [home.path().join("gone"), known.clone()];
+        assert!(pick(&photos).is_in(&known) && pick(&trip).is_in(&known));
+        assert!(!pick(&other).is_in(&known) && !pick(home.path()).is_in(&known));
+    }
+    assert!(!pick(&photos).is_in(&[home.path().join("gone")]), "one that is gone holds nothing");
+    // What is no folder of photos any more, and what nobody can look at.
+    put(&home.path().join("file"), b"");
+    assert!(pick(&other).is_in(&[home.path().join("file/inside")]));
+    assert_ne!((pick(&other).disk(), pick(&other).number()), (0, 0));
+}
+
+#[test]
 fn it_refuses_folders_that_belong_to_somebody_else() {
     let home = tempfile::tempdir().unwrap();
     let pick = |path: &str| {

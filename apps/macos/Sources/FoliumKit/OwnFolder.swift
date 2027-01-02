@@ -171,6 +171,9 @@ public final class OwnFolder {
         (page, isRefused) = (.refused(why), true)
     }
 
+    /// Where the folders with photos are now that Folium was ever given. One on a disk that is away is not among them.
+    public var photoFolders: [String] { known.compactMap { system.find($0.bookmark)?.path } }
+
     /// Whether this copy of Folium must not open any folder.
     public private(set) var isRefused = false
 

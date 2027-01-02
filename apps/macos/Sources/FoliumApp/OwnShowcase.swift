@@ -19,17 +19,21 @@ enum OwnShowcase {
     /// The shared albums, with a site that plays along.
     static let shares = PretendShares()
 
+    /// Saves exports in memory.
+    static let saver = PretendSaver()
+
     static let own: OwnFolder? = {
         guard isRequested else { return nil }
         if Showcase.requested == .own { mac.rememberOne() }
         return OwnFolder(system: mac.system)
     }()
 
-    static let models: Models? = own.flatMap { own in folium.map { FoliumApp.models($0, own: own, shares: shares.system) } }
+    static let models: Models? = own.flatMap { own in folium.map { FoliumApp.models($0, own: own, shares: shares.system, desk: saver.desk { own.photoFolders }) } }
 
     static func play(on models: Models) async {
         let (library, importer) = (models.library, models.importer)
         library.folium.simulateSampleLibrary()
+        library.folium.simulateExportFolder(path: PretendSaver.folder, fault: nil)
         importer.simulateArchive("field")
         await importer.settleDrive()
         await library.reload()

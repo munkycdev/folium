@@ -98,7 +98,7 @@ struct Models {
     /// Finds the version to export: the one on the page in Edit, and otherwise the one that the Catalog shows.
     @MainActor func export(_ ask: @escaping @MainActor (Asking) -> Void) {
         // Before anybody edits a photo only to export it.
-        if home.isFolder { return ask(.onlyReading) }
+        if isFirstLook { return ask(.onlyReading) }
         Task {
             if navigator.module == .edit {
                 if let version = await edit.versionToExport() { ask(.export(version)) }
