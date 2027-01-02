@@ -506,7 +506,10 @@ mod tests {
         for word in ["dogs", "green", "black and white", "12 mm", "very large old tree", "b2"] {
             assert_eq!(without_persons(word).as_deref(), Some(word));
         }
-        assert_eq!(tidy_tags(["black and white", "green", "void", "absence"]), Vec::<String>::new());
+        assert_eq!(
+            tidy_tags(["black and white", "green", "void", "absence"]),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
