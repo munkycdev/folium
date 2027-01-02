@@ -112,7 +112,7 @@ private struct EditBar: View {
 }
 
 /// Some choices in a row, one of them on.
-private struct Segments: View {
+struct Segments: View {
     let names: [String]
     let chosen: Int
     let parts: [String]
@@ -264,7 +264,7 @@ private struct EditStrip: View {
 // MARK: The picture
 
 /// One picture of the helper. It is drawn anew only when it is another one.
-private struct Print: View, Equatable {
+struct Print: View, Equatable {
     let shown: EditModel.Shown
     let name: String
 
@@ -490,9 +490,11 @@ private struct Sized: ViewModifier {
     @Environment(\.displayScale) private var scale
 
     func body(content: Content) -> some View {
-        content.onGeometryChange(for: CGFloat.self) { max($0.size.width, $0.size.height) } action: {
-            let side = Int(($0 * scale).rounded(.up))
-            if side > 0, side != edit.side { edit.side = side }
+        content.onGeometryChange(for: CGSize.self) { $0.size } action: {
+            let side = Int((max($0.width, $0.height) * scale).rounded(.up))
+            guard side > 0 else { return }
+            if side != edit.side { edit.side = side }
+            edit.frame = CGSize(width: ($0.width * scale).rounded(), height: ($0.height * scale).rounded())
         }
     }
 }
@@ -725,6 +727,10 @@ private struct EditSettings: View {
     @AppStorage("edit folds light") private var foldsLight = false
     @AppStorage("edit folds color") private var foldsColour = false
     @AppStorage("edit folds crop") private var foldsCrop = false
+    @AppStorage("edit folds curve") private var foldsCurve = true
+    @AppStorage("edit folds ranges") private var foldsRanges = true
+    @AppStorage("edit folds grading") private var foldsGrading = true
+    @AppStorage("edit folds detail") private var foldsDetail = true
 
     private var edit: EditModel { models.edit }
 
@@ -905,9 +911,11 @@ private struct Bars: View {
 }
 
 /// One value. A drag sets it, and a double click takes it back.
-private struct SliderRow: View {
+struct SliderRow: View {
     let edit: EditModel
     let slider: Setting
+    /// What lies under the knob, if the slider does not say it by itself.
+    var colours: [Color]?
     /// The drag at work: where it began, how far beside the knob, so that it does not jump under the
     /// pointer, and on which page. It does nothing to a photo that was opened meanwhile.
     private struct Hold { let start: CGPoint, grip: CGFloat, page: Int }
@@ -927,15 +935,15 @@ private struct SliderRow: View {
                     .frame(height: 22.1)
                     .background(Color(0x2D342F), in: .rect(cornerRadius: 4))
                     .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.line) }
-                    .part("value-\(slider.rawValue)")
+                    .part("value-\(slider.part)")
             }
             .frame(height: 22.1)
             GeometryReader { space in
                 let way = space.size.width - Self.knob
-                let place = way * CGFloat(value + slider.limit) / CGFloat(slider.limit * 2)
-                Capsule().fill(LinearGradient(colors: colours, startPoint: .leading, endPoint: .trailing))
+                let place = way * CGFloat(value - slider.limits.lowerBound) / CGFloat(slider.limits.count - 1)
+                Capsule().fill(LinearGradient(colors: colours ?? own, startPoint: .leading, endPoint: .trailing))
                     .frame(height: 3)
-                    .part("slider-\(slider.rawValue)")
+                    .part("slider-\(slider.part)")
                     .frame(maxHeight: .infinity)
                     .overlay(alignment: .leading) {
                         Circle().fill(Palette.ivory).frame(width: Self.knob, height: Self.knob)
@@ -951,7 +959,7 @@ private struct SliderRow: View {
                         }
                         guard let hold else { return }
                         let share = (drag.location.x - Self.knob / 2 - hold.grip) / way
-                        edit.move(slider, to: Int((share * CGFloat(slider.limit * 2)).rounded()) - slider.limit, on: hold.page)
+                        edit.move(slider, to: Int((share * CGFloat(slider.limits.count - 1)).rounded()) + slider.limits.lowerBound, on: hold.page)
                     }.onEnded { _ in
                         if NSApp.currentEvent?.clickCount == 2 { edit.move(slider, to: 0, on: hold?.page) }
                         edit.letGo(on: hold?.page)
@@ -970,7 +978,7 @@ private struct SliderRow: View {
         .accessibilityAdjustableAction { direction in edit.change { $0[slider] += direction == .increment ? 5 : -5 } }
     }
 
-    private var colours: [Color] {
+    private var own: [Color] {
         switch slider {
         case .temperature: [Color(0x709ABF), Color(0xE1AC65)]
         case .tint: [Color(0x84AD76), Color(0xBA7BA6)]

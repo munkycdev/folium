@@ -683,7 +683,8 @@ public final class EditModel {
         Adjustments().framed(as: values)
     }
 
-    func rest() {
+    /// Makes what the page lacks, as long as nothing moves.
+    public func rest() {
         guard state == .ready, !isMoving, sketching == nil, resting == nil, need != nil, let darkroom else { return }
         let mine = generation
         resting = Task {

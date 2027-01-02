@@ -54,6 +54,16 @@ struct CurveTests {
         }
     }
 
+    @Test func huesAreThoseOfOklab() {
+        // The places of the pure colours of sRGB on the circle, and how colourful and bright they are.
+        for (hue, chroma, lightness, colour) in [(29.23, 0.2577, 0.628, [1.0, 0, 0]), (142.5, 0.2948, 0.8664, [0, 1, 0]), (264.05, 0.3132, 0.452, [0, 0, 1])] {
+            let made = HueCircle.colour(hue: hue, chroma: chroma, lightness: lightness)
+            #expect(zip([made.red, made.green, made.blue], colour).allSatisfy { abs($0 - $1) < 0.03 }, "\(hue) \(made)")
+        }
+        let hues = Adjustments.Ranges.Band.allCases.map(\.hue)
+        #expect(hues == hues.sorted())
+    }
+
     @Test func eachSliderHasItsPlaceAndItsWords() {
         let all = Setting.allCases + Adjustments.Ranges.Band.allCases.flatMap(Setting.of) + Adjustments.Grading.Part.allCases.flatMap(Setting.of)
         #expect(Set(all.map(\.id)).count == all.count && all.count == 43)

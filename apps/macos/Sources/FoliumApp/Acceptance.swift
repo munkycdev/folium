@@ -843,11 +843,24 @@ struct Acceptance {
         let values = edit.values
         state["edit-state"] = edit.state.rawValue
         state["edit-file"] = edit.file?.name
-        for setting in Setting.allCases { state["edit-\(setting.rawValue)"] = values[setting] }
+        for setting in Setting.allCases { state["edit-\(setting.id)"] = values[setting] }
         state["edit-ratio"] = values.ratio.rawValue
         state["edit-turns"] = values.turns
         state["edit-has-crop"] = values.crop != nil
         state["edit-cropping"] = edit.isCropping
+        let curves = Adjustments.Curves.Channel.allCases.map { values.curves[$0].shown }
+        state["edit-curve-points"] = curves.map(\.count)
+        // How high the first point after the beginning is, from 0 to 1000.
+        state["edit-curve-height"] = curves[0][1].y
+        state["edit-ranges-changed"] = Adjustments.Ranges.Band.allCases.filter { values.ranges[$0] != .init() }.map(\.rawValue)
+        state["edit-shadows-hue"] = values.grading[.shadows].hue
+        state["edit-shadows-strength"] = values.grading[.shadows].strength
+        state["edit-zoomed"] = edit.zoom.isOn
+        state["edit-close-shown"] = edit.closeInSight != nil
+        // On a fine screen all of the made up photo fits, and there is nothing to move.
+        let fits = edit.finishedSize.map { $0.width <= edit.frame.width && $0.height <= edit.frame.height } == true
+        state["edit-close-moved"] = fits || edit.zoom.middle != Zoom.centre
+        state["edit-close-detail"] = Self.detail(edit.closeInSight?.shown.picture)
         state["edit-undo"] = edit.canUndo
         state["edit-redo"] = edit.canRedo
         state["edit-stage"] = edit.stage.rawValue
@@ -875,6 +888,14 @@ struct Acceptance {
     private static func brightness(_ picture: Developed?) -> Int? {
         guard let pixels = picture?.pixels, !pixels.isEmpty else { return nil }
         return pixels.withUnsafeBytes { $0.reduce(0) { $0 + Int($1) } } / pixels.count
+    }
+
+    /// How much each pixel differs from the one beside it, in thousandths. Sharpening makes it more.
+    private static func detail(_ picture: Developed?) -> Int? {
+        guard let picture, picture.width > 1 else { return nil }
+        return picture.pixels.withUnsafeBytes { pixels in
+            (3..<pixels.count).reduce(0) { $1 % (picture.width * 3) < 3 ? $0 : $0 + abs(Int(pixels[$1]) - Int(pixels[$1 - 3])) } * 1000 / pixels.count
+        }
     }
 
     /// How far the colours are from grey.

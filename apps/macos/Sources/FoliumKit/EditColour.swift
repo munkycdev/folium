@@ -129,6 +129,19 @@ extension Adjustments {
             case red, orange, yellow, green, aqua, blue, purple, magenta
             public var id: Self { self }
             public var title: String { rawValue.capitalized }
+            /// Its place on the circle of hues, as the engine has it.
+            public var hue: Double {
+                switch self {
+                case .red: 25
+                case .orange: 60
+                case .yellow: 100
+                case .green: 140
+                case .aqua: 195
+                case .blue: 265
+                case .purple: 300
+                case .magenta: 335
+                }
+            }
         }
 
         public struct Range: Codable, Hashable, Sendable {
@@ -213,5 +226,25 @@ extension Adjustments.Curve: Codable {
     public func encode(to encoder: any Encoder) throws {
         var to = encoder.singleValueContainer()
         try to.encode(points.map { [$0.x, $0.y] })
+    }
+}
+
+/// The circle that hues go around, in degrees. It is that of Oklab, which the engine uses, and not that of the
+/// colour pickers of macOS.
+public enum HueCircle {
+    /// Red, green and blue from 0 to 1, as sRGB has them.
+    public static func colour(hue: Double, chroma: Double, lightness: Double) -> (red: Double, green: Double, blue: Double) {
+        let (a, b) = (chroma * cos(hue * .pi / 180), chroma * sin(hue * .pi / 180))
+        let cube = { (value: Double) in value * value * value }
+        let long = cube(lightness + 0.3963377774 * a + 0.2158037573 * b)
+        let middle = cube(lightness - 0.1055613458 * a - 0.0638541728 * b)
+        let short = cube(lightness - 0.0894841775 * a - 1.2914855480 * b)
+        let shown = { (light: Double) in
+            let light = max(0, min(light, 1))
+            return light <= 0.0031308 ? light * 12.92 : 1.055 * pow(light, 1 / 2.4) - 0.055
+        }
+        return (shown(4.0767416621 * long - 3.3077115913 * middle + 0.2309699292 * short),
+                shown(-1.2684380046 * long + 2.6097574011 * middle - 0.3413193965 * short),
+                shown(-0.0041960863 * long - 0.7034186147 * middle + 1.7076147010 * short))
     }
 }

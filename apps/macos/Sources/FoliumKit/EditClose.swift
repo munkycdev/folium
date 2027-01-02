@@ -15,7 +15,7 @@ extension EditModel {
     }
 
     /// The part that is in sight, on whole pixels.
-    private var placeInSight: CGRect? {
+    public var placeInSight: CGRect? {
         guard let size = finishedSize, frame.width >= 1, frame.height >= 1 else { return nil }
         let (width, height) = (min(frame.width.rounded(), size.width), min(frame.height.rounded(), size.height))
         let offset = zoom.offset(size: size, in: frame)
@@ -30,7 +30,7 @@ extension EditModel {
         guard zoom.isOn || canLookClose else { return }
         if !zoom.isOn {
             endCropping()
-            stage = .after
+            (stage, isDark) = (.after, false)
         }
         zoom.toggle(at: place)
         if !zoom.isOn { closeUp = nil }

@@ -897,7 +897,7 @@ private struct Keys: ViewModifier {
                 models.toggleBeside()
                 return true
             }
-            if flags == .shift, navigator.zoom.isOn { return moveZoom(key) }
+            if flags == .shift, navigator.zoom.isOn { return moveZoom(key, navigator.zoom) }
             return flags.isEmpty && handleLarge(key)
         }
         if flags == [.command, .shift], key == "b" {
@@ -943,12 +943,12 @@ private struct Keys: ViewModifier {
     private static func moves(_ key: String) -> Bool { key.unicodeScalars.first.map { 0xF700...0xF72F ~= $0.value } ?? false }
 
     /// Shows another part of a photo in its actual size.
-    private func moveZoom(_ key: String) -> Bool {
+    private func moveZoom(_ key: String, _ zoom: Zoom) -> Bool {
         switch key {
-        case "\u{F700}": navigator.zoom.move(down: -1)
-        case "\u{F701}": navigator.zoom.move(down: 1)
-        case "\u{F702}": navigator.zoom.move(right: -1)
-        case "\u{F703}": navigator.zoom.move(right: 1)
+        case "\u{F700}": zoom.move(down: -1)
+        case "\u{F701}": zoom.move(down: 1)
+        case "\u{F702}": zoom.move(right: -1)
+        case "\u{F703}": zoom.move(right: 1)
         default: return false
         }
         return true

@@ -52,6 +52,10 @@ extension EditModel {
         }
     }
 
+    public func removePoint(_ point: Pulled) {
+        if point.page == generation { removePoint(point.channel, point.index) }
+    }
+
     public func straighten(_ channel: Adjustments.Curves.Channel) {
         change { $0.curves[channel] = Adjustments.Curve() }
     }
