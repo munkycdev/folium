@@ -66,12 +66,7 @@ extension EditModelTests {
         await edit.open(photo)
         let darkroom = try #require(edit.darkroom)
         for _ in 0..<5_000 where edit.after?.isExact != true { try await Task.sleep(for: .milliseconds(1)) }
-        for _ in 0..<2 {
-            let starts = await darkroom.starts
-            while await !darkroom.isAsked { try await Task.sleep(for: .milliseconds(1)) }
-            await darkroom.stopHelper()
-            for _ in 0..<5_000 where await darkroom.starts == starts { try await Task.sleep(for: .milliseconds(1)) }
-        }
+        while await !darkroom.stopAtThis() { try await Task.sleep(for: .milliseconds(1)) }
         try await settle()
         #expect(edit.state == .ready && edit.looks.count == Preset.all.count - 1)
         edit.change { $0.contrast = 30 }
