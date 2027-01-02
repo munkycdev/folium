@@ -12,6 +12,7 @@ public struct Facet: Identifiable, Sendable {
     /// `2025-10` for a month of the timeline, and the first day of a trip.
     public internal(set) var period: String?
     var isTrip = false
+    public internal(set) var colour: PhotoColour?
     /// The home that a trip was away from.
     public internal(set) var home: String?
     public var id: String { title + detail }
@@ -27,6 +28,11 @@ public struct Facet: Identifiable, Sendable {
         self.init(trip.name, trip.days(), .taken(from: trip.first, before: periodAfter(trip.last)))
         (photos, period, isTrip, home) = (trip.photos, trip.first, true, trip.home)
     }
+
+    init(_ found: ColourInfo) {
+        self.init(found.colour.title, "", .colour(colour: found.colour))
+        (photos, colour) = (found.photos, found.colour)
+    }
 }
 
 extension ExplorePage {
@@ -35,9 +41,8 @@ extension ExplorePage {
     public var missing: String? {
         switch self {
         case .people: "Recognising people and pets is not built yet."
-        case .colours: "Folium does not measure the colours of photos yet."
         case .recent: "Folium does not remember yet which photos you have not seen for a while."
-        case .home, .anniversary, .places, .timeline, .subjects, .trips, .gear, .seasons, .hours: nil
+        case .home, .anniversary, .places, .timeline, .subjects, .trips, .gear, .seasons, .hours, .colours: nil
         }
     }
 
@@ -144,15 +149,19 @@ extension AlbumsModel {
                 let first = try? folium.libraryPageInOrder(filter: view.filter, order: .rating, skip: 0, limit: 1).first
                 return first.flatMap { try? folium.thumbnail(capture: $0.capture) }.flatMap { $0 }
             }
+            var others = view
+            others.filters.choose(nil, on: page)
+            func covered(_ facet: Facet, by photo: Int64) -> Facet {
+                var facet = facet
+                facet.cover = (try? folium.thumbnail(capture: photo)).flatMap { $0 }
+                return facet
+            }
+            // One question for all of them.
             if page == .trips {
-                // One question for all of them.
-                var others = view
-                others.filters.choose(nil, on: page)
-                return ((try? folium.libraryTrips(filter: others.filter)) ?? []).map { trip in
-                    var facet = Facet(trip)
-                    facet.cover = (try? folium.thumbnail(capture: trip.capture)).flatMap { $0 }
-                    return facet
-                }
+                return ((try? folium.libraryTrips(filter: others.filter)) ?? []).map { covered(Facet($0), by: $0.capture) }
+            }
+            if page == .colours {
+                return ((try? folium.libraryColours(filter: others.filter)) ?? []).map { covered(Facet($0), by: $0.capture) }
             }
             let choices = try? folium.ruleChoices()
             var months: [String] = []

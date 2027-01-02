@@ -54,7 +54,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 | Mockup | Folium |
 | --- | --- |
-| Colour swatches among the filters | Left out. There are no colour labels, and a control that does nothing would mislead |
+| Colour swatches among the filters | There since 2 January 2027, with one more for *Violet*. They were first taken for colour labels and left out, but the mockup means the colours of photos (ADR 041) |
 | Edit and Shared work | Each page says that it is not built |
 | The browser's own font | San Francisco, as PRODUCT.md asks for system typography. Widths of text differ by a few points |
 | The timeline of Explore has a tile for each day | A tile for each month, with a heading for each year. Once a month is chosen, only its year stays above the photos |

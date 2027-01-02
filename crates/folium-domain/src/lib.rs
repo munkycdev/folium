@@ -8,6 +8,7 @@
 
 extern crate alloc;
 
+mod colour;
 mod consent;
 mod content;
 mod entry;
@@ -22,6 +23,7 @@ mod rules;
 mod tags;
 mod words;
 
+pub use colour::Colour;
 pub use consent::{
     CardDesk, CardId, Denied, ItemId, ListingPass, MountId, ReadPass, Standing, VolumeId,
 };

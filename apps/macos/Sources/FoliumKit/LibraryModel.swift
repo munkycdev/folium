@@ -80,6 +80,11 @@ public final class LibraryModel {
 
     public let folium: Folium
     private let shrink: @Sendable (Data) -> Data?
+    let open: (@Sendable (Data) -> Data?)?
+    var isMeasuring = false
+    /// Whether colours were measured of which the window has not heard, and when it last heard of some.
+    var hasUntoldColours = false
+    var coloursTold: ContinuousClock.Instant?
     private let poster: Poster
     private let enlarge: @Sendable (Data) -> Data?
     private var days: [LibraryDay] = []
@@ -112,14 +117,17 @@ public final class LibraryModel {
     /// `shrink` turns an encoded image into a small JPEG, away from the main thread.
     /// `poster` does the same with a video, whose content it asks for in parts.
     /// `enlarge` makes a JPEG that fills a screen.
+    /// `open` turns a small JPEG into pixels of sRGB, four bytes each, of which the last says nothing.
     public init(folium: Folium, shrink: @escaping @Sendable (Data) -> Data?,
                 poster: @escaping Poster = { _, _ in nil },
-                enlarge: @escaping @Sendable (Data) -> Data? = { $0 }, changes: ChangeLog? = nil) {
+                enlarge: @escaping @Sendable (Data) -> Data? = { $0 },
+                open: (@Sendable (Data) -> Data?)? = nil, changes: ChangeLog? = nil) {
         self.changes = changes ?? ChangeLog()
         self.folium = folium
         self.shrink = shrink
         self.poster = poster
         self.enlarge = enlarge
+        self.open = open
     }
 
     // MARK: What to show
@@ -383,8 +391,9 @@ public final class LibraryModel {
             await $0.makeThumbnails()
             if makesPreviews { await $0.makePreviews() }
         }
+        async let colours: Void = repeating(pause) { await $0.measureColours() }
         await repeating(pause) { await $0.refresh() }
-        await pictures
+        _ = await (pictures, colours)
     }
 
     private func repeating(_ pause: Duration, _ step: @MainActor (LibraryModel) async -> Void) async {

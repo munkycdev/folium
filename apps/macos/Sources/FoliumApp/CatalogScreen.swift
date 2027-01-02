@@ -80,6 +80,29 @@ struct PhotoDesk<Head: View>: View {
 
 // MARK: Filters
 
+private struct Swatch: View {
+    let colour: PhotoColour
+    let isChosen: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Circle().fill(Color(colour.paint))
+                .overlay { Circle().strokeBorder(.white.opacity(0.125)) }
+                .frame(width: 17, height: 17)
+                .overlay { if isChosen || isHovered { Circle().strokeBorder(.white).padding(-3) } }
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(colour.title)
+        .accessibilityLabel("Filter by \(colour.title)")
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+        .part("filter-\(colour.title.lowercased())")
+    }
+}
+
 struct FilterBar: View {
     let models: Models
 
@@ -107,6 +130,7 @@ struct FilterBar: View {
                     $0.archive = $1
                 }
             }
+            swatches
             Spacer(minLength: 0)
             IconButton(name: "Hide filters", sign: .close, width: 27, height: 27, size: 14) {
                 models.navigator.showsFilters = false
@@ -116,6 +140,20 @@ struct FilterBar: View {
         .frame(height: 29)
         .padding(.horizontal, 18)
         .padding(.top, 12)
+    }
+
+    /// Each leaves the photos that have a lot of its colour, as the page Colours of Explore does.
+    private var swatches: some View {
+        HStack(spacing: 6) {
+            ForEach(PhotoColour.all, id: \.self) { colour in
+                let isChosen = filters.finding(on: .colours)?.rule == colour.rule
+                Swatch(colour: colour, isChosen: isChosen) {
+                    let finding = isChosen ? nil : Finding(page: .colours, title: colour.title, rule: colour.rule)
+                    Task { await library.narrow { $0.filters.choose(finding, on: .colours) } }
+                }
+            }
+        }
+        .padding(.horizontal, 6)
     }
 
     /// What the filter Rating leaves, or nil if everything.

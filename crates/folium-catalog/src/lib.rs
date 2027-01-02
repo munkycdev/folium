@@ -7,6 +7,9 @@ mod card_pictures;
 mod collections;
 #[cfg(test)]
 mod collections_tests;
+mod colours;
+#[cfg(test)]
+mod colours_tests;
 mod departed;
 mod editable;
 mod edits;
@@ -53,6 +56,7 @@ pub use browse::{
 };
 pub use card_pictures::OnCard;
 pub use collections::{Choice, Collection, Discovery, Found, Theme};
+pub use colours::FoundColour;
 pub use departed::Departed;
 pub use editable::EditableFile;
 pub use edits::{Draft, Edit, NewEdit};
@@ -112,6 +116,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/020_strokes.sql"),
     include_str!("../migrations/021_presets.sql"),
     include_str!("../migrations/022_export_orders.sql"),
+    include_str!("../migrations/023_colours.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.

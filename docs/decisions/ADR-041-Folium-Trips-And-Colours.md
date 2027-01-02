@@ -1,7 +1,7 @@
 # ADR 041 · Trips and colours
 
 **2 January 2027** · Under ADR 005, 007, 010, 015, 025 and 034
-**Status** · A design. A separate Claude tried the first version on made up libraries and found 16 faults. This is the corrected one. Trips are built (2 January), colours come after them
+**Status** · A design. A separate Claude tried the first version on made up libraries and found 16 faults. This is the corrected one. Trips and colours are built (2 January)
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. Nothing here opens an original. It works from the catalog and the small pictures that are there already.
 
@@ -34,12 +34,15 @@ Both work like every other page of Explore: a click narrows the photos to them, 
 15. **Stored in the catalog as seven shares** for each file, with the version of the measure. Not as a yes or no, so the line that decides can move without measuring again, and not beside the catalog, because an album can depend on it and would be empty after a restore.
 16. **A photo has a colour** if that covers at least a fifth of it. The first guess was a quarter, and a made up sunset had none.
 17. **A condition for albums**, *Colour is Teal*. A photo that was not measured yet is *not known*, as everywhere (ADR 015).
-18. An index for each colour, and one pass that counts all seven.
+18. **An index for each colour, and one question** that counts all seven. With 200,000 photos it takes a quarter of a second.
+19. **The dots among the filters**, as the mockup has them, with *Violet* before *Slate*. A dot and a card of the page are the same choice. They were left out so far because they were taken for colour labels.
+20. **Measured in the background**, as soon as a small picture is there, also while the drive is away. The window hears of it every ten seconds at most. The page says how many photos are not measured yet. A picture that cannot be opened is not tried again.
+21. **The card shows the best photo of its colour**: not rejected, with the most stars, and then with the most of the colour.
 
 | Colour | Hue in OKLab | Least chroma | Lightness |
 |---|---|---|---|
 | Terracotta | 350 to 52 | 0.105 | 0.25 to 0.90 |
-| Amber | 52 to 110 | 0.105 below 70, else 0.08 | 0.35 to 0.95 |
+| Amber | 52 to 110 | 0.105 below 68, else 0.08 | 0.35 to 0.95 |
 | Moss | 110 to 165 | 0.035 | 0.22 to 0.95 |
 | Teal | 165 to 232 | 0.04 | 0.22 to 0.95 |
 | Blue | 232 to 285 | 0.04 | 0.20 to 0.95 |
@@ -64,6 +67,10 @@ Tried on 18 made up scenes: skin, sand and snow have none of these, a forest is 
 | A camera that stayed on the time of home | Its first photos can fall on the day before the trip |
 | Correcting a trip | Save it as an album and change that. The page itself cannot be changed |
 | When does a photo have a colour | If it covers a fifth of it |
+| A RAW and its JPEG with different colours | The photo has the colours of both |
+| An edit that changes the colours | The photo keeps the colours of its original |
+| Skin and sand | Have no colour, but a golden skin tone counts as *Amber* |
+| A video | Counts by its first picture |
 
 ## Not in this step
 

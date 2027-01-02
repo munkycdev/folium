@@ -31,8 +31,8 @@ screen on GitHub's Mac showed that it is.
 
 | Screen | Checks |
 | --- | --- |
-| Catalog | `catalog.json`: 65 positions, 18 colours, 126 checks of what clicks and keys do |
-| Explore | `explore.json`: 60 positions, 11 colours, 33 checks of what clicks and keys do |
+| Catalog | `catalog.json`: 72 positions, 18 colours, 128 checks of what clicks and keys do |
+| Explore | `explore.json`: 61 positions, 11 colours, 35 checks of what clicks and keys do |
 | Places | `places.json`: 10 positions, 5 colours, 58 checks of what clicks, keys and drags do. For the map of MapTiler they use painted squares. The land is drawn by Folium, so it has the colours of the mockup and not its lines |
 | Import | `import.json`: 5 positions, 2 colours, 13 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 23 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
 | A card without the drive | `trip.json`: 11 checks that its photos can be seen and rated, and that Folium says which card to keep. They use the page Import and the Catalog, so their places are checked there |
@@ -41,7 +41,7 @@ screen on GitHub's Mac showed that it is.
 | Identical pictures, Undated, Add date | `moves.json`: 36 checks. The mockup has no such dialogs, so they follow its others |
 | Photos deleted at their source | `departed.json`: 17 checks of the line in Archive status, the view behind it, and what the Catalog leaves out. The mockup has none of this |
 | Album details | `albums.json`: 18 checks, two of them with positions, one with colours |
-| Rule editor | `rules.json`: 8 positions, 3 colours, 13 checks of what clicks and keys do. The mockup has no such dialog, so the numbers come from its others |
+| Rule editor | `rules.json`: 8 positions, 3 colours, 14 checks of what clicks and keys do. The mockup has no such dialog, so the numbers come from its others |
 | RAW and JPEG side by side | `beside.json`: 3 positions, 3 colours, 9 checks. The mockup does not show it, so it has the frame of its Compare |
 | Sharp pictures of RAW files | `soft.json`: 2 positions, 1 colour, 7 checks with a made up RAW file that has a small picture of its camera inside. A RAW file of a real camera is NOT VERIFIED |
 | Edit | `edit.json`: 44 positions, 16 colours, 38 checks of what clicks and keys do, from opening a photo to the version that the Catalog shows |
@@ -95,7 +95,8 @@ that it does not exist.
 | Search for names, keywords, cameras, lenses, dates and kinds | Checked: `search`, `search-words`, `search-after-leaving`, `tag`, engine tests |
 | Search for places | Checked: `places/search`, engine tests |
 | Filters for format, camera, rating and archive | Built |
-| Filters by colour label | Missing. The mockup's swatches are left out |
+| Filters by colour label | Missing. The dots among the filters are the colours of photos, as in the mockup |
+| Colours of photos in Explore and among the filters | Checked: `colours-look`, `colours-choose`, `filter-colour`, `colour`. NOT VERIFIED by them: real photos, and the line that says how many are not measured yet |
 | Keyboard for everything in the grid | Checked: `arrows`, and the keys above |
 | Names for VoiceOver | Checked: `names`. Nobody has listened to VoiceOver |
 | Reduced motion | Built. The window does not animate |

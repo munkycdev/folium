@@ -37,7 +37,7 @@ struct FoliumApp: App {
 
     static func models(_ folium: Folium, own: OwnFolder? = nil, shares system: SharesSystem? = nil) -> Models {
         let importer = ImportModel(folium: folium, paceMilliseconds: own == nil ? 4 : 0, shrink: { shrink($0, to: 320) }, poster: poster)
-        let library = LibraryModel(folium: folium, shrink: { shrink($0) }, poster: poster, enlarge: { shrink($0, to: 2560) })
+        let library = LibraryModel(folium: folium, shrink: { shrink($0) }, poster: poster, enlarge: { shrink($0, to: 2560) }, open: pixels)
         // What today suggests must not change what a check finds.
         let albums = AlbumsModel(folium: folium, today: Showcase.requested == nil ? AlbumsModel.thisDay
                                     : { DayOfYear(month: 7, day: 19) }, changes: library.changes)
@@ -359,6 +359,7 @@ enum Showcase: String {
             await library.makeThumbnails()
             try? await Task.sleep(for: .milliseconds(20))
         } while library.isMakingThumbnails
+        await library.measureColours()
         if self == .deleted {
             try? library.folium.simulateDeletedAtSource()
             return await library.reload()
@@ -614,6 +615,16 @@ private func inPlainColours(_ picture: CGImage, to pixels: Int) -> CGImage? {
     context.interpolationQuality = .high
     context.draw(picture, in: all)
     return context.makeImage()
+}
+
+/// The colours of a small picture, for measuring them. Fewer pixels would say the same.
+@Sendable func pixels(_ image: Data) -> Data? {
+    guard let plain = drawn(image, to: 96).flatMap({ inPlainColours($0, to: 96) }), let data = plain.dataProvider?.data as Data? else { return nil }
+    // A row can end with bytes that belong to no pixel.
+    return (0..<plain.height).reduce(into: Data()) { all, row in
+        let start = data.startIndex + row * plain.bytesPerRow
+        all.append(data[start..<start + plain.width * 4])
+    }
 }
 
 extension CGImage {

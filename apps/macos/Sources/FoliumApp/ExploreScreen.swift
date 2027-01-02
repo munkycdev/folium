@@ -27,6 +27,7 @@ private struct ExploreHead: View {
     @State private var facets: [Facet]?
     @State private var anniversaries: [Anniversary]?
     @State private var featured = 0
+    @State private var unmeasured = 0
 
     private var page: ExplorePage { models.navigator.page }
     private var albums: AlbumsModel { models.albums }
@@ -61,6 +62,7 @@ private struct ExploreHead: View {
                 anniversaries = await albums.anniversaries(in: library.view)
             } else if page.missing == nil {
                 facets = await albums.facets(of: page, in: library.view)
+                if page == .colours { unmeasured = await albums.photosWithoutColours() }
             }
         }
         .task(id: page) {
@@ -251,6 +253,7 @@ private struct ExploreHead: View {
                 switch page {
                 case .subjects: note("Nothing here yet", "Subjects are your keywords. Add one with Tag.")
                 case .trips: note("No trips yet", "A trip is at least ten photos far from home. Folium finds it by where they were taken.")
+                case .colours: note("Nothing here yet", unmeasured > 0 ? left : "No photo has a lot of one colour.")
                 default: note("Nothing here yet", "No photo says enough for this page.")
                 }
             } else if page == .timeline {
@@ -259,16 +262,26 @@ private struct ExploreHead: View {
                 trips(facets)
             } else {
                 cards(facets)
+                if page == .colours && unmeasured > 0 {
+                    Text(left).font(.ui(12)).foregroundStyle(Palette.quiet)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(height: 16.8)
+                        .padding(.horizontal, 4)
+                        .padding(.top, 14)
+                        .part("colours-left")
+                }
             }
         } else {
             looking(height: 200)
         }
     }
 
+    private var left: String { "Folium has not measured \(counted(unmeasured, "photo")) yet." }
+
     private func cards(_ facets: [Facet], from first: Int = 0) -> some View {
         grid {
             ForEach(Array(facets.enumerated()), id: \.element.id) { index, facet in
-                FacetCard(title: facet.title, detail: facet.detail, count: facet.photos, cover: facet.cover,
+                FacetCard(title: facet.title, detail: facet.detail, count: facet.photos, cover: facet.cover, colour: facet.colour,
                           part: "facet-\(first + index)") {
                     choose(facet.name, facet.rule)
                 }
@@ -477,6 +490,7 @@ struct FacetCard: View {
     let detail: String
     let count: UInt32
     let cover: Data?
+    var colour: PhotoColour?
     let part: String
     let action: () -> Void
     @State private var isHovered = false
@@ -488,6 +502,16 @@ struct FacetCard: View {
                     .frame(height: 151.2)
                     .grows(isHovered && count > 0, for: 0.3)
                     .clipShape(.rect(cornerRadius: 8))
+                    .overlay(alignment: .bottomLeading) {
+                        if let colour {
+                            Circle().fill(Color(colour.paint))
+                                .overlay { Circle().strokeBorder(.white.opacity(0.867), lineWidth: 2) }
+                                .frame(width: 23, height: 23)
+                                .part(part + "-colour")
+                                .padding(.leading, 10)
+                                .padding(.bottom, 9)
+                        }
+                    }
                 HStack {
                     Text(title).font(.ui(14, .medium)).lineLimit(1)
                         .frame(height: 19.6)

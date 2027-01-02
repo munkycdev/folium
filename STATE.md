@@ -435,6 +435,9 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   **UI NOT VERIFIED.** The checks `export-waits`, `export-taken-back` and `export-waits-trouble` have not run yet.
 - **Trips** (2 January, ADR 041, `claude/explore-trips-colours`): a page of Explore with a card for each stretch of days away from home, worked out from days and places, nothing stored. Every engine
   check passes. **UI NOT VERIFIED.** The checks `trips-look`, `trips-choose` and `trips-homeless` have not run yet and were not seen to fail.
+- **Colours** (2 January, ADR 041, same branch): how much of its small picture each of seven colours covers, measured on the Mac and stored in the catalog (migration 23), a page of Explore, a condition
+  for Smart Albums and the dots among the filters, which the mockup has and which were taken for colour labels before. Every engine check passes. **UI NOT VERIFIED.** `colours-look`, `colours-choose`,
+  `filter-colour` and `colour` have not run yet. No check shows the line about photos that are not measured.
 - **Next.** Try macOS's own window for saving a file from a service that may write nothing else, on a Mac of GitHub with made up pictures. Then ask Dave about exports in the installed app. The first
   question (2 January) was taken back unanswered: the right to Downloads covers everything that is there, and the question did not say so.
 

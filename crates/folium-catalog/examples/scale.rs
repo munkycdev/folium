@@ -10,7 +10,7 @@
 use folium_catalog::{
     Cursor, Filter, NewEdit, NextPreview, Order, Seen, Set, SqliteCatalog, TagLook, Unit, Within,
 };
-use folium_domain::{Bounds, Criterion, MediaKind, Rule, VolumeId, YearDay};
+use folium_domain::{Bounds, Colour, Criterion, MediaKind, Rule, VolumeId, YearDay};
 use folium_engine::feeds::FeedStore;
 use folium_engine::inventory::{DriveEntry, DriveStore, PositionStore, Wanted};
 use folium_engine::ports::Revision;
@@ -101,6 +101,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         catalog.page(&filter, None, 200).map(|p| p.len())
     })?;
     measure("every place on the map", || catalog.places(&all).map(|p| p.places.len()))?;
+    measure("photos without colours", || catalog.without_colours().map(|n| n as usize))?;
+    measure("every colour", || catalog.colours(&all).map(|colours| colours.len()))?;
     measure("every trip", || catalog.trips(&all).map(|trips| trips.len()))?;
     let summer =
         Filter { from: Some("2016-06".into()), before: Some("2016-09".into()), ..all.clone() };
@@ -114,6 +116,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ..all.clone()
     };
     for (what, filter) in [
+        ("with a colour", asked(Criterion::Colour(Colour::Blue))),
         ("at a place", asked(Criterion::Place(42))),
         ("at a place or near in time", Filter { place_or_time: Some(42), ..all.clone() }),
         ("in a country", asked(Criterion::PlaceNamed("country 4".into()))),

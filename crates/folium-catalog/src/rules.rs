@@ -5,8 +5,9 @@
 //! so that is spelled out.
 
 use crate::browse::kind_bit;
+use crate::colours::ENOUGH;
 use crate::{Result, failed};
-use folium_domain::{Bounds, Criterion, MediaKind, Rule, VolumeId, YearDay, wanted_words};
+use folium_domain::{Bounds, Colour, Criterion, MediaKind, Rule, VolumeId, YearDay, wanted_words};
 use folium_engine::ports::CatalogError;
 use rusqlite::{Connection, ToSql, params};
 
@@ -200,6 +201,10 @@ impl Sql<'_> {
             Criterion::Aperture(bounds) => self.within("aperture", *bounds),
             Criterion::FocalLength(bounds) => self.within("focal_length", *bounds),
             Criterion::Exposure(bounds) => self.within("exposure", *bounds),
+            Criterion::Colour(colour) => {
+                let column = colour.as_str();
+                format!("({} a.{column} >= {ENOUGH} END)", Self::known(column))
+            }
             Criterion::Archived(wanted) => {
                 let volume = self.bind(self.volume.as_str().to_owned());
                 let held = format!(
@@ -286,6 +291,7 @@ fn part(rule: &Rule) -> Part {
         Criterion::Aperture(bounds) => range("aperture", bounds),
         Criterion::FocalLength(bounds) => range("focal-length", bounds),
         Criterion::Exposure(bounds) => range("exposure", bounds),
+        Criterion::Colour(colour) => said("colour", colour.as_str()),
         Criterion::Archived(true) => named("archived"),
         Criterion::Archived(false) => named("not-archived"),
         Criterion::Source(identity) => said("source", identity),
@@ -333,6 +339,9 @@ fn criterion(name: &str, part: Part) -> Option<Criterion> {
         "aperture" => Criterion::Aperture(bounds),
         "focal-length" => Criterion::FocalLength(bounds),
         "exposure" => Criterion::Exposure(bounds),
+        "colour" => Criterion::Colour(
+            Colour::ALL.into_iter().find(|colour| Some(colour.as_str()) == text.as_deref())?,
+        ),
         "archived" => Criterion::Archived(true),
         "not-archived" => Criterion::Archived(false),
         "source" => Criterion::Source(text?),
