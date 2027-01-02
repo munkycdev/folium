@@ -70,12 +70,13 @@ struct MaskTests {
     }
 
     @Test func aStrokeKeepsItsFormWithFewPoints() {
-        let straight: [Int32] = (0..<200).flatMap { [Int32($0 * 100), Int32($0 % 2)] }
+        // Typed in full, because older compilers give up on them otherwise.
+        let straight = (0..<200 as Range<Int32>).flatMap { (at: Int32) -> [Int32] in [at * 100, at % 2] }
         #expect(Stroke.thinned(straight, within: 50) == [0, 0, 19_900, 1])
         #expect(Stroke.thinned([0, 0, 9_000, 0, 100, 0], within: 50) == [0, 0, 9_000, 0, 100, 0], "a line that turns back keeps its end")
         #expect(Stroke.thinned([5, 6], within: 50) == [5, 6])
         // A scribble that no few points can follow.
-        let wild: [Int32] = (0..<3_000).flatMap { [Int32($0 * 300), $0 % 2 == 0 ? 0 : 900] }
+        let wild = (0..<3_000 as Range<Int32>).flatMap { (at: Int32) -> [Int32] in [at * 300, at % 2 * 900] }
         let kept = Stroke.thinned(wild, within: 10)
         #expect(kept.count <= Stroke.most * 2 && kept.prefix(2) == [0, 0] && kept.suffix(2) == wild.suffix(2))
     }
