@@ -144,9 +144,24 @@ struct MaskLayer: View {
     /// How far the handle that turns stands off.
     private static let away: CGFloat = 56
 
+    /// In three parts, because older compilers give up on all of it at once.
     var body: some View {
+        layers
+            .coordinateSpace(.named("mask"))
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
+            // A key that is let go in another program is never heard of.
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in edit.masking.movesPhoto = false }
+            .clipped()
+            .contentShape(.rect)
+            // At the actual size the photo below is what moves.
+            .allowsHitTesting(!edit.masking.movesPhoto)
+            .part("mask-layer")
+            .modifier(Spoken(edit: edit))
+    }
+
+    private var layers: some View {
         let isShape = edit.masking.work == .shape && edit.masking.waiting == nil
-        ZStack(alignment: .topLeading) {
+        return ZStack(alignment: .topLeading) {
             if let after = edit.after, let mask = edit.veiled, after.veiled == mask, !after.veil.isEmpty {
                 Veil(shown: after).equatable()
                     .frame(width: frame.width, height: frame.height)
@@ -166,23 +181,23 @@ struct MaskLayer: View {
                 if draws { area(way) }
             }
         }
-        .coordinateSpace(.named("mask"))
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
-        // A key that is let go in another program is never heard of.
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in edit.masking.movesPhoto = false }
-        .clipped()
-        .contentShape(.rect)
-        // At the actual size the photo below is what moves.
-        .allowsHitTesting(!edit.masking.movesPhoto)
-        .part("mask-layer")
-        .accessibilityElement(children: .ignore)
-        .accessibilityHidden(edit.mask?.shape == nil)
-        .accessibilityLabel(edit.mask?.name ?? "")
-        .accessibilityHint("The arrow keys move it")
-        .accessibilityAction(named: "Move up") { edit.nudgeMask(right: 0, down: -1) }
-        .accessibilityAction(named: "Move down") { edit.nudgeMask(right: 0, down: 1) }
-        .accessibilityAction(named: "Move to the left") { edit.nudgeMask(right: -1, down: 0) }
-        .accessibilityAction(named: "Move to the right") { edit.nudgeMask(right: 1, down: 0) }
+    }
+
+    /// What VoiceOver says and does.
+    private struct Spoken: ViewModifier {
+        let edit: EditModel
+
+        func body(content: Content) -> some View {
+            content
+                .accessibilityElement(children: .ignore)
+                .accessibilityHidden(edit.mask?.shape == nil)
+                .accessibilityLabel(edit.mask?.name ?? "")
+                .accessibilityHint("The arrow keys move it")
+                .accessibilityAction(named: "Move up") { edit.nudgeMask(right: 0, down: -1) }
+                .accessibilityAction(named: "Move down") { edit.nudgeMask(right: 0, down: 1) }
+                .accessibilityAction(named: "Move to the left") { edit.nudgeMask(right: -1, down: 0) }
+                .accessibilityAction(named: "Move to the right") { edit.nudgeMask(right: 1, down: 0) }
+        }
     }
 
     private func onPhoto(_ at: CGPoint, _ way: PhotoWay) -> Place {
