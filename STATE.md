@@ -439,15 +439,15 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   picture is finished, once, also after a crash or a restart. Built with made up folders only, as all of export. A separate Claude challenged the design before any code, and 12 faults were corrected.
   UI verified on GitHub's Macs (run 53306454213).
 - **Trips** (2 January, ADR 041, `claude/explore-trips-colours`): a page of Explore with a card for each stretch of days away from home, worked out from days and places, nothing stored. Every engine
-  check passes. **UI NOT VERIFIED.** The checks `trips-look`, `trips-choose` and `trips-homeless` have not run yet and were not seen to fail.
+  check passes. UI verified on GitHub's Macs (run 53314828620). `trips-look`, `trips-choose` and `trips-homeless` passed when they ran for the first time, so they were not seen to fail.
 - **Colours** (2 January, ADR 041, same branch): how much of its small picture each of seven colours covers, measured on the Mac and stored in the catalog (migration 23), a page of Explore, a condition
-  for Smart Albums and the dots among the filters, which the mockup has and which were taken for colour labels before. Every engine check passes. **UI NOT VERIFIED.** `colours-look`, `colours-choose`,
-  `filter-colour` and `colour` have not run yet. No check shows the line about photos that are not measured.
+  for Smart Albums and the dots among the filters, which the mockup has and which were taken for colour labels before. Every engine check passes. UI verified in the same run: `colours-look`, `colours-choose`,
+  `filter-colour` and `colour`. No check shows the line about photos that are not measured.
 - **Series of shots** (2 January, ADR 042, `claude/series-of-shots`): photos in a row by one camera that look alike say *3 of 6* on their tile, `S` selects them and `C` compares them. What a small
-  picture looks like is measured with the colours and stored in the catalog (migration 24), and which photos are a series is worked out when asked. Nothing is hidden or joined. **UI NOT VERIFIED.** `series-look`,
-  `series-compare` and `series-menu` were written before the window was seen. Next in ADR 042: piles, and Dave's own word about a photo.
+  picture looks like is measured with the colours and stored in the catalog (migration 24), and which photos are a series is worked out when asked. Nothing is hidden or joined. UI verified in the same run: `series-look`,
+  `series-compare` and `series-menu`, written before the window was seen. Next in ADR 042: piles, and Dave's own word about a photo.
 - **Opening a time on the timeline** (2 January, same branch): a double click on a year, a month or a day, or Return while the arrows go along the timeline, shows what is inside it. Escape or the head
-  of the strip goes back. **UI NOT VERIFIED.** `timeline-open` was written before the window was seen.
+  of the strip goes back. UI verified in the same run: `timeline-open`, written before the window was seen.
 - **Merged on 2 January:** crop, curves, colours, detail, masks, own presets, editing without the drive and waiting exports, as PR 72 (main c79d914).
 - **Searching by a description** (2 January, ADR 043, `claude/describe-scene`): little words count for nothing, a search that finds nothing takes words near in meaning and says which, and the empty page offers
   the search without a word that nothing has. Nothing is stored and no file is opened. At 50,000 photos a search that finds something takes about 10 ms longer, and only once there is a list of meanings. One that finds nothing counts once more, about 0.16 s, for every step.
