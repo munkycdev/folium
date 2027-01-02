@@ -8,7 +8,7 @@ steps:
   - label: "Linux checks"
     key: checks
     command: bash .buildkite/checks.sh
-    agents: { queue: linux-medium }
+    agents: { queue: linux-small }
     timeout_in_minutes: 40
 
   # Compiles Greycard, so only if it or its checks have changed, and every night. A merge has been through it already.
@@ -16,14 +16,14 @@ steps:
     key: helper
     if: build.branch != "main" || build.source != "webhook"
     command: bash .buildkite/checks.sh helper
-    agents: { queue: linux-medium }
+    agents: { queue: linux-small }
     timeout_in_minutes: 60
     if_changed: ["develop/**", "rust-toolchain.toml", "tools/develop.py", "guard/helper.py", ".buildkite/**"]
 
   - label: "The site"
     key: site
     command: bash .buildkite/site.sh
-    agents: { queue: linux-medium }
+    agents: { queue: linux-small }
     timeout_in_minutes: 15
     artifact_paths: ["shots/*", "release/*"]
     # Always on main, because the first step, which is in the settings of the pipeline, compares main with its first commit.
@@ -35,7 +35,7 @@ steps:
     if: build.branch == "main" && build.source == "webhook" # not at night, and not when somebody starts a full run
     depends_on: [checks, site]
     command: bash .buildkite/release.sh
-    agents: { queue: linux-medium }
+    agents: { queue: linux-small }
     timeout_in_minutes: 50
     concurrency_group: folium/site
     concurrency: 1
