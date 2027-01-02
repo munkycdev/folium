@@ -1,7 +1,7 @@
 # ADR 037 · Presets of one's own
 
 **2 January 2027** · Under ADR 003, 023, 035 and 036. Everything in those stands unless this says otherwise.
-**Status** · A design. No code yet.
+**Status** · Challenged by a separate Claude before its code, and corrected (*Challenged*, below).
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. A preset holds numbers and a name, and no photo.
 
@@ -11,22 +11,26 @@ Keep the light and the color of a photo under a name, and give them to any other
 
 ## What is stored
 
-1. **A table `presets`**, and only rows that are added, as everywhere in Edit (ADR 023). Each row is a state of one preset: its number, its name, the format and the text of its values, and whether it is put away. The latest row of a number counts. So a preset that was changed by mistake can be brought back.
-2. **The values are those of ADR 035**, in the same text with the same formats. What a preset leaves alone is not in it: crop, turns, angle, sharpening, noise and masks are taken out before it is stored.
+1. **Two tables, `presets` and `preset_states`**, and only rows that are added, as everywhere in Edit (ADR 023). A preset has a number for good. Each row of its states says its name, the format and the text of its values, and whether it is put away. The latest row counts.
+2. **The values are those of ADR 035**, in the same text with the same formats. What a preset leaves alone is not in it: crop, turns, angle, sharpening, noise and masks are taken out before it is stored. **Exposure, and temperature with tint, are two switches when a preset is saved**, because they are often a correction of one photo. Both are on at first, as in the five. A preset without them leaves those of the photo as they are, and the row says so.
 3. **Applying a preset copies its values into the photo.** A photo does not remember the preset. So changing or putting away a preset changes no photo and no version.
 4. A preset of a newer Folium is shown by name and cannot be applied or changed. Recovery points contain the table (ADR 009).
-5. A name has 1 to 80 characters. Two presets that are shown cannot have the same name, whatever the case of the letters, also not the name of one of the five.
+5. A name has 1 to 80 characters. Two presets that are shown cannot have the same name, whatever the case of the letters, also not the name of one of the five. If a preset comes back and its name is taken by then, it gets a number.
 
 ## The page
 
-6. Below the presets comes *Save preset…*. It asks for a name. It is off while light and color are as shot, because that preset exists.
-7. A row works like those of the five: a click applies it in one step of *Undo*, and it is marked while the photo has exactly its light and color.
-8. Each own preset has a menu like that of a version: *Change to what is set now*, *Rename…*, *Put away*. The first is off while nothing but that preset is set. After *Change* and *Put away* the message at the bottom offers *Undo*.
-9. They stand in the order in which they were made.
-10. Their small pictures are made after everything else on the page, one by one, and only when nothing moves.
+6. A plus sign beside the title *Presets* is *Save preset…*. There it moves nothing that the mockup shows. It asks for a name, has the two switches, and says that crop, sharpening, noise and masks stay with the photo. It is off while light and color are as shot, because that preset exists, and while no photo is ready.
+7. A row works like those of the five: a click applies it in one step of *Undo*, and it is marked while the photo has exactly its light and color, also if another preset does the same.
+8. Each own preset has a menu like that of a version: *Change to what is set now*, *Back to the values before*, *Rename…*, *Put away*. The first is off while the photo has its light and color, or those as shot. After *Change* and *Put away* the message at the bottom offers *Undo*, which takes back only that and no name that was given meanwhile. Below the list stands how many are put away, as a menu that brings each back.
+9. They stand in the order in which they were made. More than five scroll in a place of their own, so that *Versions* and *Save version* stay near.
+10. Their small pictures are made after everything else on the page, one by one, and only when nothing moves. They have the noise reduction of the photo, because the engine would otherwise begin anew each time. One that cannot be made leaves its place empty, and the photo stays open.
 
 ## Not in this step
 
-- Presets with only a part of light and color, or with sharpening or masks.
+- Presets with other parts of light and color than these two switches say, or with sharpening or masks.
 - Giving a preset to many photos at once, copying all adjustments from photo to photo, and presets as files. None was asked for.
 - Recipes of Fujifilm. What the camera recorded is shown where Folium knows it (ADR 003).
+
+## Challenged
+
+A separate Claude read the first draft against the code and found eight points, all in the text above now. One click could have emptied a preset on an untouched photo. The way back after a change existed only for five seconds. *Undo* would have taken back a new name as well, or got stuck on one that was taken. The small pictures were kept by their place in the list and would have shown those of a neighbor. And one preset that cannot be drawn would have closed Edit for every photo.

@@ -322,3 +322,30 @@ struct SteadyScroll<Content: View>: View {
         NSScroller.preferredScrollerStyle == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
     }
 }
+
+/// Something that is on or off. The whole row works, not only its switch.
+struct SwitchRow: View {
+    let title: String
+    let isOn: Bool
+    let help: String
+    let part: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Text(title).font(.ui(12)).foregroundStyle(Color(0xDFE4DE))
+                Spacer()
+                Capsule().fill(isOn ? Palette.sage : Color(0x3A413C)).frame(width: 28, height: 16)
+                    .overlay(alignment: isOn ? .trailing : .leading) { Circle().fill(Palette.ivory).padding(2) }
+            }
+            .frame(height: 22)
+            .contentShape(.rect)
+        }
+        .buttonStyle(Undimmed())
+        .help(help)
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(isOn ? "on" : "off")
+        .part(part)
+    }
+}

@@ -3,7 +3,7 @@
 
 use crate::library::{Image, file_name};
 use crate::{ARCHIVE, Folium, FoliumError, refused};
-use folium_catalog::{Draft, Edit, EditableFile, Finished, NewEdit, Stroke};
+use folium_catalog::{Draft, Edit, EditableFile, Finished, NewEdit, Preset, PresetValues, Stroke};
 use folium_domain::{ContentDigest, VolumeId};
 
 /// Where a file can be read now.
@@ -46,6 +46,52 @@ pub enum EditableContent {
     Unreadable,
     /// It is not the file any more that Folium has checked.
     Changed,
+}
+
+/// What a preset of one's own does to a photo (ADR 037).
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct OwnPresetValues {
+    /// The version of Folium's own values.
+    pub format: u32,
+    /// Folium's own values.
+    pub adjustments: String,
+    /// Whether it sets the exposure. Otherwise a photo keeps its own.
+    pub with_exposure: bool,
+    /// Whether it sets the temperature and the tint.
+    pub with_balance: bool,
+}
+
+/// A preset of one's own, as it is now.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct OwnPreset {
+    /// Identifies it for good.
+    pub id: i64,
+    /// Identifies this state of it.
+    pub state: i64,
+    /// Its name.
+    pub name: String,
+    /// What it does.
+    pub values: OwnPresetValues,
+    /// Whether it was put away.
+    pub is_away: bool,
+    /// Whether it did something else before.
+    pub has_earlier: bool,
+}
+
+impl From<OwnPresetValues> for PresetValues {
+    fn from(v: OwnPresetValues) -> Self {
+        let OwnPresetValues { format, adjustments, with_exposure, with_balance } = v;
+        Self { format, adjustments, with_exposure, with_balance }
+    }
+}
+
+impl From<Preset> for OwnPreset {
+    fn from(p: Preset) -> Self {
+        let PresetValues { format, adjustments, with_exposure, with_balance } = p.values;
+        let values = OwnPresetValues { format, adjustments, with_exposure, with_balance };
+        let Preset { id, state, name, is_away, has_earlier, .. } = p;
+        Self { id, state, name, values, is_away, has_earlier }
+    }
 }
 
 /// The next state of a file.
@@ -302,6 +348,46 @@ impl Folium {
     /// Makes the state on the page a version, and returns it. If it is one already, there are two.
     pub fn save_edit_version(&self, asset: i64, name: String) -> Result<i64, FoliumError> {
         self.engine().catalog_mut().save_version(asset, &name).map_err(refused)
+    }
+
+    /// All presets of one's own, the oldest first, with those that were put away.
+    pub fn own_presets(&self) -> Result<Vec<OwnPreset>, FoliumError> {
+        let all = self.engine().catalog().presets().map_err(refused)?;
+        Ok(all.into_iter().map(Into::into).collect())
+    }
+
+    /// Keeps light and colour under a name that no other preset in sight has.
+    pub fn save_own_preset(
+        &self,
+        name: String,
+        values: OwnPresetValues,
+    ) -> Result<i64, FoliumError> {
+        self.engine().catalog_mut().save_preset(&name, &values.into()).map_err(refused)
+    }
+
+    /// Gives a preset other values. No photo changes.
+    pub fn change_own_preset(&self, id: i64, values: OwnPresetValues) -> Result<(), FoliumError> {
+        self.engine().catalog_mut().change_preset(id, &values.into()).map_err(refused)
+    }
+
+    /// Gives a preset the values back that it had before its present ones.
+    pub fn restore_own_preset(&self, id: i64) -> Result<(), FoliumError> {
+        self.engine().catalog_mut().restore_preset(id).map_err(refused)
+    }
+
+    /// Gives a preset another name.
+    pub fn name_own_preset(&self, id: i64, name: String) -> Result<(), FoliumError> {
+        self.engine().catalog_mut().name_preset(id, &name).map_err(refused)
+    }
+
+    /// Takes a preset off the list.
+    pub fn put_own_preset_away(&self, id: i64) -> Result<(), FoliumError> {
+        self.engine().catalog_mut().put_preset_away(id).map_err(refused)
+    }
+
+    /// Puts a preset back on the list. If its name is taken by now, it gets a number.
+    pub fn bring_own_preset_back(&self, id: i64) -> Result<(), FoliumError> {
+        self.engine().catalog_mut().bring_preset_back(id).map_err(refused)
     }
 
     /// Gives a version another name.

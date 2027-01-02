@@ -18,6 +18,8 @@ enum Asking: Equatable {
     case albumDetails(Int64)
     case versionName(PhotoEdit)
     case maskName(Int64)
+    /// Keeping light and color as a preset, and another name for one.
+    case newPreset, presetName(OwnPreset)
     case export(PhotoEdit)
     /// Something that Folium does not have where it only reads.
     case onlyReading
@@ -124,6 +126,11 @@ struct Dialog: View {
         case .albumName(let id): RenameDialog(models: models, album: id, close: close)
         case .versionName(let version):
             NameDialog(kind: "version", old: version.name ?? "", close: close) { models.edit.changeName(of: version, to: $0) }
+        case .newPreset: PresetDialog(edit: models.edit, close: close)
+        case .presetName(let own):
+            NameDialog(kind: "preset", old: own.name, close: close, obstacle: { models.edit.obstacle(toPreset: $0, of: own.id) }) {
+                models.edit.changeName(of: own, to: $0)
+            }
         case .maskName(let id):
             NameDialog(kind: "mask", old: models.edit.values[mask: id].name, close: close) { models.edit.changeName(ofMask: id, to: $0) }
         case .export(let version): ExportDialog(model: models.export, version: version, close: close)
@@ -492,11 +499,13 @@ private struct RenameDialog: View {
     }
 }
 
-/// Another name for a version or a mask.
+/// Another name for a version, a mask or a preset.
 private struct NameDialog: View {
     let kind: String
     let old: String
     let close: () -> Void
+    /// Why it cannot be this name.
+    var obstacle: (String) -> String? = { _ in nil }
     let change: (String) -> Void
     @State private var name = ""
 
@@ -504,13 +513,57 @@ private struct NameDialog: View {
         DialogHead(eyebrow: "\(kind.capitalized)s", title: "Rename \(kind)", close: close)
         Field(name: "Name", prompt: "\(kind.capitalized) name", text: $name, done: save).padding(.top, 15)
             .onAppear { name = old }
+        NameObstacle(text: obstacle(name))
         Finish(title: "Save name", sign: .check, action: save).padding(.top, 36)
     }
 
     private func save() {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
+        guard !name.isEmpty, obstacle(name) == nil else { return }
         change(name)
+        close()
+    }
+}
+
+/// What keeps a name from being saved.
+private struct NameObstacle: View {
+    let text: String?
+
+    var body: some View {
+        if let text, !text.isEmpty {
+            Text(text).font(.ui(12)).foregroundStyle(Palette.copper).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
+        }
+    }
+}
+
+/// Keeps the light and the color of the photo for others (ADR 037).
+private struct PresetDialog: View {
+    let edit: EditModel
+    let close: () -> Void
+    @State private var name = ""
+    @State private var withExposure = true
+    @State private var withBalance = true
+
+    var body: some View {
+        DialogHead(eyebrow: "Presets", title: "Save preset", close: close)
+        Field(name: "Name", prompt: "Preset name", text: $name, done: save).padding(.top, 15)
+        NameObstacle(text: edit.obstacle(toPreset: name))
+        VStack(spacing: 10) {
+            SwitchRow(title: "With the exposure", isOn: withExposure, help: "Off: each photo keeps its own", part: "preset-with-exposure") { withExposure.toggle() }
+            SwitchRow(title: "With temperature and tint", isOn: withBalance, help: "Off: each photo keeps its own", part: "preset-with-balance") { withBalance.toggle() }
+        }
+        .padding(.top, 18)
+        Text("It keeps everything else of light and color. Crop, sharpening, noise and masks stay with the photo.")
+            .font(.ui(12)).foregroundStyle(Palette.quiet).lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 14)
+        Finish(title: "Save preset", sign: .check, action: save).padding(.top, 26)
+    }
+
+    private func save() {
+        guard edit.obstacle(toPreset: name) == nil else { return }
+        edit.savePreset(name, withExposure: withExposure, withBalance: withBalance)
         close()
     }
 }

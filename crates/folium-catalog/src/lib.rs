@@ -23,6 +23,7 @@ mod marks;
 mod marks_tests;
 mod moves;
 mod pairing;
+mod presets;
 mod previews;
 mod recovery;
 mod renditions;
@@ -57,6 +58,7 @@ pub use moves::{
     Undated,
 };
 pub use pairing::{Pairing, Suggestion};
+pub use presets::{Preset, PresetValues};
 pub use previews::NextPreview;
 pub use recovery::{Condition, PossiblePoint, RecoveryPoint, is_damage};
 pub use renditions::{Finished, Kept, Store};
@@ -98,6 +100,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/018_folder.sql"),
     include_str!("../migrations/019_tag_answers.sql"),
     include_str!("../migrations/020_strokes.sql"),
+    include_str!("../migrations/021_presets.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.

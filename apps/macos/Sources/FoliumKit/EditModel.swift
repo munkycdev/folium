@@ -91,7 +91,11 @@ public final class EditModel {
     public private(set) var after: Shown?
     public private(set) var before: Shown?
     /// What each preset does to this photo.
-    public private(set) var looks: [Int: Shown] = [:]
+    public private(set) var looks: [Preset.ID: Shown] = [:]
+    /// Those that could not be made.
+    private var failedLooks: Set<Preset.ID> = []
+    /// The presets of one's own, also those that were put away.
+    public internal(set) var ownPresets: [OwnPreset] = []
     public var stage = Stage.after {
         didSet {
             if stage != .after {
@@ -284,6 +288,7 @@ public final class EditModel {
         let versions: [PhotoEdit]
         let chosen: Int64?
         let strokes: [PaintedStroke]
+        let presets: [OwnPreset]
     }
 
     private func load(_ photo: Int64, _ wanted: Int64?, _ mine: Int) async {
@@ -293,12 +298,14 @@ public final class EditModel {
             return Found(files: files, file: file, draft: try file.map { try folium.editDraft(asset: $0.asset) },
                          versions: try file.map { try folium.editVersions(asset: $0.asset) } ?? [],
                          chosen: try folium.preferredEdit(capture: photo)?.version,
-                         strokes: try file.map { try folium.paintedStrokes(asset: $0.asset) } ?? [])
+                         strokes: try file.map { try folium.paintedStrokes(asset: $0.asset) } ?? [],
+                         presets: try folium.ownPresets())
         }
         guard mine == generation else { return }
         (files, file, draft) = (found?.files ?? [], found?.file, found?.draft)
         (versions, chosen) = (found?.versions ?? [], found?.chosen)
         guard let found else { return state = .failed }
+        ownPresets = found.presets
         // Those of states that could not be stored are still needed.
         masking.strokes = masking.strokes.filter { !masking.stored.contains($0.key) }
         for stroke in found.strokes { masking.strokes[stroke.id] = stroke }
@@ -604,8 +611,24 @@ public final class EditModel {
         (versions, draft) = new
     }
 
-    /// Something about the versions was taken back.
+    /// Changes the presets of one's own, and says so.
+    func changePresets(_ done: String?, _ back: Change? = nil, _ work: @escaping @Sendable (Folium) throws -> Void) {
+        stand { [self] in
+            guard await attempt(work) != nil else { return }
+            await readPresets()
+            if let done, let back { say(done, back) } else if let done { say(done) }
+            rest()
+        }
+    }
+
+    private func readPresets() async { if let new = await attempt({ try $0.ownPresets() }) { ownPresets = new } }
+
+    /// Something about the versions or the presets was taken back.
     public func readAgain() {
+        stand { [self] in
+            await readPresets()
+            rest()
+        }
         guard let photo, let asset = file?.asset else { return }
         stand { [self] in
             await readVersions(asset)
@@ -706,7 +729,7 @@ public final class EditModel {
         size = shown.set.turns % 2 == 0 ? CGSize(width: photo[0], height: photo[1]) : CGSize(width: photo[1], height: photo[0])
     }
 
-    private enum Need { case after, whole, close, before, look(Int) }
+    private enum Need { case after, whole, close, before, look(Preset) }
 
     /// What the page still lacks while nothing moves, the most important first.
     private var need: Need? {
@@ -718,8 +741,9 @@ public final class EditModel {
         if !after.isExact || after.side < wantedSide { return .after }
         let isBeforeDone = before.map { $0.set == plain && $0.isExact && $0.side >= wantedSide } == true
         if stage != .after && !isBeforeDone { return .before }
-        if let look = Preset.all.indices.first(where: { looks[$0] == nil }) { return .look(look) }
-        return isBeforeDone ? nil : .before
+        if let look = Preset.all.first(where: { looks[$0.id] == nil && !failedLooks.contains($0.id) }) { return .look(look) }
+        if !isBeforeDone { return .before }
+        return presetsInSight.lazy.compactMap(\.preset).first { looks[$0.id] == nil && !failedLooks.contains($0.id) }.map { .look($0) }
     }
 
     private var wantedSide: Int { min(side, Self.largest) }
@@ -771,11 +795,19 @@ public final class EditModel {
                 : try await darkroom.settle(set, longSide: side) else { return }
             let shown = await Shown.of(made, set, isExact: !isFirst, side)
             if mine == generation { before = shown }
-        case .look(let index):
-            let set = Preset.all[index].set
-            guard let made = try await darkroom.show(set, longSide: Self.lookSide) else { return }
-            let shown = await Shown.of(made, set, isExact: false, Self.lookSide)
-            if mine == generation { looks[index] = shown }
+        case .look(let preset):
+            var set = preset.set
+            // The engine would have to begin anew for the photo after that.
+            set.noise = values.noise
+            do {
+                guard let made = try await darkroom.show(set, longSide: Self.lookSide) else { return }
+                let shown = await Shown.of(made, set, isExact: false, Self.lookSide)
+                if mine == generation { looks[preset.id] = shown }
+            } catch where (error as? DarkroomError) != .interrupted {
+                // One preset that cannot be drawn takes no photo away, and is not tried again.
+                failedLooks.insert(preset.id)
+                if (error as? DarkroomError) == .stopped { throw error }
+            }
         }
     }
 

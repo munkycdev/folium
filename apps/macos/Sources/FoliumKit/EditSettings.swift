@@ -118,6 +118,8 @@ extension Adjustments {
     func applying(_ preset: Preset) -> Adjustments {
         var set = preset.set.framed(as: self)
         (set.sharpness, set.noise, set.masks) = (sharpness, noise, masks)
+        if !preset.setsExposure { set.exposure = exposure }
+        if !preset.setsBalance { (set.temperature, set.tint) = (temperature, tint) }
         return set
     }
 
@@ -168,12 +170,19 @@ extension Adjustments.Ratio: CaseIterable {
 public struct Preset: Identifiable, Sendable {
     public let name: String
     public let set: Adjustments
-    public var id: String { name }
+    /// One of one's own may leave the exposure, or the temperature and the tint, as the photo has them (ADR 037).
+    public var setsExposure = true, setsBalance = true
+    public let id: String
+
+    init(own state: Int64, _ name: String, _ set: Adjustments, setsExposure: Bool, setsBalance: Bool) {
+        (self.name, self.set, id) = (name, set, "own \(state)")
+        (self.setsExposure, self.setsBalance) = (setsExposure, setsBalance)
+    }
 
     private init(_ name: String, _ change: (inout Adjustments) -> Void) {
         var set = Adjustments()
         change(&set)
-        (self.name, self.set) = (name, set)
+        (self.name, self.set, id) = (name, set, name)
     }
 
     public static let all = [

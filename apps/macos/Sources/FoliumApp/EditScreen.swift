@@ -598,12 +598,18 @@ private struct EditSide: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
-                SectionTitle("Presets").frame(height: 30).padding(.leading, 8).padding(.bottom, 12)
-                ForEach(Array(Preset.all.enumerated()), id: \.element.id) { index, preset in
-                    look(index, preset).padding(.bottom, 3)
+                HStack(spacing: 0) {
+                    SectionTitle("Presets")
+                    Spacer(minLength: 0)
+                    savePreset
                 }
-                .disabled(!edit.isReady)
-                .opacity(edit.isReady || edit.state == .opening ? 1 : 0.45)
+                .frame(height: 30)
+                .padding(.leading, 8)
+                .padding(.bottom, 12)
+                ForEach(Array(Preset.all.enumerated()), id: \.element.id) { index, preset in
+                    PresetRow(edit: edit, name: preset.name, preset: preset, part: "look-\(index)") { EmptyView() }.padding(.bottom, 3)
+                }
+                own
                 Palette.line.frame(height: 1).padding(.top, 16)
                 SectionTitle("Versions").frame(height: 30).padding(.leading, 8).padding(.top, 18).padding(.bottom, 12)
                 versions
@@ -623,30 +629,57 @@ private struct EditSide: View {
         }
     }
 
-    private func look(_ index: Int, _ preset: Preset) -> some View {
-        let isOn = edit.isReady && edit.look == index
-        return Button { edit.apply(preset) } label: {
-            HStack(spacing: 9) {
-                Group {
-                    if let shown = edit.looks[index], let image = shown.picture.image {
-                        Color.clear.overlay { Image(decorative: image, scale: 1).resizable().scaledToFill() }.clipped()
-                    } else {
-                        Palette.behind
-                    }
-                }
-                .frame(width: 51, height: 37)
-                .clipShape(.rect(cornerRadius: 4))
-                Text(preset.name).font(.ui(13)).foregroundStyle(isOn ? Color(0xCCE1D2) : Palette.ivory)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8)
-            .frame(height: 49)
-            .background(isOn ? Palette.tint : .clear, in: .rect(cornerRadius: 6))
-            .contentShape(.rect)
+    /// Beside the title, so that the presets and the versions stay where the mockup has them.
+    private var savePreset: some View {
+        Button { asking = .newPreset } label: {
+            Icon(.plus, 15).foregroundStyle(Palette.soft).frame(width: 30, height: 30).contentShape(.rect)
         }
         .buttonStyle(Undimmed())
-        .part("look-\(index)")
-        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .disabled(!edit.canSavePreset)
+        .opacity(edit.canSavePreset ? 1 : 0.45)
+        .help(edit.canSavePreset ? "Save preset… Keeps this light and color for other photos" : "Save preset… Change light or color first")
+        .accessibilityLabel("Save preset…")
+        .part("preset-save")
+    }
+
+    /// Presets of one's own. Many of them scroll in a place of their own, so that the versions stay near.
+    @ViewBuilder private var own: some View {
+        let all = edit.presetsInSight
+        let rows = VStack(spacing: 3) { ForEach(Array(all.enumerated()), id: \.element.id) { index, one in row(one, "own-look-\(index)") } }
+        if all.count > 5 {
+            ScrollView { rows }.frame(height: 52 * 5.5).part("own-presets")
+        } else if !all.isEmpty {
+            rows
+        }
+        let away = edit.presetsPutAway
+        if !away.isEmpty {
+            Menu {
+                ForEach(away) { one in Button(one.name) { edit.bringBack(one) } }
+            } label: {
+                Text("\(away.count) put away").font(.ui(12)).foregroundStyle(Palette.quiet)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(height: 28)
+                    .contentShape(.rect)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .help("Brings a preset back")
+            .accessibilityLabel("Presets that were put away: \(away.count)")
+            .part("presets-away")
+            .padding(.leading, 8)
+            .padding(.top, 4)
+        }
+    }
+
+    private func row(_ one: OwnPreset, _ part: String) -> some View {
+        let preset = one.preset
+        return PresetRow(edit: edit, name: one.name, preset: preset, note: preset == nil ? "A newer Folium has made it" : one.leaves, part: part) {
+            Button("Change to what is set now") { edit.change(one) }.disabled(!edit.canChange(one))
+            Button("Back to the values before") { edit.restoreEarlier(one) }.disabled(!one.hasEarlier)
+            Button("Rename…") { asking = .presetName(one) }
+            Button("Put away") { edit.putAway(one) }
+        }
     }
 
     @ViewBuilder private var versions: some View {
@@ -677,6 +710,64 @@ private struct EditSide: View {
             if let photo = edit.photo { edit.choose(version, for: photo) }
         }
         .disabled(edit.chosen == version?.id)
+    }
+}
+
+/// A preset with a small picture of what it makes of the photo.
+private struct PresetRow<Entries: View>: View {
+    let edit: EditModel
+    let name: String
+    /// Nothing can be done with one of a newer Folium.
+    let preset: Preset?
+    var note: String?
+    let part: String
+    @ViewBuilder let menu: Entries
+    @State private var isHovered = false
+
+    private var hasMenu: Bool { Entries.self != EmptyView.self }
+
+    var body: some View {
+        let isOn = preset.map(edit.isOn) == true
+        Button { if let preset { edit.apply(preset) } } label: {
+            HStack(spacing: 9) {
+                Group {
+                    if let preset, let image = edit.looks[preset.id]?.picture.image {
+                        Color.clear.overlay { Image(decorative: image, scale: 1).resizable().scaledToFill() }.clipped()
+                    } else {
+                        Palette.behind
+                    }
+                }
+                .frame(width: 51, height: 37)
+                .clipShape(.rect(cornerRadius: 4))
+                Text(name).font(.ui(13)).foregroundStyle(isOn ? Color(0xCCE1D2) : Palette.ivory).lineLimit(hasMenu ? 2 : 1)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 8)
+            .padding(.trailing, isHovered && hasMenu ? 32 : 8)
+            .frame(height: 49)
+            .background(isOn ? Palette.tint : .clear, in: .rect(cornerRadius: 6))
+            .contentShape(.rect)
+        }
+        .buttonStyle(Undimmed())
+        .disabled(preset == nil || !edit.isReady)
+        .opacity(preset != nil && (edit.isReady || edit.state == .opening) ? 1 : 0.45)
+        .part(part)
+        .help(note ?? "")
+        .contextMenu { menu }
+        .overlay(alignment: .trailing) {
+            if isHovered && hasMenu {
+                Menu { menu } label: {
+                    Icon(.more, 15).foregroundStyle(Palette.quiet).frame(width: 30, height: 30).contentShape(.rect)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .padding(.trailing, 2)
+                .accessibilityLabel("What to do with \(name)")
+            }
+        }
+        .onHover { isHovered = $0 }
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -896,33 +987,6 @@ private struct EditSettings: View {
     private var freeShape: some View {
         let isFree = edit.values.ratio == .free
         return SwitchRow(title: "Free shape", isOn: isFree, help: "Each side moves alone", part: "crop-free") { edit.setFree(!isFree) }
-    }
-}
-
-/// Something that is on or off. The whole row works, not only its switch.
-struct SwitchRow: View {
-    let title: String
-    let isOn: Bool
-    let help: String
-    let part: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack {
-                Text(title).font(.ui(12)).foregroundStyle(Color(0xDFE4DE))
-                Spacer()
-                Capsule().fill(isOn ? Palette.sage : Color(0x3A413C)).frame(width: 28, height: 16)
-                    .overlay(alignment: isOn ? .trailing : .leading) { Circle().fill(Palette.ivory).padding(2) }
-            }
-            .frame(height: 22)
-            .contentShape(.rect)
-        }
-        .buttonStyle(Undimmed())
-        .help(help)
-        .accessibilityAddTraits(.isToggle)
-        .accessibilityValue(isOn ? "on" : "off")
-        .part(part)
     }
 }
 
