@@ -1,7 +1,7 @@
 # ADR 039 · Exports that wait, and the export in the installed app
 
 **2 January 2027** · Under ADR 001, 003, 004, 023, 026, 028 and 038
-**Status** · Part one is being built, with synthetic folders. Part two is open: the way to do it is tried first, and **the right to write belongs to Dave**.
+**Status** · Part one is being built, with synthetic folders. Part two is a design: the way to do it has been tried, and **the right to write belongs to Dave**.
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. An export is a new file. It replaces nothing, and Folium never removes one.
 
@@ -27,14 +27,35 @@ ADR 004 asks for this under *From an offline edit to a full-resolution export*. 
 
 The first design gave a service the right to the folder Downloads. A separate Claude read it and found what it did not say: macOS gives that right for everything in Downloads, for reading, changing and deleting, and photos lie there. Then only Folium's own code would protect them, and ADR 028, default 16, would no longer hold.
 
-**To try first, with made up pictures, on a Mac of GitHub:** a service of its own that shows macOS's window for saving a file, with the right to what the person picks there (`com.apple.security.files.user-selected.read-write`). macOS then opens the way to that one file and to nothing else. It also fits *a folder that Dave picks each time* (ADR 026).
+### What was tried
 
-Found by the same reading, and binding for any way:
+On 2 January 2027 on a Mac of GitHub with macOS 26 and made up bytes: a service of its own that shows macOS's window for saving a file and has the right to what the person picks there (`com.apple.security.files.user-selected.read-write`). Folium itself kept the right to read only.
 
-- The service holds `folium-export` itself. A second program would have the same rights, and Folium may start only one (ADR 023).
-- It gets the length and the checksum first, and makes the file only when everything has arrived. It is never stopped in the middle.
-- It refuses a link in place of a folder, and compares the folders themselves, not their names, with the folder of the photos right before each file.
-- An order that waits does not write by itself in the installed app unless macOS keeps the right to the folder. Otherwise Folium says that the picture is ready, and the person saves it.
+| What the service tried after *Save* | Window for a file | Window for a folder |
+|---|---|---|
+| Make the file, only if nothing of that name is there | Allowed | Allowed |
+| Read it back | Allowed | Allowed |
+| Read another file beside it, or open it for writing | Refused by macOS | **Allowed** |
+| Make another file beside it, or list the folder | Refused by macOS | **Allowed** |
+| A file in another folder | Refused by macOS | Refused by macOS |
+| Folium itself: change the new file, or make one there | Refused by macOS | Refused by macOS |
+
+So the window for a file is the narrow way, and the one that is proposed. Nothing in the service can reach a photo that the person did not name in that window, whatever mistake is in it.
+
+### How
+
+1. **Export** in the installed app opens macOS's window *Save*, with the name that Folium proposes. The person picks the place and may change the name. There is one window for each file.
+2. **The service `FoliumSave`** shows the window and writes the file. It is a small sealed file in Swift. It knows two requests: *ask for a place*, and *write these bytes there*. It has no network, starts nothing, and knows no catalog.
+3. **The one dangerous case is an old file.** If the person picks a name that is taken, macOS asks *Replace?* and, after a yes, opens the way to the old file. Folium never uses it: the service only makes files (`O_CREAT`, `O_EXCL`, `O_NOFOLLOW`), and it has no code that opens one for changing, shortens, renames or removes one. Folium says *There is a file of that name already. Folium never replaces one* and shows the window again with a free name.
+4. **Rust decides about the place, as today.** The service tells Folium the path. The engine applies the rules of ADR 026: the Mac's own disk only, not in Library, not inside something that shows as one file, and not in the folder with the photos or below it. It compares the folders themselves by their numbers and not their names. If the place is fine, Folium answers with the number of the folder, and the service compares it once more right before it makes the file.
+5. **First everything, then the file.** The service gets the length, the checksum and all of the bytes, and compares them. Only then does it make the file, writes, makes macOS put it on the disk, reads it back and compares again. Folium says *Saved* only after that. While it writes, macOS may not stop it.
+6. **What can go wrong.** If the disk gets full or the Mac stops, an incomplete file stays under the new name. Folium says so and never removes it.
+7. **An order that waits does not write by itself in the installed app.** macOS keeps no right for a file that does not exist yet. When the picture is ready, Folium says so, and *File, Exports That Wait* has *Save…* for each. The dialog says that before the person orders it.
+8. **Folium itself keeps reading only.** The guard gets one new sealed file and one new right, for this service alone. Both builds use the same window then, so that the checks try what Dave uses.
+
+### What Dave has to allow
+
+Whether a part of the installed Folium may make new files where they point to in macOS's *Save* window. That changes what the guard allows, and it is the first time that the installed app writes anything outside its own container.
 
 ## What Dave did not specify
 
