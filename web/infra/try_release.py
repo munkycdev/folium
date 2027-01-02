@@ -237,7 +237,7 @@ class GoLive(unittest.TestCase):
         self.assertIn("THE WAY BACK FAILED TOO", done.stdout)
 
     def test_nothing_is_touched_if_the_image_is_missing_or_another_one_or_there_is_no_way_back(self):
-        for given in ({"pushed": "sha256:other"}, {"runs": ""}, {"bad": ["copy"]}):
+        for given in ({"pushed": "sha256:other"}, {"runs": ""}, {"bad": ["copy"]}, {"adds": ""}):
             done, steps, _, _ = self.run_it(**given)
             self.assertEqual((done.returncode, steps), (1, []))
 

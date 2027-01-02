@@ -21,6 +21,7 @@ az login --service-principal --username "$CLIENT" --tenant "$TENANT" --federated
 az account set --subscription "$SUBSCRIPTION"
 
 image="$REGISTRY/folium-web@$(cat digest)"
+case $ADDS_IMAGE in yes | no | bad) ;; *) echo "Project.AddsImage has to be yes, no or bad, and is '$ADDS_IMAGE'."; exit 1 ;; esac
 if [ "$ADDS_IMAGE" != no ]; then
   copier=gcr.io/go-containerregistry/crane@sha256:a7c3de7971100561a150ba68fd3f4beff59555320f7273acaedcfa58fa59a5c7
   fetch "$copier"
