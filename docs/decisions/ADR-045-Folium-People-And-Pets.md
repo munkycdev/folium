@@ -55,6 +55,43 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 - A person's name takes no near words (ADR 043), and if it is also a place or a keyword, as *Rose* or *Florence*, the search shows which is which.
 - A stand-in with made up faces serves the checks.
 
+### In detail
+
+Worked out on 2 January 2027 after the trial. What is different from the text above is said so here, and this counts.
+
+**In the catalog**, two tables. Nothing is ever taken out of them, and triggers hold to that as for all others.
+
+- `people`: a number, the name, a word that tells two of one name apart, `joined_to` if this is the same person as another one, whether the name was taken off, and when it was erased. Joining writes only `joined_to`, so undoing it is exact.
+- `face_answers`: one row for each answer, and no row is changed afterwards except for `taken_back`, which undo sets and redo clears. A row has the file, the person, *yes* or *no*, the rectangle in ten-thousandths of the upright picture, the width and height of the picture that was seen, and how many faces were answered at once. *Leave out* is an answer without a person. A row without a rectangle means the photo.
+
+**What counts now is worked out from the rows**, in their order, by one function without a database, in `folium-domain`. A later answer about the same face replaces an earlier one: a face is one person at most, and can be *not Anna* and *not Tom* at once. The same face means: the same shape of picture, and rectangles that cover each other for a half. Persons that are joined count as one there, so that a yes for one and a later no for the other are two answers about the same person. Then the faces that are left over are matched one to one with the faces that macOS found last, the best pair first. A *yes* that finds no face is *Anna is in this photo*. A *no* without a face keeps Anna from being suggested in that photo at all.
+
+**In the file of small pictures**, one row for each file that was looked at: its checksum, the larger side and the shape of the picture, and the faces with their numbers, rectangles and groups. A row without faces is how Folium remembers that there were none. And the mark of the place where macOS keeps its data: the small program makes a new mark when that place is new or was emptied, and a look with another mark does not count, so Folium looks again by itself.
+
+**The number of a picture for macOS is its checksum alone**, not its kind too. Otherwise a larger picture of the same file would add every face a second time. This way it replaces the first.
+
+**Which picture.** One file for each photo, as for tags, and of it the large picture if there is one. If there is only the small one, that is taken, and it is looked at again when the large one is there.
+
+**When faces are grouped.** After each 200 new pictures, and when none is left. Until then a face has no group and asks nothing.
+
+**A group asks or suggests:**
+
+| The group holds | Then |
+| --- | --- |
+| Confirmed faces of one person | Its other faces are *Anna?* |
+| Confirmed faces of two or more | It suggests nobody |
+| Three or more refusals of Anna, and no fewer than confirmed faces | It suggests nobody, and the refused faces are a question of their own |
+| Nobody, and faces from three moments with an hour between them | It is asked about on the page |
+| More faces that were left out than others | It is never asked about |
+
+**What a search and the page need** is kept in a table for this session, as for tags, and worked out again after each answer and each grouping.
+
+**Erasing a name** empties the name and the word beside it, in this file and in the one where changes wait, with the setting that overwrites what is erased. The catalog gets that setting for good, so that no older place in the file keeps a name that was changed. The answers stay, as answers about a person without a name that nobody sees. Undo cannot bring the name back, and the question says so.
+
+**The small program** has four orders: say the mark of its place, look at one picture, group, and forget everything. It checks that the picture is a whole JPEG, writes it as a new file in its own temporary folder, waits for macOS, and takes that one file away again. The `purge` of the framework stands only under *forget everything*, and only for the folder that the program made for it. It never learns a name, a path or a date.
+
+**In steps, each merged by itself:** the two tables, the rules and the engine's side. Then the small program, the guard and the looking in the background. Then the page with the switch and the page of a person. Then the inspector, the search and the rule for shared albums. Until the third step nothing looks for faces in the installed app, because nobody could turn it off.
+
 ## What Dave decided, and what is a default
 
 1. Folium may look for faces in all photos, on from the start, with a second small closed program and the names in Dave's own backups. **Decided by Dave.** It covers the changes of the guard that are listed above, and nothing that goes online.
