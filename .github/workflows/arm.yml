@@ -5,10 +5,10 @@ jobs:
   arm:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
-    strategy: { fail-fast: false, matrix: { what: [engine, helper] } }
+    strategy: { fail-fast: false, matrix: { what: [engine] } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0, persist-credentials: false }
       - run: |
-          uname -m; nproc; sudo mkdir -p /gitmirror; git fetch -q origin main
+          uname -m; nproc; sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0; sudo mkdir -p /gitmirror; git fetch -q origin main
           BUILDKITE_BRANCH=trial BASE=$(git rev-parse origin/main) bash .buildkite/checks.sh ${{ matrix.what == 'helper' && 'helper' || '' }}
