@@ -1,6 +1,6 @@
 //! Small originals (ADR 038). Their content is made up here.
 
-use crate::{Mark, NewEdit, SmallOriginals, SqliteCatalog, Verdict, WithoutSmall};
+use crate::{Mark, NewEdit, SqliteCatalog, Verdict, WithoutSmall};
 use folium_domain::VolumeId;
 use rusqlite::params;
 
@@ -78,7 +78,6 @@ fn photos_that_matter_come_first_and_each_once() {
 
     // Of a pair it is the RAW file, or the one that was edited.
     let all = [lit[1], new_pick[0], old_pick[0], star[0], edited[1]];
-    assert_eq!(catalog.small_originals(ENGINE).unwrap(), SmallOriginals { ready: 0, wanted: 5 });
     assert_eq!(
         next(&catalog, &[lit[1], new_pick[0]]),
         Some(old_pick[0]),
@@ -90,7 +89,6 @@ fn photos_that_matter_come_first_and_each_once() {
         keep(&mut catalog, asset, (place != 2).then_some(b"small"));
     }
     assert_eq!(next(&catalog, &[]), None);
-    assert_eq!(catalog.small_originals(ENGINE).unwrap(), SmallOriginals { ready: 4, wanted: 4 });
     assert_eq!(catalog.small_original(lit[1], ENGINE).unwrap().unwrap(), b"small");
     assert_eq!(catalog.small_original(old_pick[0], ENGINE).unwrap(), None);
     assert_eq!(catalog.have_small_originals(new, ENGINE).unwrap(), [new_pick[0]]);

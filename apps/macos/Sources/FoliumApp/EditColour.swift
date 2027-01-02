@@ -218,9 +218,13 @@ struct DetailPanel: View {
     var body: some View {
         let isRaw = edit.file?.isRaw == true
         VStack(alignment: .leading, spacing: 12) {
-            SliderRow(edit: edit, slider: isRaw ? .sharpness : .sharpnessOfPicture)
-            if isRaw { SliderRow(edit: edit, slider: .noise) }
-            Text((isRaw ? "" : "Noise can be reduced in RAW files only. ") + (edit.zoom.isOn ? "This is the actual size. Drag the photo to see another part." : "Judge this at the actual size."))
+            Group {
+                SliderRow(edit: edit, slider: isRaw ? .sharpness : .sharpnessOfPicture)
+                if isRaw { SliderRow(edit: edit, slider: .noise) }
+            }
+            .disabled(edit.isSmall)
+            .opacity(edit.isSmall ? 0.4 : 1)
+            Text(note(isRaw))
                 .font(.ui(11.5)).foregroundStyle(Palette.quiet).lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .part("detail-note")
@@ -231,6 +235,12 @@ struct DetailPanel: View {
         }
         .padding(.top, 12)
         .padding(.bottom, 6)
+    }
+
+    private func note(_ isRaw: Bool) -> String {
+        if edit.isSmall { return "These need the original. What was set before is kept." }
+        return (isRaw ? "" : "Noise can be reduced in RAW files only. ")
+            + (edit.zoom.isOn ? "This is the actual size. Drag the photo to see another part." : "Judge this at the actual size.")
     }
 }
 

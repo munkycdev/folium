@@ -68,10 +68,4 @@ extension EditModel {
             return await keepSmall(next.asset, from: darkroom)
         } ?? false
     }
-
-    /// How many of those photos can be edited without the drive.
-    public func smallOriginalsReady() async -> SmallOriginalsReady? {
-        let folium = folium
-        return await Task.detached { try? folium.smallOriginalsReady(release: Darkroom.release) }.value
-    }
 }

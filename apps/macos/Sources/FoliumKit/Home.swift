@@ -33,6 +33,15 @@ public enum Home: Equatable, Sendable {
             : "\(file) is on it, and developing needs the whole file. It opens by itself then.")
     }
 
+    /// What Edit says above a smaller copy.
+    func smaller(isHere: Bool) -> String {
+        if isHere { return "The original is here." }
+        return switch self {
+        case .archive: "The drive is away. You are editing a smaller copy."
+        case .folder(let name): "“\(name)” is away. You are editing a smaller copy."
+        }
+    }
+
     func nowhere(_ file: String) -> EditModel.Trouble {
         switch self {
         case .archive: .init(title: "\(file) is not on the archive drive", text: "Folium edits files that it has archived. It opens by itself once it is there.")

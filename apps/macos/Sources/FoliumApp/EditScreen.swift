@@ -26,6 +26,7 @@ struct EditScreen: View {
             }
             VStack(spacing: 0) {
                 EditBar(models: models)
+                if let note = edit.smallNote { SmallNote(edit: edit, note: note) }
                 EditStage(models: models)
                     .padding(16)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -112,6 +113,33 @@ private struct EditBar: View {
         } else {
             name.accessibilityAddTraits(.isHeader)
         }
+    }
+}
+
+/// Says that the page shows a smaller copy, and changes to the original once it is there (ADR 038).
+private struct SmallNote: View {
+    let edit: EditModel
+    let note: String
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Icon(.drive, 15).foregroundStyle(Palette.sage)
+            Text(note).foregroundStyle(Palette.ivory).lineLimit(1).layoutPriority(1)
+            Text(edit.originalIsHere ? "What you have set goes with it." : "The finished picture waits for the original.")
+                .foregroundStyle(Palette.quiet).lineLimit(1)
+            Spacer(minLength: 8)
+            if edit.originalIsHere {
+                Button("Use the original") { Task { await edit.changeToOriginal() } }
+                    .buttonStyle(.folium)
+                    .part("edit-use-original")
+            }
+        }
+        .font(.ui(12))
+        .padding(.horizontal, 16)
+        .frame(height: 36)
+        .background(Color(0x1C201E))
+        .overlay(alignment: .bottom) { Palette.line.frame(height: 1) }
+        .part("edit-small")
     }
 }
 

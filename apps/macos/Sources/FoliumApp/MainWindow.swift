@@ -24,6 +24,22 @@ struct Models {
     @MainActor var work: OwnFolder.Work { importer.isWorking ? .listing : importer.isReadingDrive ? .reading : .nothing }
     @MainActor var library: LibraryModel { navigator.library }
 
+    /// Under a check they are only made when it asks for them, and the state of the Mac says nothing.
+    @MainActor static var makesSmallOriginals = false
+
+    /// Makes smaller copies of the photos that matter most, so that they can be edited without the drive (ADR 038). It waits
+    /// until nothing else has made a picture for a while.
+    @MainActor func makeSmallOriginals() async {
+        guard !isFirstLook else { return }
+        let isChecked = Acceptance.requested != nil || Showcase.requested != nil || Snapshot.isRequested
+        var (pictures, since) = (-1, ContinuousClock.now)
+        await edit.keepMakingSmallOriginals {
+            if isChecked { return Self.makesSmallOriginals }
+            if library.picturesMade != pictures { (pictures, since) = (library.picturesMade, .now) }
+            return .now - since > .seconds(5) && !library.isScanning && !importer.isWorking && !importer.isReadingDrive && MacState.now.hasTime
+        }
+    }
+
     /// What the header calls the present place.
     @MainActor var title: String { navigator.title { albums.album($0)?.name } }
 
@@ -250,6 +266,7 @@ private struct Upkeep: ViewModifier {
             // A scene says itself which photos have a large picture. Otherwise a slow Mac has more.
             .task { await models.library.follow(makesPreviews: Showcase.requested == nil) }
             .task(priority: .utility) { await models.tagging.run() }
+            .task(priority: .utility) { await models.makeSmallOriginals() }
             .onChange(of: models.navigator.module, initial: true) { _, module in
                 if module != .edit { models.edit.close() }
                 // The photo stays, also if an import takes it out of the view meanwhile.

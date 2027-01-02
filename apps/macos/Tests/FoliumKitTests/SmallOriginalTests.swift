@@ -94,6 +94,26 @@ struct SmallOriginalTests {
         try await until("a good one") { ((try? small())?.count ?? 0) > 100 }
     }
 
+    /// Nobody gets the JPEG for the RAW file without being told.
+    @Test func theOtherFileIsOfferedAndNotTaken() async throws {
+        await edit.open(bench.pair)
+        try await bench.settle()
+        let (raws, others) = (edit.files.filter(\.isRaw), edit.files.filter { !$0.isRaw })
+        let (raw, other) = (try #require(raws.first), try #require(others.first))
+        await edit.open(bench.pair, file: other.asset)
+        try await bench.settle()
+        try await until("the JPEG has one") { (try? folium.smallOriginals(capture: bench.pair, release: Darkroom.release)) == [other.asset] }
+        await edit.open(bench.pair, file: raw.asset)
+        try await bench.settle()
+        folium.simulateArchive(volume: nil)
+        await edit.again()
+        try await bench.settle()
+        #expect(edit.state == .away && edit.file?.asset == raw.asset && edit.otherFile?.asset == other.asset)
+        await edit.open(bench.pair, file: other.asset)
+        try await bench.settle()
+        #expect(edit.state == .ready && edit.isSmall && edit.smallNote == "The drive is away. You are editing a smaller copy.")
+    }
+
     @Test func thoseThatMatterGetOneInTheBackground() async throws {
         #expect(try small() == nil)
         _ = try folium.markPhotos(captures: [photo], mark: .rating(stars: 5))
@@ -104,8 +124,9 @@ struct SmallOriginalTests {
         #expect(try small() == nil, "the Mac has better things to do")
         isFree = true
         try await until("it is made") { (try? small()) != nil }
-        try await until("it says so") { edit.filling == nil }
-        let ready = try #require(await edit.smallOriginalsReady())
-        #expect((ready.ready, ready.wanted) == (1, 1))
+        // It can be edited now, and was never open.
+        folium.simulateArchive(volume: nil)
+        try await bench.open()
+        #expect(edit.state == .ready && edit.isSmall)
     }
 }

@@ -13,12 +13,18 @@ extension TaggingModel {
             return TaggingModel(library: library, tagger: PretendTagger.shared, settings: Snapshot.settings, isOnAtFirst: false,
                                 isAllowed: !isFirstLook) { PretendTagger.shared.mac }
         }
-        return TaggingModel(library: library, tagger: BuiltInTagger(), settings: Snapshot.settings) {
-            let now = ProcessInfo.processInfo
-            return MacState(isPluggedIn: Plug.isIn, savesPower: now.isLowPowerModeEnabled,
-                            isHot: [.serious, .critical].contains(now.thermalState))
-        }
+        return TaggingModel(library: library, tagger: BuiltInTagger(), settings: Snapshot.settings) { .now }
     }
+}
+
+extension MacState {
+    static var now: MacState {
+        let now = ProcessInfo.processInfo
+        return MacState(isPluggedIn: Plug.isIn, savesPower: now.isLowPowerModeEnabled, isHot: [.serious, .critical].contains(now.thermalState))
+    }
+
+    /// Whether it has time for work that nobody waits for.
+    var hasTime: Bool { isPluggedIn && !savesPower && !isHot }
 }
 
 /// Plays the model for the checks, because GitHub's Macs have none. Every photo shows the sea, and every third a dog.

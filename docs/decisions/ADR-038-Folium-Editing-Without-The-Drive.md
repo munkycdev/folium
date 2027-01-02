@@ -23,8 +23,8 @@ Open a photo in Edit while the drive is away, and go on working: light and color
 7. **Same instructions.** What is stored is, letter for letter, what the original would have given.
 8. **Sharpening, noise and actual size are off** and say that they need the original. Values that were set before stay and are not shown in the picture.
 9. A version can be saved, named and chosen. Its finished picture waits for the original, as it does for a version whose drive was unplugged. The helper refuses to finish a small original, so no small picture can ever pass for a finished one.
-10. Which of the two the page shows is decided when a photo opens. When the original can be read again, the line says *The original is here* with a button that changes to it. Nothing changes under the hand.
-11. If only the JPEG of a pair can be opened, the page says so. It never takes it silently for the RAW file.
+10. Which of the two the page shows is decided when a photo opens. When the original can be read again, the line says *The original is here* with the button *Use the original*. Nothing changes under the hand.
+11. If only the JPEG of a pair can be opened, the page says that the RAW file is away and offers the JPEG by its name. It never takes it silently.
 12. If the file on the drive has other content by then, the work stays with the old content, as in ADR 023.
 
 ## Not in this step
@@ -46,4 +46,15 @@ Open a photo in Edit while the drive is away, and go on working: light and color
 
 - `develop/tests/small.rs`: the same text for 30 settings with eight kinds of camera and a picture, among them X-Trans, all ways to hold a camera, strong gains, and parts above white. The pictures differ by 0.02 of 255 steps on average, by 0.5 in a crop that shows half the photo, and 99 of 100 pixels by at most 4. With the light above white cut off, the test fails.
 - A damaged, cut or exchanged one never opens.
-- The catalog's and the page's checks follow with those parts.
+- The catalog: another content, another release and a full share of the room, and which photo comes next. The page without a window (`SmallOriginalTests`): a version made without the drive waits and is finished from the original, an export changes to the original by itself if that is back, a damaged small original is as if there were none and is made anew, and a pick that was never opened gets one.
+- `docs/acceptance/away.json`: six window checks, written before the page.
+
+## What Dave did not specify
+
+| In use | Why |
+|---|---|
+| Folium decides which photos get a smaller copy: what was open in Edit, the Lightbox, picks, four and five stars, and what was edited before | Each takes 6 to 9 MB, so not every photo of a large library can have one. Choosing an album for this comes later |
+| At most 5 GB, about 600 to 800 photos. Then no more are made, and none gives its place to another | Nothing is removed by itself, not even what can be made again |
+| They are made in the background only while the Mac is plugged in | The same as for suggested tags |
+| When the drive is back, the page stays with the smaller copy until the button is pressed | The picture would change under the hand |
+| Sharpening, noise and the actual size cannot be used | The smaller copy has too few pixels to judge them |

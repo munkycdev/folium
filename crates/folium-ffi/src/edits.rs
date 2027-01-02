@@ -4,8 +4,7 @@
 use crate::library::{Image, file_name};
 use crate::{ARCHIVE, Folium, FoliumError, refused};
 use folium_catalog::{
-    Draft, Edit, EditableFile, Finished, NewEdit, Preset, PresetValues, SmallOriginals, Stroke,
-    WithoutSmall,
+    Draft, Edit, EditableFile, Finished, NewEdit, Preset, PresetValues, Stroke, WithoutSmall,
 };
 use folium_domain::{ContentDigest, VolumeId};
 
@@ -217,15 +216,6 @@ pub struct WithoutSmallOriginal {
     pub is_raw: bool,
 }
 
-/// How many of the photos that should have a small original have it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
-pub struct SmallOriginalsReady {
-    /// Those that can be edited without the drive.
-    pub ready: u64,
-    /// All of them.
-    pub wanted: u64,
-}
-
 impl Folium {
     /// Reads a finished picture while the catalog is free for others.
     pub(crate) fn read_finished(&self, finished: &Finished) -> Option<Vec<u8>> {
@@ -362,16 +352,6 @@ impl Folium {
         Ok(found.map_err(refused)?.map(|WithoutSmall { photo, asset, is_raw }| {
             WithoutSmallOriginal { capture: photo, asset, is_raw }
         }))
-    }
-
-    /// How many of those photos have one.
-    pub fn small_originals_ready(
-        &self,
-        release: String,
-    ) -> Result<SmallOriginalsReady, FoliumError> {
-        let SmallOriginals { ready, wanted } =
-            self.engine().catalog().small_originals(&release).map_err(refused)?;
-        Ok(SmallOriginalsReady { ready, wanted })
     }
 
     /// Where the work on a file stands.

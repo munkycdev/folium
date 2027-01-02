@@ -242,6 +242,9 @@ No stored edit of today is lost or looks different: six of them, made with the c
 Nothing that is stored could be lost in any of them. Both half repairs had a test that passed, because each test did only what the reviewer had described.
 A test of a repair has to try its cause in the other places where it can be, and not only the steps of the report.
 
+The review agents of Entire then found the same undone stroke a third time: whoever left the page before the catalog had answered got it back. Three repairs of one
+cause, each for the steps that somebody had described.
+
 ## Own presets, 2 January 2027
 
 | Look | What it found | What came of it |

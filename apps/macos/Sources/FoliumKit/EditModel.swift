@@ -84,6 +84,8 @@ public final class EditModel {
     /// Whether a small original is open, because the file is away (ADR 038), and whether the file is back.
     public private(set) var isSmall = false
     public private(set) var originalIsHere = false
+    /// The files of this photo that have one.
+    private(set) var smalls: Set<Int64> = []
     /// What the sliders say.
     public internal(set) var values = Adjustments()
     /// The versions of the open file, the oldest first.
@@ -296,7 +298,7 @@ public final class EditModel {
         generation += 1
         (self.state, hand) = (state, nil)
         (after, before, looks, size) = (nil, nil, [:], nil)
-        (isSmall, originalIsHere) = (false, false)
+        (isSmall, originalIsHere, smalls) = (false, false, [])
         shrinking?.cancel()
         shrinking = nil
         isCropping = false
@@ -356,7 +358,9 @@ public final class EditModel {
             sketch()
         case .away:
             if file.at != .nowhere, await openSmall(file, of: photo, darkroom, mine) { return }
+            let others = await attempt { try $0.smallOriginals(capture: photo, release: Darkroom.release) }
             guard mine == generation else { return }
+            smalls = Set(others ?? []).subtracting([file.asset])
             state = file.at == .nowhere ? .nowhere : .away
             // Whoever opened the photo does not wait with it.
             Task { await waitForFile(photo, file.asset, mine) }

@@ -34,10 +34,17 @@ extension EditModel {
         }
     }
 
+    /// What the page says above a smaller copy.
+    public var smallNote: String? {
+        guard isSmall else { return nil }
+        return Home(folium).smaller(isHere: originalIsHere)
+    }
+
     /// Another file of the photo, if this one cannot be opened.
     public var otherFile: EditablePhoto? {
         guard [.changed, .unreadable, .away, .nowhere].contains(state) else { return nil }
-        return files.first { $0.asset != file?.asset && $0.at == .here }
+        let others = files.filter { $0.asset != file?.asset }
+        return others.first { $0.at == .here } ?? others.first { $0.at == .driveAway && smalls.contains($0.asset) }
     }
 
     /// What the stage shows at this moment. In a split it is the side with the changes.

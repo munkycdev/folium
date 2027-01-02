@@ -190,8 +190,7 @@ fn a_small_original_is_kept_for_when_the_drive_is_away() {
     assert_eq!(folium.small_original(raw.asset, engine()).unwrap(), None, "no room");
     let before = folium.mac.contents_of(ARCHIVE);
     folium.keep_small_original(raw.asset, engine(), Some(vec![7; 9]), free).unwrap();
-    let ready = folium.small_originals_ready(engine()).unwrap();
-    assert_eq!((next(&[]), ready.ready, ready.wanted), (None, 1, 1));
+    assert_eq!(next(&[]), None);
 
     folium.simulate_archive(None);
     assert_eq!(folium.files_to_edit(photo).unwrap()[0].at, EditableAt::DriveAway);

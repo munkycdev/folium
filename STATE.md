@@ -417,7 +417,12 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Own presets** (ADR 037), on `claude/edit-own-presets`, together with the two before it. Light and color under a name, in two tables of their own (migration
   021) whose rows are only added. Three looks by separate Claudes, all repaired. 10 window checks, written before the page. **UI NOT VERIFIED** yet.
   ADR 037 lists eight choices that Dave has not seen. **Skipped:** VoiceOver.
-- **Next.** The round trip to another editor.
+- **The round trip to another editor** is dropped (Dave, 2 January 2027, "No, leave it out"). Folium starts no program but its own.
+- **Editing while the drive is away** (ADR 038), on `claude/edit-without-the-drive`. Folium keeps a smaller copy of what the light and color of a photo start from,
+  2048 pixels long, beside the small pictures. Edit opens it when the file is away, and what is stored is the same as with the original. Finished pictures wait
+  for the original, and the helper refuses to make one without it. Six window checks, written before the page. **UI NOT VERIFIED** yet.
+  ADR 038 lists five choices that Dave has not seen. **Skipped:** RAW files of a real camera, and how long thousands of photos take.
+- **Next.** Exports that wait for the original, and the export in the installed app, which needs an answer from Dave first.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

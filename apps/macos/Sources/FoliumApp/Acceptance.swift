@@ -291,6 +291,19 @@ struct Acceptance {
                 models.importer.simulateArchive(words[0] == "in" ? "field" : nil)
                 await models.importer.settle()
                 await models.library.reload()
+            // The photo on the page rests until it can be edited without the drive, or the one that is selected gets there by itself.
+            case "wait-for-small", "small-copies":
+                Models.makesSmallOriginals = name == "small-copies"
+                let (folium, asset) = (models.library.folium, models.edit.state == .closed ? nil : models.edit.file?.asset)
+                let photo = models.library.selection
+                var isReady = false
+                for _ in 0..<600 where !isReady {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    let ready = photo.flatMap { try? folium.smallOriginals(capture: $0, release: Darkroom.release) } ?? []
+                    isReady = asset.map(ready.contains) ?? !ready.isEmpty
+                }
+                Models.makesSmallOriginals = false
+                if !isReady { problem("there is no smaller copy") }
             // The model that plays along looks at photos, or the Mac lets it wait.
             case "tagger":
                 PretendTagger.shared.become(words[0])
@@ -855,6 +868,7 @@ struct Acceptance {
         let values = edit.values
         state["edit-state"] = edit.state.rawValue
         state["edit-file"] = edit.file?.name
+        state["edit-small"] = edit.isSmall
         for setting in Setting.allCases { state["edit-\(setting.id)"] = values[setting] }
         state["edit-ratio"] = values.ratio.rawValue
         state["edit-turns"] = values.turns

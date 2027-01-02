@@ -20,15 +20,6 @@ pub struct WithoutSmall {
     pub is_raw: bool,
 }
 
-/// How many of the photos that should have one have it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SmallOriginals {
-    /// Those that can be edited without their files.
-    pub ready: u64,
-    /// All of them, without those that can have none.
-    pub wanted: u64,
-}
-
 /// The photos that should have one: in the Lightbox, picked, with four or five stars, or edited. `c` is
 /// the photo and `a` its file: the one that was edited, or else the RAW file.
 const WANTED: &str = "SELECT c.id AS photo, a.id AS file, a.kind = 1, CASE WHEN c.gathered THEN 0 WHEN c.flagged THEN 1
@@ -71,7 +62,7 @@ impl SqliteCatalog {
     /// Whether another one may be kept. They take at most a sixteenth of what the disk could give.
     pub fn has_room_for_small(&self, free: u64) -> Result<bool> {
         let used = self.taken_by_small()?;
-        Ok(used < ROOM.min((used + free) / 16))
+        Ok(used < ROOM.min(used.saturating_add(free) / 16))
     }
 
     /// What they take now, in bytes.
@@ -127,23 +118,6 @@ impl SqliteCatalog {
                     Ok(WithoutSmall { photo: r.get(0)?, asset: r.get(1)?, is_raw: r.get(2)? })
                 })
                 .optional()
-            })
-            .map_err(failed)
-    }
-
-    /// How far they have come.
-    pub fn small_originals(&self, release: &str) -> Result<SmallOriginals> {
-        self.db
-            .prepare_cached(&format!(
-                "SELECT count(s.size), count(*) FROM ({WANTED}) w JOIN assets a ON a.id = w.file
-                 LEFT JOIN thumbnails.small_originals s ON s.asset_id = a.id AND s.sha256 = a.sha256
-                      AND s.release = ?1
-                 WHERE s.size IS NULL OR s.size > 0"
-            ))
-            .and_then(|mut s| {
-                s.query_row([release], |r| {
-                    Ok(SmallOriginals { ready: r.get(0)?, wanted: r.get(1)? })
-                })
             })
             .map_err(failed)
     }
