@@ -45,8 +45,7 @@
     "crop-0": [1153.0, 718.3, 56.3, 28],
     "crop-1": [1209.3, 718.3, 56.3, 28],
     "crop-2": [1265.6, 718.3, 56.3, 28],
-    "crop-3": [1321.9, 718.3, 56.3, 28],
-    "save-version-below": [1150, 864.4, 231, 34]
+    "crop-3": [1321.9, 718.3, 56.3, 28]
   },
   "text": ["edit-title", "stage-before", "stage-split", "stage-after", "edit-undo", "edit-reset"],
   "colours": {
@@ -77,6 +76,7 @@
     {"id": "edit-preset", "says": "A preset sets its values and leaves the crop", "do": [["click", "crop-1"], ["wait"], ["click", "look-4"], ["wait"]], "expect": {"edit-saturation": -100, "edit-contrast": 23, "edit-highlights": -15, "edit-shadows": 12, "edit-exposure": 0, "edit-ratio": "square", "edit-look": 4, "edit-colour": {"fewer-by-at-least": 5}}},
     {"id": "edit-preset-pictures", "says": "Each preset shows what it does to this photo", "do": [["wait"]], "expect": {"edit-looks-shown": 5}},
     {"id": "edit-crop", "says": "A crop changes the shape of the picture and nothing else", "do": [["click", "crop-1"], ["wait"], ["expect", {"at:edit-picture": [423.5, 132, 554, 554], "edit-exposure": 0, "edit-ratio": "square"}], ["click", "crop-3"], ["wait"], ["expect", {"at:edit-picture": [287, null, 827, 465]}], ["click", "crop-0"], ["wait"]], "expect": {"at:edit-picture": [287, 133.5, 827, 551], "edit-ratio": "as-shot"}},
+    {"id": "edit-save-below", "says": "Below the crop the panel scrolls to a second Save version", "do": [["scroll-to", "edit-export"], ["wait"]], "expect": {"at:save-version-below": [1150, 775, 231, 34]}},
     {"id": "edit-save", "says": "Save version keeps this state under a name, and the Catalog stays as it is", "do": [["drag-across", "slider-exposure", 0.5, 0.8], ["wait"], ["click", "save-version"], ["wait"], ["expect", {"part:version-0": true, "text:Version 1": true, "edit-version": 0, "text:Version 1 is saved": true, "edit-shown": -1}], ["scroll-to", "save-version-below"], ["click", "save-version-below"], ["wait"]], "expect": {"part:version-1": false, "text:This version is already saved": true}},
     {"id": "edit-save-nothing", "says": "There is no version of a photo that nobody changed", "do": [["click", "save-version"], ["wait"]], "expect": {"part:version-0": false, "text:Original preserved": true}},
     {"id": "edit-open-version", "says": "A version and the original open with a click, and Undo leads back", "do": [["drag-across", "slider-exposure", 0.5, 0.8], ["wait"], ["click", "save-version"], ["wait"], ["click", "version-original"], ["wait"], ["expect", {"edit-exposure": 0, "edit-version": -1}], ["click", "version-0"], ["wait"], ["expect", {"edit-exposure": {"at-least": 110}, "edit-version": 0}], ["key", "z", "command"], ["wait"]], "expect": {"edit-exposure": 0}},
