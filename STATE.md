@@ -380,10 +380,12 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   The trial passed: every way around the locks was refused, neither the computer nor its network could be reached, and the checks, the guard and the helper passed in the machine. `setup.ps1` made the machine there
   and refused a made up token. A real sign-in is NOT VERIFIED.
   The site's images move to GitHub's registry, which costs nothing (ADR 032). Octopus has the token for it from Dave. The registry in Azure and the staging site stay until Dave says yes.
-  Dave ran `setup.ps1` on 2 January, 1:26 AM Pacific, and the Mac signed in and took its first job. It lost it a minute later, because the machine belonged to the terminal window and ended with it. So the script lets macOS run it now.
+  The first release from there, 1.0.121, went to staging and live by 1:36 AM Pacific on 2 January. All 11 questions had the right answers on the live site. It was the first one since GitHub's old sign-in to Azure was removed.
+  Dave ran `setup.ps1` at 1:26 AM. The Mac took its first job and lost it a minute later, because the machine belonged to the terminal window and ended with it. So the script lets macOS run it now. It runs that way since 2:15 AM,
+  and the real Mac was asked again: no folder of it is visible in the machine, and a program that listens on the Mac can't be reached. NOT VERIFIED: the repaired script itself on the Mac, and a restart of the Mac.
+  The checks with the guard passed on the Mac in 3.5 minutes (Buildkite's build 122), after 34 minutes of downloads, since its line gets 50 KB a second from Ubuntu's server. So the tools are in an image now that stays there.
   The steps of the Linux checks are on the queue `mac` from this change on, and the site's run only when the site changed. Next action: measure how many of Buildkite's 2,000 free minutes a few ordinary days use,
   before the trial ends around 28 January.
-  The first release from GitHub's registry, 1.0.121, went to staging and live by 1:36 AM. All 11 questions had the right answers on the live site. It was the first one since GitHub's old sign-in to Azure was removed.
   Changes that can't reach the installed app don't wait for GitHub's scarce Macs any more (Dave, 1 January: "From now on"; ADR 011). `tools/reach.py` decides that, and the nights still try the app.
   Dave moved the switch forward ("switch now", 29 December, 10:36 PM Pacific): changes merge on Entire now, and `entire.yml` brings `main` back to GitHub,
   whose checks a change needs as before (ADR 032, *Where changes merge*). The change of the switch merged on GitHub, because it changes a workflow, and Entire
