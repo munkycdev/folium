@@ -63,11 +63,11 @@ It comes in two changes: first the crop, then the rest.
 - No side of the frame gets shorter than a twentieth of the shorter side of the photo.
 - The new rows push *Save version* and *Export…* at the end of the panel below the edge of a window, also of one that is 1000 points high. One scrolls to them. *Save version* is also on the left, and ⇧⌘E exports from anywhere.
 - The histogram leaves out the black around a whole photo that leans.
-- A click in the curve makes a point there, or on the line if that is near. A double click takes a point away, and puts an end back into its corner. A point never passes its neighbour, and a curve has 16 at most.
+- A click in the curve makes a point there, or on the line if that is near. A double click takes a point away, and puts an end back into its corner. A point never passes its neighbour, and a curve has 16 at most. A click right above or below a point, where there is no room for another, does nothing. A curve is made straight by taking its points away or with *Undo* and *Reset*.
 - The curve of all colors comes after those of red, green and blue, as in the engine.
-- A hue has a slider and not a wheel. Under each slider lies the color that it leads to. A hue without strength changes nothing, and is kept until somebody gives it some.
+- A hue has a slider and not a wheel. Under each slider lies the color that it leads to. A hue without strength changes nothing, and is kept until somebody gives it some. So is a point that lies on the straight line. Such a photo counts as unchanged, and an older Folium still calls it newer.
 - A small dot marks a range of color that was changed. Nothing marks a folded group that was.
-- At the actual size the page shows the photo with its changes only. *Before*, the split view, *Lights out*, the frame of the crop and another photo lead back to the whole photo, and so does Escape, which then does not leave Edit. Shift and the arrow keys move the part, as in Quick Look.
+- At the actual size the page shows the photo with its changes only. *Before*, the split view, *Lights out*, the frame of the crop and another photo lead back to the whole photo, and so does Escape, which then does not leave Edit. Shift and the arrow keys move the part, as in Quick Look. From *Before*, the split view, *Lights out* and the frame of the crop, Z leads to the actual size of the photo with its changes. A quarter turn or another crop shows another part of the photo.
 - While light or color change at the actual size, the page shows the small picture enlarged until the exact part is there. Only for sharpening and noise does the last part stay, because the small picture could not show them.
 
 ## What does not work yet

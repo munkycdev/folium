@@ -197,13 +197,7 @@ impl Photo {
                 Some(Crop { x: x + left * w, y: y + top * h, w: across * w, h: down * h });
             edit.geometry.decided = true;
         } else if let Some(side) = view.long_side {
-            // Sharpening is for the pixels of the finished picture. A small one would show too much of it.
-            let share = side as f32 / framed;
-            if share < 0.5 {
-                edit.output_sharpen.amount = 0.0;
-            } else if share < 1.0 {
-                edit.output_sharpen.radius *= share;
-            }
+            sharpen_less(&mut edit, side as f32 / framed);
         }
         let settings = settings(view.long_side.filter(|_| view.part.is_none()));
         let purpose = Purpose::Export(Box::new(settings.clone()));
@@ -238,6 +232,7 @@ impl Photo {
             .map_err(|e| Failure::NotDeveloped(e.to_string()))?;
         let cut = balanced(&cut, input.white.as_ref(), &wanted).unwrap_or(cut);
         let framed = edit.geometry.frame(width, height, None).size.0;
+        sharpen_less(&mut edit, cut.width as f32 / framed);
         let loader = ForFrame { stores: &NoStores, own_curve: input.own_curve.clone() };
         let sketch = made(
             export::render_framed(
@@ -394,6 +389,16 @@ fn read(text: &str) -> Result<Edit, Failure> {
         return Err(Failure::UnknownInstructions("they were written by a newer engine".into()));
     }
     Ok(edit)
+}
+
+/// Sharpening is for the pixels of the finished picture. One that has only this `share` of them would
+/// show too much of it.
+fn sharpen_less(edit: &mut Edit, share: f32) {
+    if share < 0.5 {
+        edit.output_sharpen.amount = 0.0;
+    } else if share < 1.0 {
+        edit.output_sharpen.radius *= share;
+    }
 }
 
 /// Adds what `before` has and the engine does not know, at every depth. `known` is what the engine

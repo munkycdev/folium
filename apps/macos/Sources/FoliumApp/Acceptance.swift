@@ -856,7 +856,7 @@ struct Acceptance {
         state["edit-shadows-hue"] = values.grading[.shadows].hue
         state["edit-shadows-strength"] = values.grading[.shadows].strength
         state["edit-zoomed"] = edit.zoom.isOn
-        state["edit-close-shown"] = edit.closeInSight != nil
+        state["edit-close-shown"] = edit.isCloseExact
         // On a fine screen all of the made up photo fits, and there is nothing to move.
         let fits = edit.finishedSize.map { $0.width <= edit.frame.width && $0.height <= edit.frame.height } == true
         state["edit-close-moved"] = fits || edit.zoom.middle != Zoom.centre

@@ -99,7 +99,7 @@ extension EditModelTests {
         #expect(colour(edit.after, 0) > plain + 5 && abs(colour(edit.after, 2) - blue) < 3)
         #expect(try folium.editDraft(asset: edit.file!.asset).edit?.state.format == 3)
 
-        // Whoever takes a point and lets go has changed nothing.
+        // Whoever takes a point and lets it go has changed nothing.
         let again = try #require(edit.takePoint(.red, at: .init(510, 690), within: 40))
         edit.letGo(again)
         try await settle()
@@ -181,6 +181,41 @@ extension EditModelTests {
         edit.frame = CGSize(width: 9000, height: 9000)
         try await settle()
         #expect(edit.closeInSight?.place == CGRect(origin: .zero, size: size))
+    }
+
+    @Test func aPartOfALeaningPhotoLiesWhereTheFinishedOneHasIt() async throws {
+        edit.frame = CGSize(width: 60, height: 50)
+        try await open()
+        edit.change { ($0.angle, $0.crop) = (35, .init(x: 20_011, y: 30_017, w: 41_237, h: 43_333)) }
+        let all = try await pixels(ofAll: edit.values)
+        edit.toggleClose()
+        for way in [1000.0, -1000] {
+            edit.zoom.drag(from: Zoom.centre, by: CGSize(width: way, height: way), size: try #require(edit.finishedSize), in: edit.frame)
+            edit.rest()
+            try await settle()
+            let part = try #require(edit.closeUp)
+            #expect(edit.isCloseExact && difference(part, all) < 0.5)
+        }
+    }
+
+    @Test func aHelperThatStopsLeavesTheActualSize() async throws {
+        try await open()
+        edit.toggleClose()
+        try await settle()
+        await edit.simulate(.broken)
+        edit.change { $0.exposure = 60 }
+        try await settle()
+        #expect(edit.state == .stopped && !edit.zoom.isOn)
+    }
+
+    @Test func aPointOnTheLineChangesNothing() async throws {
+        try await open()
+        edit.letGo(try #require(edit.takePoint(.all, at: .init(400, 410), within: 40)))
+        try await settle()
+        #expect(edit.values.curves[.all].shown.count == 3 && edit.values.isPlain && edit.look == 0 && edit.canUndo)
+        edit.reset()
+        #expect(edit.values == Adjustments())
+        try await settle()
     }
 
     private func pixels(ofAll set: Adjustments) async throws -> Developed {

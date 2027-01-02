@@ -901,6 +901,7 @@ public final class EditModel {
         state = Self.state(after: error)
         // There is no photo to draw a frame on, and the keys belong to the page again.
         (isCropping, croppingStarts) = (false, [:])
+        zoom.end()
     }
 
     private func attempt<T: Sendable>(_ question: @escaping @Sendable (Folium) throws -> T) async -> T? {

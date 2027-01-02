@@ -619,3 +619,39 @@ fn a_small_picture_is_not_sharpened_more() {
     assert_eq!(at(&plain, 400), at(&sharp, 400));
     assert!(at(&plain, 900) < at(&sharp, 900));
 }
+
+/// Squares of every brightness, which sharpening makes harder everywhere.
+fn squares(width: u32, height: u32) -> Vec<u8> {
+    let picture = image::RgbImage::from_fn(width, height, |x, y| {
+        image::Rgb([(60 + (x / 3 * 37 + y / 3 * 91) % 130) as u8; 3])
+    });
+    let mut file = Cursor::new(Vec::new());
+    picture.write_to(&mut file, image::ImageFormat::Png).unwrap();
+    file.into_inner()
+}
+
+/// A slider that moves shows the photo as sharp as it is once it rests.
+#[test]
+fn a_sketch_is_as_sharp_as_the_picture_after_it() {
+    let part = Some(Crop { x: 20_000, y: 20_000, w: 50_000, h: 50_000 });
+    for (crop, angle) in [(None, 0), (part, 0), (None, 40)] {
+        let mut photo = Photo::open(&squares(1200, 800), false).unwrap();
+        let sharp = Adjustments { sharpness: 100, crop, angle, ..Default::default() };
+        let sharp = photo.instructions(sharp, None).unwrap();
+        let plain = Adjustments { crop, angle, ..Default::default() };
+        let plain = photo.instructions(plain, None).unwrap();
+        // In between, a part that is cut first and made smaller then is not the same picture anyway.
+        for side in [150, 250, 900] {
+            for whole in [false, true] {
+                // A fine one has as many pixels as asked for, however slow this computer is.
+                let view = View { whole, fine: true, ..up_to(side) };
+                let (soft, drawn) = (photo.sketch(&plain, view), photo.sketch(&sharp, view));
+                let sketched = edge(&drawn.unwrap()) as f32 / edge(&soft.unwrap()) as f32;
+                let (soft, drawn) = (photo.develop(&plain, view), photo.develop(&sharp, view));
+                let settled = edge(&drawn.unwrap()) as f32 / edge(&soft.unwrap()) as f32;
+                let off = (sketched - settled).abs();
+                assert!(off < 0.1, "{crop:?} {angle} {side} {whole}: {sketched} and {settled}");
+            }
+        }
+    }
+}

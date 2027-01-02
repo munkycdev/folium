@@ -79,10 +79,12 @@ extension Adjustments {
     }
 
     /// Whether nothing is set that can be seen.
-    public var isPlain: Bool { withoutIdleHues == Adjustments() }
+    public var isPlain: Bool { withoutIdle == Adjustments() }
 
-    private var withoutIdleHues: Adjustments {
+    /// Without hues that have no strength, and points that lie on a straight line.
+    private var withoutIdle: Adjustments {
         var set = self
+        for channel in Curves.Channel.allCases where curves[channel].isIdle { set.curves[channel] = Curve() }
         if grading.isNothing { set.grading = Grading() }
         return set
     }
@@ -111,7 +113,7 @@ extension Adjustments {
     }
 
     /// Whether this is what a preset makes of a photo.
-    func isLook(of preset: Preset) -> Bool { withoutIdleHues == applying(preset) }
+    func isLook(of preset: Preset) -> Bool { withoutIdle == applying(preset) }
 
     /// As it is stored.
     var text: String {

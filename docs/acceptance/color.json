@@ -4,7 +4,7 @@
   "parts": {
     "edit-zoom": [879.6, 71.5, 26, 32]
   },
-  "text": [],
+  "text": ["edit-zoom"],
   "colours": {},
   "checks": [
     {"id": "curve", "says": "A drag from the line of the curve makes a point and a brighter photo, in one step of Undo",
@@ -18,10 +18,10 @@
       "expect": {"edit-curve-points": [2, 3, 2, 2], "edit-colour": {"more-by-at-least": 30}}},
     {"id": "ends", "says": "Whites and blacks say where the photo ends at both sides",
       "do": [["click", "group-light"], ["click", "group-color"], ["click", "group-crop"], ["click", "group-curve"], ["wait"], ["drag-across", "slider-whites", 0.5, 0.9], ["wait"], ["expect", {"edit-whites": {"at-least": 70}, "edit-brightness": {"more-by-at-least": 3}}], ["drag-across", "slider-blacks", 0.5, 0.1], ["wait"]],
-      "expect": {"edit-blacks": {"fewer-by-at-least": 70}, "edit-look": -1}},
+      "expect": {"edit-blacks": {"fewer-by-at-least": 70}, "edit-brightness": {"fewer-by-at-least": 3}, "edit-look": -1}},
     {"id": "ranges", "says": "One range of color changes alone, and says so",
       "do": [["click", "group-light"], ["click", "group-color"], ["click", "group-crop"], ["click", "group-ranges"], ["wait"], ["expect", {"part:range-magenta": true, "edit-ranges-changed": []}], ["drag-across", "slider-range-saturation", 0.5, 0.0], ["wait"], ["expect", {"edit-ranges-changed": ["red"], "edit-colour": {"fewer-by-at-least": 20}}], ["click", "range-orange"], ["drag-across", "slider-range-brightness", 0.5, 0.9], ["wait"]],
-      "expect": {"edit-ranges-changed": ["red", "orange"], "edit-undo": true}},
+      "expect": {"edit-ranges-changed": ["red", "orange"], "edit-brightness": {"more-by-at-least": 8}, "edit-undo": true}},
     {"id": "grading", "says": "The shadows take a color, as strongly as the slider says",
       "do": [["click", "group-light"], ["click", "group-color"], ["click", "group-crop"], ["click", "group-grading"], ["wait"], ["drag-across", "slider-grading-hue", 0.03, 0.7], ["wait"], ["expect", {"edit-shadows-hue": {"at-least": 200}, "edit-shadows-strength": 0, "edit-colour": {"more-by": 0}}], ["drag-across", "slider-grading-strength", 0.03, 0.9], ["wait"]],
       "expect": {"edit-shadows-strength": {"at-least": 70}, "edit-colour": {"fewer-by-at-least": 8}, "edit-balance": 0, "edit-look": -1}},
@@ -37,6 +37,9 @@
     {"id": "actual-size-move", "says": "A drag shows another part, the button leads there too, and Escape leads back to the whole photo and not out of Edit",
       "do": [["click", "edit-zoom"], ["wait"], ["expect", {"edit-close-shown": true}], ["drag-by", "edit-close", -150], ["wait"], ["expect", {"edit-close-moved": true, "edit-close-shown": true}], ["key", "escape"], ["wait"]],
       "expect": {"module": "edit", "edit-zoomed": false}},
+    {"id": "actual-size-crop", "says": "Z leads from the frame of the crop to the actual size, and Shift with an arrow key stays with the photo",
+      "do": [["click", "crop-adjust"], ["wait"], ["key", "z"], ["wait"], ["expect", {"edit-cropping": false, "edit-zoomed": true, "edit-close-shown": true}], ["key", "right", "shift"], ["wait"]],
+      "expect": {"lead-position": 1, "edit-zoomed": true, "edit-close-shown": true, "edit-close-moved": true}},
     {"id": "actual-size-before", "says": "Before leads back to the whole photo",
       "do": [["key", "z"], ["wait"], ["click", "stage-before"], ["wait"]],
       "expect": {"edit-zoomed": false, "edit-stage": "before", "at:edit-picture": [287, 133.5, 827, 551]}},

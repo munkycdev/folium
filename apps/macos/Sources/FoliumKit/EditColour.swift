@@ -23,6 +23,8 @@ extension Adjustments {
         init(_ points: [Point]) { self.points = points == Self.straight ? [] : points }
 
         public var isStraight: Bool { points.isEmpty }
+        /// Whether it changes nothing, also if it has points that hold it where it is.
+        var isIdle: Bool { isStraight || points.first == Self.straight[0] && points.last == Self.straight[1] && points.allSatisfy { $0.x == $0.y } }
         /// Its points as they are drawn. A straight one has its two ends.
         public var shown: [Point] { points.isEmpty ? Self.straight : points }
 

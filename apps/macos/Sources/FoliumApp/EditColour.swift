@@ -234,7 +234,10 @@ struct DetailPanel: View {
 /// picture stands in. A drag moves it.
 struct CloseStage: View {
     let edit: EditModel
+    /// What was in the middle when the drag began.
     @State private var start: CGPoint?
+    /// Goes back by itself, also if macOS takes the drag away.
+    @GestureState private var isHeld = false
     @Environment(\.displayScale) private var scale
 
     var body: some View {
@@ -258,14 +261,16 @@ struct CloseStage: View {
                 .contentShape(.rect)
                 .part("edit-close")
                 .pointerStyle(start == nil ? .grabIdle : .grabActive)
-                .gesture(DragGesture(minimumDistance: 2).onChanged { drag in
+                .gesture(DragGesture(minimumDistance: 2).updating($isHeld) { _, isHeld, _ in isHeld = true }.onChanged { drag in
                     let from = start ?? edit.zoom.middle
                     start = from
                     edit.zoom.drag(from: from, by: drag.translation, size: size, in: space.size)
-                }.onEnded { _ in
+                })
+                .onChange(of: isHeld) { _, isHeld in
+                    guard !isHeld else { return }
                     start = nil
                     edit.rest()
-                })
+                }
                 .onChange(of: [size, space.size], initial: true) { edit.zoom.show("edit", size: size, in: space.size) }
                 .onDisappear { edit.zoom.hide("edit") }
             }

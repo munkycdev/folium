@@ -403,7 +403,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   found 24 points in the design and the code, all repaired. **Skipped:** nobody has used the frame with a real trackpad or with VoiceOver, and the speed on
   Dave's RAW files is not measured. **Not corrected:** the lens, which ADR 023 had said wrongly.
 - **Curve, colors and detail** (the second half of ADR 035), on `claude/edit-light-and-color`. Four more groups in the panel of Edit, and the actual size with Z.
-  The stored text gets format 3 only if one of them is used. 13 window checks were written before the page. **UI NOT VERIFIED** yet.
+  The stored text gets format 3 only if one of them is used. 14 window checks, 13 of them written before the page. **UI NOT VERIFIED** yet.
   **Skipped:** the noise of a real camera, and the speed of the actual size with Dave's RAW files.
 - **Next.** Masks, which need a design of their own, then own presets and the round trip to another editor.
 

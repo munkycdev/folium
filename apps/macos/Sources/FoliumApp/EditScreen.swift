@@ -62,7 +62,7 @@ private struct EditBar: View {
                 Text("Opening…").font(.ui(12)).foregroundStyle(Palette.quiet).padding(.leading, 10)
             }
             Spacer(minLength: 12)
-            IconButton(name: edit.zoom.isOn ? "Whole photo · Z" : "Actual size · Z", sign: .search, isOn: edit.zoom.isOn, width: 26, size: 17) { edit.toggleClose() }
+            IconButton(name: "Actual size · Z", sign: .search, isOn: edit.zoom.isOn, width: 26, size: 17) { edit.toggleClose() }
                 .disabled(!edit.zoom.isOn && !edit.canLookClose)
                 .part("edit-zoom")
                 .padding(.trailing, 10)
@@ -494,14 +494,17 @@ private struct CropEditor: View {
 private struct Sized: ViewModifier {
     let edit: EditModel
     @Environment(\.displayScale) private var scale
+    @State private var size = CGSize.zero
 
     func body(content: Content) -> some View {
-        content.onGeometryChange(for: CGSize.self) { $0.size } action: {
-            let side = Int((max($0.width, $0.height) * scale).rounded(.up))
-            guard side > 0 else { return }
-            if side != edit.side { edit.side = side }
-            edit.frame = CGSize(width: ($0.width * scale).rounded(), height: ($0.height * scale).rounded())
-        }
+        content.onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            // The window may also move to a screen with other pixels.
+            .onChange(of: CGSize(width: size.width * scale, height: size.height * scale)) { _, pixels in
+                let side = Int(max(pixels.width, pixels.height).rounded(.up))
+                guard side > 0 else { return }
+                if side != edit.side { edit.side = side }
+                edit.frame = CGSize(width: pixels.width.rounded(), height: pixels.height.rounded())
+            }
     }
 }
 

@@ -8,11 +8,14 @@ extension EditModel {
         public let place: CGRect
     }
 
-    /// How many pixels the finished picture has.
-    public var finishedSize: CGSize? {
+    /// What the crop leaves, in pixels of the photo and their parts.
+    private var cut: CGSize? {
         guard let frame = after?.picture.frame, after?.isWhole == false else { return nil }
-        return CGSize(width: max(1, (Double(frame.photo[0]) * frame.crop[2]).rounded()), height: max(1, (Double(frame.photo[1]) * frame.crop[3]).rounded()))
+        return CGSize(width: Double(frame.photo[0]) * frame.crop[2], height: Double(frame.photo[1]) * frame.crop[3])
     }
+
+    /// How many pixels the finished picture has.
+    public var finishedSize: CGSize? { cut.map { CGSize(width: max(1, $0.width.rounded()), height: max(1, $0.height.rounded())) } }
 
     /// The part that is in sight, on whole pixels.
     public var placeInSight: CGRect? {
@@ -47,13 +50,13 @@ extension EditModel {
     }
 
     /// Whether the part in sight still has to be made.
-    var lacksClose: Bool {
-        guard zoom.isOn, stage == .after, let place = placeInSight else { return false }
-        return closeUp?.shown.set != values || closeUp?.place != place
-    }
+    var lacksClose: Bool { zoom.isOn && stage == .after && placeInSight != nil && !isCloseExact }
+
+    /// Whether exactly what is in sight is shown at its actual size, with these values.
+    public var isCloseExact: Bool { zoom.isOn && closeUp?.shown.set == values && closeUp?.place == placeInSight }
 
     func makeClose(_ darkroom: Darkroom, _ mine: Int) async throws {
-        guard let size = finishedSize, let place = placeInSight else { return }
+        guard let size = cut, size.width > 0, size.height > 0, let place = placeInSight else { return }
         let set = values
         let part = CropFrame(x: place.minX / size.width, y: place.minY / size.height, w: place.width / size.width, h: place.height / size.height)
         guard let made = try await darkroom.settle(set, over: stored(for: set), part: part) else { return }
