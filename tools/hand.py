@@ -32,7 +32,7 @@ def system():
     return graphics
 
 
-KEYS = {"g": 5, "return": 36}
+KEYS = {"g": 5, "return": 36, "escape": 53}
 SHIFT, COMMAND = 1 << 17, 1 << 20
 
 

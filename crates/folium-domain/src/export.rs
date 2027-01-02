@@ -37,13 +37,16 @@ impl ExportName {
         })
     }
 
-    /// A name that was made here before and was stored meanwhile. Nothing if it is none.
+    /// A name that was made here before and was stored meanwhile, or that somebody typed. Nothing if it
+    /// is none that every system takes.
     #[must_use]
     pub fn known(name: &str) -> Option<Self> {
         let is_one = name.len() <= LONGEST
-            && name
-                .strip_suffix(".jpg")
-                .is_some_and(|stem| !stem.is_empty() && plain(stem) == stem);
+            && name.rsplit_once('.').is_some_and(|(stem, ending)| {
+                ["jpg", "jpeg"].iter().any(|one| ending.eq_ignore_ascii_case(one))
+                    && !stem.is_empty()
+                    && plain(stem) == stem
+            });
         is_one.then(|| Self(name.into()))
     }
 

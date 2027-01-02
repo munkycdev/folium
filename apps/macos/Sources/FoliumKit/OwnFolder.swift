@@ -53,6 +53,8 @@ public struct KnownFolder: Codable, Equatable, Sendable {
     var bookmark: Data
     /// Whether it was open once, so that its catalog has to be there.
     var hasCatalog: Bool
+    /// Where it was when Folium last saw it.
+    var path: String?
     /// What it was before somebody said that it is at a new place. That can have been a mistake.
     var former: [Former]?
     /// The place of the folder that this one is not, as somebody said.
@@ -169,6 +171,11 @@ public final class OwnFolder {
     public init(refusing why: String) {
         system = FolderSystem(pick: { nil }, find: { _ in nil }, enter: { _ in nil }, leave: {}, load: { [] }, save: { _ in }, place: { $0 })
         (page, isRefused) = (.refused(why), true)
+    }
+
+    /// Where the folders with photos are that Folium was ever given, and where each was before, in case macOS can't say it now.
+    public var photoFolders: [String] {
+        known.flatMap { folder in [folder.path] + ([folder.bookmark] + (folder.former ?? []).map(\.bookmark)).map { system.find($0)?.path } }.compactMap(\.self)
     }
 
     /// Whether this copy of Folium must not open any folder.
@@ -304,7 +311,7 @@ public final class OwnFolder {
         let taken = Set(known.map(\.place))
         let place = taken.contains(picked.identity)
             ? (2...).lazy.map { "\(picked.identity)-\($0)" }.first { !taken.contains($0) }! : picked.identity
-        return KnownFolder(place: place, name: picked.name, identity: picked.identity, bookmark: picked.bookmark, hasCatalog: false)
+        return KnownFolder(place: place, name: picked.name, identity: picked.identity, bookmark: picked.bookmark, hasCatalog: false, path: picked.path)
     }
 
     private func isThere(_ folder: KnownFolder) async -> Bool {
@@ -337,7 +344,7 @@ public final class OwnFolder {
         var folder = folder
         let path = found?.identity == folder.identity ? found?.path : nil
         if path == nil { system.leave() }
-        if let found, path != nil { (folder.bookmark, folder.name) = (found.bookmark, found.name) }
+        if let found, path != nil { (folder.bookmark, folder.name, folder.path) = (found.bookmark, found.name, found.path) }
         let isFirst = !folder.hasCatalog
         current = folder
         if kept == .nothing, !isFirst { return page = .lost }

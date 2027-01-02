@@ -2,12 +2,13 @@ import FoliumBindings
 import FoliumKit
 import SwiftUI
 
-/// Knows a few words for the checks. The list of macOS waits for Dave's yes (ADR 043), so without it nothing is near.
+/// Knows a few words for the checks, which are then the same on every Mac.
 struct PretendMeanings: WordMeanings {
     private static let near: [Set<String>: Double] = [["puppy", "dog"]: 0.79, ["waves", "sea"]: 0.9, ["dog", "sea"]: 0.92]
 
-    @MainActor static var forThisStart: PretendMeanings? {
-        Acceptance.requested != nil || Showcase.requested != nil || Snapshot.isRequested ? PretendMeanings() : nil
+    /// What this start of Folium asks. Everybody else gets the list of macOS.
+    @MainActor static var forThisStart: any WordMeanings {
+        Acceptance.requested != nil || Showcase.requested != nil || Snapshot.isRequested ? PretendMeanings() : MacMeanings()
     }
 
     func distances(from word: String, to others: [String]) -> [Double?] { others.map { Self.near[[word, $0]] ?? 1.2 } }

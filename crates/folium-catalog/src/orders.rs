@@ -19,6 +19,8 @@ pub struct ExportOrder {
     pub is_paused: bool,
     /// The latest file that was begun for it, and what should be in it.
     pub begun: Option<(ExportName, ContentDigest)>,
+    /// Whether nobody knows how the latest file ended, or it came out wrong.
+    pub is_unsure: bool,
 }
 
 /// What can happen to an order.
@@ -55,6 +57,7 @@ fn order(row: &rusqlite::Row<'_>) -> rusqlite::Result<ExportOrder> {
         folder: row.get(2)?,
         number: row.get::<_, i64>(3)?.cast_unsigned(),
         is_paused: matches!(&*kind, "broken" | "paused"),
+        is_unsure: kind != "again" && begun.0.is_some(),
         begun: begun
             .0
             .and_then(|name| ExportName::known(&name))

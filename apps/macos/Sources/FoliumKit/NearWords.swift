@@ -1,12 +1,6 @@
 import FoliumBindings
 import Foundation
 
-/// A list that says how near the meanings of two words are (ADR 043). It gets single words and nothing else.
-public protocol WordMeanings: Sendable {
-    /// How far a word is from each of the others. Nil for one that the list does not know.
-    func distances(from word: String, to others: [String]) -> [Double?]
-}
-
 /// What a search could find besides what has its words as they stand.
 public struct Wider: Equatable, Sendable {
     /// The same search without the words that nothing in the library has.

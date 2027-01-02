@@ -144,6 +144,13 @@ struct Acceptance {
                 Parts.kept = []
                 await settle()
             case "keep": Parts.kept.insert(words[0])
+            // Somebody else answers the window for saving, which belongs to another program.
+            case "save":
+                print("FOLIUM-SAVES")
+                fflush(stdout)
+                for _ in 0..<600 where models.export.isPlacing || models.export.isWriting || models.export.state == .writing {
+                    try? await Task.sleep(for: .milliseconds(100))
+                }
             // Somebody else looks at the running programs meanwhile.
             case "stay": try? await Task.sleep(for: .seconds(numbers[0]))
             case "wait-for-mark":
@@ -282,6 +289,7 @@ struct Acceptance {
                 let fault: SimulatedFault? = switch words[0] { case "gone": .gone; case "full": .full; case "other-disk": .otherDisk; default: nil }
                 models.library.folium.simulateExportFolder(path: ExportFolder.simulated, fault: fault)
             // What the folder dialog gives back, what Folium finds when it starts, and what happens to the folder.
+            case "will-save": OwnShowcase.saver.will(PretendSaver.Answer(rawValue: words[0]) ?? .picks)
             case "will-pick": OwnShowcase.mac.willPick(words[0])
             case "start-with":
                 OwnShowcase.mac.willStart(words[0])
@@ -905,6 +913,8 @@ struct Acceptance {
         let folium = models.library.folium
         state["export-orders"] = models.export.waiting.map(\.fileName)
         state["exports"] = folium.simulatedExports(path: ExportFolder.simulated).map(\.name)
+        state["placing"] = models.export.isPlacing
+        (state["saved"], state["export-waits"]) = (OwnShowcase.saver.files.count, models.export.waiting.count)
         if let photo = models.library.selection {
             let versions = ((try? folium.filesToEdit(capture: photo)) ?? []).flatMap { (try? folium.editVersions(asset: $0.asset)) ?? [] }
             let shown = (try? folium.preferredEdit(capture: photo)).flatMap { $0 }?.version

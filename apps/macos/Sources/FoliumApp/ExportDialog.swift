@@ -12,7 +12,7 @@ struct ExportDialog: View {
 
     var body: some View {
         DialogHead(eyebrow: "New file", title: "Export \(version.name ?? "version")", close: close)
-        Words("A new JPEG in full size that looks exactly like this version. No file in the folder is replaced.").padding(.top, 11)
+        Words("A new JPEG in full size that looks exactly like this version. \(model.saves ? "You choose where it goes, and nothing there is replaced." : "No file in the folder is replaced.")").padding(.top, 11)
         VStack(alignment: .leading, spacing: 5) {
             Text(model.plan?.fileName ?? " ").foregroundStyle(Palette.ivory).lineLimit(2).truncationMode(.middle).part("export-name")
             Text(size).font(.ui(12)).foregroundStyle(Palette.quiet).part("export-size")
@@ -23,10 +23,7 @@ struct ExportDialog: View {
         .padding(.top, 15)
         Words("The file says what Folium knows of camera, lens, exposure and time. It does not say where the photo was taken.", size: 12).padding(.top, 13)
         if let order = model.order {
-            Words(order.isPaused
-                ? "An export of this version to \(order.folder) has stopped. Look into that folder first, then export again or take it back."
-                : model.hasFailed ? "This version goes to \(order.folder), which did not work so far. Folium tries again at its next start, or now if you export it here."
-                : "This version goes to \(order.folder) by itself when \(model.condition).").padding(.top, 13)
+            Words(about(order)).padding(.top, 13).part("export-order")
         }
         if let trouble {
             Text(trouble)
@@ -64,11 +61,26 @@ struct ExportDialog: View {
         }
     }
 
+    private func about(_ order: WaitingExport) -> String {
+        guard let folder = order.folder else {
+            if let begun = order.begun {
+                return "Folium began to save \(begun) for this version and doesn't know how that ended. Look for it first, then export again or take it back."
+            }
+            return order.isPaused ? "This export has stopped. It may have been saved before. Look for it first, then export again or take it back."
+                : [.ready, .writing].contains(model.state) ? "This version is ready to export."
+                : "This version waits for its picture. Folium says when it is ready, once \(model.condition), and you choose then where it goes."
+        }
+        return order.isPaused
+            ? "An export of this version to \(folder) has stopped. Look into that folder first, then export again or take it back."
+            : model.hasFailed ? "This version goes to \(folder), which did not work so far. Folium tries again at its next start, or now if you export it here."
+            : "This version goes to \(folder) by itself when \(model.condition)."
+    }
+
     private var trouble: String? {
         switch model.state {
-        case .away: model.trouble ?? (model.order == nil
-            ? "The picture of this version is not finished, and that needs the original. Connect the archive drive, or choose a folder now and Folium exports it later."
-            : nil)
+        case .away: model.trouble ?? (model.order != nil ? nil : model.saves
+            ? "The picture of this version is not finished, and that needs the original, which is away. Folium can finish it once \(model.condition), and tell you then."
+            : "The picture of this version is not finished, and that needs the original. Connect the archive drive, or choose a folder now and Folium exports it later.")
         case .impossible(let why): "This version cannot be exported. \(why)"
         default: model.trouble
         }
@@ -76,16 +88,22 @@ struct ExportDialog: View {
 
     private var action: String {
         switch model.state {
-        case .writing: "Exporting…"
-        case .away where model.order == nil: "Export when it is back…"
-        default: model.order == nil ? "Choose folder…" : "Export now"
+        case .writing: model.isPlacing ? "Choosing…" : "Exporting…"
+        case .away where model.order == nil: model.saves ? "Tell me when it is ready" : "Export when it is back…"
+        default: model.saves ? "Choose where…" : model.order == nil ? "Choose folder…" : "Export now"
         }
     }
 
-    private var canGo: Bool { model.state == .ready || model.state == .away && model.order == nil }
+    private var canGo: Bool { model.state == .ready && !model.isSaving || model.state == .away && model.order == nil }
 
     private func go() {
-        if model.order == nil { pick() } else { model.exportNow() }
+        if model.saves {
+            if model.state == .away { model.saveLater(version) } else { model.save(version, startingAt: last) { last = $0 } }
+        } else if model.order == nil {
+            pick()
+        } else {
+            model.exportNow()
+        }
     }
 
     private func pick() {

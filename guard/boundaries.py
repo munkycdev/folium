@@ -84,14 +84,19 @@ SWIFT_NEW = re.compile(
     r"archiveRootObject|savingURL|toFileAtPath)\b|\bCG(DataConsumer|Context)\s*\(\s*url\s*:|\b(FileManager|NSData|NSString)\b[^\n;]*\btoFile\b")
 # A test keeps its catalog in a folder of its own, among the temporary files.
 SWIFT_MAKERS = {"apps/macos/Tests/FoliumKitTests/LibraryModelTests.swift": "createDirectory"}
+# The one file of the app that makes a new file, in a program of its own, and only where somebody has just picked a place in the
+# window of macOS (Dave, 2 January 2027, "from now on, one file at a time", ADR 039). Its content is kept in boundaries.json.
+SAVING = "apps/macos/Sources/FoliumSave/main.swift"
+SAVES = {"NSSavePanel", "O_CREAT", "O_WRONLY"}
 # The two places that may start a program, the one that develops photos, and only in its sandbox (ADR 021 and 028).
 # `guard/helper.py` tries the first. The second is the service in the installed app, which macOS closes off itself.
 STARTERS = ("apps/macos/Sources/FoliumKit/Darkroom.swift", "apps/macos/Sources/FoliumDevelop/main.swift")
-# Only these talk to another program: Folium to its three services and the part with the map, and each of those to Folium.
+# Only these talk to another program: Folium to its four services and the part with the map, and each of those to Folium.
 LINKED = ("apps/macos/Sources/FoliumKit/Worker.swift", "apps/macos/Sources/FoliumDevelop/main.swift",
           "apps/macos/Sources/FoliumKit/MapLink.swift", "apps/macos/Sources/FoliumMap/main.swift",
           "apps/macos/Sources/FoliumApp/ReliefHost.swift", "apps/macos/Sources/FoliumRelief/Relief.swift",
-          "apps/macos/Sources/FoliumKit/SiteLink.swift", "apps/macos/Sources/FoliumSend/main.swift")
+          "apps/macos/Sources/FoliumKit/SiteLink.swift", "apps/macos/Sources/FoliumSend/main.swift",
+          "apps/macos/Sources/FoliumKit/SaveLink.swift", SAVING)
 LINK = re.compile(r"\b(NSXPC\w+|xpc_\w+|NSMachPort|CFMessagePort\w*|NSAppleEvent\w*|DistributedNotificationCenter)\b")
 # The one place where the installed app gets a folder of somebody's photos: the dialog of macOS, and what macOS remembers of it.
 # These words are allowed there and nowhere else.
@@ -100,12 +105,13 @@ PICKS = ("URL(resolvingBookmarkData:", "NSWorkspace.shared.notificationCenter", 
 # A folder that comes in another way comes with the right to change it.
 HANDED = re.compile(r"\b(bookmarkData|resolvingBookmarkData|startAccessingSecurityScopedResource|onOpenURL|registerForDraggedTypes|NSFilenamesPboardType|"
     r"handlesExternalEvents|fileImporter)\b|\.fileURL\b")
-# What macOS lets the installed app do, and the four programs inside of it. Everything else is refused, also by a fault.
+# What macOS lets the installed app do, and the programs inside of it. Everything else is refused, also by a fault.
 # Dave said yes to the online map in the installed app on 29 December 2026. The program that asks for it has no file.
 # On the same day Dave said yes to a web view that draws the map with relief, in a program of its own that sees no photo
 # (ADR 033). macOS runs no web view without the right to go online, so that program has it, and `PAGE` keeps it from using it.
 # And on that day to a part that sends the albums that somebody approved to folium.munkyc.dev, "from now on" (ADR 030). It
-# has no file either.
+# has no file either. On 2 January 2027 Dave said yes to a part that saves an export where somebody has just picked a place. It
+# is the only one that may write outside of its own place, and only there (ADR 039).
 BUNDLE = "apps/macos/Bundle/"
 RIGHTS = {
     "Folium.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.files.user-selected.read-only", "com.apple.security.files.bookmarks.app-scope"},
@@ -113,11 +119,12 @@ RIGHTS = {
     "Helper.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.inherit"},
     "Map.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.network.client"},
     "Send.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.network.client"},
+    "Save.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.files.user-selected.read-write"},
     "Relief.entitlements": {"com.apple.security.app-sandbox", "com.apple.security.network.client"},
 }
 # Which program is signed with which of them. `tools/bundle.py` takes it from here, and compares what it has signed.
 SIGNED = {"FoliumApp": "Folium", "FoliumDevelop": "Service", "folium-develop": "Helper", "FoliumMap": "Map", "FoliumRelief": "Relief",
-          "FoliumSend": "Send"}
+          "FoliumSend": "Send", "FoliumSave": "Save"}
 # What each program is built from. None but Folium itself may get a part of Folium that knows a photo, so this is kept in
 # boundaries.json like the file that goes online.
 PARTS = "apps/macos/Package.swift"
@@ -150,16 +157,20 @@ SPECIAL = {PAGE: ("WebKit", "ExtensionKit", "ExtensionFoundation"), "apps/macos/
            ONLINE: ("FoundationNetworking",), ONLINE_TEST: ("FoundationNetworking",),
            SITE: ("FoundationNetworking",), SITE_TEST: ("FoundationNetworking",), "apps/macos/Sources/FoliumSite/PublisherKey.swift": ("CryptoKit",)}
 # The one file that may show a picture to the AI built into macOS (Dave, 1 January 2027, "from now on", ADR 034), and the one
-# that asks macOS whether the Mac is plugged in. boundaries.json keeps the content of both, and they are looked through like
-# every other file as well.
+# that asks macOS whether the Mac is plugged in. The third asks the list of word meanings in macOS how near two words are (Dave,
+# 2 January 2027, "from now on", ADR 043). boundaries.json keeps the content of each, and they are looked through like every
+# other file as well.
 SUGGESTING, PLUG = "apps/macos/Sources/FoliumApp/Suggesting.swift", "apps/macos/Sources/FoliumApp/Plug.swift"
-CLOSED = (SUGGESTING, PLUG)
-SPECIAL.update({SUGGESTING: ("FoundationModels",), PLUG: ("IOKit",)})
+MEANINGS = "apps/macos/Sources/FoliumApp/WordMeanings.swift"
+CLOSED = (SUGGESTING, PLUG, MEANINGS, SAVING)
+SPECIAL.update({SUGGESTING: ("FoundationModels",), PLUG: ("IOKit",), MEANINGS: ("NaturalLanguage",), SAVING: ("CryptoKit",)})
 # The model of the same framework that runs on Apple's servers. No file may name it, and none is exempt.
 CLOUD = re.compile(r"PrivateCloud\w*|private-cloud-compute", re.I)
 # These words stand in one file each and nowhere else, not even in a comment or in a folder that is skipped otherwise. So
 # no way to write an import can hide one.
-NAMED = {"FoundationModels": SUGGESTING, "IOKit": PLUG}
+NAMED = {"FoundationModels": SUGGESTING, "IOKit": PLUG, "NaturalLanguage": MEANINGS}
+# What the framework with the word meanings has for loading, fetching and writing models. No file may name it, and none is exempt.
+MODELS = re.compile(r"\b(NLContextualEmbedding\w*|NLModel\w*|NLGazetteer\w*|NLTagger\w*|requestAssets|requestEmbeddingAssets)\b")
 # Every other file makes no address but that of a file, and reads from no address but in the places of READERS.
 NETWORK = re.compile(
     r"\b(URLSession|URLRequest|URLProtocol|URLComponents|URLConnection|NSURL|NSURL(?!s?ession)\w+|CFURL\w*|CFNetwork\w*|CFHTTP\w*|"
@@ -290,7 +301,8 @@ def check(tree, policy):
             if path not in LINKED:
                 found += scan(path, code, LINK, "talks to another program")
             found += scan(path, code, SWIFT, "forbidden call")
-            found += [f for f in scan(path, code, SWIFT_NEW, "makes a file") if not f.endswith(": " + SWIFT_MAKERS.get(path, "-"))]
+            found += [f for f in scan(path, code, SWIFT_NEW, "makes a file") if not f.endswith(": " + SWIFT_MAKERS.get(path, "-"))
+                      and not (path == SAVING and f.rsplit(": ", 1)[1] in SAVES)]
             if path not in STARTERS:
                 found += scan(path, code, STARTS, "starts a program")
             if path in SEALED:
@@ -314,6 +326,11 @@ def check(tree, policy):
                 path = os.path.relpath(os.path.join(base, name), tree)
                 text = read(tree, path)
                 found += scan(path, text, CLOUD, "names a model on Apple's servers")
+                # Another file there could give `open` or `lstat` a meaning of its own, and this program may write. This looks
+                # into every folder, because whoever builds the program does.
+                if path.startswith(os.path.dirname(SAVING) + "/") and path != SAVING:
+                    found.append(path + ": is a second file in the part that saves")
+                found += scan(path, text, MODELS, "loads or fetches a model")
                 found += ["%s: import not allowed: %s" % (path, word) for word, home in NAMED.items() if word in text and path != home]
     for name in sorted(os.listdir(os.path.join(tree, BUNDLE))) if os.path.isdir(os.path.join(tree, BUNDLE)) else ():
         if not name.endswith((".entitlements", ".plist")):
@@ -414,6 +431,26 @@ MUTATIONS = [
      edit(SITE, lambda s: s.replace("completionHandler(nil)", "completionHandler(request)"))),
     ("something new can be sent to the site", "not the file that was checked",
      edit(SAYINGS, lambda s: s.replace("    case look\n", "    case look\n    case original(Data)\n", 1))),
+    ("another file of the app saves", "makes a file: NSSavePanel",
+     edit("apps/macos/X.swift", lambda _: "let panel = NSSavePanel()\n")),
+    ("another file beside the one that saves makes a file", "makes a file: O_CREAT",
+     edit("apps/macos/Sources/FoliumSave/X.swift", lambda _: "let new = open(path, O_CREAT, 0o644)\n")),
+    ("the part that saves gets a second file", "is a second file in the part that saves",
+     edit("apps/macos/Sources/FoliumSave/X.swift", lambda _: "func lstat(_ path: String) -> Int32 { -1 }\n")),
+    ("the part that saves gets a second file in a folder", "is a second file in the part that saves",
+     edit("apps/macos/Sources/FoliumSave/Generated/X.swift", lambda _: "func lstat(_ path: String) -> Int32 { -1 }\n")),
+    ("the file that saves opens an old one", "not the file that was checked",
+     edit(SAVING, lambda s: s.replace("O_WRONLY | O_CREAT | O_EXCL", "O_WRONLY | O_CREAT"))),
+    ("the file that saves opens one for both", "makes a file: O_RDWR",
+     edit(SAVING, lambda s: s.replace("O_WRONLY | O_CREAT | O_EXCL", "O_RDWR"))),
+    ("the file that saves removes one", "forbidden call: unlink",
+     edit(SAVING, lambda s: s.replace("defer { close(back) }", "defer { close(back); unlink(file) }"))),
+    ("the file that saves lets macOS ask whether to replace", "not the file that was checked",
+     edit(SAVING, lambda s: s.replace("        panel.delegate = self\n", ""))),
+    ("the part that saves goes online", "has not the rights that were agreed on",
+     edit(BUNDLE + "Save.entitlements", lambda s: s.replace("<dict>", "<dict><key>com.apple.security.network.client</key><true/>"))),
+    ("Folium itself may write where somebody picks", "has not the rights that were agreed on",
+     edit(BUNDLE + "Folium.entitlements", lambda s: s.replace("user-selected.read-only", "user-selected.read-write"))),
     ("another file asks the model of macOS", "import not allowed: FoundationModels",
      edit("apps/macos/X.swift", lambda _: "import FoundationModels\n")),
     ("the file with the model asks something else", "uses what no other file may and is not the file that was checked",
@@ -430,6 +467,21 @@ MUTATIONS = [
      edit(SUGGESTING, lambda s: s + "\nlet s = URLSession.shared\n")),
     ("the file with the model makes a file", "makes a file: fopen",
      edit(SUGGESTING, lambda s: s + "\nlet f = fopen(path, \"w\")\n")),
+    ("another file asks for word meanings", "import not allowed: NaturalLanguage",
+     edit("apps/macos/X.swift", lambda _: "import NaturalLanguage\n")),
+    ("the file with the word meanings does more", MEANINGS + ": uses what no other file may and is not the file that was checked",
+     edit(MEANINGS, lambda s: s.replace("for: .english", "for: .german"))),
+    ("the file with the word meanings writes its list", MEANINGS + ": uses what no other file may and is not the file that was checked",
+     edit(MEANINGS, lambda s: s + "\nlet w: () = try NLEmbedding.write([:], language: .english, revision: 1, to: place)\n")),
+    ("the file with the word meanings opens another list", "reads from an address: NLEmbedding(contentsOf:",
+     edit(MEANINGS, lambda s: s + "\nlet l = try NLEmbedding(contentsOf: place)\n")),
+] + [
+    ("the file with the word meanings names " + name, "loads or fetches a model: " + name,
+     edit(MEANINGS, lambda s, name=name: s + "\nlet m = %s.self\n" % name))
+    for name in ("NLContextualEmbedding", "NLModel", "NLGazetteer", "NLTagger", "requestAssets")
+] + [
+    ("another file fetches a model", "loads or fetches a model: requestAssets",
+     edit("apps/macos/Sources/FoliumApp/Generated/X.swift", lambda _: "m.requestAssets { _, _ in }\n")),
     ("another file talks to the hardware", "import not allowed: IOKit",
      edit("apps/macos/X.swift", lambda _: "import IOKit.ps\n")),
     ("the file that asks for the plug does more", PLUG + ": uses what no other file may and is not the file that was checked",

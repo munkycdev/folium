@@ -1,9 +1,12 @@
 //! A finished edit leaves Folium as a new file, and nothing else happens (ADR 026).
 
 use crate::edits::{FinishedPicture, NewPhotoEdit};
-use crate::exports::{ExportOutcome, RefusedFolder, SimulatedFault};
+use crate::exports::{
+    ExportOutcome, RefusedFolder, SaveStart, SaveStep, SaveVerdict, SimulatedFault,
+};
 use crate::library::{LibraryFilter, LibraryOrder};
 use crate::{ARCHIVE, Folium, Waiting};
+use folium_domain::ContentDigest;
 use std::sync::Arc;
 
 const FOLDER: &str = "/Users/you/Prints";
@@ -145,7 +148,9 @@ impl Bench {
 
     fn waiting(&self) -> Vec<(String, String, bool)> {
         let all = self.folium.waiting_exports().unwrap();
-        all.into_iter().map(|one| (one.file_name, one.folder, one.is_paused)).collect()
+        all.into_iter()
+            .map(|one| (one.file_name, one.folder.unwrap_or_default(), one.is_paused))
+            .collect()
     }
 }
 
@@ -253,4 +258,80 @@ fn another_folder_of_that_name_gets_nothing() {
     assert_eq!(bench.carry_out(false), ExportOutcome::FolderGone);
     bench.folium.withdraw_export(bench.edit).unwrap();
     assert!(bench.waiting().is_empty());
+}
+
+// The installed app, where a service makes the file (ADR 039, part two).
+
+#[test]
+fn the_installed_app_hands_over_what_an_export_would_be() {
+    let bench = Bench::new("Warm");
+    assert_eq!(bench.folium.start_save(bench.edit, ROOM).unwrap(), SaveStart::NotFinished);
+    let bench = bench.finish();
+    let SaveStart::Ready { picture, checksum, file_name } =
+        bench.folium.start_save(bench.edit, ROOM).unwrap()
+    else {
+        panic!("it is finished");
+    };
+    assert!(matches!(bench.export(), ExportOutcome::Done { .. }));
+    let made = bench.folium.simulated_exports(FOLDER.into()).remove(0);
+    assert_eq!((made.name, made.content), (file_name, picture.clone()));
+    assert_eq!(checksum, ContentDigest::of(&picture).to_string());
+    assert_eq!(bench.folium.start_save(bench.edit, 1_000_000_000).unwrap(), SaveStart::Full);
+}
+
+#[test]
+fn a_place_is_judged_with_the_home_that_macos_says() {
+    let bench = Bench::new("Warm");
+    let home = tempfile::tempdir().unwrap();
+    let inside = |folder: &std::path::Path, name: &str| {
+        tempfile::Builder::new().prefix(name).rand_bytes(0).tempdir_in(folder).unwrap()
+    };
+    let (_prints, photos) = (inside(home.path(), "Prints"), inside(home.path(), "Photos"));
+    let (_trip, library) = (inside(photos.path(), "Trip"), inside(home.path(), "Library"));
+    let _cloud = inside(library.path(), "CloudStorage");
+    let at = |path: &str| home.path().join(path).to_string_lossy().into_owned();
+    let judge = |path: &str, name: &str| {
+        bench.folium.judge_save(at(path), name.into(), at(""), vec![at("Photos")])
+    };
+    let SaveVerdict::Fine { folder, disk, number } = judge("Prints", "My own name.jpg") else {
+        panic!("it is a good place");
+    };
+    assert!(folder == "Prints" && disk != 0 && number != 0);
+    let refused = |folder| SaveVerdict::Refused { folder };
+    assert_eq!(judge("Photos/Trip", "a.jpg"), refused(RefusedFolder::Photos));
+    assert_eq!(judge("Library/CloudStorage", "a.jpg"), refused(RefusedFolder::Library));
+    assert_eq!(judge("Nowhere", "a.jpg"), refused(RefusedFolder::NotThere));
+    for name in ["a.jpeg", "A.JPG"] {
+        assert!(matches!(judge("Prints", name), SaveVerdict::Fine { .. }), "{name}");
+    }
+    for name in ["a.png", "a", ".jpg", "a:b.jpg", "../a.jpg", " a.jpg", "a .jpg"] {
+        assert_eq!(judge("Prints", name), SaveVerdict::WrongName, "{name}");
+    }
+}
+
+#[test]
+fn an_export_that_waits_for_a_place_is_never_made_by_itself() {
+    let bench = Bench::new("Warm").finish();
+    let waiting = || bench.folium.waiting_exports().unwrap();
+    bench.folium.order_save(bench.edit).unwrap();
+    assert!(waiting()[0].folder.is_none() && waiting()[0].begun.is_none());
+    for asked in [false, true] {
+        assert!(bench.folium.carry_out_export(bench.edit, ROOM, asked).is_err());
+    }
+    let note = |step| bench.folium.note_save(bench.edit, step);
+    let begin = || SaveStep::Writing {
+        file_name: "Mine.jpg".into(),
+        checksum: ContentDigest::of(b"x").to_string(),
+    };
+    note(begin()).unwrap();
+    assert_eq!(waiting()[0].begun.as_deref(), Some("Mine.jpg"), "it may be there after a crash");
+    note(SaveStep::Nothing).unwrap();
+    assert!(waiting()[0].begun.is_none() && !waiting()[0].is_paused);
+    note(begin()).unwrap();
+    note(SaveStep::Broken).unwrap();
+    assert_eq!(waiting()[0].begun.as_deref(), Some("Mine.jpg"));
+    note(begin()).unwrap();
+    note(SaveStep::Done).unwrap();
+    assert!(waiting().is_empty());
+    assert!(note(SaveStep::Done).is_err(), "it is over");
 }

@@ -141,8 +141,8 @@ extension Asking {
     /// What Folium does not have where it only reads.
     func isMissing(inFirstLook isFirstLook: Bool) -> Bool {
         switch self {
-        case .sources, .archive, .identical, .undated, .export, .onlyReading: true
-        case .map: isFirstLook
+        case .sources, .archive, .identical, .undated, .onlyReading: true
+        case .map, .export: isFirstLook
         default: false
         }
     }
@@ -164,7 +164,7 @@ struct OnlyReadingDialog: View {
             Words("Import, sources, archive, export and the online map are not part of a first look.").padding(.top, 8)
         } else {
             Words("macOS lets this Folium read the folder that you picked, and change nothing in it. Stars, albums and edits stay on this Mac.").padding(.top, 12)
-            Words("Import, sources, archive and export are not part of it yet.").padding(.top, 8)
+            Words("Import, sources and the archive are not part of it yet.").padding(.top, 8)
         }
         Finish(title: "Done", sign: .check, action: close).padding(.top, 20)
     }

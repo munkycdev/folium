@@ -178,7 +178,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Dave accepted the change to the guard** on 26 December, 9:26 PM Pacific: "Yes, only this one, closed off". Folium may
   start one program of its own, which develops photos for Edit, and no other. The guard allows it in one file only.
 - **Faster checks**, on the same branch, decided by Dave on 26 December, 9:30 PM Pacific (ADR 011). A pull request
-  runs the window checks of the screens it can reach, shared by up to three Macs, and `main` gets a full run every night.
+  runs the window checks of the screens it can reach, shared by up to four Macs, and `main` gets a full run every night.
 - **The second full run of the photos deleted at their source** passed 343 of 344 on a slow Mac that then ran out of
   its 110 minutes. `albums/drop-row` made an album whose name was not the one that was typed. Its picture was lost with
   the run, so the cause is read from the code: the check typed before the field had the cursor. It waits for that now.
@@ -439,19 +439,22 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   picture is finished, once, also after a crash or a restart. Built with made up folders only, as all of export. A separate Claude challenged the design before any code, and 12 faults were corrected.
   UI verified on GitHub's Macs (run 53306454213).
 - **Trips** (2 January, ADR 041, `claude/explore-trips-colours`): a page of Explore with a card for each stretch of days away from home, worked out from days and places, nothing stored. Every engine
-  check passes. **UI NOT VERIFIED.** The checks `trips-look`, `trips-choose` and `trips-homeless` have not run yet and were not seen to fail.
+  check passes. UI verified on GitHub's Macs (run 53314828620). `trips-look`, `trips-choose` and `trips-homeless` passed when they ran for the first time, so they were not seen to fail.
 - **Colours** (2 January, ADR 041, same branch): how much of its small picture each of seven colours covers, measured on the Mac and stored in the catalog (migration 23), a page of Explore, a condition
-  for Smart Albums and the dots among the filters, which the mockup has and which were taken for colour labels before. Every engine check passes. **UI NOT VERIFIED.** `colours-look`, `colours-choose`,
-  `filter-colour` and `colour` have not run yet. No check shows the line about photos that are not measured.
+  for Smart Albums and the dots among the filters, which the mockup has and which were taken for colour labels before. Every engine check passes. UI verified in the same run: `colours-look`, `colours-choose`,
+  `filter-colour` and `colour`. No check shows the line about photos that are not measured.
 - **Series of shots** (2 January, ADR 042, `claude/series-of-shots`): photos in a row by one camera that look alike say *3 of 6* on their tile, `S` selects them and `C` compares them. What a small
-  picture looks like is measured with the colours and stored in the catalog (migration 24), and which photos are a series is worked out when asked. Nothing is hidden or joined. **UI NOT VERIFIED.** `series-look`,
-  `series-compare` and `series-menu` were written before the window was seen. Next in ADR 042: piles, and Dave's own word about a photo.
+  picture looks like is measured with the colours and stored in the catalog (migration 24), and which photos are a series is worked out when asked. Nothing is hidden or joined. UI verified in the same run: `series-look`,
+  `series-compare` and `series-menu`, written before the window was seen. Next in ADR 042: piles, and Dave's own word about a photo.
 - **Opening a time on the timeline** (2 January, same branch): a double click on a year, a month or a day, or Return while the arrows go along the timeline, shows what is inside it. Escape or the head
-  of the strip goes back. **UI NOT VERIFIED.** `timeline-open` was written before the window was seen.
+  of the strip goes back. UI verified in the same run: `timeline-open`, written before the window was seen.
 - **Merged on 2 January:** crop, curves, colours, detail, masks, own presets, editing without the drive and waiting exports, as PR 72 (main c79d914).
 - **Searching by a description** (2 January, ADR 043, `claude/describe-scene`): little words count for nothing, a search that finds nothing takes words near in meaning and says which, and the empty page offers
   the search without a word that nothing has. Nothing is stored and no file is opened. At 50,000 photos a search that finds something takes about 10 ms longer, and only once there is a list of meanings. One that finds nothing counts once more, about 0.16 s, for every step.
-  A separate Claude reviewed it and found nine faults and then three in the repairs, all repaired. Built with a made up list of three pairs. In the installed app nothing is near until
-  Dave allows macOS's list of word meanings, which needs a change of the guard. **UI NOT VERIFIED.** `near-words`, `near-words-off`, `near-words-add`, `near-words-list` and `shorter` were written before the window was seen.
-- **Next.** The window checks of trips, colours, series and the timeline, then merge. Exports in the installed app wait for Dave's answer about macOS's window for
-  saving (ADR 039, part two). Then the window checks of searching by a description.
+  A separate Claude reviewed it and found nine faults and then three in the repairs, all repaired. The installed app asks macOS's list of word meanings (`WordMeanings.swift`, sealed by the guard), which Dave
+  allowed on 2 January, "from now on". The window checks have a made up list of three pairs, and `tools/meanings.py` tries the real one. **UI NOT VERIFIED.** `near-words`, `near-words-off`, `near-words-add`, `near-words-list` and `shorter` were written before the window was seen.
+- **Export in the installed app** (2 January, ADR 039 part two, `claude/export-installed`), which Dave allowed the same day, "from now on, one file at a time".
+  A service of its own, `FoliumSave`, shows macOS's window for saving and makes one new file, read back and compared. Folium itself
+  still can only read. A name that is taken is refused before macOS can ask whether to replace. Rust judges each place as before, and now also refuses the
+  folders with photos. NOT VERIFIED: the real window, which `tools/bundle.py --try` uses on a Mac of GitHub, and the sheet with VoiceOver.
+- **Next.** Merge trips, colours, series, the timeline and searching by a description once their run has passed. Then the export in the installed app, and people by name (ADR 045).

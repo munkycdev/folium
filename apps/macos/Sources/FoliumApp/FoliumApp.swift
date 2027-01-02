@@ -35,7 +35,7 @@ struct FoliumApp: App {
         return own
     }
 
-    static func models(_ folium: Folium, own: OwnFolder? = nil, shares system: SharesSystem? = nil) -> Models {
+    static func models(_ folium: Folium, own: OwnFolder? = nil, shares system: SharesSystem? = nil, desk: SaveDesk? = nil) -> Models {
         let importer = ImportModel(folium: folium, paceMilliseconds: own == nil ? 4 : 0, shrink: { shrink($0, to: 320) }, poster: poster)
         let library = LibraryModel(folium: folium, shrink: { shrink($0) }, poster: poster, enlarge: { shrink($0, to: 2560) }, open: pixels,
                                    meanings: PretendMeanings.forThisStart)
@@ -43,7 +43,7 @@ struct FoliumApp: App {
         let albums = AlbumsModel(folium: folium, today: Showcase.requested == nil ? AlbumsModel.thisDay
                                     : { DayOfYear(month: 7, day: 19) }, changes: library.changes)
         let edit = EditModel(folium: folium, helper: .ofThisApp, changes: library.changes) { finished($0) }
-        let export = ExportModel(folium: folium, edit: edit)
+        let export = ExportModel(folium: folium, edit: edit, desk: desk)
         let shares = SharesModel(folium: folium, edit: edit, system: system, draw: drawnForGuests)
         (AppDelegate.edit, AppDelegate.export, AppDelegate.shares) = (edit, export, shares)
         return Models(navigator: Navigator(library: library), importer: importer, sources: SourcesModel(folium: folium), albums: albums,
@@ -72,7 +72,7 @@ struct FoliumApp: App {
         .commands {
             CommandGroup(replacing: .saveItem) {
                 Button("Close") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w")
-                if let models, !models.home.isFolder { WaitingExports(model: models.export, navigator: models.navigator) }
+                if let models, !models.isFirstLook { WaitingExports(model: models.export, navigator: models.navigator) }
             }
         }
     }
@@ -114,7 +114,7 @@ struct FoliumApp: App {
             print("FOLIUM-PROBLEM A check may not look at real photos.")
             exit(1)
         }
-        let models = OwnShowcase.models ?? Self.models(folium, own: own, shares: InstalledApp.shares)
+        let models = OwnShowcase.models ?? Self.models(folium, own: own, shares: InstalledApp.shares, desk: InstalledApp.desk(own))
         own.onChange = { models.importer.startWork() }
         self.models = models
         models.importer.startWork()
@@ -166,7 +166,7 @@ struct WaitingExports: View {
         Divider()
         Menu("Exports That Wait") {
             ForEach(model.waiting, id: \.edit.id) { order in
-                Button("\(order.fileName), to \(order.folder)…") { model.wanted = order.edit }
+                Button(order.folder.map { "\(order.fileName), to \($0)…" } ?? "\(order.fileName)…") { model.wanted = order.edit }
             }
         }
         .disabled(model.waiting.isEmpty || navigator.module == .edit)

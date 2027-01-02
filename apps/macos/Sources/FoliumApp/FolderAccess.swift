@@ -21,6 +21,13 @@ enum InstalledApp {
     /// The part of it that sends shared albums to Folium's own site and holds the key for that (ADR 030).
     static let shares = SharesSystem(place: place(SharesSystem.name), line: SiteLink(service: identifier + ".send"))
 
+    /// The part of it that saves an export where somebody picks a place (ADR 039). In this app the usual question for the home
+    /// folder gives a place inside the container, so macOS's list of users is asked.
+    static func desk(_ own: OwnFolder) -> SaveDesk {
+        SaveDesk(line: { SaveLink(service: identifier + ".save") }, home: getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) } ?? "/nowhere",
+                 photos: { own.photoFolders }, handOver: { NSApp.yieldActivation(toApplicationWithBundleIdentifier: identifier + ".save") })
+    }
+
     /// Why this app must not open anything. Nil if macOS holds it to these rights.
     static func refusal() -> String? {
         var code: SecCode?
