@@ -372,15 +372,15 @@ private struct EditStage: View {
 private struct CropEditor: View {
     let edit: EditModel
     let size: CGSize
-    /// The drag at work: where it began, the frame at that moment, and on which page.
-    private struct Hold { let start: CGPoint, frame: CropFrame, page: Int }
+    /// The drag at work: where it began, and what it took. That is nothing if the frame could not be taken.
+    private struct Hold { let start: CGPoint, grip: EditModel.Grip? }
     @State private var hold: Hold?
 
     /// How far the pointer may be from an edge to take it.
     private static let grip: CGFloat = 12
 
     var body: some View {
-        if let frame = edit.cropFrame, let reach = edit.cropReach {
+        if let frame = edit.drawnFrame, let reach = edit.cropReach {
             let place = CGRect(x: (frame.x - reach.x) / reach.w * size.width, y: (frame.y - reach.y) / reach.h * size.height,
                                width: frame.w / reach.w * size.width, height: frame.h / reach.h * size.height)
             ZStack(alignment: .topLeading) {
@@ -431,7 +431,8 @@ private struct CropEditor: View {
             .accessibilityHint("The arrow keys move it")
             .accessibilityAdjustableAction { direction in
                 let way = direction == .increment ? 0.02 : -0.02
-                edit.draw(.bottomRight, from: frame, by: CGSize(width: way, height: way), on: edit.generation)
+                guard let grip = edit.grip() else { return }
+                edit.draw(.bottomRight, grip, by: CGSize(width: way, height: way))
                 edit.letGo()
             }
     }
@@ -459,14 +460,12 @@ private struct CropEditor: View {
         DragGesture(minimumDistance: 0, coordinateSpace: .named("crop")).onChanged { drag in
             guard let reach = edit.cropReach else { return }
             // A drag that SwiftUI has ended by itself leaves its hold behind.
-            if hold?.start != drag.startLocation {
-                hold = edit.cropFrame.map { Hold(start: drag.startLocation, frame: $0, page: edit.generation) }
-            }
-            guard let hold else { return }
+            if hold?.start != drag.startLocation { hold = Hold(start: drag.startLocation, grip: edit.grip()) }
+            guard let grip = hold?.grip else { return }
             let way = CGSize(width: drag.translation.width / size.width * reach.w, height: drag.translation.height / size.height * reach.h)
-            edit.draw(handle, from: hold.frame, by: way, on: hold.page)
+            edit.draw(handle, grip, by: way)
         }.onEnded { _ in
-            edit.letGo(on: hold?.page)
+            if hold?.grip != nil { edit.letGo() }
             hold = nil
         }
     }

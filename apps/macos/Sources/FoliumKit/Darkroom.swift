@@ -74,7 +74,8 @@ extension Adjustments: Codable {
         ratio = try from.decode(Ratio.self, forKey: .ratio)
         turns = try from.decodeIfPresent(Int.self, forKey: .turns) ?? 0
         angle = try from.decodeIfPresent(Int.self, forKey: .angle) ?? 0
-        crop = try from.decodeIfPresent(Crop.self, forKey: .crop)
+        // One without a size is none. The helper sees it the same way.
+        crop = try from.decodeIfPresent(Crop.self, forKey: .crop).flatMap { $0.w > 0 && $0.h > 0 ? $0 : nil }
     }
 }
 
@@ -96,6 +97,8 @@ public struct Developed: Equatable, Sendable {
         let photo: [Int]
         /// From the left, from the top, across and down, in shares of that.
         let crop: [Double]
+        /// The same if nobody had set a crop or chosen a shape. Some cameras frame a RAW file themselves.
+        let own: [Double]
     }
 }
 

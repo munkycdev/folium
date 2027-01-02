@@ -880,7 +880,7 @@ private struct Keys: ViewModifier {
         }
         // A key that is held moves on, but it marks one photo and not all that follow.
         if event.isARepeat, !Self.moves(key) { return true }
-        if navigator.module == .edit, navigator.overlay == nil, handleEdit(key, flags) { return true }
+        if navigator.module == .edit, navigator.overlay == nil, handleEdit(key, flags, isRepeated: event.isARepeat) { return true }
         if isEscape { return navigator.escape() }
         // No photo is on the screen then, so no key may mark one.
         if navigator.isMapLarge { return false }
@@ -918,15 +918,15 @@ private struct Keys: ViewModifier {
     }
 
     /// The keys of Edit. Those that take back a rating or an album do not reach the photos from here.
-    private func handleEdit(_ key: String, _ flags: NSEvent.ModifierFlags) -> Bool {
+    private func handleEdit(_ key: String, _ flags: NSEvent.ModifierFlags, isRepeated: Bool) -> Bool {
         let edit = models.edit
         switch (flags, key) {
         case ([], "\u{1B}") where edit.isCropping: edit.cancelCropping()
         case ([], "\r") where edit.isCropping: edit.endCropping()
-        case ([], "\u{F700}") where edit.isCropping: edit.nudge(right: 0, down: -1)
-        case ([], "\u{F701}") where edit.isCropping: edit.nudge(right: 0, down: 1)
-        case ([], "\u{F702}") where edit.isCropping: edit.nudge(right: -1, down: 0)
-        case ([], "\u{F703}") where edit.isCropping: edit.nudge(right: 1, down: 0)
+        case ([], "\u{F700}") where edit.isCropping: edit.nudge(right: 0, down: -1, isRepeated: isRepeated)
+        case ([], "\u{F701}") where edit.isCropping: edit.nudge(right: 0, down: 1, isRepeated: isRepeated)
+        case ([], "\u{F702}") where edit.isCropping: edit.nudge(right: -1, down: 0, isRepeated: isRepeated)
+        case ([], "\u{F703}") where edit.isCropping: edit.nudge(right: 1, down: 0, isRepeated: isRepeated)
         case ([], "\u{1B}"): if edit.isDark { edit.isDark = false } else { models.leaveEdit() }
         case (.command, "z"): edit.undo()
         case ([.command, .shift], "z"): edit.redo()

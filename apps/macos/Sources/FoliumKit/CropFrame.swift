@@ -16,6 +16,9 @@ public struct CropFrame: Hashable, Sendable {
         self.init(x: share(crop.x), y: share(crop.y), w: share(crop.w), h: share(crop.h))
     }
 
+    /// As the helper says it: from the left, from the top, across and down.
+    init(_ sides: [Double]) { self.init(x: sides[0], y: sides[1], w: sides[2], h: sides[3]) }
+
     var crop: Adjustments.Crop {
         let part = { (share: Double) in Int((share * Adjustments.Crop.whole).rounded()) }
         return Adjustments.Crop(x: part(x), y: part(y), w: part(w), h: part(h))
@@ -109,15 +112,22 @@ public struct Leaning: Equatable, Sendable {
         return start.toward(goal, good)
     }
 
-    /// The frame if it lies on the photo, and otherwise a smaller one of its shape around its middle.
-    func fitted(_ frame: CropFrame) -> CropFrame { holds(frame) ? frame : shrunk(frame) }
+    /// The frame if it lies on the photo, and otherwise one of its shape that does.
+    func fitted(_ frame: CropFrame) -> CropFrame { holds(frame) ? frame : placed(frame) }
 
-    private func shrunk(_ frame: CropFrame) -> CropFrame {
-        let middle = frame.middle
-        let point = CropFrame(x: middle.x, y: middle.y, w: 0, h: 0)
-        // A middle beside the photo has no frame around it.
-        guard holds(point) else { return shrunk(CropFrame(x: 0.5 - frame.w / 2, y: 0.5 - frame.h / 2, w: frame.w, h: frame.h)) }
-        return reach(from: point, to: frame)
+    /// The frame at the nearest place where it lies on the photo, and smaller only if it is too large for
+    /// every place. Seen from a photo that leans, all places for its middle make an upright rectangle.
+    private func placed(_ frame: CropFrame) -> CropFrame {
+        let (c, s) = (cos(angle), sin(angle))
+        let (across, down) = (frame.w * width / 2, frame.h * height / 2)
+        let (right, below) = (across * abs(c) + down * abs(s), across * abs(s) + down * abs(c))
+        let scale = min(1, width / 2 / right, height / 2 / below)
+        let (x, y) = ((frame.middle.x - 0.5) * width, (frame.middle.y - 0.5) * height)
+        let within = { (value: Double, limit: Double) in min(max(value, -max(0, limit)), max(0, limit)) }
+        let u = within(x * c + y * s, width / 2 - right * scale)
+        let v = within(y * c - x * s, height / 2 - below * scale)
+        let (w, h) = (frame.w * scale, frame.h * scale)
+        return CropFrame(x: 0.5 + (u * c - v * s) / width - w / 2, y: 0.5 + (u * s + v * c) / height - h / 2, w: w, h: h)
     }
 
     /// A frame of another shape in the same place, as large as the one before if that fits.
@@ -128,19 +138,17 @@ public struct Leaning: Equatable, Sendable {
         return fitted(CropFrame(x: middle.x - w / 2, y: middle.y - h / 2, w: w, h: h))
     }
 
-    /// What a drag makes of a frame, in shares of the photo. At an edge it goes on along it.
+    /// What a drag makes of a frame, in shares of the photo. It follows the hand as closely as the photo
+    /// lets it, so at an edge it goes on along it, also if that edge leans.
     func drag(_ frame: CropFrame, _ handle: CropHandle, by way: CGSize, keepsShape: Bool) -> CropFrame {
         if way == .zero { return frame }
-        let start = shrunk(frame)
-        if handle == .inside {
-            let moved = { (from: CropFrame, x: Double, y: Double) in CropFrame(x: from.x + x, y: from.y + y, w: from.w, h: from.h) }
-            return along(start, moved(start, way.width, way.height)) { at in
-                [moved(at, start.x + way.width - at.x, 0), moved(at, 0, start.y + way.height - at.y)]
-            }
-        }
+        let start = placed(frame)
         let side = handle.side
+        if handle == .inside {
+            return placed(CropFrame(x: start.x + way.width, y: start.y + way.height, w: start.w, h: start.h))
+        }
         let least = Self.least * min(width, height)
-        let (smallest, shortest) = (least / width, least / height)
+        let (smallest, shortest) = (min(least / width, start.w), min(least / height, start.h))
         if keepsShape {
             // In pixels, and as far as the drag goes along the line from the opposite corner.
             let (w, h) = (start.w * width * abs(side.x), start.h * height * abs(side.y))
@@ -148,16 +156,43 @@ public struct Leaning: Equatable, Sendable {
             let scale = max(1 + along, smallest / start.w, shortest / start.h)
             return reach(from: start, to: sized(start, side, start.w * scale, start.h * scale))
         }
-        let goal = sized(start, side, max(smallest, start.w + way.width * side.x), max(shortest, start.h + way.height * side.y))
-        return self.along(start, goal) { at in [sized(at, side, goal.w, at.h), sized(at, side, at.w, goal.h)] }
+        let (w, h) = (max(smallest, start.w + way.width * side.x), max(shortest, start.h + way.height * side.y))
+        if side.x == 0 || side.y == 0 { return reach(from: start, to: sized(start, side, w, h)) }
+        return cornered(start, side, w, h, smallest: smallest, shortest: shortest)
     }
 
-    /// Goes as far as it can, and then as far as each of the other ways leads.
-    private func along(_ start: CropFrame, _ goal: CropFrame, _ others: (CropFrame) -> [CropFrame]) -> CropFrame {
-        var at = reach(from: start, to: goal)
-        if at == goal { return at }
-        for way in 0..<2 { at = reach(from: at, to: others(at)[way]) }
-        return at
+    /// The frame with one corner as near to where the hand is as the photo lets it be. All places for the
+    /// corner lie between straight lines: where it or one of its two neighbours would leave the photo.
+    private func cornered(_ start: CropFrame, _ side: (x: Double, y: Double), _ w: Double, _ h: Double,
+                          smallest: Double, shortest: Double) -> CropFrame {
+        let (c, s) = (cos(angle), sin(angle))
+        let (right, below) = (width / 2, height / 2)
+        // In pixels from the middle of the photo: the corner that stays, and where the other one wants to be.
+        let stays = CGPoint(x: (start.x + start.w * (1 - side.x) / 2 - 0.5) * width, y: (start.y + start.h * (1 - side.y) / 2 - 0.5) * height)
+        let wanted = CGPoint(x: stays.x + side.x * w * width, y: stays.y + side.y * h * height)
+        struct Line { let x, y, limit: Double }
+        var lines = [Line(x: -side.x, y: 0, limit: -side.x * stays.x - smallest * width),
+                     Line(x: 0, y: -side.y, limit: -side.y * stays.y - shortest * height)]
+        for (x, y, limit) in [(c, s, right), (-c, -s, right), (-s, c, below), (s, -c, below)] {
+            lines += [Line(x: x, y: y, limit: limit), Line(x: x, y: 0, limit: limit - y * stays.y), Line(x: 0, y: y, limit: limit - x * stays.x)]
+        }
+        let slack = (width + height) * 1e-9
+        let isAllowed = { (point: CGPoint) in lines.allSatisfy { $0.x * point.x + $0.y * point.y <= $0.limit + slack } }
+        var places = [wanted]
+        for (index, line) in lines.enumerated() {
+            let length = line.x * line.x + line.y * line.y
+            guard length > 1e-12 else { continue }
+            let beyond = (line.x * wanted.x + line.y * wanted.y - line.limit) / length
+            places.append(CGPoint(x: wanted.x - beyond * line.x, y: wanted.y - beyond * line.y))
+            for other in lines[(index + 1)...] {
+                let turn = line.x * other.y - line.y * other.x
+                guard abs(turn) > 1e-9 else { continue }
+                places.append(CGPoint(x: (line.limit * other.y - other.limit * line.y) / turn, y: (other.limit * line.x - line.limit * other.x) / turn))
+            }
+        }
+        let far = { (point: CGPoint) in (point.x - wanted.x) * (point.x - wanted.x) + (point.y - wanted.y) * (point.y - wanted.y) }
+        guard let corner = places.filter(isAllowed).min(by: { far($0) < far($1) }) else { return start }
+        return sized(start, side, (corner.x - stays.x) * side.x / width, (corner.y - stays.y) * side.y / height)
     }
 
     /// The frame with another size. The side or corner opposite the hand stays.

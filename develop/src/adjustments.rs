@@ -4,7 +4,7 @@
 //! read back from the engine (ADR 023), so that no rounding moves one that nobody touched.
 
 use greycard_core::TempTint;
-use greycard_edit::geometry::{self, Aspect};
+use greycard_edit::geometry::{self, Aspect, Geometry};
 use greycard_edit::white::LocalWhite;
 use greycard_edit::{Edit, WhiteBalance};
 use serde::{Deserialize, Serialize};
@@ -124,9 +124,30 @@ impl Adjustments {
         // Rounding can have moved an edge beyond the photo, and the engine would take another part then.
         edit.geometry.crop = set.crop.map(|c| {
             let [x, y, w, h] = [c.x, c.y, c.w, c.h].map(|v| v as f32 / WHOLE);
-            edit.geometry.drawn_in(&geometry::Crop { x, y, w, h }, width, height)
+            within(&edit.geometry, geometry::Crop { x, y, w, h }, (width, height))
         });
     }
+}
+
+/// The crop, drawn in by a hair where rounding has moved it beyond the photo. The engine goes exactly to
+/// its own limit and can miss it by the last digit, so this goes on until it agrees.
+fn within(
+    geometry: &Geometry,
+    crop: geometry::Crop,
+    (width, height): (f32, f32),
+) -> geometry::Crop {
+    let mut crop = geometry.drawn_in(&crop, width, height);
+    let (across, down) = geometry.plane_size(width, height);
+    let mut pixels = 0.02;
+    while !geometry.fits(&crop, width, height) && pixels < 3.0 {
+        let (x, y) = (pixels / across, pixels / down);
+        crop.x += x / 2.0;
+        crop.y += y / 2.0;
+        crop.w -= x;
+        crop.h -= y;
+        pixels *= 2.0;
+    }
+    crop
 }
 
 /// Mired at the end of the slider. At daylight that is 4,000 kelvin on one side and 9,000 on the
@@ -147,5 +168,78 @@ fn white(set: Adjustments, light: Option<TempTint>) -> WhiteBalance {
     match light.and_then(moved) {
         Some(TempTint { cct, duv }) => WhiteBalance::Custom { temperature: cct, tint: duv },
         None => WhiteBalance::Offset { mired, tint },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Crops that touch an edge, rounded as they are stored, on photos of 10 to 100 megapixels. If one
+    /// does not fit by the last digit, the engine shows the middle of the photo instead.
+    #[test]
+    fn a_crop_at_the_edge_is_never_taken_from_the_middle() {
+        let mut seed = 7_u64;
+        let mut random = |from: f32, to: f32| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            from + (to - from) * ((seed >> 40) as f32 / (1_u64 << 24) as f32)
+        };
+        let mut tried = 0;
+        let mut check = |size: (f32, f32), angle: i32, [x, y, w, h]: [i32; 4]| {
+            let ratio = Ratio::Free;
+            let set =
+                Adjustments { angle, ratio, crop: Some(Crop { x, y, w, h }), ..Default::default() };
+            let mut edit = Edit::default();
+            set.lay_over(&mut edit, size, None);
+            let crop = edit.geometry.crop.unwrap();
+            assert!(edit.geometry.fits(&crop, size.0, size.1), "{size:?} {angle} {x} {y} {w} {h}");
+            let wanted = [x, y, w, h].map(|v| v as f32 / WHOLE);
+            let pixels = [size.0, size.1, size.0, size.1];
+            for (i, got) in [crop.x, crop.y, crop.w, crop.h].into_iter().enumerate() {
+                assert!(
+                    (got - wanted[i]).abs() * pixels[i] < 3.0,
+                    "{size:?} {angle} {crop:?} {wanted:?}"
+                );
+            }
+        };
+        check((6240.0, 4160.0), -38, [49_646, 69_672, 13_567, 29_122]);
+        for size in [
+            (3872.0, 2592.0),
+            (6240.0, 4160.0),
+            (4160.0, 6240.0),
+            (12_000.0, 9000.0),
+            (40_000.0, 2000.0),
+        ] {
+            for _ in 0..4000 {
+                let angle = random(-150.0, 150.0) as i32;
+                let geometry = Geometry { angle: -angle as f32 / 10.0, ..Default::default() };
+                let (w, h) = (random(0.02, 0.3), random(0.02, 0.3));
+                let (right, down) = (random(-1.0, 1.0), random(-1.0, 1.0));
+                let at = |way: f32| geometry::Crop {
+                    x: 0.5 - w / 2.0 + right * way,
+                    y: 0.5 - h / 2.0 + down * way,
+                    w,
+                    h,
+                };
+                if !geometry.fits(&at(0.0), size.0, size.1) {
+                    continue;
+                }
+                let (mut good, mut bad) = (0.0, 2.0);
+                for _ in 0..30 {
+                    let way = (good + bad) / 2.0;
+                    if geometry.fits(&at(way), size.0, size.1) { good = way } else { bad = way }
+                }
+                let crop = at(good);
+                tried += 1;
+                check(
+                    size,
+                    angle,
+                    [crop.x, crop.y, crop.w, crop.h].map(|v| (v * WHOLE).round() as i32),
+                );
+            }
+        }
+        assert!(tried > 10_000, "{tried}");
     }
 }

@@ -292,6 +292,7 @@ fn a_crop_leaves_the_part_that_was_drawn() {
     let cut = develop(&mut photo, Adjustments { ratio: Ratio::Free, crop: Some(PART), ..none });
     assert_eq!((cut.width, cut.height), (300, 160));
     assert_eq!((cut.frame.photo, cut.frame.crop), ((600, 400), [0.25, 0.1, 0.5, 0.4]));
+    assert_eq!(cut.frame.own, [0.0, 0.0, 1.0, 1.0], "where it would be without a crop");
     for (x, y) in [(0.02, 0.02), (0.5, 0.5), (0.97, 0.97)] {
         let (found, was) = (at(&cut, x, y), at(&plain, 0.25 + x / 2.0, 0.1 + y * 0.4));
         assert!(is_near(found, was), "{x} {y}: {found:?} for {was:?}");

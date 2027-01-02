@@ -80,15 +80,51 @@ struct CropFrameTests {
         }
     }
 
-    @Test func aPhotoThatLeansMakesTheFrameSmallerAroundItsMiddle() {
-        let start = CropFrame(x: 0, y: 0, w: 0.8, h: 0.8)
-        let fitted = leaning.fitted(start)
-        #expect(leaning.holds(fitted) && !leaning.holds(start) && fitted.w < 0.8)
-        #expect(abs(fitted.middle.x - 0.4) < 1e-9 && abs(fitted.middle.y - 0.4) < 1e-9)
-        #expect(leaning.fitted(fitted) == fitted, "what fits stays as it is")
-        // A bit more would not fit.
-        let more = CropFrame(x: 0.4 - fitted.w * 0.505, y: 0.4 - fitted.h * 0.505, w: fitted.w * 1.01, h: fitted.h * 1.01)
-        #expect(!leaning.holds(more))
+    /// The edges of a photo that leans are not parallel to the frame, so it goes along them askew.
+    @Test func theLargestFrameOnALeaningPhotoCanBeMoved() {
+        for tenths in [10, -20, 50, 100] {
+            let photo = Leaning(width: 6000, height: 4000, tenths: tenths)
+            let start = photo.fitted(.all)
+            for (right, down) in [(0.2, 0.0), (-0.2, 0), (0.01, 0), (-0.01, 0)] {
+                let moved = photo.drag(start, .inside, by: CGSize(width: right, height: down), keepsShape: true)
+                #expect(photo.holds(moved) && abs(moved.w - start.w) < 1e-9)
+                #expect((moved.x - start.x) * right > 0 && abs(moved.x - start.x) > min(0.004, abs(right) / 2), "\(tenths) \(right): \(moved)")
+            }
+        }
+    }
+
+    /// A small way of the hand is a small way of the frame.
+    @Test func aCornerDoesNotJump() {
+        for tenths in [-28, 3, 90] {
+            let photo = Leaning(width: 6000, height: 4000, tenths: tenths)
+            let start = CropFrame(x: 0.3, y: 0.3, w: 0.3, h: 0.3)
+            for handle in [CropHandle.topLeft, .topRight, .bottomLeft, .bottomRight] {
+                for turn in stride(from: 0.0, to: 2 * .pi, by: 0.4) {
+                    var before = start
+                    for step in 1...300 {
+                        let far = Double(step) * 0.003
+                        let new = photo.drag(start, handle, by: CGSize(width: cos(turn) * far, height: sin(turn) * far), keepsShape: false)
+                        #expect(photo.holds(new) && isNear(new, before, 0.012), "\(tenths) \(handle) \(turn) \(step)")
+                        before = new
+                    }
+                }
+            }
+        }
+    }
+
+    /// A photo that is straightened under a frame moves it as little as it must, and makes it smaller only
+    /// if there is no other way.
+    @Test func aPhotoThatLeansMovesTheFrameAndKeepsItsSize() {
+        let corner = CropFrame(x: 0.8, y: 0, w: 0.2, h: 0.2)
+        for tenths in stride(from: -150, through: 150, by: 1) {
+            let photo = Leaning(width: 6240, height: 4160, tenths: tenths)
+            let fitted = photo.fitted(corner)
+            #expect(photo.holds(fitted) && abs(fitted.w - 0.2) < 1e-9 && fitted.middle.x > 0.7 && fitted.middle.y < 0.3, "\(tenths)")
+            #expect(photo.fitted(fitted) == fitted, "what fits stays as it is")
+        }
+        let large = leaning.fitted(.all)
+        #expect(leaning.holds(large) && abs(large.middle.x - 0.5) < 1e-9 && abs(leaning.shape(large) - 1.5) < 1e-9)
+        #expect(!leaning.holds(CropFrame(x: 0.5 - large.w * 0.505, y: 0.5 - large.h * 0.505, w: large.w * 1.01, h: large.h * 1.01)))
     }
 
     @Test func theLeaningPhotoReachesBeyondItself() {

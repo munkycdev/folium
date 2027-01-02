@@ -8,7 +8,7 @@ use greycard_core::raw::RawFrame;
 use greycard_core::{TempTint, WorkingImage};
 use greycard_edit::Edit;
 use greycard_edit::baseline::FrameStart;
-use greycard_edit::geometry::{Crop, Geometry};
+use greycard_edit::geometry::{Aspect, Crop, Geometry};
 use greycard_edit::white::picture_light;
 use greycard_edit::{ForFrame, NoStores, WhiteBalance, WhiteShift};
 use greycard_engine::finish::{self, FinishInput};
@@ -58,6 +58,8 @@ pub struct Frame {
     pub photo: (u32, u32),
     /// From the left, from the top, across and down, in shares of that.
     pub crop: [f32; 4],
+    /// The same if nobody had set a crop or chosen a shape. Some cameras frame a RAW file themselves.
+    pub own: [f32; 4],
 }
 
 /// Which picture is wanted.
@@ -199,11 +201,11 @@ impl Photo {
         let place = self.small(from, view, part, width.max(height));
         let small = &self.small[place].picture;
         let started = Instant::now();
-        let balanced = balanced(small, input.white.as_ref(), &wanted);
         // What was measured on the photo, such as where its shadows are, goes by the pixels it had.
         let (width, height) = (input.source.0 as f32, input.source.1 as f32);
-        let cut = geometry::apply(balanced.as_ref().unwrap_or(small), &edit.geometry)
+        let cut = geometry::apply(small, &edit.geometry)
             .map_err(|e| Failure::NotDeveloped(e.to_string()))?;
+        let cut = balanced(&cut, input.white.as_ref(), &wanted).unwrap_or(cut);
         let framed = edit.geometry.frame(width, height, None).size.0;
         let loader = ForFrame { stores: &NoStores, own_curve: input.own_curve.clone() };
         let sketch = made(
@@ -273,7 +275,18 @@ impl Shot {
         let (across, down) = geometry.plane_size(w, h);
         let Crop { x, y, w: cw, h: ch } =
             geometry.crop.unwrap_or(Crop { x: 0.0, y: 0.0, w: 1.0, h: 1.0 });
-        let frame = Frame { photo: (across as u32, down as u32), crop: [x, y, cw, ch] };
+        let plain = Geometry {
+            crop: None,
+            aspect: Aspect::Free,
+            portrait: false,
+            decided: false,
+            ..geometry.clone()
+        };
+        let own = plain
+            .decided_at(w, h, self.facts.camera())
+            .crop
+            .map_or([0.0, 0.0, 1.0, 1.0], |c| [c.x, c.y, c.w, c.h]);
+        let frame = Frame { photo: (across as u32, down as u32), crop: [x, y, cw, ch], own };
         if whole {
             let all = geometry.bounds(w, h);
             geometry.crop = Some(Crop {

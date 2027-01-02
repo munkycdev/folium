@@ -82,6 +82,10 @@ public final class EditModel {
     /// Whether the frame of the crop lies over the photo, and what was set before that.
     public internal(set) var isCropping = false
     var beforeCropping: Adjustments?
+    /// How many steps of *Undo* there are since then.
+    var croppingSteps = 0
+    /// An arrow key has moved the frame. What follows at once belongs to the same step.
+    var nudging: Task<Void, Never>?
     /// The size of the photo before its quarter turns, as soon as there is a picture of it.
     private(set) var size: CGSize?
     public private(set) var notice: Notice?
@@ -221,6 +225,8 @@ public final class EditModel {
         (self.state, held, isDrawing) = (state, nil, false)
         (after, before, looks, size) = (nil, nil, [:], nil)
         (isCropping, beforeCropping) = (false, nil)
+        nudging?.cancel()
+        nudging = nil
         return generation
     }
 
@@ -313,6 +319,7 @@ public final class EditModel {
     public func move(_ slider: Setting, to value: Int, on page: Int? = nil) {
         // What is moved when the helper stops is kept as well.
         guard page == nil || page == generation, state == .ready || state == .stopped && isMoving else { return }
+        endNudge()
         if slider == .angle, held != .angle { leansFrom = values.crop }
         held = slider
         values[slider] = value
@@ -324,13 +331,15 @@ public final class EditModel {
     /// The slider was let go.
     public func letGo(on page: Int? = nil) {
         guard page == nil || page == generation else { return }
-        (held, isDrawing) = (nil, false)
+        nudging?.cancel()
+        (held, isDrawing, nudging) = (nil, false, nil)
         commit()
     }
 
     /// Changes values in one step.
     public func change(_ change: (inout Adjustments) -> Void) {
         guard state == .ready else { return }
+        endNudge()
         (held, isDrawing) = (nil, false)
         let angle = values.angle
         change(&values)
@@ -346,14 +355,18 @@ public final class EditModel {
     }
 
     /// Takes everything back in one step.
-    public func reset() { change { $0 = Adjustments() } }
+    public func reset() {
+        change { $0 = Adjustments() }
+        // Escape does not bring back what was taken back on purpose.
+        if isCropping { (beforeCropping, croppingSteps) = (values, 0) }
+    }
 
     /// Whoever changes something wants to see it.
     func seeChanges() { if stage == .before { stage = .after } }
 
     public func undo() { go(isUndo: true) { try $0.undoEdit(asset: $1) } }
 
-    public func redo() { go { try $0.redoEdit(asset: $1) } }
+    public func redo() { go(isRedo: true) { try $0.redoEdit(asset: $1) } }
 
     /// Opens a version. *Undo* leads back to what was on the page.
     public func open(_ version: PhotoEdit) {
@@ -362,10 +375,12 @@ public final class EditModel {
     }
 
     /// Goes to another state, unless this version is open already: a double click is one step.
-    private func go(unless version: Int64? = nil, isUndo: Bool = false, _ step: @escaping @Sendable (Folium, Int64) throws -> PhotoDraft) {
+    private func go(unless version: Int64? = nil, isUndo: Bool = false, isRedo: Bool = false, _ step: @escaping @Sendable (Folium, Int64) throws -> PhotoDraft) {
+        endNudge()
         guard state == .ready, !isMoving, let asset = file?.asset else { return }
         commit()
         steps += 1
+        if isUndo { croppingSteps -= 1 } else if isRedo, canRedo { croppingSteps += 1 }
         let mine = steps
         stand { [self] in
             let isOpen = version != nil && version == draft?.edit?.version && unsaved[asset] == nil
@@ -382,7 +397,13 @@ public final class EditModel {
             let newer = values
             values = set
             if let held { values[held] = newer[held] }
-            if isDrawing || held == .angle { (values.crop, values.ratio) = (newer.crop, newer.ratio) }
+            if held == .angle { (leansFrom, values.crop) = (set.crop, fitted(set.crop, values)) }
+            // A frame that was drawn on a photo that stood another way is not worth anything now.
+            if isDrawing, newer.turns == set.turns {
+                (values.crop, values.ratio) = (fitted(newer.crop, values), newer.ratio)
+            } else { isDrawing = false }
+            // Escape leads to where the crop began, or to what was opened or taken back since.
+            if isCropping, croppingSteps < 0 || !isUndo && !isRedo { (beforeCropping, croppingSteps) = (set, 0) }
             seeChanges()
             sketch()
         }
@@ -398,7 +419,7 @@ public final class EditModel {
             return
         }
         let set = values
-        (kept, steps) = (set, steps + 1)
+        (kept, steps, croppingSteps) = (set, steps + 1, croppingSteps + 1)
         stand { [self] in await store(set, asset) }
         rest()
     }
@@ -849,6 +870,8 @@ public final class EditModel {
         }
         if let asset = file?.asset, values != Self.set(of: draft?.edit) { unsaved[asset] = values }
         state = Self.state(after: error)
+        // There is no photo to draw a frame on, and the keys belong to the page again.
+        (isCropping, beforeCropping) = (false, nil)
     }
 
     private func attempt<T: Sendable>(_ question: @escaping @Sendable (Folium) throws -> T) async -> T? {
@@ -865,7 +888,7 @@ public final class EditModel {
     var whenAsked: (@MainActor () async -> Void)?
 
     /// Whether anything is still on its way to the page, or into the catalog.
-    public var isBusy: Bool { state == .opening || inLine > 0 || sketching != nil || resting != nil }
+    public var isBusy: Bool { state == .opening || inLine > 0 || sketching != nil || resting != nil || nudging != nil }
     public var isFinishing: Bool { finishing != nil }
     public var hasUnfinished: Bool { ((try? folium.unfinishedEdits()) ?? []).contains { !given.contains($0.id) } }
 

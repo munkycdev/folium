@@ -47,9 +47,9 @@ It comes in two changes: first the crop, then the rest.
 
 10. The panel stays as the mockup has it. Under the four shapes come *Straighten*, two buttons for a quarter turn, and *Adjust crop*. Below *Crop* come four more groups, folded until somebody opens them: *Curve* with whites and blacks, *Color ranges*, *Color grading* and *Detail*.
 11. **Adjust crop** shows the whole photo with the frame over it and what falls away darkened. Its corners and edges can be drawn, and inside it moves. It keeps its shape, and *Free shape* lets it go. Return or *Done* ends it, Escape takes back what was done since it began. Each drag that is let go is one step of *Undo*, as with a slider.
-12. **The frame never leaves the photo.** A drag goes as far as it can and then along the edge. If the photo is turned under a frame, the frame gets smaller around its middle as far as it must, and grows again while the same drag goes back.
+12. **The frame never leaves the photo.** A drag goes as far as it can and then along the edge. If the photo is straightened under a frame, the frame moves inwards by as little as it must and keeps its size. Only if it is too large for every place does it get smaller. While the same drag goes back, so does the frame.
 13. A quarter turn takes the crop along. With 4:5 and 16:9, which have one direction, it starts again around the middle.
-14. Choosing another shape keeps the middle of the frame that is there and its area, smaller if that does not fit. *As shot* takes the crop away and brings the whole photo back. Switching *Free shape* off gives the frame the shape of the photo again, in the same place.
+14. Choosing another shape keeps the middle of the frame that is there and its area, moved or smaller if that does not fit. *As shot* takes the crop away and brings the whole photo back. Switching *Free shape* off gives the frame the shape of the photo again, in the same place.
 15. *Before* has the same crop, angle and turns as *After*.
 16. A preset changes light and color, also the new ones, and leaves the crop, the turns, the angle and what is under *Detail*.
 17. *Reset* takes back everything.
@@ -57,8 +57,8 @@ It comes in two changes: first the crop, then the rest.
 
 ## What Dave did not specify
 
-- While the crop is set, the arrow keys move the frame by a hundredth of the photo, each press one step of *Undo*. They do not go to another photo. Another photo in the strip still opens with a click, and the crop stays as it is then.
-- Escape takes back the frame, the shape, the turns and the angle, in one step that *Undo* brings back. Light and color that were changed meanwhile stay.
+- While the crop is set, the arrow keys move the frame by a hundredth of the photo, each press one step of *Undo*, also one that is held. They do not go to another photo. Another photo in the strip still opens with a click, and the crop stays as it is then.
+- Escape takes back the frame, the shape, the turns and the angle, in one step that *Undo* brings back. A version that was opened meanwhile, *Reset*, and what *Undo* took back from before stay as they are. Light and color that were changed meanwhile stay.
 - *Lights out*, *Before* and the split view end the setting of the crop and keep what was set.
 - No side of the frame gets shorter than a twentieth of the shorter side of the photo.
 - The new rows push *Save version* and *Export…* at the end of the panel below the edge of a window that is 860 points high. One scrolls to them. *Save version* is also on the left, and ⇧⌘E exports from anywhere.
