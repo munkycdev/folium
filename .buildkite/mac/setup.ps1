@@ -48,7 +48,7 @@ if (-not (Get-Command limactl -ErrorAction Ignore)) {
 $found = Get-Machine
 if ($found -and ($Renew -or $Remove)) {
     Step 'Taking the machine away'
-    limactl autostart disable $machine
+    try { limactl autostart disable $machine } catch { Write-Host '  it did not start with the Mac' }
     limactl delete --force $machine
     $found = $null
 }
@@ -61,6 +61,9 @@ if (@((Get-Machine).config.mounts | Where-Object { $_ }).Count -or (Test-Inside 
     limactl stop $machine
     throw "$machine can see a folder of this Mac, so it was stopped. It must not. Tell Claude."
 }
+# A start that failed half way, for example without a network, is made up for at the next one.
+if (-not (Test-Inside sudo test -x /usr/local/sbin/folium-ready)) { limactl stop $machine; limactl start --tty=false $machine }
+Inside sudo test -x /usr/local/sbin/folium-ready
 Inside sudo nft list table inet folium | Out-Null
 Write-Host '  running, and it sees no folder of this Mac'
 
@@ -71,7 +74,7 @@ if (-not (Test-Inside sudo test -s /etc/buildkite-agent/token)) {
     $token.Trim() | limactl shell --workdir / $machine sudo sh -c 'umask 077; tr -d "\r\n" > /etc/buildkite-agent/token; chown buildkite-agent: /etc/buildkite-agent/token'
 }
 Inside sudo systemctl restart buildkite-agent
-for ($attempt = 1; -not (Test-Inside sudo sh -c 'journalctl -u buildkite-agent --since "-2min" | grep -q "Waiting for work"'); $attempt++) {
+for ($attempt = 1; -not (Test-Inside sudo sh -c 'journalctl -u buildkite-agent --since "-2min" | grep -q "Waiting for instructions"'); $attempt++) {
     if ($attempt -ge 20) {
         Inside sudo journalctl -u buildkite-agent -n 20 --no-pager -o cat
         Inside sudo sh -c 'systemctl stop buildkite-agent; rm -f /etc/buildkite-agent/token'

@@ -13,6 +13,7 @@ jobs:
           sudo chmod 666 /dev/kvm
           curl -fsSL https://github.com/lima-vm/lima/releases/download/v2.3.2/lima-2.3.2-Linux-x86_64.tar.gz | sudo tar -C /usr/local -xz
           limactl --version
+          sed -i '/^networkOpts:/d' .buildkite/mac/linux.yaml # only for a Mac's own machines
           limactl create --tty=false --name=folium-linux .buildkite/mac/linux.yaml
           time limactl start --tty=false folium-linux || { tail -50 ~/.lima/folium-linux/serial*.log; exit 1; }
           limactl list --json
