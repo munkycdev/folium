@@ -294,6 +294,8 @@ def who_goes_online(work):
 
 # What the hand types in the window for saving, after the name that Folium proposes was refused because it is taken.
 MINE = "My own name"
+# A picture that is there already, with an ending that macOS may not like.
+OTHER = "An old one.jpe"
 
 
 def save(app, pictures, keep, leaves=False):
@@ -317,6 +319,14 @@ def save(app, pictures, keep, leaves=False):
     look_at_it(keep, "save-refused")
     if not is_in_front() or sorted(os.listdir(pictures)) != before:
         return ["the name that is taken was not refused in the window for saving"]
+    # The same with a name that macOS could make another one of.
+    hand.press("a", command=True)
+    hand.type_in(OTHER)
+    hand.press("return")
+    time.sleep(2)
+    look_at_it(keep, "save-refused-again")
+    if not is_in_front() or sorted(os.listdir(pictures)) != before:
+        return ["a taken name with another ending was not refused in the window for saving"]
     hand.press("a", command=True)
     hand.type_in(MINE)
     time.sleep(1)
@@ -333,15 +343,18 @@ def try_saving(app, folder, expect, ends_well, keep):
     """An export where the proposed name is taken. Only on a Mac of GitHub, because it makes a file in Pictures."""
     pictures = os.path.join(os.path.expanduser("~"), "Pictures")
     os.makedirs(pictures, exist_ok=True)
-    old = os.path.join(pictures, "DSCF0001 Version 1.jpg")
-    with open(old, "xb") as f:
-        f.write(b"somebody else's picture")
+    olds = [os.path.join(pictures, name) for name in ("DSCF0001 Version 1.jpg", OTHER)]
+    for old in olds:
+        with open(old, "xb") as f:
+            f.write(b"somebody else's picture")
 
     def facts():
-        it = os.lstat(old)
-        more = quiet("xattr", "-l", old)
-        with open(old, "rb") as f:
-            return f.read(), it.st_ino, it.st_mtime_ns, it.st_ctime_ns, it.st_mode, more
+        found = []
+        for old in olds:
+            it = os.lstat(old)
+            with open(old, "rb") as f:
+                found.append((f.read(), it.st_ino, it.st_mtime_ns, it.st_ctime_ns, it.st_mode, quiet("xattr", "-l", old)))
+        return found
 
     before, others = facts(), set(os.listdir(pictures))
     reports, problems, wrong = use(app, folder, [["wait-for-drive"], ["wait"], ["click", "search"], ["type", "DSCF0001"], ["key", "return"], ["wait"], ["click", "cell-0"], ["wait"],
@@ -358,7 +371,7 @@ def try_saving(app, folder, expect, ends_well, keep):
         with open(os.path.join(pictures, MINE + ".jpg"), "rb") as f:
             made = f.read()
         expect("it is a whole JPEG", made[:3] == b"\xff\xd8\xff" and made[-2:] == b"\xff\xd9")
-    expect("the file that had the proposed name is exactly as before, with its marks and times", facts() == before)
+    expect("the files whose names were taken are exactly as before, with its marks and times", facts() == before)
     expect("Folium itself can change neither the folder nor what was saved: %s" % wrong, wrong == [])
     time.sleep(2)
     expect("the part that saves has ended", running(app, "/MacOS/FoliumSave") is None)

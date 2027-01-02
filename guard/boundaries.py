@@ -298,9 +298,6 @@ def check(tree, policy):
                     found.append(path + ": remembers a folder for more than reading")
             else:
                 found += scan(path, code, HANDED, "takes a folder from somewhere else")
-            # Another file there could give `open` or `lstat` a meaning of its own, and this program may write.
-            if path.startswith(os.path.dirname(SAVING) + "/") and path != SAVING:
-                found.append(path + ": is a second file in the part that saves")
             if path not in LINKED:
                 found += scan(path, code, LINK, "talks to another program")
             found += scan(path, code, SWIFT, "forbidden call")
@@ -329,6 +326,10 @@ def check(tree, policy):
                 path = os.path.relpath(os.path.join(base, name), tree)
                 text = read(tree, path)
                 found += scan(path, text, CLOUD, "names a model on Apple's servers")
+                # Another file there could give `open` or `lstat` a meaning of its own, and this program may write. This looks
+                # into every folder, because whoever builds the program does.
+                if path.startswith(os.path.dirname(SAVING) + "/") and path != SAVING:
+                    found.append(path + ": is a second file in the part that saves")
                 found += scan(path, text, MODELS, "loads or fetches a model")
                 found += ["%s: import not allowed: %s" % (path, word) for word, home in NAMED.items() if word in text and path != home]
     for name in sorted(os.listdir(os.path.join(tree, BUNDLE))) if os.path.isdir(os.path.join(tree, BUNDLE)) else ():
@@ -436,6 +437,8 @@ MUTATIONS = [
      edit("apps/macos/Sources/FoliumSave/X.swift", lambda _: "let new = open(path, O_CREAT, 0o644)\n")),
     ("the part that saves gets a second file", "is a second file in the part that saves",
      edit("apps/macos/Sources/FoliumSave/X.swift", lambda _: "func lstat(_ path: String) -> Int32 { -1 }\n")),
+    ("the part that saves gets a second file in a folder", "is a second file in the part that saves",
+     edit("apps/macos/Sources/FoliumSave/Generated/X.swift", lambda _: "func lstat(_ path: String) -> Int32 { -1 }\n")),
     ("the file that saves opens an old one", "not the file that was checked",
      edit(SAVING, lambda s: s.replace("O_WRONLY | O_CREAT | O_EXCL", "O_WRONLY | O_CREAT"))),
     ("the file that saves opens one for both", "makes a file: O_RDWR",

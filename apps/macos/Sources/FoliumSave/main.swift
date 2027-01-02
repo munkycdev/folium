@@ -52,14 +52,14 @@ final class Saver: NSObject, NSOpenSavePanelDelegate {
     }
 
     /// Before macOS can ask whether to replace something. Whoever says yes there changes the old file, even if nobody writes.
-    func panel(_ sender: Any, userEnteredFilename name: String, confirmed: Bool) -> String? {
-        guard confirmed else { return name }
+    func panel(_ sender: Any, userEnteredFilename typed: String, confirmed: Bool) -> String? {
+        guard confirmed else { return typed }
         // macOS would add `.jpeg` to a name without an ending, and everything else of Folium says `.jpg`.
-        let name = [".jpg", ".jpeg"].contains { name.lowercased().hasSuffix($0) } ? name : name + ".jpg"
+        let name = [".jpg", ".jpeg"].contains { typed.lowercased().hasSuffix($0) } ? typed : typed + ".jpg"
         guard let panel = sender as? NSSavePanel, let folder = panel.directoryURL?.path(percentEncoded: false) else { return nil }
         let refused: String? = if name.contains("/") || name.contains(":") {
             "Please leave out / and : in the name."
-        } else if !Self.mayBe(name).allSatisfy({ Self.isFree(folder + "/" + $0) }) {
+        } else if !(Self.mayBe(typed) + Self.mayBe(name)).allSatisfy({ Self.isFree(folder + "/" + $0) }) {
             "There is something of that name already. Folium never replaces anything."
         } else {
             nil
