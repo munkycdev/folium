@@ -264,3 +264,18 @@ The design had already named the preset that is emptied and "takes back only tha
 
 Both found the first one independently, by reading. It never happened in 240 quick changes of photo, and would have stayed for good once it had. The cause was a
 question to the helper that did not say which photo it meant.
+
+## Exports that wait, 2 January 2027
+
+| Look | What it found | What came of it |
+|---|---|---|
+| The design, before the code | 12: a right to all of Downloads that the question to Dave did not mention, an order that blocks all others, a name that could not be stored first with the code as it was, and finished exports that come again after a recovery point | All in ADR 039, and the question was taken back |
+| Two at the end, one on what is stored and the engine, one on the page | 9 to repair: closing the dialog while the file was written made it twice, the app did not compile, and a dialog that promised too much | Repaired, each of the first kind with a test that fails without the repair |
+| One look at the repairs | 2 small ones: success was not said beside a failure, and a menu that might not follow the page | Repaired |
+
+The question to Dave was sent before anybody else had read the design behind it. From now on such a question goes out after that look.
+
+A window check of masks failed on the first Mac that ran it, and the check was wrong: it expected that a soft brush takes a soft stroke away without a trace. The
+numbers are tried on Linux first now, in `aHardStrokeTakesAllOfASoftOneAway`.
+
+Crop, color, masks, presets, editing without the drive and these exports go in as one change. Each round on the Macs takes about 45 minutes, and one after another they would have needed it three times.
