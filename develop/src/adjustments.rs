@@ -3,6 +3,7 @@
 //! This is the only place that knows both. The sliders show Folium's values and nothing that was
 //! read back from the engine (ADR 023), so that no rounding moves one that nobody touched.
 
+use crate::masks::Mask;
 use greycard_core::TempTint;
 use greycard_edit::curve::identity;
 use greycard_edit::geometry::{self, Aspect, Geometry};
@@ -11,9 +12,9 @@ use greycard_edit::white::LocalWhite;
 use greycard_edit::{Edit, WhiteBalance};
 use serde::{Deserialize, Serialize};
 
-/// The latest version of these values (ADR 035). Folium stores each state with the lowest one that can
+/// The latest version of these values (ADR 035 and 036). Folium stores each state with the lowest one that can
 /// say it. A value that changes its meaning needs another name.
-pub const FORMAT: u32 = 3;
+pub const FORMAT: u32 = 4;
 
 /// Every value is nothing by default. A picture then stays as it is, and a RAW file is developed
 /// the way the engine starts one, with its sharpening.
@@ -56,6 +57,8 @@ pub struct Adjustments {
     pub sharpness: i32,
     /// How strongly noise is taken away, 1 to 100 and for RAW files only. Zero leaves it to the engine.
     pub noise: i32,
+    /// Parts of the photo with sliders of their own.
+    pub masks: Vec<Mask>,
 }
 
 /// Curves through points from 0 to 1000, each further right than the one before. One without points is a
@@ -323,9 +326,9 @@ fn within(
 
 /// Mired at the end of the slider. At daylight that is 4,000 kelvin on one side and 9,000 on the
 /// other.
-const MIRED: f64 = 70.0;
+pub(crate) const MIRED: f64 = 70.0;
 /// Distance from the line of natural light at the end of the slider.
-const DUV: f64 = 0.03;
+pub(crate) const DUV: f64 = 0.03;
 
 fn white(set: &Adjustments, light: Option<TempTint>) -> WhiteBalance {
     if (set.temperature, set.tint) == (0, 0) {

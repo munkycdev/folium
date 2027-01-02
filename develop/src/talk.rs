@@ -1,8 +1,9 @@
 //! How Folium and the helper talk: over two pipes, in messages of two parts. The first part is
 //! JSON and says how long the second one is, which holds a photo or pixels.
 
-use crate::{Adjustments, Before, Developed, Failure, Frame, Photo, View};
+use crate::{Adjustments, Before, Developed, Failure, Frame, Mask, Photo, Stroke, View};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::collections::VecDeque;
 use std::io::{self, ErrorKind, Read, Write};
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -29,6 +30,8 @@ pub enum Want {
         /// Whether it is a RAW file, by the catalog's word.
         is_raw: bool,
     },
+    /// Keep a stroke of the brush, or more points of one that is there. Values name it by its number.
+    Paint(Stroke),
     /// Say what to store for these values, without a picture.
     Describe {
         /// What the sliders say.
@@ -65,6 +68,9 @@ pub struct Look {
     /// and down, in shares of it. For a picture that is settled.
     #[serde(default)]
     pub part: Option<[f32; 4]>,
+    /// The number of a mask, to get with the picture how much of each pixel it covers.
+    #[serde(default)]
+    pub veil: Option<u64>,
 }
 
 /// What comes back.
@@ -82,6 +88,8 @@ pub struct Answer {
 pub enum Got {
     /// The photo is open.
     Opened,
+    /// The stroke is there.
+    Painted,
     /// The second part has the pixels, 8 bits for each of red, green and blue in Display P3.
     Picture {
         /// Pixels across.
@@ -94,6 +102,8 @@ pub enum Got {
         release: String,
         /// Which part of the photo is left.
         frame: Frame,
+        /// Whether one more byte for each pixel follows, with how much of it the mask covers.
+        has_veil: bool,
     },
     /// What to store with these values.
     Described {
@@ -181,14 +191,14 @@ fn develop_quickly(
     // Threads of its own, or a slider would stand in line behind the many parts of an exact picture.
     let threads = rayon::ThreadPoolBuilder::new().build().map_err(io::Error::other)?;
     let mut open: Option<Photo> = None;
-    let mut next = Next { waiting, taken: None };
+    let mut next = Next::new(waiting);
     let is_show =
         |r: &io::Result<(Request, _)>| r.as_ref().is_ok_and(|r| matches!(r.0.want, Want::Show(_)));
     while let Some(message) = next.take() {
         let (Request { number, want }, body) = message?;
         let is_final = matches!(want, Want::Finish(_));
         let answer = match want {
-            Want::Show(_) if next.peek().is_some_and(is_show) => (Got::PassedOver, Vec::new()),
+            Want::Show(_) if next.has(is_show) => (Got::PassedOver, Vec::new()),
             Want::Show(look) => threads.install(|| picture(open.as_mut(), look, Photo::sketch)),
             Want::Open { is_raw } => {
                 // The one before goes first, to make room.
@@ -201,6 +211,13 @@ fn develop_quickly(
                 let _ = jobs.send(Job::Open(Box::new(photo.as_ref().map(Photo::twin))));
                 open = photo;
                 (got, Vec::new())
+            }
+            Want::Paint(stroke) => {
+                let nothing = || Failure::NotDeveloped("no photo is open".into());
+                match open.as_ref().ok_or_else(nothing).and_then(|photo| photo.paint(&stroke)) {
+                    Ok(()) => (Got::Painted, Vec::new()),
+                    Err(failure) => (Got::Failed(failure), Vec::new()),
+                }
             }
             Want::Describe { adjustments, before } => {
                 (describe(open.as_ref(), adjustments, before.as_ref()), Vec::new())
@@ -217,12 +234,12 @@ fn develop_quickly(
 
 fn develop_exactly(waiting: Receiver<Job>, to: &Mutex<impl Write>) -> io::Result<()> {
     let mut open = None;
-    let mut next = Next { waiting, taken: None };
+    let mut next = Next::new(waiting);
     let is_settle = |job: &Job| matches!(job, Job::Make { is_final: false, .. });
     while let Some(job) = next.take() {
         match job {
             Job::Open(photo) => open = *photo,
-            Job::Make { number, is_final: false, .. } if next.peek().is_some_and(is_settle) => {
+            Job::Make { number, is_final: false, .. } if next.has(is_settle) => {
                 reply(to, number, (Got::PassedOver, Vec::new()))?;
             }
             Job::Make { number, look, .. } => {
@@ -246,7 +263,7 @@ fn describe(open: Option<&Photo>, set: Adjustments, before: Option<&Before>) -> 
     }
 }
 
-type Develop = fn(&mut Photo, &str, View) -> Result<Developed, Failure>;
+type Develop = fn(&mut Photo, &str, &[Mask], View) -> Result<Developed, Failure>;
 
 fn picture(open: Option<&mut Photo>, look: Look, develop: Develop) -> (Got, Vec<u8>) {
     try_picture(open, look, develop).unwrap_or_else(|f| (Got::Failed(f), Vec::new()))
@@ -258,31 +275,37 @@ fn try_picture(
     develop: Develop,
 ) -> Result<(Got, Vec<u8>), Failure> {
     let photo = open.ok_or_else(|| Failure::NotDeveloped("no photo is open".into()))?;
+    let masks = look.adjustments.masks.clone();
     let instructions = photo.instructions(look.adjustments, look.before.as_ref())?;
-    let view =
-        View { long_side: look.long_side, whole: look.whole, fine: look.fine, part: look.part };
-    let picture = develop(photo, &instructions, view)?;
+    let Look { long_side, whole, fine, part, veil, .. } = look;
+    let view = View { long_side, whole, fine, part, veil };
+    let mut picture = develop(photo, &instructions, &masks, view)?;
     let release = crate::RELEASE.into();
     let Developed { width, height, frame, .. } = picture;
-    let got = Got::Picture { width, height, instructions, release, frame };
+    let has_veil = picture.veil.is_some();
+    picture.rgb.extend(picture.veil.into_iter().flatten());
+    let got = Got::Picture { width, height, instructions, release, frame, has_veil };
     Ok((got, picture.rgb))
 }
 
-/// What waits, in its order, with a look at the one that follows.
+/// What waits, in its order, with a look at all that has come.
 struct Next<T> {
     waiting: Receiver<T>,
-    taken: Option<T>,
+    here: VecDeque<T>,
 }
 
 impl<T> Next<T> {
-    fn take(&mut self) -> Option<T> {
-        self.taken.take().or_else(|| self.waiting.recv().ok())
+    fn new(waiting: Receiver<T>) -> Self {
+        Self { waiting, here: VecDeque::new() }
     }
 
-    fn peek(&mut self) -> Option<&T> {
-        if self.taken.is_none() {
-            self.taken = self.waiting.try_recv().ok();
-        }
-        self.taken.as_ref()
+    fn take(&mut self) -> Option<T> {
+        self.here.pop_front().or_else(|| self.waiting.recv().ok())
+    }
+
+    /// Whether one of this kind waits. Points of a stroke can come before it.
+    fn has(&mut self, kind: impl Fn(&T) -> bool) -> bool {
+        self.here.extend(self.waiting.try_iter());
+        self.here.iter().any(kind)
     }
 }

@@ -22,7 +22,7 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 
 fn develop(photo: &mut Photo, set: Adjustments) -> Developed {
     let instructions = photo.instructions(set, None).unwrap();
-    photo.develop(&instructions, View::default()).unwrap()
+    photo.develop(&instructions, &[], View::default()).unwrap()
 }
 
 fn before(instructions: String, set: &Adjustments) -> Before {
@@ -44,7 +44,7 @@ fn blue_shadows(strength: i32) -> Grading {
 }
 
 fn up_to(side: u32) -> View {
-    View { long_side: Some(side), whole: false, fine: false, part: None }
+    View { long_side: Some(side), whole: false, fine: false, part: None, veil: None }
 }
 
 /// The mean of a colour over a part of the picture, from left to right in shares of its width.
@@ -153,8 +153,8 @@ fn a_sketch_looks_like_the_finished_picture() {
             none.clone(),
         ] {
             let instructions = photo.instructions(set.clone(), None).unwrap();
-            let sketch = photo.sketch(&instructions, up_to(200)).unwrap();
-            let good = photo.develop(&instructions, up_to(200)).unwrap();
+            let sketch = photo.sketch(&instructions, &[], up_to(200)).unwrap();
+            let good = photo.develop(&instructions, &[], up_to(200)).unwrap();
             let shape = |p: &Developed| p.width as f32 / p.height as f32;
             assert!((shape(&sketch) - shape(&good)).abs() < 0.02, "{name} {set:?}");
             for from in [0.05, 0.3, 0.6, 0.85] {
@@ -197,7 +197,7 @@ fn a_value_that_is_taken_back_leaves_nothing_behind() {
             let stored = before(photo.instructions(set.clone(), None).unwrap(), &set);
             let back = photo.instructions(none.clone(), Some(&stored)).unwrap();
             assert!(
-                photo.develop(&back, View::default()).unwrap() == plain,
+                photo.develop(&back, &[], View::default()).unwrap() == plain,
                 "{name}: {value} stays"
             );
         }
@@ -246,10 +246,10 @@ fn stored_instructions_develop_to_the_same_pixels_and_keep_what_is_unknown() {
     let mut photo = Photo::open(&file, true).unwrap();
     let set = Adjustments { exposure: 37, temperature: -23, saturation: 11, ..Default::default() };
     let text = photo.instructions(set.clone(), None).unwrap();
-    let first = photo.develop(&text, View::default()).unwrap();
+    let first = photo.develop(&text, &[], View::default()).unwrap();
     assert!(first != develop(&mut photo, Adjustments::default()));
     let mut again = Photo::open(&file, true).unwrap();
-    assert!(first == again.develop(&text, View::default()).unwrap());
+    assert!(first == again.develop(&text, &[], View::default()).unwrap());
     assert_eq!(
         again.instructions(set.clone(), Some(&before(text.clone(), &set))).unwrap(),
         text,
@@ -283,7 +283,7 @@ fn what_cannot_be_read_is_said_and_not_guessed() {
     value["version"] = 999.into();
     for text in [value.to_string(), "{".into()] {
         assert!(matches!(
-            photo.develop(&text, View::default()),
+            photo.develop(&text, &[], View::default()),
             Err(Failure::UnknownInstructions(_))
         ));
     }
@@ -293,7 +293,7 @@ fn what_cannot_be_read_is_said_and_not_guessed() {
 fn a_smaller_picture_has_its_long_side_as_asked() {
     let mut photo = Photo::open(&raw(96, 64), true).unwrap();
     let text = photo.instructions(Adjustments::default(), None).unwrap();
-    let small = photo.develop(&text, up_to(48)).unwrap();
+    let small = photo.develop(&text, &[], up_to(48)).unwrap();
     assert_eq!((small.width, small.height), (48, 32));
 }
 
@@ -387,15 +387,15 @@ fn a_crop_stays_where_it_is_at_every_size() {
         for angle in [-150, -73, -20, 11, 48, 120] {
             let mut set = Adjustments { angle, ..none.clone() };
             let text = photo.instructions(set.clone(), None).unwrap();
-            let largest = photo.sketch(&text, up_to(60)).unwrap().frame.crop;
+            let largest = photo.sketch(&text, &[], up_to(60)).unwrap().frame.crop;
             // Smaller, and moved as far into the corner as it goes.
             let [x, y, w, h] = largest.map(|v| (v * 100_000.0).round() as i32);
             for (dx, dy) in [(0, 0), (0, h / 3), (w / 3, 0)] {
                 let crop = Crop { x: x + dx, y: y + dy, w: w * 2 / 3, h: h * 2 / 3 };
                 (set.crop, set.ratio) = (Some(crop), Ratio::Free);
                 let text = photo.instructions(set.clone(), None).unwrap();
-                let small = photo.sketch(&text, up_to(60)).unwrap();
-                let good = photo.develop(&text, up_to(60)).unwrap();
+                let small = photo.sketch(&text, &[], up_to(60)).unwrap();
+                let good = photo.develop(&text, &[], up_to(60)).unwrap();
                 assert_eq!(small.frame, good.frame, "{name} {angle}");
                 let wanted = [crop.x, crop.y, crop.w, crop.h].map(|v| v as f32 / 100_000.0);
                 let off = (0..4).map(|i| (small.frame.crop[i] - wanted[i]).abs());
@@ -430,18 +430,22 @@ fn the_whole_photo_shows_behind_the_frame() {
     let mut photo = Photo::open(&chart(600, 400), false).unwrap();
     let set = Adjustments { ratio: Ratio::Free, crop: Some(PART), ..Default::default() };
     let text = photo.instructions(set.clone(), None).unwrap();
-    let all = View { long_side: None, whole: true, fine: false, part: None };
-    let flat = photo.sketch(&text, all).unwrap();
+    let all = View { long_side: None, whole: true, fine: false, part: None, veil: None };
+    let flat = photo.sketch(&text, &[], all).unwrap();
     assert_eq!((flat.width, flat.height, flat.frame.crop), (600, 400, [0.25, 0.1, 0.5, 0.4]));
     let text = photo.instructions(Adjustments { angle: 100, ..set.clone() }, None).unwrap();
-    let leaning = photo.sketch(&text, all).unwrap();
+    let leaning = photo.sketch(&text, &[], all).unwrap();
     let shape = leaning.width as f32 / leaning.height as f32;
     // 600 by 400 turned by ten degrees.
     assert!((shape - 660.3 / 498.1).abs() < 0.01, "{} {}", leaning.width, leaning.height);
     assert_eq!(at(&leaning, 0.01, 0.01), [0, 0, 0]);
     assert!(at(&leaning, 0.5, 0.5)[0] > 50);
     let small = photo
-        .sketch(&text, View { long_side: Some(300), whole: true, fine: false, part: None })
+        .sketch(
+            &text,
+            &[],
+            View { long_side: Some(300), whole: true, fine: false, part: None, veil: None },
+        )
         .unwrap();
     assert!(small.width.abs_diff(300) <= 2, "{}", small.width);
 }
@@ -453,7 +457,7 @@ fn a_sketch_of_a_small_crop_is_not_coarse() {
     let crop = Some(Crop { x: 40_000, y: 40_000, w: 20_000, h: 20_000 });
     let set = Adjustments { ratio: Ratio::Free, crop, ..Default::default() };
     let text = photo.instructions(set, None).unwrap();
-    let sketch = photo.sketch(&text, up_to(500)).unwrap();
+    let sketch = photo.sketch(&text, &[], up_to(500)).unwrap();
     assert!(sketch.width >= 480, "{}", sketch.width);
 }
 
@@ -589,9 +593,9 @@ fn a_part_at_its_actual_size_is_that_of_the_finished_picture() {
                 ..Default::default()
             };
             let text = photo.instructions(set, None).unwrap();
-            let all = photo.develop(&text, View::default()).unwrap();
+            let all = photo.develop(&text, &[], View::default()).unwrap();
             let view = View { part: Some([0.25, 0.5, 0.5, 0.25]), ..Default::default() };
-            let part = photo.develop(&text, view).unwrap();
+            let part = photo.develop(&text, &[], view).unwrap();
             assert_eq!((all.width, all.height), (540, 360));
             assert_eq!((part.width, part.height), (270, 90), "{name} {angle}");
             let mut worst = 0;
@@ -615,7 +619,7 @@ fn a_small_picture_is_not_sharpened_more() {
     let plain = photo.instructions(Adjustments::default(), None).unwrap();
     let set = Adjustments { sharpness: 100, ..Default::default() };
     let sharp = photo.instructions(set, None).unwrap();
-    let mut at = |text: &str, side| edge(&photo.develop(text, up_to(side)).unwrap());
+    let mut at = |text: &str, side| edge(&photo.develop(text, &[], up_to(side)).unwrap());
     assert_eq!(at(&plain, 400), at(&sharp, 400));
     assert!(at(&plain, 900) < at(&sharp, 900));
 }
@@ -645,9 +649,11 @@ fn a_sketch_is_as_sharp_as_the_picture_after_it() {
             for whole in [false, true] {
                 // A fine one has as many pixels as asked for, however slow this computer is.
                 let view = View { whole, fine: true, ..up_to(side) };
-                let (soft, drawn) = (photo.sketch(&plain, view), photo.sketch(&sharp, view));
+                let (soft, drawn) =
+                    (photo.sketch(&plain, &[], view), photo.sketch(&sharp, &[], view));
                 let sketched = edge(&drawn.unwrap()) as f32 / edge(&soft.unwrap()) as f32;
-                let (soft, drawn) = (photo.develop(&plain, view), photo.develop(&sharp, view));
+                let (soft, drawn) =
+                    (photo.develop(&plain, &[], view), photo.develop(&sharp, &[], view));
                 let settled = edge(&drawn.unwrap()) as f32 / edge(&soft.unwrap()) as f32;
                 let off = (sketched - settled).abs();
                 assert!(off < 0.1, "{crop:?} {angle} {side} {whole}: {sketched} and {settled}");

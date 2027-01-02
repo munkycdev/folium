@@ -1,11 +1,12 @@
 //! One open photo.
 
-use crate::{Adjustments, Before};
-use greycard_core::color::apply3;
+use crate::masks::{Painted, Planes, Ready, Strokes, veil};
+use crate::{Adjustments, Before, Mask, Stroke};
+use greycard_core::color::{apply3, white_balance_at};
 use greycard_core::decode::{Decoder, RawlerDecoder};
 use greycard_core::picture::decode_picture;
 use greycard_core::raw::RawFrame;
-use greycard_core::{TempTint, WorkingImage};
+use greycard_core::{CameraProfile, TempTint, WorkingImage};
 use greycard_edit::Edit;
 use greycard_edit::baseline::FrameStart;
 use greycard_edit::geometry::{Aspect, Crop, Geometry};
@@ -49,6 +50,8 @@ pub struct Developed {
     pub rgb: Vec<u8>,
     /// Which part of the photo is left, also if this picture shows all of it.
     pub frame: Frame,
+    /// How much of each pixel the mask covers that was asked for, 0 to 255.
+    pub veil: Option<Vec<u8>>,
 }
 
 /// A part of a photo.
@@ -60,6 +63,13 @@ pub struct Frame {
     pub crop: [f32; 4],
     /// The same if nobody had set a crop or chosen a shape. Some cameras frame a RAW file themselves.
     pub own: [f32; 4],
+    /// Where a place on this picture, or on all of the photo if that is shown, lies on the photo as it
+    /// was held. For shares `x` and `y` of the picture it is `[0] * x + [1] * y + [2]` across and the
+    /// same with the other three down, both in shares of the width of the photo. None if another program
+    /// has corrected its perspective.
+    pub place: Option<[f32; 6]>,
+    /// How many masks of another program it has.
+    pub others: u32,
 }
 
 /// Which picture is wanted.
@@ -74,6 +84,8 @@ pub struct View {
     /// Only this part of what the crop leaves, at its actual size: from the left, from the top, across
     /// and down, in shares of it.
     pub part: Option<[f32; 4]>,
+    /// The number of a mask whose veil is wanted.
+    pub veil: Option<u64>,
 }
 
 /// A photo in memory, ready to be developed again and again.
@@ -84,6 +96,8 @@ pub struct Photo {
     kept_small: Kept,
     /// The latest ones, for the page and for the presets beside it.
     small: Vec<Small>,
+    strokes: Strokes,
+    planes: Planes,
     /// How long a sketch takes here for each of its pixels, in seconds.
     pace: f64,
 }
@@ -138,21 +152,28 @@ impl Photo {
 
     fn new(input: Input, start: Edit) -> Self {
         let facts = input.facts(0);
-        Self::of_shot(Arc::new(Shot { start, input, facts }))
+        Self::of_shot(Arc::new(Shot { start, input, facts }), Strokes::default())
     }
 
-    fn of_shot(shot: Arc<Shot>) -> Self {
-        let (kept, kept_small) = Default::default();
-        Self { shot, kept, kept_small, small: Vec::new(), pace: PACE }
+    fn of_shot(shot: Arc<Shot>, strokes: Strokes) -> Self {
+        let (kept, kept_small, planes) = Default::default();
+        Self { shot, kept, kept_small, small: Vec::new(), strokes, planes, pace: PACE }
     }
 
     /// The same photo for another thread. It is in memory once, but each keeps its own steps.
     pub fn twin(&self) -> Self {
-        Self::of_shot(self.shot.clone())
+        Self::of_shot(self.shot.clone(), self.strokes.clone())
+    }
+
+    /// Keeps a stroke, also for the twin. If it is there already, these are more points of it.
+    pub fn paint(&self, stroke: &Stroke) -> Result<(), Failure> {
+        let refused = || Failure::NotDeveloped("this is no stroke".into());
+        self.strokes.add(stroke).then_some(()).ok_or_else(refused)
     }
 
     /// The instructions of the engine for these values, as text to store. `before` is what was
     /// stored last, with the values that led to it. What Folium does not know in it goes on unchanged.
+    /// Folium's masks are not in it (ADR 036), so those that are come from another program.
     pub fn instructions(
         &self,
         set: Adjustments,
@@ -180,15 +201,27 @@ impl Photo {
         let mut text = serde_json::to_value(&edit).map_err(unknown)?;
         if let Some(Before { instructions: before, .. }) = before {
             let known = serde_json::to_value(read(before)?).map_err(unknown)?;
-            keep_unknown(&mut text, serde_json::from_str(before).map_err(unknown)?, &known);
+            let mut before: Value = serde_json::from_str(before).map_err(unknown)?;
+            // Also what the engine does not know in a mask stays. In a list nothing else would say
+            // what belongs together.
+            if let Some(masks) = before.get_mut("adjustments").map(Value::take) {
+                text["adjustments"] = masks;
+            }
+            keep_unknown(&mut text, before, &known);
         }
         serde_json::to_string(&text).map_err(unknown)
     }
 
-    /// Develops the photo by these instructions.
-    pub fn develop(&mut self, instructions: &str, view: View) -> Result<Developed, Failure> {
+    /// Develops the photo by these instructions and with these masks.
+    pub fn develop(
+        &mut self,
+        instructions: &str,
+        masks: &[Mask],
+        view: View,
+    ) -> Result<Developed, Failure> {
         let mut edit = read(instructions)?;
-        let (geometry, frame) = self.shot.decided(&edit.geometry, view.whole);
+        let (geometry, mut frame) = self.shot.decided(&edit.geometry, view.whole);
+        frame.others = edit.adjustments.len() as u32;
         edit.geometry = geometry;
         let [x, y, w, h] = frame.crop;
         let framed = (w * frame.photo.0 as f32).max(h * frame.photo.1 as f32);
@@ -201,25 +234,63 @@ impl Photo {
         }
         let settings = settings(view.long_side.filter(|_| view.part.is_none()));
         let purpose = Purpose::Export(Box::new(settings.clone()));
-        let (picture, input) = walked(&self.shot, &edit, &purpose, &mut self.kept)?;
-        made(
-            finish::render(&picture, &edit, &input, &settings)
-                .map_err(|e| Failure::NotDeveloped(e.to_string()))?,
-            frame,
-        )
+        let (picture, mut input, _) = walked(&self.shot, &edit, &purpose, &mut self.kept)?;
+        // What is kept in full size is made from the strokes themselves, by the engine alone.
+        let is_final = view.long_side.is_none() && view.part.is_none();
+        let painted = if is_final { Painted::Strokes } else { Painted::Planes(&mut self.planes) };
+        Ready::of(masks, &self.strokes, painted, self.shot.aspect())
+            .map_err(missing)?
+            .lay_over(&mut edit.adjustments, &mut input.rasters);
+        let rendered = finish::render(&picture, &edit, &input, &settings)
+            .map_err(|e| Failure::NotDeveloped(e.to_string()))?;
+        self.veiled(made(rendered, frame)?, masks, &edit.geometry, view.veil)
+    }
+
+    /// The same picture with what the mask `id` covers on it.
+    fn veiled(
+        &mut self,
+        mut picture: Developed,
+        masks: &[Mask],
+        geometry: &Geometry,
+        id: Option<u64>,
+    ) -> Result<Developed, Failure> {
+        let Some(mask) = masks.iter().find(|m| Some(m.id) == id) else { return Ok(picture) };
+        let (w, h) = self.shot.size();
+        let at = geometry.frame(w, h, None);
+        let size = (picture.width, picture.height);
+        let step = (at.size.0 / size.0 as f32, at.size.1 / size.1 as f32);
+        let place = |x: u32, y: u32| {
+            let across = at.origin.0 + (x as f32 + 0.5) * step.0;
+            let down = at.origin.1 + (y as f32 + 0.5) * step.1;
+            let (u, v) = geometry.to_source((across, down), w, h);
+            (u / w, v / w)
+        };
+        let veil = veil(mask, &self.strokes, &mut self.planes, self.shot.aspect(), size, place);
+        picture.veil = Some(veil.map_err(missing)?);
+        Ok(picture)
     }
 
     /// The same quickly, while a slider moves: from a quarter or a ninth of the pixels of a RAW
     /// file, without the sharpening, and made small before the light and the colours instead of
     /// after them. Where the processor is too slow for a slider it has fewer pixels than asked for.
-    pub fn sketch(&mut self, instructions: &str, view: View) -> Result<Developed, Failure> {
+    pub fn sketch(
+        &mut self,
+        instructions: &str,
+        masks: &[Mask],
+        view: View,
+    ) -> Result<Developed, Failure> {
         let mut edit = read(instructions)?;
         // For a small crop the engine would develop the whole RAW file each time.
-        let (geometry, frame) = self.shot.decided(&edit.geometry, view.whole);
+        let (geometry, mut frame) = self.shot.decided(&edit.geometry, view.whole);
+        frame.others = edit.adjustments.len() as u32;
         edit.geometry = Geometry::default();
         // The engine balances the colours early on. Doing that last keeps all steps before it.
         let wanted = std::mem::replace(&mut edit.white_balance, WhiteBalance::AsShot);
-        let (from, input) = walked(&self.shot, &edit, &Purpose::Reduced, &mut self.kept_small)?;
+        let (from, mut input, profile) =
+            walked(&self.shot, &edit, &Purpose::Reduced, &mut self.kept_small)?;
+        Ready::of(masks, &self.strokes, Painted::Planes(&mut self.planes), self.shot.aspect())
+            .map_err(missing)?
+            .lay_over(&mut edit.adjustments, &mut input.rasters);
         edit.geometry = geometry;
         let (width, height) = self.shot.size();
         let part = edit.geometry.frame(width, height, None).size;
@@ -230,7 +301,11 @@ impl Photo {
         let (width, height) = (input.source.0 as f32, input.source.1 as f32);
         let cut = geometry::apply(small, &edit.geometry)
             .map_err(|e| Failure::NotDeveloped(e.to_string()))?;
-        let cut = balanced(&cut, input.white.as_ref(), &wanted).unwrap_or(cut);
+        // A mask that is warmer starts from the light that the whole photo has then.
+        let (cut, white) = match balanced(&cut, input.white.as_ref(), &wanted, profile.as_deref()) {
+            Some((cut, white)) => (cut, Some(white)),
+            None => (cut, input.white.take()),
+        };
         let framed = edit.geometry.frame(width, height, None).size.0;
         sharpen_less(&mut edit, cut.width as f32 / framed);
         let loader = ForFrame { stores: &NoStores, own_curve: input.own_curve.clone() };
@@ -247,15 +322,15 @@ impl Photo {
                 input.clip_level,
                 input.guide.as_deref(),
                 input.kind,
-                input.white.as_ref(),
+                white.as_ref(),
                 None,
             ),
             frame,
-        );
+        )?;
         let pixels = (cut.width * cut.height) as f64;
         // One that was slow by chance changes little.
         self.pace += (started.elapsed().as_secs_f64() / pixels - self.pace) / 4.0;
-        sketch
+        self.veiled(sketch, masks, &edit.geometry, view.veil)
     }
 
     /// Where the small photo for a sketch of this size is. It is made if there is none. The sketch
@@ -293,6 +368,12 @@ impl Shot {
         (width as f32, height as f32)
     }
 
+    /// Its height by its width.
+    fn aspect(&self) -> f32 {
+        let (width, height) = self.size();
+        height / width
+    }
+
     /// The crop is decided here, at the full size, for every picture of the photo. The engine would
     /// decide again at the size of each, and then take the middle for some that do fit (ADR 035).
     fn decided(&self, geometry: &Geometry, whole: bool) -> (Geometry, Frame) {
@@ -312,7 +393,7 @@ impl Shot {
             .decided_at(w, h, self.facts.camera())
             .crop
             .map_or([0.0, 0.0, 1.0, 1.0], |c| [c.x, c.y, c.w, c.h]);
-        let frame = Frame { photo: (across as u32, down as u32), crop: [x, y, cw, ch], own };
+        let photo = (across as u32, down as u32);
         if whole {
             let all = geometry.bounds(w, h);
             geometry.crop = Some(Crop {
@@ -323,8 +404,30 @@ impl Shot {
             });
             (geometry.past_edge, geometry.decided) = (true, true);
         }
-        (geometry, frame)
+        let place = place(&geometry, (w, h));
+        (geometry, Frame { photo, crop: [x, y, cw, ch], own, place, others: 0 })
     }
+}
+
+/// How shares of what this frame leaves lead to the photo as it was held. See [`Frame::place`].
+fn place(geometry: &Geometry, (w, h): (f32, f32)) -> Option<[f32; 6]> {
+    let frame = geometry.frame(w, h, None);
+    let at = |x: f32, y: f32| {
+        let on_plane = (frame.origin.0 + x * frame.size.0, frame.origin.1 + y * frame.size.1);
+        let (u, v) = geometry.to_source(on_plane, w, h);
+        (u / w, v / w)
+    };
+    let (start, right, down, end) = (at(0.0, 0.0), at(1.0, 0.0), at(0.0, 1.0), at(1.0, 1.0));
+    let is_flat = (right.0 + down.0 - start.0 - end.0).abs() < 1e-4
+        && (right.1 + down.1 - start.1 - end.1).abs() < 1e-4;
+    is_flat.then_some([
+        right.0 - start.0,
+        down.0 - start.0,
+        start.0,
+        right.1 - start.1,
+        down.1 - start.1,
+        start.1,
+    ])
 }
 
 fn settings(long_side: Option<u32>) -> Settings {
@@ -338,13 +441,16 @@ fn settings(long_side: Option<u32>) -> Settings {
     }
 }
 
+/// What the camera's colours mean. Only a RAW file has one.
+type Profile = Option<Arc<CameraProfile>>;
+
 /// The photo after all steps before its light and colours, and what those have to know of it.
 fn walked(
     shot: &Shot,
     edit: &Edit,
     purpose: &Purpose,
     kept: &mut Kept,
-) -> Result<(Arc<WorkingImage>, FinishInput), Failure> {
+) -> Result<(Arc<WorkingImage>, FinishInput, Profile), Failure> {
     let steps = stages(edit, purpose, &shot.facts, None);
     let places = plan(&steps, purpose, false);
     let walked = walk(&steps, &places, &shot.input, kept, &mut NoModels, &mut None, &NoHold)
@@ -352,7 +458,7 @@ fn walked(
     let mut input = walked.finish_input();
     input.camera = shot.facts.camera();
     match walked.buf {
-        Buf::Working(picture) => Ok((picture, input)),
+        Buf::Working(picture) => Ok((picture, input, walked.meta.profile)),
         _ => Err(Failure::NotDeveloped("the engine stopped before the picture".into())),
     }
 }
@@ -360,17 +466,19 @@ fn walked(
 fn made(picture: Rendered, frame: Frame) -> Result<Developed, Failure> {
     let Rendered { width, height, pixels, .. } = picture;
     match pixels {
-        Pixels::Eight(rgb) => Ok(Developed { width, height, rgb, frame }),
+        Pixels::Eight(rgb) => Ok(Developed { width, height, rgb, frame, veil: None }),
         Pixels::Sixteen(_) => Err(Failure::NotDeveloped("the picture has 16 bits".into())),
     }
 }
 
-/// A picture in the light of its camera, balanced for another one. None if it is the same light.
+/// A picture in the light of its camera, balanced for another one, and that light. None if it is the
+/// same light.
 fn balanced(
     picture: &WorkingImage,
     shot: Option<&WhiteShift>,
     wanted: &WhiteBalance,
-) -> Option<WorkingImage> {
+    profile: Option<&CameraProfile>,
+) -> Option<(WorkingImage, WhiteShift)> {
     let shot = shot?;
     let light = match *wanted {
         WhiteBalance::AsShot => return None,
@@ -379,7 +487,18 @@ fn balanced(
     };
     let turned = shot.to_temp_tint(light)?;
     let data = picture.data.as_chunks::<3>().0.par_iter().flat_map_iter(|&p| apply3(&turned, p));
-    Some(WorkingImage { data: data.collect(), ..*picture })
+    // A camera without colours has no light to balance.
+    let is_grey = turned == [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let white = match profile {
+        Some(_) if is_grey => WhiteShift::neutral(light),
+        Some(profile) => WhiteShift::new(profile.clone(), &white_balance_at(profile, light).ok()?),
+        None => WhiteShift::picture(light),
+    };
+    Some((WorkingImage { data: data.collect(), ..*picture }, white))
+}
+
+fn missing(id: u64) -> Failure {
+    Failure::NotDeveloped(format!("stroke {id} is missing"))
 }
 
 fn read(text: &str) -> Result<Edit, Failure> {
