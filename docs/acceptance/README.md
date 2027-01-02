@@ -46,6 +46,7 @@ screen on GitHub's Mac showed that it is.
 | Sharp pictures of RAW files | `soft.json`: 2 positions, 1 colour, 7 checks with a made up RAW file that has a small picture of its camera inside. A RAW file of a real camera is NOT VERIFIED |
 | Edit | `edit.json`: 45 positions, 16 colours, 37 checks of what clicks and keys do, from opening a photo to the version that the Catalog shows |
 | Crop | `crop.json`: 6 positions, 1 colour, 17 checks of straightening, turning and the frame over the photo. The mockup has only the four shapes, so the rest follows its panel |
+| Curve, colors, detail | `color.json`: 1 position, 13 checks of the curve, whites and blacks, ranges of color, grading, sharpening, noise and the actual size. The mockup has none of these, so they follow its panel |
 | Export | `export.json`: 1 position, 13 checks of the dialog, of the ways to it, and of the names that lie in the folder afterwards. The folder exists only in memory. The mockup has no such dialog. The folder window of macOS itself is NOT VERIFIED |
 | The app to double-click | `own-start.json`: 7 checks of the first page and of what it says when something is wrong. `own.json`: 14 checks with a made up folder that leaves, moves and changes. The mockup has no such pages. `tools/bundle.py --try` starts the real bundle in its sandbox on a made up folder, twice, and with `--with-map` a third time for the online map with a made up MapTiler |
 | First look | `first-look.json`: 4 positions, 11 checks, all on a real read-only disk image with made up files. No page may say that something is archived. `tools/first_look.py --synthetic` tries 14 ways to change the image and prints the table. The mockup has no such page |
@@ -141,5 +142,7 @@ that it does not exist.
 | Edit: RAW | Checked with a synthetic DNG: `edit/edit-raw`. No RAW file of a real camera was tried. **NOT VERIFIED** |
 | Edit: the camera's JPEG at hand for comparison | Checked: `beside.json`. ⇧C shows both files side by side, and in Edit the title opens the other file |
 | Edit: exports | Checked: `export.json`. One version at a time, in full size. An export that waits for its original (*deferred*) is missing |
+| Edit: curves, whites and blacks, color ranges, color grading | Checked: `color/curve`, `color/curve-point`, `color/curve-red`, `color/ends`, `color/ranges`, `color/grading`, and Swift tests that the drawn line is the one of the engine. With VoiceOver each point of a curve can be adjusted and taken away. Nobody has listened to that |
+| Edit: sharpening, noise reduction, actual size | Checked: `color/detail`, `color/detail-raw`, `color/actual-size`, `color/actual-size-move`. The noise of a real camera was not tried. **NOT VERIFIED** |
 | Edit: masks | Missing |
 | Shared: invitations, preview, taking back | Checked: `shared.json`. Changes to an album that is live are missing |

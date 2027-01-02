@@ -46,7 +46,7 @@
     "crop-1": [1209.3, 718.3, 56.3, 28],
     "crop-2": [1265.6, 718.3, 56.3, 28],
     "crop-3": [1321.9, 718.3, 56.3, 28],
-    "save-version-below": [1150, 864.4, 231, 34]
+    "save-version-below": [1150, 1045.2, 231, 34]
   },
   "text": ["edit-title", "stage-before", "stage-split", "stage-after", "edit-undo", "edit-reset"],
   "colours": {

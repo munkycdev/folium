@@ -61,8 +61,14 @@ It comes in two changes: first the crop, then the rest.
 - Escape takes back the frame, the shape, the turns and the angle, in one step that *Undo* brings back. A version that was opened meanwhile, *Reset*, and what *Undo* took back from before stay as they are. Light and color that were changed meanwhile stay.
 - *Lights out*, *Before* and the split view end the setting of the crop and keep what was set.
 - No side of the frame gets shorter than a twentieth of the shorter side of the photo.
-- The new rows push *Save version* and *Export…* at the end of the panel below the edge of a window that is 860 points high. One scrolls to them. *Save version* is also on the left, and ⇧⌘E exports from anywhere.
+- The new rows push *Save version* and *Export…* at the end of the panel below the edge of a window, also of one that is 1000 points high. One scrolls to them. *Save version* is also on the left, and ⇧⌘E exports from anywhere.
 - The histogram leaves out the black around a whole photo that leans.
+- A click in the curve makes a point there, or on the line if that is near. A double click takes a point away, and puts an end back into its corner. A point never passes its neighbour, and a curve has 16 at most.
+- The curve of all colors comes after those of red, green and blue, as in the engine.
+- A hue has a slider and not a wheel. Under each slider lies the color that it leads to. A hue without strength changes nothing, and is kept until somebody gives it some.
+- A small dot marks a range of color that was changed. Nothing marks a folded group that was.
+- At the actual size the page shows the photo with its changes only. *Before*, the split view, *Lights out*, the frame of the crop and another photo lead back to the whole photo, and so does Escape, which then does not leave Edit. Shift and the arrow keys move the part, as in Quick Look.
+- While light or color change at the actual size, the page shows the small picture enlarged until the exact part is there. Only for sharpening and noise does the last part stay, because the small picture could not show them.
 
 ## What does not work yet
 

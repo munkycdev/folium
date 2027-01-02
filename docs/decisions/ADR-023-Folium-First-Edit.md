@@ -74,7 +74,7 @@ Chosen by Claude, and to be told to Dave in plain words:
 - A photo that is being edited stays open although it leaves the view behind it, as in *Not archived* while an import runs. After Edit its neighbour is selected.
 - If Folium quits, it first stores what is on the page, also from under a slider that is still held.
 - In the Catalog ⌘Z takes back the choice of a version, and a version that was put away can be brought back only by *Undo* at that moment. There is no list of those that were put away.
-- In Edit, Z does nothing: there is no actual size yet. The keys for stars, flag and rejection do nothing either. The strip shows the 40 photos to either side, and which of them are edited is said by VoiceOver only.
+- In Edit, Z shows the actual size since ADR 035. The keys for stars, flag and rejection do nothing either. The strip shows the 40 photos to either side, and which of them are edited is said by VoiceOver only.
 - A click beside the knob of a slider moves it there. A double click takes the value back, so *Undo* then leads to the value of the first click.
 - After another temperature of a RAW the page shows a picture with fewer pixels for a moment, about 1.5 seconds on Dave's Mac, without saying so.
 - A row under *Versions* opens the version in Edit, and chooses it for the Catalog in the inspector. In Edit the choice is in the menu of the row.
