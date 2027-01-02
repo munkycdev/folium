@@ -1,7 +1,7 @@
 # ADR 043 · Finding a photo by describing it
 
 **2 January 2027** · Under ADR 001, 005, 007, 011, 016, 022, 028 and 034
-**Status** · Dave asked for all features that version 1 still lacks, and *search by describing a scene* was on the list. A separate Claude challenged the first version and found 12 weak points. It wanted a sentence for every photo from the model of macOS, and a list of the closest photos. This is the second version, much smaller. The list of word meanings waits for Dave's yes. Until then the rest works without it.
+**Status** · Dave asked for all features that version 1 still lacks, and *search by describing a scene* was on the list. A separate Claude challenged the first version and found 12 weak points. It wanted a sentence for every photo from the model of macOS, and a list of the closest photos. This is the second version, much smaller. The same Claude read it again and found 6 more, which are corrected below. The list of word meanings waits for Dave's yes. Until then the rest works without it.
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. Nothing here opens, makes or changes a file, and nothing new is stored.
 
@@ -20,15 +20,16 @@ On Dave's Mac (M5, macOS 27.4), in the closed sandbox without network, with draw
 
 ## What it does
 
-1. **Little words count for nothing** if there are others: *the*, *by*, *in*, *of*, *my* and the like. So every search finds what it found before, and perhaps more.
-2. **Folium knows which words of the library are near the words of a search.** For each word of the search that is not a date, a place, a camera, a lens or a kind of file, it takes the keywords and suggested tags within reach: no farther than 0.93, no more than 0.08 behind the nearest, and at most four.
-3. **If nothing has the words as they stand, it shows the photos with the near words**, and says so above them: *Nothing has all of these words. Showing dog and cat for “puppy”.* Each word of the search must still be found, as itself or as one near to it. So a place, a year or a name never gives way.
-4. **If something has them**, a small button beside the search adds the others: *Also sea, water*.
-5. **What was added is a chip like every filter**, and its cross takes it off.
-6. **If there is still nothing**, the empty page offers the search without the words that nothing has: *Search for “dog” only*, with the number of photos. Whoever looks for a *happy dog* gets their dogs with one click and is not told that they are happy.
-7. **Everything else works as with any search**: the order by date, the timeline, selecting all, filters, albums. A Smart Album made from it waits for the near words too. A pinned search asks for near words anew.
+1. **Little words count for nothing** if there are others: *a, an, the, of, in, on, at, by, to, from, with, and, or, near, under, over, behind, between, my, our, his, her, their, its, is, are, was, some*. So every search finds what it found before, and perhaps more. *May* stays a month. A search with *no*, *not* or *without* is taken as it stands, and none of what follows happens for it.
+2. **Folium knows which words of the library are near a word of the search**: the single words of keywords and suggested tags, no farther than 0.93, no more than 0.08 behind the nearest, and at most four. The word itself and its plural are not near words.
+3. **Dates, places, cameras, lenses and kinds of files never give way.** For this a word must be one of them whole: *Carson* is a place and *car* is none, also if there are photos in Carson.
+4. **If nothing has the words as they stand, Folium takes near words, as few as it can**: first for the words that nothing in the library has, then for one other word at a time, then for all. It shows the first step that finds photos and says above them which words it took: *Nothing has all of these words. Showing dog and cat for “puppy”.* Every word must still be found, as itself or as one near to it.
+5. **If something has them**, a small button beside the search adds the near words of all: *Also sea, water*.
+6. **What was added is a chip like every filter**, and its cross takes it off.
+7. **If there is still nothing**, the empty page offers the search without the words that nothing has: *Search for “dog” only*, with the number of photos. Whoever looks for a *happy dog* gets their dogs with one click and is not told that they are happy.
+8. **Everything else works as with any search**: the order by date, the timeline, selecting all, filters, albums. A Smart Album made from it has the near words in its rule, and says as before which of them are only suggested. A pin keeps whether near words were added, taken off or left to Folium, and looks for them anew.
 
-The photos shown stay the same while somebody works on them: the near words hold until the search changes, also if a photo gets the keyword *puppy* meanwhile.
+Near words are looked for when the search, a filter or the place changes. If only the photos change, they stay, so that nothing disappears while somebody gives the keyword *puppy* to the first dog.
 
 ## Chosen without Dave
 
@@ -47,9 +48,9 @@ The photos shown stay the same while somebody works on them: the near words hold
 
 - **The list of word meanings is macOS's own**, `NLEmbedding` of the framework NaturalLanguage: 57,000 English words, part of macOS, used on the Mac without network. One small file, `WordMeanings.swift`, may use it: words in, distances out. Nothing else of a photo or a search goes there, and it keeps nothing. **The guard forbids that framework today, so this needs Dave's yes.** The guard will then know the file by its checksum and look through it like every other. It will refuse the import everywhere else, and by name what the same framework has for loading or writing models: `NLContextualEmbedding`, `NLModel`, `NLGazetteer`, `NLTagger`, `requestAssets` and `write(`. Each gets a test of the guard.
 - **Nobody may use the framework's own list of neighbours.** It never gives more than 50 and leaves near ones out (*snow* for *snowy*). The distance to each word of the library is right, and fast.
-- **The filter of a search carries the near words**: for each word of the search, others that count as well. The engine adds them to the condition that the word has anyway, as whole words of keywords and suggested tags. So counting, pages, places, the timeline and the rule of an album need nothing new.
-- **The engine says what the words of a search are** (little, certain or a thing, and whether anything has it) and which words the library has. The app asks the list and decides on reach, in a part that is tested without a Mac and with a stand-in for the list.
-- **The view remembers the near words** and not a pin.
+- **The filter of a search carries the near words**: for each word of the search, others that count as well. The engine adds them to the condition that the word has anyway, as whole words of keywords and suggested tags. So counting, pages, places and the timeline need nothing new. The rule for an album, *only suggested* and *keep them first* get the same words, split by the same function.
+- **The engine says what the words of a search are** (certain or a thing, and whether anything has it) and which words the library has. The app asks the list and decides on reach, in a part that is tested without a Mac and with a stand-in for the list.
+- **The view remembers the near words. A pin keeps only the choice**, in a field that old pins do not have.
 
 ## Known risks
 
