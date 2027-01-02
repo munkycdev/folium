@@ -1,0 +1,88 @@
+<#
+.SYNOPSIS
+    Lets this Mac run Folium's Linux checks for Buildkite, in a closed Linux machine.
+
+.DESCRIPTION
+    Makes a virtual machine with Lima and starts Buildkite's agent in it. The machine sees no folder of the Mac (linux.yaml).
+    It asks once for an agent token and hands it to the machine. It is stored nowhere else.
+    Make the token at Buildkite under Agents, Default cluster, Agent Tokens, New Token, with access to the queue `mac` only.
+    Running this again changes nothing that is right already.
+
+.EXAMPLE
+    ./.buildkite/mac/setup.ps1
+
+.EXAMPLE
+    # Makes the machine anew. It asks for a token again.
+    ./.buildkite/mac/setup.ps1 -Renew
+
+.EXAMPLE
+    # Takes the machine away again. Revoke its token at Buildkite afterwards.
+    ./.buildkite/mac/setup.ps1 -Remove
+#>
+#Requires -Version 7.3
+[CmdletBinding(PositionalBinding = $false)]
+param(
+    [switch] $Renew,
+    [switch] $Remove
+)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$machine = 'folium-linux'
+
+function Step([string] $what) { Write-Host "`n$what" -ForegroundColor Cyan }
+function Inside { limactl shell --workdir / $machine @args }
+function Test-Inside {
+    $PSNativeCommandUseErrorActionPreference = $false
+    Inside @args *> $null
+    $LASTEXITCODE -eq 0
+}
+function Get-Machine { @(limactl list --json | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object name -eq $machine)[0] }
+
+if (-not $IsMacOS) { throw 'This is for the Mac.' }
+if (-not (Get-Command limactl -ErrorAction Ignore)) {
+    if ($Remove) { Write-Host 'Lima is not installed, so there is no machine.'; return }
+    Step 'Lima'
+    brew install lima
+}
+
+$found = Get-Machine
+if ($found -and ($Renew -or $Remove)) {
+    Step 'Taking the machine away'
+    limactl autostart disable $machine
+    limactl delete --force $machine
+    $found = $null
+}
+if ($Remove) { Write-Host "  done. Revoke its token at Buildkite, if you have not."; return }
+
+Step 'The closed Linux machine'
+if (-not $found) { limactl create --tty=false --name=$machine (Join-Path $PSScriptRoot 'linux.yaml') }
+if ((Get-Machine).status -ne 'Running') { limactl start --tty=false $machine }
+if (@((Get-Machine).config.mounts | Where-Object { $_ }).Count -or (Test-Inside test -e $HOME)) {
+    limactl stop $machine
+    throw "$machine can see a folder of this Mac, so it was stopped. It must not. Tell Claude."
+}
+Inside sudo nft list table inet folium | Out-Null
+Write-Host '  running, and it sees no folder of this Mac'
+
+Step "Buildkite's agent"
+if (-not (Test-Inside sudo test -s /etc/buildkite-agent/token)) {
+    $token = Read-Host '  Agent token (it is not shown)' -MaskInput
+    if (-not $token) { throw 'Without a token the agent cannot sign in.' }
+    $token.Trim() | limactl shell --workdir / $machine sudo sh -c 'umask 077; tr -d "\r\n" > /etc/buildkite-agent/token; chown buildkite-agent: /etc/buildkite-agent/token'
+}
+Inside sudo systemctl restart buildkite-agent
+for ($attempt = 1; -not (Test-Inside sudo sh -c 'journalctl -u buildkite-agent --since "-2min" | grep -q "Waiting for work"'); $attempt++) {
+    if ($attempt -ge 20) {
+        Inside sudo journalctl -u buildkite-agent -n 20 --no-pager -o cat
+        Inside sudo sh -c 'systemctl stop buildkite-agent; rm -f /etc/buildkite-agent/token'
+        throw 'The agent did not sign in. Was it the right token? Run this again to give another one.'
+    }
+    Start-Sleep -Seconds 3
+}
+Write-Host '  signed in, and waiting for work'
+
+Step 'Starting with the Mac'
+limactl autostart enable $machine
+Write-Host '  the machine starts by itself when you sign in'
+
+Write-Host "`nDone. Checks run while this Mac is awake, and wait while it sleeps." -ForegroundColor Green
