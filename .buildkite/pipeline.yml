@@ -1,4 +1,4 @@
-# Folium's Linux checks, and those of its site beside .github/workflows/web.yml: a change to one of these two changes the other (ADR 032).
+# Folium's Linux checks, and those of its site (ADR 032).
 # A change merges only after this has passed for its last commit. The settings of the pipeline hold its first step and what sends the verdict to GitHub.
 # Synthetic data only, no secrets. On main the site goes to Octopus Deploy.
 env:
@@ -27,7 +27,7 @@ steps:
     timeout_in_minutes: 15
     artifact_paths: ["shots/*", "release/*"]
     # Always on main, because the first step, which is in the settings of the pipeline, compares main with its first commit.
-    if_changed: ["web/**", "crates/folium-domain/src/fixtures/guests/**", ".github/workflows/web.yml", ".buildkite/**"]
+    if_changed: ["web/**", "crates/folium-domain/src/fixtures/guests/**", ".buildkite/**"]
 
   # Octopus believes a job by the key of its step and its branch, so neither can change without web/infra/octopus.ps1.
   - label: "To Octopus"

@@ -2,6 +2,18 @@ import Foundation
 @testable import FoliumKit
 import Testing
 
+/// The same numbers in every run, so that one that fails can be looked at.
+private struct Repeated: RandomNumberGenerator {
+    private var state: UInt64 = 20_270_101
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var mixed = (state ^ (state >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        mixed = (mixed ^ (mixed >> 27)) &* 0x94D0_49BB_1331_11EB
+        return mixed ^ (mixed >> 31)
+    }
+}
+
 /// The frame of the crop, without a photo and without the helper.
 struct CropFrameTests {
     private let straight = Leaning(width: 6000, height: 4000, tenths: 0)
@@ -60,7 +72,7 @@ struct CropFrameTests {
 
     /// Whatever the hand does, the frame stays on the photo, and a side that is not held stays.
     @Test func noDragLeavesAPhotoThatLeans() {
-        var random = SystemRandomNumberGenerator()
+        var random = Repeated()
         for tenths in [-150, -33, 1, 70, 150] {
             for (width, height) in [(6000.0, 4000.0), (3000, 4000), (8000, 2000)] {
                 let photo = Leaning(width: width, height: height, tenths: tenths)
