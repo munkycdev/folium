@@ -25,6 +25,8 @@ import AppKit
             exit(0)
         }
         let service = line.remoteObjectProxyWithErrorHandler { end("error \($0.localizedDescription)") } as! SaveService
+        // So that the service's window may take the keys.
+        NSApp.yieldActivation(toApplicationWithBundleIdentifier: "me.folium.trial.save.service")
         service.save(Data((0..<3_000_000).map { UInt8($0 % 251) }), called: "Photo Version 1.jpg", in: folder, way: way, reply: end)
     }
 }

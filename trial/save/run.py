@@ -28,6 +28,15 @@ def sign(place, *rights):
 sign(service, "files.user-selected.read-write", "files.bookmarks.app-scope")
 sign(app, "files.user-selected.read-only", "files.bookmarks.app-scope")
 print("the hand may press keys:", hand.is_allowed(), flush=True)
+import ctypes
+class Point(ctypes.Structure): _fields_ = [("x", ctypes.c_double), ("y", ctypes.c_double)]
+def click(x, y):
+    of = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+    of.CGEventCreateMouseEvent.restype = ctypes.c_void_p
+    of.CGEventCreateMouseEvent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, Point, ctypes.c_uint32]
+    of.CGEventPost.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+    for kind in (5, 1, 2):
+        of.CGEventPost(0, of.CGEventCreateMouseEvent(None, kind, Point(x, y), 0)); time.sleep(0.2)
 for way in ("file", "folder"):
     folder = os.path.expanduser("~/Downloads/%s-trial" % way)
     os.makedirs(folder)
@@ -40,8 +49,10 @@ for way in ("file", "folder"):
         subprocess.run(["screencapture", "-x", at("%s-%d.png" % (way, wait))])
         if process.poll() is not None: break
         print("in front:", subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip(), hand.in_front(), flush=True)
-        hand.press("return")
+        # First the keys, and if the window does not have them, the mouse.
+        if wait < 2: hand.press("return")
+        else: click(*((640, 321) if way == "file" else (894, 505)))
     try: process.wait(20)
-    except subprocess.TimeoutExpired: print("IT STILL WAITS")
+    except subprocess.TimeoutExpired: print("IT STILL WAITS"); process.kill()
     print("=====", way); print(open(out).read() if os.path.exists(out) else "no output")
     print("in the folder:", {name: os.path.getsize(os.path.join(folder, name)) for name in sorted(os.listdir(folder))}, flush=True)
