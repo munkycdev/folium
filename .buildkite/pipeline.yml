@@ -19,7 +19,7 @@ steps:
     if: build.branch != "main" || build.source != "webhook"
     command: bash .buildkite/checks.sh helper
     agents: { queue: mac }
-    retry: { automatic: [{ exit_status: -1, limit: 2 }] } # the Mac went to sleep in the middle of it
+    retry: { automatic: [{ exit_status: -1, limit: 2 }] }
     timeout_in_minutes: 60
     if_changed: ["develop/**", "rust-toolchain.toml", "tools/develop.py", "guard/helper.py", ".buildkite/**"]
 

@@ -56,9 +56,19 @@ if ($Remove) { Write-Host "  done. Revoke its token at Buildkite, if you have no
 
 Step 'The closed Linux machine'
 if (-not $found) { limactl create --tty=false --name=$machine (Join-Path $PSScriptRoot 'linux.yaml') }
+# Registered first, because then macOS runs it and not this window, and closing the terminal leaves it alone.
+limactl autostart enable $machine
+function Test-ByMacOS {
+    $PSNativeCommandUseErrorActionPreference = $false
+    launchctl print "gui/$(id -u)/io.lima-vm.autostart.$machine" *> $null
+    $LASTEXITCODE -eq 0
+}
+if ((Get-Machine).status -eq 'Running' -and -not (Test-ByMacOS)) { limactl stop $machine }
 if ((Get-Machine).status -ne 'Running') { limactl start --tty=false $machine }
+if (-not (Test-ByMacOS)) { throw 'macOS does not run the machine, so it would end with this window. Tell Claude.' }
 if (@((Get-Machine).config.mounts | Where-Object { $_ }).Count -or (Test-Inside test -e $HOME)) {
     limactl stop $machine
+    limactl autostart disable $machine
     throw "$machine can see a folder of this Mac, so it was stopped. It must not. Tell Claude."
 }
 # A start that failed half way, for example without a network, is made up for at the next one.
@@ -88,8 +98,5 @@ for ($attempt = 1; -not (Test-Inside sudo sh -c $ready); $attempt++) {
 }
 Write-Host '  signed in, and waiting for work'
 
-Step 'Starting with the Mac'
-limactl autostart enable $machine
-Write-Host '  the machine starts by itself when you sign in'
-
-Write-Host "`nDone. Checks run while this Mac is awake, and wait while it sleeps." -ForegroundColor Green
+Write-Host "`nDone. You can close this window. Checks run while this Mac is awake, and wait while it sleeps." -ForegroundColor Green
+Write-Host "The machine starts by itself when you sign in."
