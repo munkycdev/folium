@@ -1,3 +1,4 @@
+import FoliumBindings
 import Foundation
 
 /// What a photographer can set. It has the values of `develop/src/adjustments.rs`.
@@ -28,6 +29,8 @@ public struct Adjustments: Hashable, Sendable {
     public var sharpness = 0
     /// How much noise of a RAW file is taken away, 0 to 100.
     public var noise = 0
+    /// Parts of the photo with sliders of their own.
+    public var masks: [Mask] = []
 
     public enum Ratio: String, Codable, Sendable {
         case asShot = "as-shot"
@@ -53,7 +56,7 @@ public struct Adjustments: Hashable, Sendable {
 extension Adjustments: Codable {
     private enum Key: String, CodingKey {
         case exposure, contrast, highlights, shadows, temperature, tint, saturation, ratio, turns, angle, crop
-        case whites, blacks, curves, ranges, grading, sharpness, noise
+        case whites, blacks, curves, ranges, grading, sharpness, noise, masks
     }
 
     /// The first eight are always there, as Folium has written them from the start. Each that came later
@@ -78,6 +81,7 @@ extension Adjustments: Codable {
         if grading != Grading() { try to.encode(grading, forKey: .grading) }
         if sharpness != 0 { try to.encode(sharpness, forKey: .sharpness) }
         if noise != 0 { try to.encode(noise, forKey: .noise) }
+        if !masks.isEmpty { try to.encode(masks, forKey: .masks) }
     }
 
     public init(from decoder: any Decoder) throws {
@@ -101,6 +105,7 @@ extension Adjustments: Codable {
         grading = try from.decodeIfPresent(Grading.self, forKey: .grading) ?? Grading()
         sharpness = try from.decodeIfPresent(Int.self, forKey: .sharpness) ?? 0
         noise = try from.decodeIfPresent(Int.self, forKey: .noise) ?? 0
+        masks = try from.decodeIfPresent([Mask].self, forKey: .masks) ?? []
     }
 }
 
@@ -116,6 +121,8 @@ public struct Developed: Equatable, Sendable {
     public let pixels: Data
     /// Which part of the photo is left, also if this picture shows all of it.
     public let frame: Frame
+    /// How much of each pixel the mask covers that was asked for. Empty if none was.
+    public var veil = Data()
 
     public struct Frame: Decodable, Equatable, Sendable {
         /// Width and height of the whole photo as it stands after its quarter turns, in pixels.
@@ -124,6 +131,10 @@ public struct Developed: Equatable, Sendable {
         let crop: [Double]
         /// The same if nobody had set a crop or chosen a shape. Some cameras frame a RAW file themselves.
         let own: [Double]
+        /// How a place on the picture leads to the photo as it was held. See `PhotoPlace`.
+        var place: [Double]?
+        /// How many masks of another program it has.
+        var others = 0
     }
 }
 
@@ -210,6 +221,12 @@ public actor Darkroom {
         }
     }
 
+    /// A stroke, and how many of its points the helper knows.
+    private struct Known {
+        var stroke: PaintedStroke
+        var told = 0
+    }
+
     private struct Waiting {
         let want: Want
         let photo: Data?
@@ -224,6 +241,7 @@ public actor Darkroom {
     /// What is open, for a helper that has to start again.
     private var open: (photo: Data, isRaw: Bool)?
     private var mayStartAgain = true
+    private var strokes: [Int64: Known] = [:]
     private let patience: Duration
 
     public init(_ helper: Helper, patience: Duration = .seconds(10)) {
@@ -245,7 +263,14 @@ public actor Darkroom {
             for one in letGo() { one.answered.resume(returning: (.passedOver, Data())) }
         }
         (open, mayStartAgain) = ((photo, isRaw), true)
+        // The helper forgets the strokes with the photo.
+        forgetTold()
         guard case .opened = try await ask(.open(isRaw: isRaw), photo).0 else { throw DarkroomError.interrupted }
+    }
+
+    /// Strokes that masks name from now on. One that has become longer may come again.
+    public func know(_ new: [PaintedStroke]) {
+        for stroke in new { strokes[stroke.id, default: Known(stroke: stroke)].stroke = stroke }
     }
 
     /// A state as it was stored: the instructions of the engine, and the values that led to them.
@@ -270,16 +295,16 @@ public actor Darkroom {
     public enum View: Sendable { case crop, whole, wholeAndFine }
 
     /// Shows these values quickly, or returns nil if newer ones came before they could be seen.
-    public func show(_ set: Adjustments, over before: Before? = nil, longSide: Int? = nil, view: View = .crop) async throws -> Developed? {
-        let (got, pixels) = try await ask(.show(Look(adjustments: set, before: before, longSide: longSide, view: view)))
+    public func show(_ set: Adjustments, over before: Before? = nil, longSide: Int? = nil, view: View = .crop, veil: Int64? = nil) async throws -> Developed? {
+        let (got, pixels) = try await ask(.show(Look(adjustments: set, before: before, longSide: longSide, view: view, veil: veil)))
         return Self.picture(got, pixels)
     }
 
     /// Shows these values exactly, now that the slider rests. A slider that moves again does not wait
     /// for it. Returns nil if newer ones came first. `part` is what to show at its actual size, in shares
     /// of what the crop leaves.
-    public func settle(_ set: Adjustments, over before: Before? = nil, longSide: Int? = nil, part: CropFrame? = nil) async throws -> Developed? {
-        let (got, pixels) = try await ask(.settle(Look(adjustments: set, before: before, longSide: longSide, part: part.map { [$0.x, $0.y, $0.w, $0.h] })))
+    public func settle(_ set: Adjustments, over before: Before? = nil, longSide: Int? = nil, part: CropFrame? = nil, veil: Int64? = nil) async throws -> Developed? {
+        let (got, pixels) = try await ask(.settle(Look(adjustments: set, before: before, longSide: longSide, part: part.map { [$0.x, $0.y, $0.w, $0.h] }, veil: veil)))
         return Self.picture(got, pixels)
     }
 
@@ -292,7 +317,7 @@ public actor Darkroom {
 
     /// Ends the helper and gives its memory back.
     public func close() {
-        (open, mayStartAgain) = (nil, false)
+        (open, mayStartAgain, strokes) = (nil, false, [:])
         line?.end()
         line = nil
         giveUp()
@@ -326,18 +351,27 @@ public actor Darkroom {
 
     private static func picture(_ got: Got, _ pixels: Data) -> Developed? {
         guard case .picture(let made) = got else { return nil }
-        return Developed(width: made.width, height: made.height, instructions: made.instructions,
-                         release: made.release, pixels: pixels, frame: made.frame)
+        // The veil follows the colours.
+        let end = pixels.startIndex + min(made.width * made.height * 3, pixels.count)
+        return Developed(width: made.width, height: made.height, instructions: made.instructions, release: made.release,
+                         pixels: made.hasVeil ? pixels[..<end] : pixels, frame: made.frame, veil: made.hasVeil ? pixels[end...] : Data())
     }
 
     private func send(_ number: UInt64) {
         guard let one = waiting[number] else { return }
+        // Each stroke goes over once, before the first look that needs it, and then only what is new of it.
+        for id in Set(one.want.masks.flatMap(\.strokes)) {
+            guard let known = strokes[id], known.told < known.stroke.points.count else { continue }
+            line?.send(Request(number: 0, want: .paint(known.stroke, from: known.told)), Data())
+            strokes[id]?.told = known.stroke.points.count
+        }
         line?.send(Request(number: number, want: one.want), one.photo ?? Data())
     }
 
     /// Starts a helper that has the photo open, unless one of those who wait brings it along.
     private func start() -> Bool {
         starts += 1
+        forgetTold()
         line = try? Line(helper.start()) { [weak self] line, message in
             Task { await self?.heard(line, message) }
         }
@@ -360,6 +394,8 @@ public actor Darkroom {
         mayStartAgain = false
         waiting.keys.sorted().forEach(send)
     }
+
+    private func forgetTold() { for id in strokes.keys { strokes[id]?.told = 0 } }
 
     private func giveUp() {
         for one in letGo() { one.answered.resume(throwing: DarkroomError.stopped) }
@@ -395,16 +431,17 @@ private struct Look: Encodable {
     var whole = false
     var fine = false
     var part: [Double]?
+    var veil: Int64?
 
     enum CodingKeys: String, CodingKey {
-        case adjustments, before, whole, fine, part
+        case adjustments, before, whole, fine, part, veil
         case longSide = "long_side"
     }
 }
 
 extension Look {
-    init(adjustments: Adjustments, before: Darkroom.Before?, longSide: Int?, view: Darkroom.View) {
-        self.init(adjustments: adjustments, before: before, longSide: longSide, whole: view != .crop, fine: view == .wholeAndFine)
+    init(adjustments: Adjustments, before: Darkroom.Before?, longSide: Int?, view: Darkroom.View, veil: Int64? = nil) {
+        self.init(adjustments: adjustments, before: before, longSide: longSide, whole: view != .crop, fine: view == .wholeAndFine, veil: veil)
     }
 }
 
@@ -414,8 +451,25 @@ private enum Want: Encodable {
     case show(Look)
     case settle(Look)
     case finish(Look)
+    /// A stroke, or its points from this number on.
+    case paint(PaintedStroke, from: Int)
 
-    private enum Key: String, CodingKey { case open, describe, show, settle, finish }
+    private enum Key: String, CodingKey { case open, describe, show, settle, finish, paint }
+
+    private struct Paint: Encodable {
+        let id: Int64
+        let radius, softness, strength: Int32
+        let takes_away: Bool
+        let points: [Int32]
+    }
+
+    /// What needs its strokes before it. To describe values none is needed.
+    var masks: [Adjustments.Mask] {
+        switch self {
+        case .show(let look), .settle(let look), .finish(let look): look.adjustments.masks
+        case .open, .describe, .paint: []
+        }
+    }
 
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: Key.self)
@@ -425,6 +479,9 @@ private enum Want: Encodable {
         case .settle(let look): try container.encode(look, forKey: .settle)
         case .show(let look): try container.encode(look, forKey: .show)
         case .finish(let look): try container.encode(look, forKey: .finish)
+        case .paint(let s, let from):
+            try container.encode(Paint(id: s.id, radius: s.radius, softness: s.softness, strength: s.strength, takes_away: s.takesAway,
+                                       points: Array(s.points[from...])), forKey: .paint)
         }
     }
 }
@@ -440,6 +497,12 @@ private struct Made: Decodable {
     let instructions: String
     let release: String
     let frame: Developed.Frame
+    let hasVeil: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case width, height, instructions, release, frame
+        case hasVeil = "has_veil"
+    }
 }
 
 private struct Words: Decodable {

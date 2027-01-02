@@ -46,10 +46,14 @@ public final class EditModel {
         let side: Int
         /// Whether it shows all of the photo, for the frame of the crop.
         public let isWhole: Bool
+        /// The mask whose veil came with it, and how much there was of a stroke under the hand.
+        public private(set) var veiled: Int64?
+        private(set) var painted = 0
 
         @concurrent
-        static func of(_ picture: Developed, _ set: Adjustments, isExact: Bool, _ side: Int, isWhole: Bool = false) async -> Shown {
-            Shown(picture: picture, histogram: Histogram(picture, isWhole: isWhole), set: set, isExact: isExact, side: side, isWhole: isWhole)
+        static func of(_ picture: Developed, _ set: Adjustments, isExact: Bool, _ side: Int, isWhole: Bool = false, veiled: Int64? = nil, painted: Int = 0) async -> Shown {
+            Shown(picture: picture, histogram: Histogram(picture, isWhole: isWhole), set: set, isExact: isExact, side: side, isWhole: isWhole,
+                  veiled: veiled, painted: painted)
         }
     }
 
@@ -92,6 +96,8 @@ public final class EditModel {
     public let zoom = Zoom()
     /// That part, and which one it is.
     public internal(set) var closeUp: CloseUp?
+    /// The mask that is open, and the brush.
+    public var masking = Masking()
     /// The place for the picture, in pixels of the screen.
     public var frame = CGSize(width: 1600, height: 1200) { didSet { if frame != oldValue { rest() } } }
     /// Whether the frame of the crop lies over the photo.
@@ -125,8 +131,8 @@ public final class EditModel {
     private var kept = Adjustments()
     /// What could not be stored, by file. It comes back when the file is opened again.
     private var unsaved: [Int64: Adjustments] = [:]
-    /// What the hand holds: a slider, the frame of the crop or a point of a curve.
-    enum Hand: Equatable { case slider(Setting), crop, curve(Adjustments.Curves.Channel) }
+    /// What the hand holds: a slider, the frame of the crop, a point of a curve, or a mask.
+    enum Hand: Equatable { case slider(Setting), crop, curve(Adjustments.Curves.Channel), mask(Int64) }
     var hand: Hand?
     private var held: Setting? { if case .slider(let slider) = hand { slider } else { nil } }
     /// The crop from before the photo began to lean. It comes back as far as the photo goes back.
@@ -244,6 +250,7 @@ public final class EditModel {
         (isCropping, croppingStarts) = (false, [:])
         zoom.end()
         closeUp = nil
+        masking.close()
         nudging?.cancel()
         nudging = nil
         return generation
@@ -255,6 +262,7 @@ public final class EditModel {
         let draft: PhotoDraft?
         let versions: [PhotoEdit]
         let chosen: Int64?
+        let strokes: [PaintedStroke]
     }
 
     private func load(_ photo: Int64, _ wanted: Int64?, _ mine: Int) async {
@@ -263,16 +271,22 @@ public final class EditModel {
             let file = files.first { $0.asset == wanted } ?? files.first
             return Found(files: files, file: file, draft: try file.map { try folium.editDraft(asset: $0.asset) },
                          versions: try file.map { try folium.editVersions(asset: $0.asset) } ?? [],
-                         chosen: try folium.preferredEdit(capture: photo)?.version)
+                         chosen: try folium.preferredEdit(capture: photo)?.version,
+                         strokes: try file.map { try folium.paintedStrokes(asset: $0.asset) } ?? [])
         }
         guard mine == generation else { return }
         (files, file, draft) = (found?.files ?? [], found?.file, found?.draft)
         (versions, chosen) = (found?.versions ?? [], found?.chosen)
-        guard found != nil else { return state = .failed }
+        guard let found else { return state = .failed }
+        // Those of states that could not be stored are still needed.
+        masking.strokes = masking.strokes.filter { !masking.stored.contains($0.key) }
+        for stroke in found.strokes { masking.strokes[stroke.id] = stroke }
+        masking.stored = Set(found.strokes.map(\.id))
         guard let file else { return state = .video }
         guard let stored = Self.set(of: draft?.edit) else { return state = .newer }
         (kept, values) = (stored, unsaved[file.asset] ?? stored)
         guard let darkroom else { return state = .missing }
+        await darkroom.know(Array(masking.strokes.values))
         let content = await attempt { try $0.readToEdit(capture: photo, asset: file.asset) }
         guard mine == generation else { return }
         switch content {
@@ -417,6 +431,9 @@ public final class EditModel {
             let newer = values
             values = set
             if let held { values[held] = newer[held] }
+            if case .mask(let id) = hand, let mask = newer.masks.first(where: { $0.id == id }) {
+                if let index = values.masks.firstIndex(where: { $0.id == id }) { values.masks[index] = mask } else { values.masks.append(mask) }
+            }
             if case .curve(let channel) = hand { values.curves[channel] = newer.curves[channel] }
             if held == .angle { (leansFrom, values.crop) = (set.crop, fitted(set.crop, values)) }
             // A frame that was drawn on a photo that stood another way is not worth anything now.
@@ -433,6 +450,7 @@ public final class EditModel {
 
     /// Stores the values if they are new.
     private func commit() {
+        endStroke()
         guard let asset = file?.asset, values != kept else { return rest() }
         guard state == .ready else {
             if state == .stopped { unsaved[asset] = values }
@@ -452,8 +470,10 @@ public final class EditModel {
             let words = try await darkroom.describe(set, over: stored(for: set))
             let new = NewPhotoEdit(format: set.format, adjustments: set.text, instructions: words.instructions,
                                    release: words.release, isPlain: set.isPlain)
+            let strokes = strokes(of: set).filter { !masking.stored.contains($0.id) }
             let folium = folium
-            draft = try await Task.detached { try folium.storeEdit(asset: asset, state: new) }.value
+            draft = try await Task.detached { try folium.storeEdit(asset: asset, state: new, strokes: strokes) }.value
+            masking.stored.formUnion(strokes.map(\.id))
             // What could not be stored before is older than this.
             unsaved[asset] = nil
         } catch {
@@ -623,7 +643,9 @@ public final class EditModel {
 
     /// Whether a picture shows what is set. The crop lies over a whole photo and needs no other picture.
     private func isCurrent(_ shown: Shown?) -> Bool {
-        guard let shown, shown.isWhole == isCropping else { return false }
+        guard let shown, shown.isWhole == isCropping, shown.painted == masking.count else { return false }
+        // A veil that is not wanted any more is only hidden.
+        if let veiled, shown.veiled != veiled { return false }
         if !isCropping { return shown.set == values }
         let isSame = { (set: Adjustments) in (set.unframed, set.turns, set.angle) == (self.values.unframed, self.values.turns, self.values.angle) }
         // Where the frame of another shape is that nobody has moved, only the helper knows.
@@ -636,12 +658,13 @@ public final class EditModel {
         let mine = generation
         sketching = Task {
             while mine == generation, state == .ready, !isCurrent(after) {
-                let (set, side, isWhole) = (values, wantedSide, isCropping)
+                let (set, side, isWhole, veil, painted) = (values, wantedSide, isCropping, veiled, masking.count)
                 do {
                     // Nothing comes back when a preset was asked for at the same moment.
-                    guard let made = try await darkroom.show(set, over: stored(for: set), longSide: side, view: isWhole ? .whole : .crop)
+                    await darkroom.know(strokes(of: set))
+                    guard let made = try await darkroom.show(set, over: stored(for: set), longSide: side, view: isWhole ? .whole : .crop, veil: veil)
                     else { continue }
-                    let shown = await Shown.of(made, set, isExact: false, side, isWhole: isWhole)
+                    let shown = await Shown.of(made, set, isExact: false, side, isWhole: isWhole, veiled: veil, painted: painted)
                     if mine == generation { show(shown) }
                 } catch {
                     if mine == generation { fail(error) }
@@ -704,9 +727,10 @@ public final class EditModel {
         let side = wantedSide
         switch need {
         case .after:
-            let set = values
-            guard let made = try await darkroom.settle(set, over: stored(for: set), longSide: side) else { return }
-            let shown = await Shown.of(made, set, isExact: true, side)
+            let (set, veil) = (values, veiled)
+            await darkroom.know(strokes(of: set))
+            guard let made = try await darkroom.settle(set, over: stored(for: set), longSide: side, veil: veil) else { return }
+            let shown = await Shown.of(made, set, isExact: true, side, veiled: veil)
             if mine == generation, set == values, !isCropping { show(shown) }
         // The frame is set on a sketch that takes its time. It is never kept.
         case .whole:
@@ -789,6 +813,7 @@ public final class EditModel {
             guard room() >= Self.reserve else { return .failed("There is too little room on this Mac.") }
             guard let set = Self.set(of: version) else { return .failed("A newer Folium has made this version.") }
             do {
+                await darkroom.know(strokes(of: set))
                 let made = try await darkroom.finish(set, over: Self.before(version))
                 try await keep(made, version)
                 return .done
@@ -842,9 +867,10 @@ public final class EditModel {
         let folium = folium
         let read = Task.detached {
             (try folium.readToEdit(capture: edit.capture, asset: edit.asset),
-             try folium.filesToEdit(capture: edit.capture).first { $0.asset == edit.asset }?.isRaw)
+             try folium.filesToEdit(capture: edit.capture).first { $0.asset == edit.asset }?.isRaw,
+             try folium.paintedStrokes(asset: edit.asset))
         }
-        let (content, isRaw) = try await read.value
+        let (content, isRaw, strokes) = try await read.value
         // The page was opened meanwhile, and needs the memory.
         try Task.checkCancellation()
         if content == .away { return false }
@@ -853,6 +879,7 @@ public final class EditModel {
         }
         try await finisher.open(bytes, isRaw: isRaw)
         try Task.checkCancellation()
+        await finisher.know(strokes)
         let made = try await finisher.finish(set, over: Self.before(edit))
         try await keep(made, edit)
         return true
@@ -885,7 +912,7 @@ public final class EditModel {
 
     // MARK: What goes wrong
 
-    private func say(_ text: String, isTrouble: Bool = false) { notice = Notice(text, isTrouble: isTrouble) }
+    func say(_ text: String, isTrouble: Bool = false) { notice = Notice(text, isTrouble: isTrouble) }
 
     private func say(_ text: String, _ change: Change) {
         changes?.add(change)

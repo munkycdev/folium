@@ -54,6 +54,7 @@ extension EditModel {
         letGo()
         (stage, isDark) = (.after, false)
         zoom.end()
+        masking.close()
         (isCropping, croppingSteps, croppingStarts) = (true, 0, [0: values])
         sketch()
     }
@@ -110,6 +111,10 @@ extension EditModel {
         if !isRepeated { endNudge() }
         guard !isMoving || nudging != nil, isCropping, after?.set.turns == values.turns, let frame = cropFrame else { return }
         draw(.inside, Grip(frame: frame, page: generation, turns: values.turns), by: CGSize(width: Double(right) / 100, height: Double(down) / 100))
+        endNudgeSoon()
+    }
+
+    func endNudgeSoon() {
         nudging?.cancel()
         nudging = Task {
             try? await Task.sleep(for: .milliseconds(600))

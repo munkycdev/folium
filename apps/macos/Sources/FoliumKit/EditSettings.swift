@@ -4,19 +4,26 @@ import Foundation
 public struct Setting: Hashable, Identifiable, Sendable {
     public let id: String
     public let title: String
-    /// How far it goes. Nothing is always 0.
+    /// How far it goes.
     public let limits: ClosedRange<Int>
+    /// What it is while nobody has set it.
+    public let nothing: Int
     /// Its name among the parts of the page. What is shown in the same place has the same.
     public let part: String
     let value: WritableKeyPath<Adjustments, Int> & Sendable
     private let unit: Unit
 
-    private enum Unit { case none, stops, tenths, degrees }
+    enum Unit { case none, stops, tenths, degrees }
 
-    private init(_ id: String, _ title: String? = nil, _ limits: ClosedRange<Int> = -100...100, unit: Unit = .none, part: String? = nil,
-                 value: WritableKeyPath<Adjustments, Int> & Sendable) {
+    init(_ id: String, _ title: String? = nil, _ limits: ClosedRange<Int> = -100...100, unit: Unit = .none, part: String? = nil,
+         nothing: Int = 0, value: WritableKeyPath<Adjustments, Int> & Sendable) {
         (self.id, self.title, self.limits, self.unit) = (id, title ?? id.capitalized, limits, unit)
-        (self.part, self.value) = (part ?? id, value)
+        (self.part, self.nothing, self.value) = (part ?? id, nothing, value)
+    }
+
+    /// With the title, the range and the words of another one.
+    init(_ id: String, like other: Setting, part: String, value: WritableKeyPath<Adjustments, Int> & Sendable) {
+        self.init(id, other.title, other.limits, unit: other.unit, part: part, value: value)
     }
 
     public static func == (one: Setting, other: Setting) -> Bool { one.id == other.id }
@@ -71,9 +78,10 @@ public struct Setting: Hashable, Identifiable, Sendable {
 
 extension Adjustments {
     /// The latest version of these values that this Folium can read.
-    static let newest: UInt32 = 3
+    static let newest: UInt32 = 4
     /// The lowest one that can say these. So an older Folium goes on reading what it knows (ADR 035).
     var format: UInt32 {
+        if !masks.isEmpty { return 4 }
         if (whites, blacks, sharpness, noise) != (0, 0, 0, 0) || curves != Curves() || ranges != Ranges() || grading != Grading() { return 3 }
         return turns != 0 || angle != 0 || crop != nil || ratio == .free ? 2 : 1
     }
@@ -81,11 +89,12 @@ extension Adjustments {
     /// Whether nothing is set that can be seen.
     public var isPlain: Bool { withoutIdle == Adjustments() }
 
-    /// Without hues that have no strength, and points that lie on a straight line.
+    /// Without hues that have no strength, points that lie on a straight line, and masks that change nothing.
     private var withoutIdle: Adjustments {
         var set = self
         for channel in Curves.Channel.allCases where curves[channel].isIdle { set.curves[channel] = Curve() }
         if grading.isNothing { set.grading = Grading() }
+        set.masks.removeAll(where: \.isIdle)
         return set
     }
 
@@ -104,16 +113,16 @@ extension Adjustments {
     /// The same without the crop, the turns and the angle.
     var unframed: Adjustments { framed(as: Adjustments()) }
 
-    /// The light and the colours of a preset, with the crop and the detail of these. How sharp a photo is
-    /// and how much noise it has is no matter of taste.
+    /// The light and the colours of a preset, with the crop, the detail and the masks of these. How sharp a
+    /// photo is and how much noise it has is no matter of taste, and a mask belongs to one photo.
     func applying(_ preset: Preset) -> Adjustments {
         var set = preset.set.framed(as: self)
-        (set.sharpness, set.noise) = (sharpness, noise)
+        (set.sharpness, set.noise, set.masks) = (sharpness, noise, masks)
         return set
     }
 
     /// Whether this is what a preset makes of a photo.
-    func isLook(of preset: Preset) -> Bool { withoutIdle == applying(preset) }
+    func isLook(of preset: Preset) -> Bool { withoutIdle == applying(preset).withoutIdle }
 
     /// As it is stored.
     var text: String {

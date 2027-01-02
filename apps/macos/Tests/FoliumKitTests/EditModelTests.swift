@@ -454,7 +454,7 @@ struct EditModelTests {
 
     @Test func aStateOfANewerFoliumIsLeftAlone() async throws {
         let asset = try #require(try folium.filesToEdit(capture: photo).first).asset
-        let new = NewPhotoEdit(format: 4, adjustments: "{}", instructions: "{}", release: "greycard 9", isPlain: false)
+        let new = NewPhotoEdit(format: 5, adjustments: "{}", instructions: "{}", release: "greycard 9", isPlain: false)
         _ = try folium.storeEdit(asset: asset, state: new)
         try await open()
         #expect(edit.state == .newer)
@@ -483,7 +483,7 @@ struct EditModelTests {
         set[.exposure] = 999
         set[.tint] = -999
         #expect((set.exposure, set.tint) == (200, -100))
-        #expect(Adjustments(format: 1, text: set.text) == set && Adjustments(format: 4, text: set.text) == nil)
+        #expect(Adjustments(format: 1, text: set.text) == set && Adjustments(format: 5, text: set.text) == nil)
         #expect([0, 15, -7, -150].map(Setting.angle.text) == ["0.0°", "+1.5°", "-0.7°", "-15.0°"])
     }
 
