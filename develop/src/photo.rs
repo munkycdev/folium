@@ -1,7 +1,7 @@
 //! One open photo.
 
 use crate::masks::{Painted, Planes, Ready, Strokes, veil};
-use crate::{Adjustments, Before, Mask, Stroke};
+use crate::{Adjustments, Before, Mask, Stroke, small};
 use greycard_core::color::{apply3, white_balance_at};
 use greycard_core::decode::{Decoder, RawlerDecoder};
 use greycard_core::picture::decode_picture;
@@ -36,6 +36,8 @@ pub enum Failure {
     UnknownInstructions(String),
     /// The engine gave up on it.
     NotDeveloped(String),
+    /// A small original is not enough for this, or it cannot be made of this photo.
+    NeedsOriginal(String),
 }
 
 /// A finished picture: 8 bits for each of red, green and blue, in Display P3, because a Mac shows
@@ -91,6 +93,8 @@ pub struct View {
 /// A photo in memory, ready to be developed again and again.
 pub struct Photo {
     shot: Arc<Shot>,
+    /// What there is instead of a file, if this is a small original.
+    base: Option<Base>,
     kept: Kept,
     /// The same for sketches, which start from fewer pixels.
     kept_small: Kept,
@@ -103,12 +107,36 @@ pub struct Photo {
 }
 
 /// What does not change while a photo is open.
-struct Shot {
+pub(crate) struct Shot {
     /// Where every edit of it starts: what its camera meant by the samples, and for a picture
     /// nothing at all.
-    start: Edit,
-    input: Input,
-    facts: Facts,
+    pub(crate) start: Edit,
+    /// The full size as it was held.
+    pub(crate) pixels: (u32, u32),
+    /// The part that the camera framed, if that is less.
+    pub(crate) camera: Option<Crop>,
+    /// The light that a RAW file was taken in.
+    pub(crate) light: Option<TempTint>,
+    /// What was read. A small original has none.
+    pub(crate) file: Option<(Input, Facts)>,
+}
+
+/// A photo right before its light and colours, and what those have to know of it.
+#[derive(Clone)]
+pub(crate) struct Base {
+    pub(crate) picture: Arc<WorkingImage>,
+    pub(crate) input: FinishInput,
+    pub(crate) profile: Profile,
+}
+
+/// What a small original is made of. That takes a while, so it can go to another thread.
+pub struct Shrinking(Arc<Shot>, Base);
+
+impl Shrinking {
+    /// The small original, as a file.
+    pub fn pack(&self) -> Result<Vec<u8>, Failure> {
+        small::pack(&self.0, &self.1).map_err(Failure::NeedsOriginal)
+    }
 }
 
 /// A photo at the size of its sketches, before any of the light and colour that a slider changes.
@@ -152,17 +180,47 @@ impl Photo {
 
     fn new(input: Input, start: Edit) -> Self {
         let facts = input.facts(0);
-        Self::of_shot(Arc::new(Shot { start, input, facts }), Strokes::default())
+        let (width, height) = facts.full();
+        let light = match &facts.input {
+            InputKind::Raw { white, .. } => *white,
+            InputKind::Picture { .. } => None,
+        };
+        let (pixels, camera) = ((width as u32, height as u32), facts.camera());
+        let shot = Shot { start, pixels, camera, light, file: Some((input, facts)) };
+        Self::of_shot(Arc::new(shot), None, Strokes::default())
     }
 
-    fn of_shot(shot: Arc<Shot>, strokes: Strokes) -> Self {
+    fn of_shot(shot: Arc<Shot>, base: Option<Base>, strokes: Strokes) -> Self {
         let (kept, kept_small, planes) = Default::default();
-        Self { shot, kept, kept_small, small: Vec::new(), strokes, planes, pace: PACE }
+        Self { shot, base, kept, kept_small, small: Vec::new(), strokes, planes, pace: PACE }
+    }
+
+    /// Opens a small original. Its instructions are those of the photo, but it has no finished picture.
+    pub fn restore(small: &[u8]) -> Result<Self, Failure> {
+        let (shot, base) = small::unpack(small).map_err(Failure::Unreadable)?;
+        Ok(Self::of_shot(Arc::new(shot), Some(base), Strokes::default()))
+    }
+
+    /// The photo as it is before every change, for a small original.
+    pub fn shrink(&mut self) -> Result<Shrinking, Failure> {
+        if self.base.is_some() {
+            return Err(Failure::NeedsOriginal("this is a small original".into()));
+        }
+        let edit = Edit { white_balance: WhiteBalance::AsShot, ..self.shot.start.clone() };
+        Ok(Shrinking(self.shot.clone(), self.base(&edit)?))
+    }
+
+    /// The photo after the steps before its light and colours, from fewer pixels than it has.
+    fn base(&mut self, edit: &Edit) -> Result<Base, Failure> {
+        match &self.base {
+            Some(base) => Ok(base.clone()),
+            None => walked(&self.shot, edit, &Purpose::Reduced, &mut self.kept_small),
+        }
     }
 
     /// The same photo for another thread. It is in memory once, but each keeps its own steps.
     pub fn twin(&self) -> Self {
-        Self::of_shot(self.shot.clone(), self.strokes.clone())
+        Self::of_shot(self.shot.clone(), self.base.clone(), self.strokes.clone())
     }
 
     /// Keeps a stroke, also for the twin. If it is there already, these are more points of it.
@@ -193,11 +251,7 @@ impl Photo {
         if before.is_some_and(|b| (b.adjustments.noise, set.noise) != (0, 0)) {
             edit.noise = start.noise.clone();
         }
-        let light = match &self.shot.facts.input {
-            InputKind::Raw { white, .. } => *white,
-            InputKind::Picture { .. } => None,
-        };
-        set.lay_over(&mut edit, self.shot.size(), light);
+        set.lay_over(&mut edit, self.shot.size(), self.shot.light);
         let mut text = serde_json::to_value(&edit).map_err(unknown)?;
         if let Some(Before { instructions: before, .. }) = before {
             let known = serde_json::to_value(read(before)?).map_err(unknown)?;
@@ -212,13 +266,20 @@ impl Photo {
         serde_json::to_string(&text).map_err(unknown)
     }
 
-    /// Develops the photo by these instructions and with these masks.
+    /// Develops the photo by these instructions and with these masks. A small original has only
+    /// pictures that are to be made smaller anyway, and not as sharp.
     pub fn develop(
         &mut self,
         instructions: &str,
         masks: &[Mask],
         view: View,
     ) -> Result<Developed, Failure> {
+        if self.base.is_some() {
+            if view.part.is_some() || view.long_side.is_none() {
+                return Err(Failure::NeedsOriginal("this is a small original".into()));
+            }
+            return self.sketch(instructions, masks, View { fine: true, ..view });
+        }
         let mut edit = read(instructions)?;
         let (geometry, mut frame) = self.shot.decided(&edit.geometry, view.whole);
         frame.others = edit.adjustments.len() as u32;
@@ -234,7 +295,7 @@ impl Photo {
         }
         let settings = settings(view.long_side.filter(|_| view.part.is_none()));
         let purpose = Purpose::Export(Box::new(settings.clone()));
-        let (picture, mut input, _) = walked(&self.shot, &edit, &purpose, &mut self.kept)?;
+        let Base { picture, mut input, .. } = walked(&self.shot, &edit, &purpose, &mut self.kept)?;
         // What is kept in full size is made from the strokes themselves, by the engine alone.
         let is_final = view.long_side.is_none() && view.part.is_none();
         let painted = if is_final { Painted::Strokes } else { Painted::Planes(&mut self.planes) };
@@ -286,8 +347,7 @@ impl Photo {
         edit.geometry = Geometry::default();
         // The engine balances the colours early on. Doing that last keeps all steps before it.
         let wanted = std::mem::replace(&mut edit.white_balance, WhiteBalance::AsShot);
-        let (from, mut input, profile) =
-            walked(&self.shot, &edit, &Purpose::Reduced, &mut self.kept_small)?;
+        let Base { picture: from, mut input, profile } = self.base(&edit)?;
         Ready::of(masks, &self.strokes, Painted::Planes(&mut self.planes), self.shot.aspect())
             .map_err(missing)?
             .lay_over(&mut edit.adjustments, &mut input.rasters);
@@ -364,7 +424,7 @@ impl Photo {
 impl Shot {
     /// The full size of the photo as it was held.
     fn size(&self) -> (f32, f32) {
-        let (width, height) = self.facts.full();
+        let (width, height) = self.pixels;
         (width as f32, height as f32)
     }
 
@@ -378,7 +438,7 @@ impl Shot {
     /// decide again at the size of each, and then take the middle for some that do fit (ADR 035).
     fn decided(&self, geometry: &Geometry, whole: bool) -> (Geometry, Frame) {
         let (w, h) = self.size();
-        let mut geometry = geometry.decided_at(w, h, self.facts.camera());
+        let mut geometry = geometry.decided_at(w, h, self.camera);
         let (across, down) = geometry.plane_size(w, h);
         let Crop { x, y, w: cw, h: ch } =
             geometry.crop.unwrap_or(Crop { x: 0.0, y: 0.0, w: 1.0, h: 1.0 });
@@ -390,7 +450,7 @@ impl Shot {
             ..geometry.clone()
         };
         let own = plain
-            .decided_at(w, h, self.facts.camera())
+            .decided_at(w, h, self.camera)
             .crop
             .map_or([0.0, 0.0, 1.0, 1.0], |c| [c.x, c.y, c.w, c.h]);
         let photo = (across as u32, down as u32);
@@ -442,23 +502,20 @@ fn settings(long_side: Option<u32>) -> Settings {
 }
 
 /// What the camera's colours mean. Only a RAW file has one.
-type Profile = Option<Arc<CameraProfile>>;
+pub(crate) type Profile = Option<Arc<CameraProfile>>;
 
-/// The photo after all steps before its light and colours, and what those have to know of it.
-fn walked(
-    shot: &Shot,
-    edit: &Edit,
-    purpose: &Purpose,
-    kept: &mut Kept,
-) -> Result<(Arc<WorkingImage>, FinishInput, Profile), Failure> {
-    let steps = stages(edit, purpose, &shot.facts, None);
+/// The photo after all steps before its light and colours.
+fn walked(shot: &Shot, edit: &Edit, purpose: &Purpose, kept: &mut Kept) -> Result<Base, Failure> {
+    let missing = || Failure::NotDeveloped("there is no file".into());
+    let (input, facts) = shot.file.as_ref().ok_or_else(missing)?;
+    let steps = stages(edit, purpose, facts, None);
     let places = plan(&steps, purpose, false);
-    let walked = walk(&steps, &places, &shot.input, kept, &mut NoModels, &mut None, &NoHold)
+    let walked = walk(&steps, &places, input, kept, &mut NoModels, &mut None, &NoHold)
         .map_err(|e| Failure::NotDeveloped(format!("{e:?}")))?;
     let mut input = walked.finish_input();
-    input.camera = shot.facts.camera();
+    input.camera = shot.camera;
     match walked.buf {
-        Buf::Working(picture) => Ok((picture, input, walked.meta.profile)),
+        Buf::Working(picture) => Ok(Base { picture, input, profile: walked.meta.profile }),
         _ => Err(Failure::NotDeveloped("the engine stopped before the picture".into())),
     }
 }

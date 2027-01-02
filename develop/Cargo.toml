@@ -19,6 +19,11 @@ greycard-render = { git = "https://github.com/jessolmstead/greycard", tag = "v0.
 # Greycard's colour engine, built in. Otherwise it is linked with the one of Homebrew wherever that is
 # installed, and the helper does not start on any other Mac.
 lcms2-sys = { version = "4", features = ["static"] }
+# Finds damage in a small original.
+crc32fast = "1"
+# The colours of cameras and the lossless compression that Greycard itself uses, for small originals.
+rawcolor = "0.1"
+rawler = "0.8"
 rayon = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }

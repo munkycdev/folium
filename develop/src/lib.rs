@@ -4,10 +4,11 @@
 mod adjustments;
 mod masks;
 mod photo;
+mod small;
 pub mod talk;
 
 pub use adjustments::{
     Adjustments, Before, Crop, Curves, FORMAT, Grading, Range, Ranges, Ratio, Shade,
 };
 pub use masks::{Amount, Line, Mask, Oval, Set, Stroke};
-pub use photo::{Developed, Failure, Frame, Photo, RELEASE, View};
+pub use photo::{Developed, Failure, Frame, Photo, RELEASE, Shrinking, View};

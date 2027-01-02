@@ -1,7 +1,7 @@
 //! How Folium and the helper talk: over two pipes, in messages of two parts. The first part is
 //! JSON and says how long the second one is, which holds a photo or pixels.
 
-use crate::{Adjustments, Before, Developed, Failure, Frame, Mask, Photo, Stroke, View};
+use crate::{Adjustments, Before, Developed, Failure, Frame, Mask, Photo, Shrinking, Stroke, View};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::VecDeque;
 use std::io::{self, ErrorKind, Read, Write};
@@ -30,6 +30,10 @@ pub enum Want {
         /// Whether it is a RAW file, by the catalog's word.
         is_raw: bool,
     },
+    /// Open the small original in the second part, in place of the photo before.
+    Restore,
+    /// Make a small original of the photo that is open. Sliders do not wait for it.
+    Shrink,
     /// Keep a stroke of the brush, or more points of one that is there. Values name it by its number.
     Paint(Stroke),
     /// Say what to store for these values, without a picture.
@@ -90,6 +94,11 @@ pub enum Got {
     Opened,
     /// The stroke is there.
     Painted,
+    /// The second part is the small original.
+    Shrunk {
+        /// The engine that made it. Another one does not open it.
+        release: String,
+    },
     /// The second part has the pixels, 8 bits for each of red, green and blue in Display P3.
     Picture {
         /// Pixels across.
@@ -180,6 +189,7 @@ pub fn serve(mut from: impl Read + Send + 'static, to: impl Write + Send) -> io:
 /// What is left to the other thread.
 enum Job {
     Open(Box<Option<Photo>>),
+    Shrink { number: u64, of: Box<Shrinking> },
     Make { number: u64, look: Box<Look>, is_final: bool },
 }
 
@@ -200,10 +210,14 @@ fn develop_quickly(
         let answer = match want {
             Want::Show(_) if next.has(is_show) => (Got::PassedOver, Vec::new()),
             Want::Show(look) => threads.install(|| picture(open.as_mut(), look, Photo::sketch)),
-            Want::Open { is_raw } => {
+            Want::Open { .. } | Want::Restore => {
                 // The one before goes first, to make room.
                 drop(open.take());
-                let (got, photo) = match Photo::open(&body, is_raw) {
+                let photo = match want {
+                    Want::Open { is_raw } => Photo::open(&body, is_raw),
+                    _ => Photo::restore(&body),
+                };
+                let (got, photo) = match photo {
                     Ok(photo) => (Got::Opened, Some(photo)),
                     Err(failure) => (Got::Failed(failure), None),
                 };
@@ -211,6 +225,16 @@ fn develop_quickly(
                 let _ = jobs.send(Job::Open(Box::new(photo.as_ref().map(Photo::twin))));
                 open = photo;
                 (got, Vec::new())
+            }
+            Want::Shrink => {
+                let nothing = || Failure::NotDeveloped("no photo is open".into());
+                match threads.install(|| open.as_mut().ok_or_else(nothing)?.shrink()) {
+                    Ok(of) => {
+                        let _ = jobs.send(Job::Shrink { number, of: Box::new(of) });
+                        continue;
+                    }
+                    Err(failure) => (Got::Failed(failure), Vec::new()),
+                }
             }
             Want::Paint(stroke) => {
                 let nothing = || Failure::NotDeveloped("no photo is open".into());
@@ -239,6 +263,13 @@ fn develop_exactly(waiting: Receiver<Job>, to: &Mutex<impl Write>) -> io::Result
     while let Some(job) = next.take() {
         match job {
             Job::Open(photo) => open = *photo,
+            Job::Shrink { number, of } => {
+                let small = match of.pack() {
+                    Ok(small) => (Got::Shrunk { release: crate::RELEASE.into() }, small),
+                    Err(failure) => (Got::Failed(failure), Vec::new()),
+                };
+                reply(to, number, small)?;
+            }
             Job::Make { number, is_final: false, .. } if next.has(is_settle) => {
                 reply(to, number, (Got::PassedOver, Vec::new()))?;
             }

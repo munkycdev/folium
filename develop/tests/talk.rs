@@ -75,6 +75,29 @@ fn it_answers_each_request_with_its_number_and_ends_with_folium() {
 }
 
 #[test]
+fn a_small_original_is_made_and_opened_again() {
+    let mut helper = Helper::start();
+    helper.ask(Want::Shrink, &[]);
+    assert!(matches!(helper.answer().1, Got::Failed(Failure::NotDeveloped(_))), "nothing is open");
+    helper.ask(Want::Open { is_raw: false }, &photo(80));
+    assert_eq!(helper.answer().1, Got::Opened);
+    helper.ask(Want::Shrink, &[]);
+    let (number, got, small) = helper.answer();
+    assert_eq!((number, got), (3, Got::Shrunk { release: folium_develop::RELEASE.into() }));
+    helper.ask(Want::Restore, &small);
+    assert_eq!(helper.answer().1, Got::Opened);
+    let page = Look { long_side: Some(60), ..look(100) };
+    helper.ask(Want::Settle(page), &[]);
+    assert!(matches!(helper.answer().1, Got::Picture { width: 60, .. }));
+    helper.ask(Want::Finish(look(100)), &[]);
+    assert!(matches!(helper.answer().1, Got::Failed(Failure::NeedsOriginal(_))));
+    helper.ask(Want::Restore, &photo(80));
+    assert!(matches!(helper.answer().1, Got::Failed(Failure::Unreadable(_))));
+    drop(helper.to);
+    assert!(helper.serving.join().unwrap().is_ok());
+}
+
+#[test]
 fn a_stroke_is_sent_once_and_named_after_that() {
     let mut helper = Helper::start();
     let stroke = |points: &[i32]| {
