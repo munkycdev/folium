@@ -167,7 +167,7 @@ struct SuggestedTagsDialog: View {
         Words("The AI built into macOS looks at the small pictures of your photos, and Folium suggests what it saw as tags. A search finds them too. They become keywords only when you keep them.")
             .padding(.top, 11)
         Words("All of this happens on this Mac. No photo, picture or tag leaves it.").padding(.top, 8)
-        Toggle(isOn: Binding { tagging.isOn } set: turn) {
+        Toggle(isOn: Binding { tagging.isOn } set: { turn(on: $0) }) {
             // macOS takes clicks on the switch alone.
             Text("Suggest tags").font(.ui(14, .medium)).frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(.rect).onTapGesture { turn(on: !tagging.isOn) }
