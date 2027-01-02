@@ -1,7 +1,7 @@
 import Foundation
 
 /// What a photographer can set. It has the values of `develop/src/adjustments.rs`.
-public struct Adjustments: Codable, Hashable, Sendable {
+public struct Adjustments: Hashable, Sendable {
     /// In hundredths of a stop, up to two stops either way.
     public var exposure = 0
     /// From -100 to 100, like all that follow.
@@ -12,6 +12,12 @@ public struct Adjustments: Codable, Hashable, Sendable {
     public var tint = 0
     public var saturation = 0
     public var ratio = Ratio.asShot
+    /// Quarter turns clockwise, 0 to 3, before the angle.
+    public var turns = 0
+    /// Tenths of a degree clockwise.
+    public var angle = 0
+    /// What is left. Nothing is the largest part of this shape around the middle.
+    public var crop: Crop?
 
     public enum Ratio: String, Codable, Sendable {
         case asShot = "as-shot"
@@ -20,9 +26,56 @@ public struct Adjustments: Codable, Hashable, Sendable {
         case fourFive = "four-five"
         /// 16:9, always wide.
         case wide
+        /// Whatever the crop is.
+        case free
+    }
+
+    /// A part of the photo as it stands after its quarter turns, in hundred-thousandths of its width and
+    /// height. A photo that leans reaches beyond itself, so a good one can begin below 0.
+    public struct Crop: Codable, Hashable, Sendable {
+        static let whole = 100_000.0
+        public var x, y, w, h: Int
     }
 
     public init() {}
+}
+
+extension Adjustments: Codable {
+    private enum Key: String, CodingKey {
+        case exposure, contrast, highlights, shadows, temperature, tint, saturation, ratio, turns, angle, crop
+    }
+
+    /// The first eight are always there, as Folium has written them from the start. Each that came later
+    /// is there when it is something (ADR 035).
+    public func encode(to encoder: any Encoder) throws {
+        var to = encoder.container(keyedBy: Key.self)
+        try to.encode(exposure, forKey: .exposure)
+        try to.encode(contrast, forKey: .contrast)
+        try to.encode(highlights, forKey: .highlights)
+        try to.encode(shadows, forKey: .shadows)
+        try to.encode(temperature, forKey: .temperature)
+        try to.encode(tint, forKey: .tint)
+        try to.encode(saturation, forKey: .saturation)
+        try to.encode(ratio, forKey: .ratio)
+        if turns != 0 { try to.encode(turns, forKey: .turns) }
+        if angle != 0 { try to.encode(angle, forKey: .angle) }
+        try to.encodeIfPresent(crop, forKey: .crop)
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let from = try decoder.container(keyedBy: Key.self)
+        exposure = try from.decode(Int.self, forKey: .exposure)
+        contrast = try from.decode(Int.self, forKey: .contrast)
+        highlights = try from.decode(Int.self, forKey: .highlights)
+        shadows = try from.decode(Int.self, forKey: .shadows)
+        temperature = try from.decode(Int.self, forKey: .temperature)
+        tint = try from.decode(Int.self, forKey: .tint)
+        saturation = try from.decode(Int.self, forKey: .saturation)
+        ratio = try from.decode(Ratio.self, forKey: .ratio)
+        turns = try from.decodeIfPresent(Int.self, forKey: .turns) ?? 0
+        angle = try from.decodeIfPresent(Int.self, forKey: .angle) ?? 0
+        crop = try from.decodeIfPresent(Crop.self, forKey: .crop)
+    }
 }
 
 /// A picture that the helper made.
@@ -35,6 +88,15 @@ public struct Developed: Equatable, Sendable {
     public let release: String
     /// Red, green and blue in 8 bits each, from the top. The colours are those of Display P3.
     public let pixels: Data
+    /// Which part of the photo is left, also if this picture shows all of it.
+    public let frame: Frame
+
+    public struct Frame: Decodable, Equatable, Sendable {
+        /// Width and height of the whole photo as it stands after its quarter turns, in pixels.
+        let photo: [Int]
+        /// From the left, from the top, across and down, in shares of that.
+        let crop: [Double]
+    }
 }
 
 /// What to store with a state.
@@ -165,9 +227,13 @@ public actor Darkroom {
         return Described(instructions: words.instructions, release: words.release)
     }
 
+    /// What a quick picture shows: what the crop leaves, or all of the photo, for the frame of the crop. A
+    /// fine one has all its pixels, also if it takes longer.
+    public enum View: Sendable { case crop, whole, wholeAndFine }
+
     /// Shows these values quickly, or returns nil if newer ones came before they could be seen.
-    public func show(_ set: Adjustments, over before: String? = nil, longSide: Int? = nil) async throws -> Developed? {
-        let (got, pixels) = try await ask(.show(Look(adjustments: set, before: before, longSide: longSide)))
+    public func show(_ set: Adjustments, over before: String? = nil, longSide: Int? = nil, view: View = .crop) async throws -> Developed? {
+        let (got, pixels) = try await ask(.show(Look(adjustments: set, before: before, longSide: longSide, view: view)))
         return Self.picture(got, pixels)
     }
 
@@ -222,7 +288,7 @@ public actor Darkroom {
     private static func picture(_ got: Got, _ pixels: Data) -> Developed? {
         guard case .picture(let made) = got else { return nil }
         return Developed(width: made.width, height: made.height, instructions: made.instructions,
-                         release: made.release, pixels: pixels)
+                         release: made.release, pixels: pixels, frame: made.frame)
     }
 
     private func send(_ number: UInt64) {
@@ -287,10 +353,18 @@ private struct Look: Encodable {
     let adjustments: Adjustments
     let before: String?
     let longSide: Int?
+    var whole = false
+    var fine = false
 
     enum CodingKeys: String, CodingKey {
-        case adjustments, before
+        case adjustments, before, whole, fine
         case longSide = "long_side"
+    }
+}
+
+extension Look {
+    init(adjustments: Adjustments, before: String?, longSide: Int?, view: Darkroom.View) {
+        self.init(adjustments: adjustments, before: before, longSide: longSide, whole: view != .crop, fine: view == .wholeAndFine)
     }
 }
 
@@ -325,6 +399,7 @@ private struct Made: Decodable {
     let height: Int
     let instructions: String
     let release: String
+    let frame: Developed.Frame
 }
 
 private struct Words: Decodable {

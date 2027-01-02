@@ -921,6 +921,12 @@ private struct Keys: ViewModifier {
     private func handleEdit(_ key: String, _ flags: NSEvent.ModifierFlags) -> Bool {
         let edit = models.edit
         switch (flags, key) {
+        case ([], "\u{1B}") where edit.isCropping: edit.cancelCropping()
+        case ([], "\r") where edit.isCropping: edit.endCropping()
+        case ([], "\u{F700}") where edit.isCropping: edit.nudge(right: 0, down: -1)
+        case ([], "\u{F701}") where edit.isCropping: edit.nudge(right: 0, down: 1)
+        case ([], "\u{F702}") where edit.isCropping: edit.nudge(right: -1, down: 0)
+        case ([], "\u{F703}") where edit.isCropping: edit.nudge(right: 1, down: 0)
         case ([], "\u{1B}"): if edit.isDark { edit.isDark = false } else { models.leaveEdit() }
         case (.command, "z"): edit.undo()
         case ([.command, .shift], "z"): edit.redo()

@@ -49,11 +49,20 @@ It comes in two changes: first the crop, then the rest.
 11. **Adjust crop** shows the whole photo with the frame over it and what falls away darkened. Its corners and edges can be drawn, and inside it moves. It keeps its shape, and *Free shape* lets it go. Return or *Done* ends it, Escape takes back what was done since it began. Each drag that is let go is one step of *Undo*, as with a slider.
 12. **The frame never leaves the photo.** A drag goes as far as it can and then along the edge. If the photo is turned under a frame, the frame gets smaller around its middle as far as it must, and grows again while the same drag goes back.
 13. A quarter turn takes the crop along. With 4:5 and 16:9, which have one direction, it starts again around the middle.
-14. Choosing a shape starts around the middle of the frame that is there, as large as fits.
+14. Choosing another shape keeps the middle of the frame that is there and its area, smaller if that does not fit. *As shot* takes the crop away and brings the whole photo back. Switching *Free shape* off gives the frame the shape of the photo again, in the same place.
 15. *Before* has the same crop, angle and turns as *After*.
 16. A preset changes light and color, also the new ones, and leaves the crop, the turns, the angle and what is under *Detail*.
 17. *Reset* takes back everything.
 18. Sharpening and noise can be judged only at the actual size. Z and a button in the bar show it, and a drag moves the picture. A picture that is smaller than half of the finished one leaves out the sharpening above 0, because it would show it too strong. Noise reduction exists for RAW files only, because the engine measures it on the sensor. The page says so for the others, and sharpening starts at zero for them.
+
+## What Dave did not specify
+
+- While the crop is set, the arrow keys move the frame by a hundredth of the photo, each press one step of *Undo*. They do not go to another photo. Another photo in the strip still opens with a click, and the crop stays as it is then.
+- Escape takes back the frame, the shape, the turns and the angle, in one step that *Undo* brings back. Light and color that were changed meanwhile stay.
+- *Lights out*, *Before* and the split view end the setting of the crop and keep what was set.
+- No side of the frame gets shorter than a twentieth of the shorter side of the photo.
+- The new rows push *Save version* and *Export…* at the end of the panel below the edge of a window that is 860 points high. One scrolls to them. *Save version* is also on the left, and ⇧⌘E exports from anywhere.
+- The histogram leaves out the black around a whole photo that leans.
 
 ## What does not work yet
 

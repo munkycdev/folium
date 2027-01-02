@@ -57,9 +57,9 @@ Chosen by Claude, and to be told to Dave in plain words:
 - Edit needs the original: on the archive drive or on a card that Dave let Folium read. Without it the page says so. Editing on the road is a later step (ADR 004).
 - If the RAW is gone and the JPEG is left, the version that was made from the RAW still shows, from its kept picture.
 - Edits of a RAW do not appear when its JPEG is opened.
-- A RAW starts the way Greycard develops it: as bright as the camera meant it (DR200 and DR400 at Fujifilm), sharpened, and with the lens corrected. So it looks a little different from the camera's JPEG before anything is set. A JPEG starts exactly as it is.
+- A RAW starts the way Greycard develops it: as bright as the camera meant it (DR200 and DR400 at Fujifilm), sharpened. The lens is not corrected, which this page first said wrongly (ADR 035). So it looks a little different from the camera's JPEG before anything is set. A JPEG starts exactly as it is.
 - Exposure reaches two stops either way. *Temperature* and *Tint* are relative to the light of the photo and not in kelvin, so a white balance that is far off cannot be put right completely. A wider exposure needs no conversion later, another white balance does.
-- There are four shapes, cut around the middle: as shot, 1:1, 4:5 upright and 16:9 wide, however the camera was held. The crop cannot be moved, and nothing can be straightened yet.
+- There are four shapes, cut around the middle: as shot, 1:1, 4:5 upright and 16:9 wide, however the camera was held. Since ADR 035 the crop can be moved and drawn, and the photo can be turned and straightened.
 - Finished pictures have the colours of Display P3, which is what a Mac and an iPhone show, in 8 bits.
 - The sign *edited* stands on a photo that has something set now, or that shows a version. With every slider back at nothing it goes away.
 - A version that the Catalog shows cannot be put away. Another one has to be chosen first. *Original* counts for the whole photo, also for its other file.

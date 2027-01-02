@@ -2,15 +2,21 @@ import Foundation
 
 /// One slider of the Edit page.
 public enum Setting: String, CaseIterable, Identifiable, Sendable {
-    case exposure, contrast, highlights, shadows, temperature, tint, saturation
+    case exposure, contrast, highlights, shadows, temperature, tint, saturation, angle
     public var id: Self { self }
 
     public static let light: [Setting] = [.exposure, .contrast, .highlights, .shadows]
     public static let colour: [Setting] = [.temperature, .tint, .saturation]
 
-    public var title: String { rawValue.capitalized }
+    public var title: String { self == .angle ? "Straighten" : rawValue.capitalized }
     /// How far it goes either way.
-    public var limit: Int { self == .exposure ? 200 : 100 }
+    public var limit: Int {
+        switch self {
+        case .exposure: 200
+        case .angle: 150
+        default: 100
+        }
+    }
 
     var value: WritableKeyPath<Adjustments, Int> {
         switch self {
@@ -21,21 +27,25 @@ public enum Setting: String, CaseIterable, Identifiable, Sendable {
         case .temperature: \.temperature
         case .tint: \.tint
         case .saturation: \.saturation
+        case .angle: \.angle
         }
     }
 
-    /// "+0.55" for the stops of an exposure, "-12" for everything else.
+    /// "+0.55" for the stops of an exposure, "-1.5°" for an angle, "-12" for everything else.
     public func text(_ value: Int) -> String {
         let sign = value > 0 ? "+" : value < 0 ? "-" : ""
         let size = abs(value)
+        if self == .angle { return "\(sign)\(size / 10).\(size % 10)°" }
         guard self == .exposure else { return sign + String(size) }
         return "\(sign)\(size / 100).\(size % 100 < 10 ? "0" : "")\(size % 100)"
     }
 }
 
 extension Adjustments {
-    /// The version of these values as they are stored.
-    static let format: UInt32 = 1
+    /// The latest version of these values that this Folium can read.
+    static let newest: UInt32 = 2
+    /// The lowest one that can say these. So an older Folium goes on reading what it knows (ADR 035).
+    var format: UInt32 { turns != 0 || angle != 0 || crop != nil || ratio == .free ? 2 : 1 }
 
     /// Whether nothing is set.
     public var isPlain: Bool { self == Adjustments() }
@@ -45,12 +55,15 @@ extension Adjustments {
         set { self[keyPath: slider.value] = max(-slider.limit, min(newValue, slider.limit)) }
     }
 
-    /// The same without the crop.
-    var uncropped: Adjustments {
+    /// The shape, the crop, the turns and the angle of other values, and everything else of these.
+    func framed(as other: Adjustments) -> Adjustments {
         var set = self
-        set.ratio = .asShot
+        (set.ratio, set.crop, set.turns, set.angle) = (other.ratio, other.crop, other.turns, other.angle)
         return set
     }
+
+    /// The same without the crop, the turns and the angle.
+    var unframed: Adjustments { framed(as: Adjustments()) }
 
     /// As it is stored.
     var text: String {
@@ -61,14 +74,25 @@ extension Adjustments {
 
     /// What was stored, or nil if a newer Folium has written it.
     init?(format: UInt32, text: String) {
-        guard format == Self.format,
+        guard (1...Self.newest).contains(format),
               let set = try? JSONDecoder().decode(Adjustments.self, from: Data(text.utf8)) else { return nil }
         self = set
     }
 }
 
 extension Adjustments.Ratio: CaseIterable {
+    /// Those that have a button of their own in the panel. A free one comes from the frame.
     public static let allCases: [Adjustments.Ratio] = [.asShot, .square, .fourFive, .wide]
+
+    /// Width to height, where the name says it.
+    var shape: Double? {
+        switch self {
+        case .asShot, .free: nil
+        case .square: 1
+        case .fourFive: 0.8
+        case .wide: 16.0 / 9
+        }
+    }
 
     public var title: String {
         switch self {
@@ -76,6 +100,7 @@ extension Adjustments.Ratio: CaseIterable {
         case .square: "1:1"
         case .fourFive: "4:5"
         case .wide: "16:9"
+        case .free: "Free shape"
         }
     }
 }
@@ -113,12 +138,14 @@ public struct Histogram: Equatable, Sendable {
     /// so that a white sky does not flatten everything else.
     public let colours: [[Double]]
 
-    /// Looks at up to a quarter million pixels, which are enough for a drawing this small.
-    init(_ picture: Developed) {
+    /// Looks at up to a quarter million pixels, which are enough for a drawing this small. Around a whole
+    /// photo that leans everything is black, and that does not count.
+    init(_ picture: Developed, isWhole: Bool = false) {
         var counts = [[Double]](repeating: [Double](repeating: 0, count: 256), count: 3)
         let step = max(1, picture.width * picture.height / 250_000) * 3
         picture.pixels.withUnsafeBytes { pixels in
             for at in stride(from: 0, to: pixels.count - 2, by: step) {
+                if isWhole, pixels[at] == 0, pixels[at + 1] == 0, pixels[at + 2] == 0 { continue }
                 for colour in 0..<3 { counts[colour][Int(pixels[at + colour])] += 1 }
             }
         }

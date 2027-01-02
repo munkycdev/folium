@@ -337,6 +337,7 @@ private struct EditStage: View {
                 })
         } else if let shown = edit.onStage {
             Print(shown: shown, name: edit.stage == .before ? "Before" : "After").equatable()
+                .overlay { if shown.isWhole { CropEditor(edit: edit, size: size) } }
         } else {
             Palette.behind.overlay { ProgressView().controlSize(.small) }
         }
@@ -364,6 +365,123 @@ private struct EditStage: View {
             .background(Color(0x141915).opacity(0.72), in: .rect(cornerRadius: 5))
             .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(.white.opacity(0.19)) }
             .allowsHitTesting(false)
+    }
+}
+
+/// The frame of the crop over the whole photo. What falls away is darkened.
+private struct CropEditor: View {
+    let edit: EditModel
+    let size: CGSize
+    /// The drag at work: where it began, the frame at that moment, and on which page.
+    private struct Hold { let start: CGPoint, frame: CropFrame, page: Int }
+    @State private var hold: Hold?
+
+    /// How far the pointer may be from an edge to take it.
+    private static let grip: CGFloat = 12
+
+    var body: some View {
+        if let frame = edit.cropFrame, let reach = edit.cropReach {
+            let place = CGRect(x: (frame.x - reach.x) / reach.w * size.width, y: (frame.y - reach.y) / reach.h * size.height,
+                               width: frame.w / reach.w * size.width, height: frame.h / reach.h * size.height)
+            ZStack(alignment: .topLeading) {
+                Path { path in
+                    path.addRect(CGRect(origin: .zero, size: size))
+                    path.addRect(place)
+                }
+                .fill(.black.opacity(0.55), style: FillStyle(eoFill: true))
+                .allowsHitTesting(false)
+                if edit.isCropping {
+                    lines(in: place)
+                    inside(place, frame)
+                    ForEach(CropHandle.allCases.filter { $0 != .inside }) { handle($0, place, reach) }
+                }
+            }
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .coordinateSpace(.named("crop"))
+        }
+    }
+
+    private func lines(in place: CGRect) -> some View {
+        ZStack(alignment: .topLeading) {
+            Path { path in
+                for third in 1...2 {
+                    let (x, y) = (place.minX + place.width * CGFloat(third) / 3, place.minY + place.height * CGFloat(third) / 3)
+                    path.move(to: CGPoint(x: x, y: place.minY))
+                    path.addLine(to: CGPoint(x: x, y: place.maxY))
+                    path.move(to: CGPoint(x: place.minX, y: y))
+                    path.addLine(to: CGPoint(x: place.maxX, y: y))
+                }
+            }
+            .stroke(.white.opacity(0.35), lineWidth: 1)
+            Path(place).stroke(Palette.ivory, lineWidth: 1.5)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func inside(_ place: CGRect, _ frame: CropFrame) -> some View {
+        Color.clear.contentShape(.rect)
+            .frame(width: place.width, height: place.height)
+            .part("crop-frame")
+            .pointerStyle(.grabIdle)
+            .gesture(drag(.inside))
+            .offset(x: place.minX, y: place.minY)
+            .accessibilityElement()
+            .accessibilityLabel("Frame of the crop")
+            .accessibilityValue("\(Int((frame.w * 100).rounded())) percent of the width, \(Int((frame.h * 100).rounded())) percent of the height")
+            .accessibilityHint("The arrow keys move it")
+            .accessibilityAdjustableAction { direction in
+                let way = direction == .increment ? 0.02 : -0.02
+                edit.draw(.bottomRight, from: frame, by: CGSize(width: way, height: way), on: edit.generation)
+                edit.letGo()
+            }
+    }
+
+    /// A corner, or a side between two corners.
+    private func handle(_ handle: CropHandle, _ place: CGRect, _ reach: CropFrame) -> some View {
+        let (side, grip) = (handle.side, Self.grip)
+        let isCorner = side.x != 0 && side.y != 0
+        let width = side.x == 0 ? max(grip, place.width - grip * 2) : grip * 2
+        let height = side.y == 0 ? max(grip, place.height - grip * 2) : grip * 2
+        let middle = CGPoint(x: place.midX + place.width / 2 * side.x, y: place.midY + place.height / 2 * side.y)
+        return RoundedRectangle(cornerRadius: 2).fill(Palette.ivory)
+            .frame(width: isCorner ? 11 : side.x == 0 ? 22 : 4, height: isCorner ? 11 : side.y == 0 ? 22 : 4)
+            .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
+            .frame(width: width, height: height)
+            .contentShape(.rect)
+            .part("handle-\(handle.rawValue)")
+            .pointerStyle(.frameResize(position: Self.position(handle)))
+            .gesture(drag(handle))
+            .offset(x: middle.x - width / 2, y: middle.y - height / 2)
+            .accessibilityHidden(true)
+    }
+
+    private func drag(_ handle: CropHandle) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("crop")).onChanged { drag in
+            guard let reach = edit.cropReach else { return }
+            // A drag that SwiftUI has ended by itself leaves its hold behind.
+            if hold?.start != drag.startLocation {
+                hold = edit.cropFrame.map { Hold(start: drag.startLocation, frame: $0, page: edit.generation) }
+            }
+            guard let hold else { return }
+            let way = CGSize(width: drag.translation.width / size.width * reach.w, height: drag.translation.height / size.height * reach.h)
+            edit.draw(handle, from: hold.frame, by: way, on: hold.page)
+        }.onEnded { _ in
+            edit.letGo(on: hold?.page)
+            hold = nil
+        }
+    }
+
+    private static func position(_ handle: CropHandle) -> FrameResizePosition {
+        switch handle {
+        case .topLeft: .topLeading
+        case .top: .top
+        case .topRight: .topTrailing
+        case .right: .trailing
+        case .bottomRight, .inside: .bottomTrailing
+        case .bottom: .bottom
+        case .bottomLeft: .bottomLeading
+        case .left: .leading
+        }
     }
 }
 
@@ -692,10 +810,66 @@ private struct EditSettings: View {
 
     private var crop: some View {
         let all = Adjustments.Ratio.allCases
-        return Segments(names: all.map(\.title), chosen: all.firstIndex(of: edit.values.ratio) ?? 0,
-                        parts: all.indices.map { "crop-\($0)" }, isWide: true) { index in
-            edit.change { $0.ratio = all[index] }
+        return VStack(spacing: 12) {
+            // A free shape is none of them.
+            Segments(names: all.map(\.title), chosen: all.firstIndex(of: edit.values.ratio) ?? -1,
+                     parts: all.indices.map { "crop-\($0)" }, isWide: true) { edit.choose(all[$0]) }
+            SliderRow(edit: edit, slider: .angle)
+            HStack(spacing: 6) {
+                turn("Turn to the left", "turn-left", clockwise: false)
+                turn("Turn to the right", "turn-right", clockwise: true)
+                Button { if edit.isCropping { edit.endCropping() } else { edit.startCropping() } } label: {
+                    Text(edit.isCropping ? "Done" : "Adjust crop")
+                        .font(.ui(12, .semibold))
+                        .foregroundStyle(edit.isCropping ? Palette.ink : Palette.ivory)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 30)
+                        .background(edit.isCropping ? Palette.sage : Color(0x2B302D), in: .rect(cornerRadius: 6))
+                        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(edit.isCropping ? Color(0xA1C3AB) : .white.opacity(0.098)) }
+                        .contentShape(.rect)
+                }
+                .buttonStyle(Undimmed())
+                .help(edit.isCropping ? "Shows what is left · Return. Esc takes back what was done" : "Shows the whole photo with the frame of the crop over it")
+                .part("crop-adjust")
+            }
+            if edit.isCropping { freeShape }
         }
+    }
+
+    private func turn(_ name: String, _ part: String, clockwise: Bool) -> some View {
+        Button { edit.turn(clockwise: clockwise) } label: {
+            // The sign itself turns to the left.
+            Icon(.rotate, 15).scaleEffect(x: clockwise ? -1 : 1)
+                .foregroundStyle(Palette.ivory)
+                .frame(width: 34, height: 30)
+                .background(Color(0x2B302D), in: .rect(cornerRadius: 6))
+                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.white.opacity(0.098)) }
+                .contentShape(.rect)
+        }
+        .buttonStyle(Undimmed())
+        .help(name)
+        .accessibilityLabel(name)
+        .part(part)
+    }
+
+    /// The whole row works, not only its switch.
+    private var freeShape: some View {
+        let isFree = edit.values.ratio == .free
+        return Button { edit.setFree(!isFree) } label: {
+            HStack {
+                Text("Free shape").font(.ui(12)).foregroundStyle(Color(0xDFE4DE))
+                Spacer()
+                Capsule().fill(isFree ? Palette.sage : Color(0x3A413C)).frame(width: 28, height: 16)
+                    .overlay(alignment: isFree ? .trailing : .leading) { Circle().fill(Palette.ivory).padding(2) }
+            }
+            .frame(height: 22)
+            .contentShape(.rect)
+        }
+        .buttonStyle(Undimmed())
+        .help("Each side moves alone")
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityValue(isFree ? "on" : "off")
+        .part("crop-free")
     }
 }
 

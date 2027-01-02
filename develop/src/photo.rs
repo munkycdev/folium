@@ -67,6 +67,8 @@ pub struct View {
     pub long_side: Option<u32>,
     /// All of the photo as it leans, with black around it, and not only what the crop leaves.
     pub whole: bool,
+    /// A sketch with all the pixels that were asked for, also if it takes longer than a step.
+    pub fine: bool,
 }
 
 /// A photo in memory, ready to be developed again and again.
@@ -194,7 +196,7 @@ impl Photo {
         edit.geometry = geometry;
         let (width, height) = self.shot.size();
         let part = edit.geometry.frame(width, height, None).size;
-        let place = self.small(from, view.long_side, part, width.max(height));
+        let place = self.small(from, view, part, width.max(height));
         let small = &self.small[place].picture;
         let started = Instant::now();
         let balanced = balanced(small, input.white.as_ref(), &wanted);
@@ -230,18 +232,13 @@ impl Photo {
 
     /// Where the small photo for a sketch of this size is. It is made if there is none. The sketch
     /// shows `part` of a photo with this `long` side, so a small part needs a larger photo.
-    fn small(
-        &mut self,
-        from: Arc<WorkingImage>,
-        long_side: Option<u32>,
-        part: (f32, f32),
-        long: f32,
-    ) -> usize {
+    fn small(&mut self, from: Arc<WorkingImage>, view: View, part: (f32, f32), long: f32) -> usize {
         let (across, down) = (f64::from(part.0.max(part.1)), f64::from(part.0.min(part.1)));
         let share = across / f64::from(long);
         let has = from.width.max(from.height) as f64;
-        let asked = (long_side.map_or(has, f64::from) / share).min(has).max(1.0) as u32;
-        let in_time = (STEP / self.pace * across / down).sqrt();
+        let asked = (view.long_side.map_or(has, f64::from) / share).min(has).max(1.0) as u32;
+        let in_time =
+            if view.fine { f64::INFINITY } else { (STEP / self.pace * across / down).sqrt() };
         let side = (in_time.max(FEWEST) / share).min(f64::from(asked)) as u32;
         // Making another one takes longer than a step, so it has to be worth it.
         let is_good = |s: &Small| {

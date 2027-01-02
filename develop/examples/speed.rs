@@ -33,7 +33,7 @@ fn main() {
     let mut photo = Photo::open(&file, true).expect("a RAW file");
     println!("open                      {:>8.1?}", started.elapsed());
     let mut time = |set: Adjustments, long_side, is_sketch| -> Duration {
-        let view = View { long_side, whole: false };
+        let view = View { long_side, whole: false, fine: false };
         let started = Instant::now();
         let instructions = photo.instructions(set, None).expect("instructions");
         let made = if is_sketch {

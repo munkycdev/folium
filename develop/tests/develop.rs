@@ -23,7 +23,7 @@ fn develop(photo: &mut Photo, set: Adjustments) -> Developed {
 }
 
 fn up_to(side: u32) -> View {
-    View { long_side: Some(side), whole: false }
+    View { long_side: Some(side), whole: false, fine: false }
 }
 
 /// The mean of a colour over a part of the picture, from left to right in shares of its width.
@@ -375,7 +375,7 @@ fn the_whole_photo_shows_behind_the_frame() {
     let mut photo = Photo::open(&chart(600, 400), false).unwrap();
     let set = Adjustments { ratio: Ratio::Free, crop: Some(PART), ..Default::default() };
     let text = photo.instructions(set, None).unwrap();
-    let all = View { long_side: None, whole: true };
+    let all = View { long_side: None, whole: true, fine: false };
     let flat = photo.sketch(&text, all).unwrap();
     assert_eq!((flat.width, flat.height, flat.frame.crop), (600, 400, [0.25, 0.1, 0.5, 0.4]));
     let text = photo.instructions(Adjustments { angle: 100, ..set }, None).unwrap();
@@ -385,7 +385,8 @@ fn the_whole_photo_shows_behind_the_frame() {
     assert!((shape - 660.3 / 498.1).abs() < 0.01, "{} {}", leaning.width, leaning.height);
     assert_eq!(at(&leaning, 0.01, 0.01), [0, 0, 0]);
     assert!(at(&leaning, 0.5, 0.5)[0] > 50);
-    let small = photo.sketch(&text, View { long_side: Some(300), whole: true }).unwrap();
+    let small =
+        photo.sketch(&text, View { long_side: Some(300), whole: true, fine: false }).unwrap();
     assert!(small.width.abs_diff(300) <= 2, "{}", small.width);
 }
 

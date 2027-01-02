@@ -449,7 +449,7 @@ struct EditModelTests {
 
     @Test func aStateOfANewerFoliumIsLeftAlone() async throws {
         let asset = try #require(try folium.filesToEdit(capture: photo).first).asset
-        let new = NewPhotoEdit(format: 2, adjustments: "{}", instructions: "{}", release: "greycard 9", isPlain: false)
+        let new = NewPhotoEdit(format: 3, adjustments: "{}", instructions: "{}", release: "greycard 9", isPlain: false)
         _ = try folium.storeEdit(asset: asset, state: new)
         try await open()
         #expect(edit.state == .newer)
@@ -478,6 +478,169 @@ struct EditModelTests {
         set[.exposure] = 999
         set[.tint] = -999
         #expect((set.exposure, set.tint) == (200, -100))
-        #expect(Adjustments(format: 1, text: set.text) == set && Adjustments(format: 2, text: set.text) == nil)
+        #expect(Adjustments(format: 1, text: set.text) == set && Adjustments(format: 3, text: set.text) == nil)
+        #expect([0, 15, -7, -150].map(Setting.angle.text) == ["0.0°", "+1.5°", "-0.7°", "-15.0°"])
+    }
+
+    /// What an older Folium knows it still finds as it wrote it, and the rest has the next number (ADR 035).
+    @Test func aStateIsStoredSoThatTheOldestFoliumThatCanReadsIt() throws {
+        var set = Adjustments()
+        (set.exposure, set.ratio) = (40, .square)
+        #expect(set.format == 1 && set.text == #"{"contrast":0,"exposure":40,"highlights":0,"ratio":"square","saturation":0,"shadows":0,"temperature":0,"tint":0}"#)
+        (set.angle, set.turns, set.crop, set.ratio) = (-12, 3, .init(x: -500, y: 10, w: 40_000, h: 30_000), .free)
+        #expect(set.format == 2 && Adjustments(format: 2, text: set.text) == set)
+        #expect(set.text.contains(#""crop":{"h":30000,"w":40000,"x":-500,"y":10}"#) && set.text.contains(#""turns":3"#))
+        #expect(!set.isPlain && set.unframed.ratio == .asShot && set.unframed.format == 1 && set.unframed.exposure == 40)
+    }
+
+    @Test func aPhotoIsStraightenedAndTurned() async throws {
+        try await open()
+        let size = try #require(edit.after?.picture)
+        for value in [10, 40, 80] { edit.move(.angle, to: value) }
+        edit.letGo()
+        try await settle()
+        #expect(edit.values.angle == 80 && edit.values.crop == nil && edit.after?.set.angle == 80 && edit.canUndo)
+        #expect(abs(Double(edit.after!.picture.width) / Double(edit.after!.picture.height) - Double(size.width) / Double(size.height)) < 0.03)
+        let stored = try #require(try folium.editDraft(asset: edit.file!.asset).edit)
+        #expect(stored.state.format == 2)
+        edit.turn(clockwise: true)
+        try await settle()
+        #expect(edit.values.turns == 1 && edit.after!.picture.width < edit.after!.picture.height)
+        #expect(edit.before?.set.turns == 1 && edit.before?.set.angle == 80, "both lie over each other")
+        edit.turn(clockwise: false)
+        edit.turn(clockwise: false)
+        try await settle()
+        #expect(edit.values.turns == 3)
+        edit.apply(Preset.all[4])
+        #expect(edit.values.turns == 3 && edit.values.angle == 80 && edit.look == 4)
+        edit.reset()
+        try await settle()
+        #expect(edit.values.isPlain && edit.after?.picture.width == size.width)
+    }
+
+    @Test func theFrameIsDrawnOverTheWholePhoto() async throws {
+        try await open()
+        #expect(edit.canCrop && edit.cropFrame == .all && edit.cropReach == nil)
+        edit.stage = .split
+        edit.startCropping()
+        try await settle()
+        #expect(edit.isCropping && edit.stage == .after && edit.after?.isWhole == true && edit.cropReach == .all && !edit.canUndo)
+        let whole = try #require(edit.after?.id)
+        for step in 1...5 { edit.draw(.bottomRight, from: .all, by: CGSize(width: -0.1 * Double(step), height: -0.1 * Double(step)), on: edit.generation) }
+        #expect(try folium.editDraft(asset: edit.file!.asset).edit == nil, "it is not stored while it moves")
+        edit.letGo()
+        try await settle()
+        #expect(edit.values.crop == .init(x: 0, y: 0, w: 50_000, h: 50_000) && edit.after?.id == whole, "the photo behind it stays")
+        edit.nudge(right: 2, down: 1)
+        #expect(edit.values.crop == .init(x: 2000, y: 1000, w: 50_000, h: 50_000))
+        edit.endCropping()
+        try await settle()
+        #expect(edit.after?.isWhole == false && edit.after?.isExact == true && edit.cropReach == nil)
+        edit.undo()
+        try await settle()
+        #expect(edit.values.crop?.x == 0 && edit.canUndo)
+        edit.undo()
+        try await settle()
+        #expect(edit.values.isPlain && !edit.canUndo)
+    }
+
+    @Test func whoOnlyTouchesTheFrameChangesNothing() async throws {
+        try await open()
+        edit.startCropping()
+        try await settle()
+        edit.draw(.topLeft, from: .all, by: .zero, on: edit.generation)
+        edit.letGo()
+        edit.draw(.inside, from: .all, by: CGSize(width: 0.3, height: 0), on: edit.generation)
+        edit.letGo()
+        try await settle()
+        #expect(edit.values.isPlain && !edit.canUndo)
+    }
+
+    @Test func escapeTakesBackTheFrameAndLeavesTheLight() async throws {
+        try await open()
+        edit.choose(.square)
+        edit.startCropping()
+        try await settle()
+        let frame = try #require(edit.cropFrame)
+        edit.draw(.bottomRight, from: frame, by: CGSize(width: -0.2, height: -0.2), on: edit.generation)
+        edit.letGo()
+        edit.move(.angle, to: 50)
+        edit.letGo()
+        edit.change { $0.exposure = 50 }
+        edit.cancelCropping()
+        try await settle()
+        #expect(!edit.isCropping && edit.values.ratio == .square && edit.values.crop == nil && edit.values.angle == 0 && edit.values.exposure == 50)
+        edit.undo()
+        try await settle()
+        #expect(edit.values.angle == 50 && edit.values.crop != nil, "it was one step")
+    }
+
+    /// The frame gets smaller while the photo leans, and is as it was when the same drag goes back.
+    @Test func aFrameFollowsThePhotoThatLeans() async throws {
+        try await open()
+        edit.startCropping()
+        try await settle()
+        edit.draw(.bottomRight, from: .all, by: CGSize(width: -0.1, height: -0.1), on: edit.generation)
+        edit.letGo()
+        let straight = try #require(edit.values.crop)
+        edit.move(.angle, to: 100)
+        let leaning = try #require(edit.values.crop)
+        #expect(leaning.w < straight.w && leaning.h < straight.h)
+        edit.move(.angle, to: 0)
+        edit.letGo()
+        #expect(edit.values.crop == straight)
+        try await settle()
+        // The engine takes the frame as it is drawn.
+        edit.move(.angle, to: 100)
+        edit.letGo()
+        edit.endCropping()
+        try await settle()
+        let (used, drawn) = (try #require(edit.after?.picture.frame.crop), CropFrame(leaning))
+        for (one, other) in zip(used, [drawn.x, drawn.y, drawn.w, drawn.h]) { #expect(abs(one - other) < 0.0001) }
+    }
+
+    @Test func aShapeStaysWhereTheFrameIs() async throws {
+        try await open()
+        edit.startCropping()
+        try await settle()
+        edit.draw(.bottomRight, from: .all, by: CGSize(width: -0.5, height: -0.5), on: edit.generation)
+        edit.letGo()
+        edit.choose(.square)
+        let square = try #require(edit.cropFrame)
+        #expect(abs(square.middle.x - 0.25) < 0.001 && abs(square.middle.y - 0.25) < 0.001)
+        edit.setFree(true)
+        edit.draw(.right, from: square, by: CGSize(width: 0.2, height: 0), on: edit.generation)
+        edit.letGo()
+        #expect(edit.values.ratio == .free && abs(edit.cropFrame!.h - square.h) < 0.0001 && edit.cropFrame!.w > square.w)
+        edit.setFree(false)
+        #expect(edit.values.ratio == .asShot && edit.values.crop != nil)
+        edit.turn(clockwise: true)
+        #expect(edit.values.crop != nil, "the crop turns with the photo")
+        edit.choose(.wide)
+        edit.turn(clockwise: true)
+        #expect(edit.values.crop == nil && edit.values.ratio == .wide, "one that has a direction begins anew")
+        edit.choose(.asShot)
+        try await settle()
+        #expect(edit.values.crop == nil && edit.values.ratio == .asShot && edit.cropFrame == .all)
+    }
+
+    @Test func anotherPhotoOpensWithoutTheFrame() async throws {
+        try await open()
+        edit.startCropping()
+        try await settle()
+        edit.draw(.bottomRight, from: .all, by: CGSize(width: -0.2, height: -0.2), on: edit.generation)
+        try await open(pair)
+        #expect(!edit.isCropping && edit.values.crop == nil)
+        try await open()
+        #expect(!edit.isCropping && edit.values.crop != nil, "what the hand still held is kept")
+        edit.startCropping()
+        edit.isDark = true
+        #expect(!edit.isCropping)
+        edit.isDark = false
+        edit.startCropping()
+        edit.stage = .before
+        #expect(!edit.isCropping)
+        try await settle()
+        #expect(edit.onStage?.isWhole == false)
     }
 }

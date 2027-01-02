@@ -58,6 +58,9 @@ pub struct Look {
     /// All of the photo, also what the crop takes away.
     #[serde(default)]
     pub whole: bool,
+    /// A quick picture with all its pixels, also if it takes longer.
+    #[serde(default)]
+    pub fine: bool,
 }
 
 /// What comes back.
@@ -252,7 +255,7 @@ fn try_picture(
 ) -> Result<(Got, Vec<u8>), Failure> {
     let photo = open.ok_or_else(|| Failure::NotDeveloped("no photo is open".into()))?;
     let instructions = photo.instructions(look.adjustments, look.before.as_deref())?;
-    let view = View { long_side: look.long_side, whole: look.whole };
+    let view = View { long_side: look.long_side, whole: look.whole, fine: look.fine };
     let picture = develop(photo, &instructions, view)?;
     let release = crate::RELEASE.into();
     let Developed { width, height, frame, .. } = picture;

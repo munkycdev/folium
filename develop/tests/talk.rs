@@ -38,7 +38,7 @@ fn photo(side: u32) -> Vec<u8> {
 
 fn look(exposure: i32) -> Look {
     let adjustments = Adjustments { exposure, ..Default::default() };
-    Look { adjustments, before: None, long_side: None, whole: false }
+    Look { adjustments, before: None, long_side: None, whole: false, fine: false }
 }
 
 #[test]

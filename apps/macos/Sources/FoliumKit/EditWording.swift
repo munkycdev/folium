@@ -45,7 +45,8 @@ extension EditModel {
 
     /// Both sides of a split. After another crop the old *Before* has another shape, and is not shown.
     public var halves: (before: Shown, after: Shown)? {
-        guard stage == .split, let before, let after, before.set.ratio == after.set.ratio else { return nil }
+        guard stage == .split, let before, let after, !after.isWhole,
+              Adjustments().framed(as: before.set) == Adjustments().framed(as: after.set) else { return nil }
         return (before, after)
     }
 }

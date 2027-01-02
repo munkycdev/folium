@@ -220,6 +220,7 @@ struct Acceptance {
             // With the real pointer, where one is lent. Only that can move a window.
             case "hand-drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]), byHand: true)
             case "wheel": await wheel(words[0], Int(numbers[0]), numbers[1], numbers[2])
+            case "scroll-to": await scroll(to: words[0])
             case "drag-across": await drag(words[0], (numbers[0], 0.5), (numbers[1], 0.5))
             case "drag-hold": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]), letsGo: false)
             case "turn": await turn(words[0], numbers[0], numbers[1])
@@ -490,6 +491,28 @@ struct Acceptance {
         guard let place = await point(part, across, down) else { return }
         await Hand.go(to: window.convertPoint(toScreen: place))
         await Hand.press(.scrollWheel, at: window.convertPoint(toScreen: place), count: lines) { false }
+    }
+
+    /// Brings a part into the window that is above or below what can be seen, as somebody does who scrolls.
+    private func scroll(to part: String) async {
+        guard let content = window.contentView, let frame = Parts.frames[part] else { return problem("there is no \(part)") }
+        var views = [content], found: NSScrollView?
+        while let view = views.popLast() {
+            views += view.subviews
+            guard let scroll = view as? NSScrollView, let document = scroll.documentView else { continue }
+            let place = scroll.convert(scroll.bounds, to: nil)
+            if place.minX...place.maxX ~= frame.midX, document.frame.height > place.height + 1 { found = scroll }
+        }
+        guard let found else { return problem("nothing scrolls around \(part)") }
+        // Parts are measured from the top of the window, and views from its bottom.
+        let place = found.convert(found.bounds, to: nil)
+        let (top, bottom) = (content.bounds.height - place.maxY, content.bounds.height - place.minY)
+        let way = frame.maxY > bottom ? frame.maxY - bottom + 8 : frame.minY < top ? frame.minY - top - 8 : 0
+        let clip = found.contentView
+        let furthest = max(0, (found.documentView?.frame.height ?? 0) - clip.bounds.height)
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: min(max(0, clip.bounds.minY + way), furthest)))
+        found.reflectScrolledClipView(clip)
+        await settle()
     }
 
     /// A drag with the right button from the upper left of a part, where no place of the made up library lies, so many points across and down.
@@ -816,6 +839,9 @@ struct Acceptance {
         state["edit-file"] = edit.file?.name
         for setting in Setting.allCases { state["edit-\(setting.rawValue)"] = values[setting] }
         state["edit-ratio"] = values.ratio.rawValue
+        state["edit-turns"] = values.turns
+        state["edit-has-crop"] = values.crop != nil
+        state["edit-cropping"] = edit.isCropping
         state["edit-undo"] = edit.canUndo
         state["edit-redo"] = edit.canRedo
         state["edit-stage"] = edit.stage.rawValue

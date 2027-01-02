@@ -239,11 +239,11 @@ def self_test():
         expect("Explore reaches " + name, name in few, True)
     expect("Explore reaches import", any(name.startswith("import") for name in few), False)
     expect("two screens", reached([explore, SPECS + "/rules.json"], found), few | rules - {"rules/"})
-    for path, screens in (("crates/folium-catalog/src/edits.rs", "edit"), (KIT + "ImportModel.swift", "import importing choosing trip"),
-                          (KIT + "LibraryModel.swift", "catalog"), (KIT + "EditModel.swift", "edit"), (KIT + "Darkroom.swift", "edit"),
+    for path, screens in (("crates/folium-catalog/src/edits.rs", "edit crop"), (KIT + "ImportModel.swift", "import importing choosing trip"),
+                          (KIT + "LibraryModel.swift", "catalog"), (KIT + "EditModel.swift", "edit crop"), (KIT + "Darkroom.swift", "edit crop"),
                           (KIT + "AlbumsModel.swift", "albums rules"), (APP + "ArchiveDialog.swift", "archive import"),
                           ("crates/folium-engine/src/transfer.rs", "archive import"), ("crates/folium-engine/src/moves.rs", "moves"),
-                          ("crates/folium-reader/src/lib.rs", "first-look"), ("develop/src/helper.sb", "edit"),
+                          ("crates/folium-reader/src/lib.rs", "first-look"), ("develop/src/helper.sb", "edit crop"),
                           (APP + "NobodyKnows.swift", ""), ("guard/boundaries.py", ""), ("guard/README.md", ""),
                           ("checks/import_contract.py", ""), ("tools/reach.py", ""), (".github/workflows/checks.yml", ""),
                           ("Cargo.lock", ""), (SPECS + "/gone.json", ""), ("apps/macos/Package.swift", "")):
