@@ -2,8 +2,9 @@
 //! and can be made again. What the photographer said about it is in the catalog.
 
 use crate::browse::PHOTO;
+use crate::sought::near;
 use crate::{Filter, Order, Result, SqliteCatalog, failed};
-use folium_domain::{MOST_TAGS, same_tag, sought_tag, tidy_tags, without_persons};
+use folium_domain::{MOST_TAGS, same_tag, sought_tag, sought_words, tidy_tags, without_persons};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
@@ -466,7 +467,8 @@ impl SqliteCatalog {
     }
 
     /// The tags that a word of a search means: those that have it whole, or those that begin with it.
-    fn meant(&self, word: &str) -> Result<Vec<(i64, String, String)>> {
+    /// And those that have one of the `near` words whole.
+    fn meant(&self, word: &str, near: &[String]) -> Result<Vec<(i64, String, String)>> {
         if !self.tagging.on {
             return Ok(Vec::new());
         }
@@ -479,13 +481,35 @@ impl SqliteCatalog {
             let has = |(_, name, _): &&(i64, String, String)| name.split([' ', '-']).any(fits);
             tags.iter().filter(has).cloned().collect()
         };
-        let whole = having(&|part| same_tag(part) == same);
-        Ok(if whole.is_empty() { having(&|part| part.starts_with(word)) } else { whole })
+        let mut meant = having(&|part| same_tag(part) == same);
+        if meant.is_empty() {
+            meant = having(&|part| part.starts_with(word));
+        }
+        let near: Vec<String> = near.iter().map(|near| same_tag(near)).collect();
+        for tag in having(&|part| near.contains(&same_tag(part))) {
+            if !meant.contains(&tag) {
+                meant.push(tag);
+            }
+        }
+        Ok(meant)
+    }
+
+    /// The tags that are suggested for some photo, as the model said them. None if nobody wants suggestions.
+    pub(crate) fn names_of_suggestions(&self) -> Result<Vec<String>> {
+        if !self.tagging.on {
+            return Ok(Vec::new());
+        }
+        self.all(
+            "SELECT name FROM temp.tags w WHERE EXISTS
+                 (SELECT 1 FROM temp.tagged s WHERE s.tag = w.id AND s.stands)",
+            [],
+            |r| r.get(0),
+        )
     }
 
     /// The condition under which a word of a search finds a photo by a suggestion.
-    pub(crate) fn suggested_for(&self, word: &str) -> Result<Option<String>> {
-        let tags = self.meant(word)?;
+    pub(crate) fn suggested_for(&self, word: &str, near: &[String]) -> Result<Option<String>> {
+        let tags = self.meant(word, near)?;
         if tags.is_empty() {
             return Ok(None);
         }
@@ -498,8 +522,8 @@ impl SqliteCatalog {
     }
 
     /// The tags that a word of a search means, as they would be kept. A rule can wait for them.
-    pub(crate) fn suggested_keywords(&self, word: &str) -> Result<Vec<String>> {
-        let tags = self.meant(word)?;
+    pub(crate) fn suggested_keywords(&self, word: &str, near: &[String]) -> Result<Vec<String>> {
+        let tags = self.meant(word, near)?;
         let known = self.spellings()?;
         Ok(tags.iter().map(|(_, name, same)| spelled(&known, name, same)).collect())
     }
@@ -511,8 +535,8 @@ impl SqliteCatalog {
             return Ok(OnlySuggested::default());
         }
         let mut meant = Vec::new();
-        for word in filter.name.clone().unwrap_or_default().to_lowercase().split_whitespace() {
-            meant.extend(self.meant(word)?);
+        for word in sought_words(filter.name.as_deref().unwrap_or_default()) {
+            meant.extend(self.meant(&word.to_lowercase(), near(&filter.near, word))?);
         }
         let numbers: Vec<i64> = meant.iter().map(|(number, ..)| *number).collect();
         // Those that at least one of the photos would get as a keyword.

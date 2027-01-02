@@ -37,7 +37,8 @@ struct FoliumApp: App {
 
     static func models(_ folium: Folium, own: OwnFolder? = nil, shares system: SharesSystem? = nil) -> Models {
         let importer = ImportModel(folium: folium, paceMilliseconds: own == nil ? 4 : 0, shrink: { shrink($0, to: 320) }, poster: poster)
-        let library = LibraryModel(folium: folium, shrink: { shrink($0) }, poster: poster, enlarge: { shrink($0, to: 2560) }, open: pixels)
+        let library = LibraryModel(folium: folium, shrink: { shrink($0) }, poster: poster, enlarge: { shrink($0, to: 2560) }, open: pixels,
+                                   meanings: PretendMeanings.forThisStart)
         // What today suggests must not change what a check finds.
         let albums = AlbumsModel(folium: folium, today: Showcase.requested == nil ? AlbumsModel.thisDay
                                     : { DayOfYear(month: 7, day: 19) }, changes: library.changes)

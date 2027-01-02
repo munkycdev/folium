@@ -42,6 +42,9 @@ pub mod shared;
 mod small_originals;
 #[cfg(test)]
 mod small_originals_tests;
+mod sought;
+#[cfg(test)]
+mod sought_tests;
 mod strokes;
 #[cfg(feature = "synthetic")]
 mod synthetic;
@@ -80,6 +83,7 @@ pub use renditions::{Finished, Kept, Store};
 pub use scans::ScanReport;
 pub use series::{InSeries, Likeness};
 pub use small_originals::WithoutSmall;
+pub use sought::{NearWords, SoughtWord, near_words};
 pub use strokes::Stroke;
 pub use tagging::{OnlySuggested, PictureToSee, Seen, SuggestedTag, TagLook, TagProgress, TookOff};
 pub use thumbnails::ThumbnailJob;

@@ -213,6 +213,7 @@ struct FilterChips: View {
             }
             if !library.search.isEmpty {
                 chip("“\(library.search)”", "search") { Task { await library.find("") } }
+                NearWordsChip(models: models, chip: chip)
             }
             ForEach(Array(library.view.filters.chips.enumerated()), id: \.offset) { index, chip in
                 self.chip(chip.name, "\(index)") { Task { await library.narrow { chip.off(&$0.filters) } } }
@@ -592,6 +593,13 @@ struct PhotoGrid<Head: View>: View {
                     .frame(maxWidth: 350)
                     .padding(.top, 9)
                 HStack(spacing: 6) {
+                    if let shorter = library.wider.shorter {
+                        Button("Search for “\(shorter.search)” only (\(shorter.photos.formatted()))") {
+                            Task { await library.find(shorter.search) }
+                        }
+                        .help("Leaves out what nothing here has")
+                        .part("empty-shorter")
+                    }
                     if isNarrowed {
                         Button("Clear filters") {
                             Task { await library.narrow { ($0.filters, $0.search) = (GridFilters(), "") } }

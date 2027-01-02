@@ -48,4 +48,4 @@ pub use rules::{
     YearDay,
 };
 pub use tags::{MOST_TAGS, same_tag, sought_tag, tidy_tags, without_persons};
-pub use words::{name_words, plain_words, wanted_words};
+pub use words::{is_denial, name_words, plain_words, sought_words, wanted_words};

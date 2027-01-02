@@ -3,10 +3,11 @@
 use crate::departed::{DELETED_UNREAD, ONLY_REPLACED, WITH_DEPARTED};
 use crate::edits::{edited, shows};
 use crate::located::BY_TIME;
+use crate::sought::{NearWords, near};
 use crate::unsaved::NEVER_SAVED;
 use crate::{Result, SqliteCatalog, failed, rules};
 use folium_domain::{
-    Criterion, MediaKind, Rule, VolumeId, YearDay, same_tag, sought_tag, wanted_words,
+    Criterion, MediaKind, Rule, VolumeId, YearDay, same_tag, sought_tag, sought_words, wanted_words,
 };
 use rusqlite::{Row, ToSql};
 
@@ -39,6 +40,8 @@ pub struct Filter {
     /// Captures at this place, and those without a position that were taken within an hour of
     /// one there. A rule asks for a place alone.
     pub place_or_time: Option<i64>,
+    /// What counts as well as words of `name`, in keywords and suggested tags only.
+    pub near: Vec<NearWords>,
 }
 
 /// What comes first. Undated captures come last when ordered by time.
@@ -322,7 +325,7 @@ fn safety(capture: &str) -> String {
     )
 }
 
-const MONTHS: [&str; 12] = [
+pub(crate) const MONTHS: [&str; 12] = [
     "january",
     "february",
     "march",
@@ -434,8 +437,8 @@ impl Conditions {
         if let Some(before) = &filter.before {
             new.and("c.captured < :before AND c.captured <> ''", ":before", before.clone());
         }
-        for (n, word) in filter.name.iter().flat_map(|t| t.split_whitespace()).enumerate() {
-            new.word(catalog, n, word)?;
+        for (n, word) in filter.name.iter().flat_map(|t| sought_words(t)).enumerate() {
+            new.word(catalog, n, word, near(&filter.near, word))?;
         }
         if let Some(volume) = &filter.unarchived_on {
             let kind = filter.kind.map_or(31, kind_bit);
@@ -482,7 +485,13 @@ impl Conditions {
     }
 
     /// Requires a word to be found somewhere.
-    fn word(&mut self, catalog: &SqliteCatalog, n: usize, word: &str) -> Result<()> {
+    fn word(
+        &mut self,
+        catalog: &SqliteCatalog,
+        n: usize,
+        word: &str,
+        near: &[String],
+    ) -> Result<()> {
         let mut found = Vec::new();
         let start = self.sql.len();
         // Quoted, so the photographer's text is never read as search syntax.
@@ -501,7 +510,7 @@ impl Conditions {
         found.push(self.sql.split_off(start).trim_start().trim_start_matches("AND ").to_owned());
         // "Dogs" finds the keyword "Dog" too.
         let mut also = Vec::new();
-        for (i, name) in catalog.keywords_for(&word.to_lowercase())?.into_iter().enumerate() {
+        for (i, name) in catalog.keywords_for(&word.to_lowercase(), near)?.into_iter().enumerate() {
             let value = format!(":also{n}_{i}");
             self.bind(&value, name);
             also.push(value);
@@ -522,7 +531,7 @@ impl Conditions {
             ));
             self.bind(&format!(":small{n}"), beginning);
         }
-        found.extend(catalog.suggested_for(&word)?);
+        found.extend(catalog.suggested_for(&word, near)?);
         for column in ["camera", "lens"] {
             let mut names = Vec::new();
             for (i, name) in catalog.names_of(column)?.iter().enumerate() {
@@ -734,9 +743,10 @@ impl SqliteCatalog {
 
     /// The keywords in use that a word of a search means: with these letters in them, or with the same word in
     /// another number.
-    fn keywords_for(&self, word: &str) -> Result<Vec<String>> {
+    fn keywords_for(&self, word: &str, near: &[String]) -> Result<Vec<String>> {
         // "Kids" means "Child" too, because a search for suggestions does so.
-        let same = [same_tag(word), sought_tag(word)];
+        let mut same = vec![same_tag(word), sought_tag(word)];
+        same.extend(near.iter().map(|near| same_tag(near)));
         let mut names = self.known_keywords()?;
         names.retain(|name| {
             let name = name.to_lowercase();
@@ -747,15 +757,16 @@ impl SqliteCatalog {
 
     /// The rule that finds what a search finds, as far as the names in the catalog go today.
     /// `None` for a search without words.
-    pub fn search_rule(&self, text: &str) -> Result<Option<Rule>> {
+    pub fn search_rule(&self, text: &str, all_near: &[NearWords]) -> Result<Option<Rule>> {
         let mut words = Vec::new();
-        for word in text.split_whitespace() {
+        for word in sought_words(text) {
+            let near = near(all_near, word);
             let mut any = vec![Criterion::Name(word.to_owned())];
             let word = word.to_lowercase();
             let has = |name: &String| name.to_lowercase().contains(&word);
-            let mut keywords = self.keywords_for(&word)?;
+            let mut keywords = self.keywords_for(&word, near)?;
             // An album can wait for a tag that is only suggested so far.
-            for tag in self.suggested_keywords(&word)? {
+            for tag in self.suggested_keywords(&word, near)? {
                 if !keywords.iter().any(|known| same_tag(known) == same_tag(&tag)) {
                     keywords.push(tag);
                 }

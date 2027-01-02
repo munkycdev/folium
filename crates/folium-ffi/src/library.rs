@@ -65,6 +65,39 @@ pub struct LibraryFilter {
     /// there. A rule asks for a place alone.
     #[uniffi(default = None)]
     pub place_or_time: Option<i64>,
+    /// What counts as well as words of `name`, in keywords and suggested tags.
+    #[uniffi(default = [])]
+    pub near: Vec<NearWords>,
+}
+
+/// Words that count as well as one of a search (ADR 043).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct NearWords {
+    /// The word of the search, in small letters.
+    pub word: String,
+    /// Words of the library.
+    pub near: Vec<String>,
+}
+
+/// A word of a search.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SoughtWord {
+    /// In small letters.
+    pub word: String,
+    /// It is a date, a place, a camera, a lens or a kind of file. No other word can take its place.
+    pub is_certain: bool,
+    /// Something in the library has it.
+    pub is_known: bool,
+}
+
+/// The words that count as well as `word`: of `others`, which are `distances` away from it, the nearest first.
+#[uniffi::export]
+pub fn near_words(word: String, others: Vec<String>, distances: Vec<Option<f64>>) -> Vec<String> {
+    folium_catalog::near_words(&word, &others, &distances)
+}
+
+fn near(all: Vec<NearWords>) -> Vec<folium_catalog::NearWords> {
+    all.into_iter().map(|n| folium_catalog::NearWords { word: n.word, near: n.near }).collect()
 }
 
 /// What comes first. Photos without a date come last when ordered by time.
@@ -132,6 +165,7 @@ impl From<LibraryFilter> for folium_catalog::Filter {
         Self {
             within: set.into_iter().chain(also).collect(),
             place_or_time: filter.place_or_time,
+            near: near(filter.near),
             batch: filter.import,
             departed: filter.departed,
             gathered: filter.lightbox,
@@ -866,9 +900,26 @@ impl Folium {
         Ok(index.map(|index| PhotoPlace { index: count(index as usize), shown }))
     }
 
+    /// The words of a search, without the little ones. None for a search that asks for what is not there.
+    pub fn library_sought_words(&self, text: String) -> Result<Vec<SoughtWord>, FoliumError> {
+        let words = self.engine().catalog().sought(&text).map_err(refused)?.into_iter();
+        Ok(words
+            .map(|w| SoughtWord { word: w.word, is_certain: w.is_certain, is_known: w.is_known })
+            .collect())
+    }
+
+    /// The single words of the keywords and suggested tags that photos have.
+    pub fn library_words(&self) -> Result<Vec<String>, FoliumError> {
+        self.engine().catalog().words_of_library().map_err(refused)
+    }
+
     /// The rule that finds what a search finds, so that it can be kept as a Smart Album.
-    pub fn library_search_rule(&self, text: String) -> Result<Option<SmartRule>, FoliumError> {
-        let rule = self.engine().catalog().search_rule(&text).map_err(refused)?;
+    pub fn library_search_rule(
+        &self,
+        text: String,
+        also: Vec<NearWords>,
+    ) -> Result<Option<SmartRule>, FoliumError> {
+        let rule = self.engine().catalog().search_rule(&text, &near(also)).map_err(refused)?;
         Ok(rule.as_ref().map(SmartRule::from))
     }
 

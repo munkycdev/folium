@@ -205,7 +205,7 @@ fn a_word_finds_places_regions_and_countries_and_stays_a_rule() {
     let search = |text: &str| {
         let shown = found(&catalog, Filter { name: Some(text.into()), ..Filter::default() });
         // Saved as a rule it finds the same, and says of the rest that nobody knows.
-        let rule = catalog.search_rule(text).unwrap().unwrap();
+        let rule = catalog.search_rule(text, &[]).unwrap().unwrap();
         let within = |undecided| {
             let archive = VolumeId::new("field");
             vec![Within { set: Set::Rule(rule.clone()), undecided, archive }]
@@ -219,6 +219,13 @@ fn a_word_finds_places_regions_and_countries_and_stays_a_rule() {
     assert_eq!(search("united"), [beach]);
     assert_eq!(search("france"), [paris]);
     assert_eq!(search("atlantis"), Vec::<i64>::new());
+    // Only its whole name makes a word certain.
+    let certain = |text: &str| {
+        let words = catalog.sought(text).unwrap().into_iter();
+        words.filter(|w| w.is_certain).map(|w| w.word).collect::<Vec<_>>()
+    };
+    assert_eq!(certain("the Rialto Beach in Washington"), ["rialto", "beach", "washington"]);
+    assert_eq!(certain("sunny beach, united France"), ["france"]);
     // A word may be unfinished, and it begins where a word does.
     assert_eq!(search("fran"), [paris]);
     assert_eq!(search("ranc"), Vec::<i64>::new());

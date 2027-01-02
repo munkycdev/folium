@@ -3,7 +3,9 @@
 use crate::atlas::{LIST_VERSION, Named};
 use crate::browse::{Conditions, Filter};
 use crate::{Result, SqliteCatalog, failed};
-use folium_domain::{Located, POSITION_READER, PlaceFacts, Position, name_words, wanted_words};
+use folium_domain::{
+    Located, POSITION_READER, PlaceFacts, Position, name_words, plain_words, wanted_words,
+};
 use folium_engine::inventory::{DriveFile, PositionStore, UnplacedFile};
 use folium_engine::ports::Revision;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -259,6 +261,19 @@ impl SqliteCatalog {
                 })
             })
             .map_err(failed)
+    }
+
+    /// The places, regions and countries whose whole name stands in a text, as `plain_words`, one after the other. "Ocean
+    /// Shores" does not make a place of "ocean".
+    pub(crate) fn places_named(&self, text: &str) -> Result<String> {
+        let text = plain_words(text);
+        let sql = format!(
+            "SELECT name FROM places p WHERE {IN_USE} UNION SELECT region FROM places p WHERE {IN_USE}
+             UNION SELECT country FROM places p WHERE {IN_USE}"
+        );
+        let names: Vec<String> = self.all(&sql, [], |r| r.get(0))?;
+        let whole = names.iter().map(|name| plain_words(name));
+        Ok(whole.filter(|name| !name.trim().is_empty() && text.contains(name.as_str())).collect())
     }
 
     /// Whether a place that has photos has this word in its names, or one that begins so if it

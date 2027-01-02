@@ -15,6 +15,8 @@ public final class LibraryModel {
     public private(set) var total = 0
     /// How many photos in *Deleted at source* the search finds when it finds nothing here.
     public private(set) var matchesGone = 0
+    /// What the search could find besides.
+    public private(set) var wider = Wider()
     public private(set) var isLoading = false
     public private(set) var waitingPairs = 0
     public private(set) var archive: ArchiveReport?
@@ -87,6 +89,7 @@ public final class LibraryModel {
     var coloursTold: ContinuousClock.Instant?
     var coloursPause = Duration.seconds(10)
     private let poster: Poster
+    private let meanings: (any WordMeanings)?
     private let enlarge: @Sendable (Data) -> Data?
     private var days: [LibraryDay] = []
     private var starts: [Int] = []
@@ -128,13 +131,14 @@ public final class LibraryModel {
     public init(folium: Folium, shrink: @escaping @Sendable (Data) -> Data?,
                 poster: @escaping Poster = { _, _ in nil },
                 enlarge: @escaping @Sendable (Data) -> Data? = { $0 },
-                open: (@Sendable (Data) -> OpenedPixels?)? = nil, changes: ChangeLog? = nil) {
+                open: (@Sendable (Data) -> OpenedPixels?)? = nil, meanings: (any WordMeanings)? = nil, changes: ChangeLog? = nil) {
         self.changes = changes ?? ChangeLog()
         self.folium = folium
         self.shrink = shrink
         self.poster = poster
         self.enlarge = enlarge
         self.open = open
+        self.meanings = meanings
     }
 
     // MARK: What to show
@@ -154,6 +158,12 @@ public final class LibraryModel {
     public func find(_ text: String) async {
         searchText = text
         await narrow { $0.search = text }
+    }
+
+    /// Reads the same view again, and looks for near words anew.
+    func searchAnew() async {
+        view.near = nil
+        await reload()
     }
 
     public func sort(_ order: LibraryOrder) async { await narrow { $0.order = order } }
@@ -179,7 +189,9 @@ public final class LibraryModel {
                 wanted = (selected, selection)
             }
             choices += 1
+            let near = next.asksTheSame(as: view) ? view.near : nil
             (view, pageShapes) = (next, [:])
+            view.near = near
             searchText = next.search
             visible = position..<position + Self.pageSize
             (selected, selection, selectedIndex, anchor) = (photos, lead, nil, nil)
@@ -200,7 +212,7 @@ public final class LibraryModel {
 
     /// The rule that finds what is shown, if there is one, for a Smart Album.
     public func rule() -> SmartRule? {
-        view.rule(searching: try? folium.librarySearchRule(text: view.search))
+        view.rule(searching: try? folium.librarySearchRule(text: view.search, also: view.near ?? []))
     }
 
     /// The first photo on the screen.
@@ -276,6 +288,8 @@ public final class LibraryModel {
         var tally: LibraryTally
         var years: [LibraryDay]
         var matchesGone: Int
+        var near: [NearWords]
+        var wider: Wider?
         var pins: [PinnedView]
         var places: Places?
     }
@@ -320,7 +334,7 @@ public final class LibraryModel {
     /// never mixes two answers.
     public func reload() async {
         generation += 1
-        let (mine, folium, view, visible, opened) = (generation, folium, view, visible, opened)
+        let (mine, folium, asked, visible, opened, meanings) = (generation, folium, view, visible, opened, meanings)
         // Nothing is selected while another view is read, but it may be again afterwards.
         let waits = selected.isEmpty ? wanted : nil
         let (photos, lead, last) = waits.map { ($0.photos, $0.lead, nil) } ?? (selected, selection, selectedIndex ?? leftAt)
@@ -328,6 +342,9 @@ public final class LibraryModel {
         let result = await Task.detached {
             Result {
                 let revision = folium.libraryRevision()
+                var view = asked
+                // If only the photos have changed, what was found for the words before still holds.
+                let wider = asked.near == nil ? try Wider.look(&view, in: folium, by: meanings) : nil
                 let filter = view.filter
                 let days = view.arranged(try folium.libraryDays(filter: filter))
                 var starts: [Int] = []
@@ -348,13 +365,15 @@ public final class LibraryModel {
                 let hours = days.count == 1 && !days[0].day.isEmpty || opened.last?.count == 10
                     ? view.arranged(try folium.libraryHours(filter: filter)) : []
                 // Whoever looks for a photo that is gone should learn where it is listed.
-                let asksGone = total == 0 && !view.search.isEmpty && view.scope != .section(.departed)
+                let isFoundAsItStands = total > 0 && (view.near ?? []).isEmpty
+                let asksGone = !isFoundAsItStands && !view.search.isEmpty && view.scope != .section(.departed)
                 let gone = asksGone ? try folium.libraryDays(filter: view.amongGone.filter) : []
                 return Snapshot(revision: revision, days: days, starts: starts, pages: pages,
                                 waitingPairs: Int(try folium.waitingPairs()),
                                 archive: try folium.archiveReport(), hours: hours,
                                 tally: try folium.libraryTally(), years: try Self.years(folium),
                                 matchesGone: gone.reduce(0) { $0 + Int($1.captures) },
+                                near: view.near ?? [], wider: wider,
                                 pins: try folium.pinnedViews(), places: places)
             }
         }.value
@@ -365,6 +384,8 @@ public final class LibraryModel {
         case .success(let new):
             (revision, days, starts, pages) = (new.revision, new.days, new.starts, new.pages)
             (tally, years, pins) = (new.tally, new.years, new.pins)
+            view.near = new.near
+            if let found = new.wider { wider = found }
             let before = total
             total = days.reduce(0) { $0 + Int($1.captures) }
             matchesGone = new.matchesGone

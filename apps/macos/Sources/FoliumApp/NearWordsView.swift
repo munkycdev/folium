@@ -1,0 +1,52 @@
+import FoliumBindings
+import FoliumKit
+import SwiftUI
+
+/// Knows a few words for the checks. The list of macOS waits for Dave's yes (ADR 043), so without it nothing is near.
+struct PretendMeanings: WordMeanings {
+    private static let near: [Set<String>: Double] = [["puppy", "dog"]: 0.79, ["waves", "sea"]: 0.9, ["dog", "sea"]: 0.92]
+
+    static var forThisStart: PretendMeanings? {
+        Acceptance.requested != nil || Showcase.requested != nil || Snapshot.isRequested ? PretendMeanings() : nil
+    }
+
+    func distances(from word: String, to others: [String]) -> [Double?] { others.map { Self.near[[word, $0]] ?? 1.2 } }
+}
+
+/// What a search found besides its own words, or could find, behind the chip of the search.
+struct NearWordsChip<Chip: View>: View {
+    let models: Models
+    let chip: (_ name: String, _ part: String, _ off: @escaping () -> Void) -> Chip
+
+    private var library: LibraryModel { models.library }
+
+    var body: some View {
+        let near = library.view.near ?? []
+        if !near.isEmpty {
+            chip(near.said, "near") { Task { await library.narrow { $0.widening = .off } } }
+            if library.view.widening == nil {
+                Text("Nothing has all of these words").font(.ui(12)).lineLimit(1).layoutPriority(-1).padding(.leading, 6)
+                    .help("These photos have a word that is near in meaning.")
+                    .part("near-note")
+            }
+            if library.matchesGone > 0 {
+                Button { Task { await models.navigator.show(library.view.amongGone) } } label: {
+                    Signed("\(counted(library.matchesGone, "match", "matches")) in Deleted at source", .forward)
+                        .font(.ui(12)).lineLimit(1).frame(height: 27).contentShape(.rect)
+                }
+                .padding(.leading, 6)
+                .part("near-gone")
+            }
+        } else if !library.wider.words.isEmpty {
+            Button { Task { await library.narrow { $0.widening = .added } } } label: {
+                HStack(spacing: 5) {
+                    Icon(.plus, 12)
+                    Text("Also \(library.wider.words.words)").font(.ui(12)).lineLimit(1)
+                }
+                .padding(.horizontal, 6).frame(height: 27).contentShape(.rect)
+            }
+            .help("Adds photos that have a word near in meaning")
+            .part("near-add")
+        }
+    }
+}

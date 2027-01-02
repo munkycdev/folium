@@ -203,15 +203,38 @@ func periodAfter(_ period: String) -> String {
 
 /// A view of the library: where, what of it, and in which order. It can be pinned.
 public struct LibraryView: Hashable, Codable, Sendable {
+    /// Whether words near those of the search count as well (ADR 043).
+    public enum Widening: String, Codable, Sendable { case added, off }
+
     public var scope: LibraryScope
-    public var search = ""
+    public var search = "" {
+        didSet { if search != oldValue { widening = nil } }
+    }
     public var filters = GridFilters()
     public var order = LibraryOrder.newest
+    /// Nil leaves it to Folium, which takes near words if nothing has the search as it stands.
+    public var widening: Widening?
+    /// The near words that count now. Nil before they were looked for. They follow from the rest and from the library, so a
+    /// pin does not have them, and two views are the same without them.
+    public internal(set) var near: [NearWords]?
+
+    private enum CodingKeys: CodingKey { case scope, search, filters, order, widening }
 
     public init(_ scope: LibraryScope = .section(.all)) { self.scope = scope }
 
+    private var all: [AnyHashable] { [scope, search, filters, order, widening] }
+    public static func == (a: Self, b: Self) -> Bool { a.all == b.all }
+    public func hash(into hasher: inout Hasher) { hasher.combine(all) }
+
+    /// Whether the same near words would be found for another view.
+    func asksTheSame(as other: LibraryView) -> Bool {
+        var other = other
+        other.order = order
+        return self == other
+    }
+
     var filter: LibraryFilter {
-        var filter = LibraryFilter(name: search)
+        var filter = LibraryFilter(name: search, near: near ?? [])
         var rules: [SmartRule] = []
         switch scope {
         case .section(let section):

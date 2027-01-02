@@ -449,5 +449,8 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Opening a time on the timeline** (2 January, same branch): a double click on a year, a month or a day, or Return while the arrows go along the timeline, shows what is inside it. Escape or the head
   of the strip goes back. **UI NOT VERIFIED.** `timeline-open` was written before the window was seen.
 - **Merged on 2 January:** crop, curves, colours, detail, masks, own presets, editing without the drive and waiting exports, as PR 72 (main c79d914).
+- **Searching by a description** (2 January, ADR 043, `claude/describe-scene`): little words count for nothing, a search that finds nothing takes words near in meaning and says which, and the empty page offers
+  the search without a word that nothing has. Nothing is stored and no file is opened. At 50,000 photos it adds about 0.15 s. Built with a made up list of three pairs. In the installed app nothing is near until
+  Dave allows macOS's list of word meanings, which needs a change of the guard. **UI NOT VERIFIED.** `near-words`, `near-words-off`, `near-words-add` and `shorter` were written before the window was seen.
 - **Next.** The window checks of trips, colours, series and the timeline, then merge. Exports in the installed app wait for Dave's answer about macOS's window for
-  saving (ADR 039, part two). Searching by a description is being designed (ADR 043, on `claude/describe-scene`).
+  saving (ADR 039, part two). Then the window checks of searching by a description.

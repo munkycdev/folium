@@ -8,7 +8,8 @@
 //! involved. Results depend on the machine.
 
 use folium_catalog::{
-    Cursor, Filter, NewEdit, NextPreview, Order, Seen, Set, SqliteCatalog, TagLook, Unit, Within,
+    Cursor, Filter, NearWords, NewEdit, NextPreview, Order, Seen, Set, SqliteCatalog, TagLook,
+    Unit, Within,
 };
 use folium_domain::{Bounds, Colour, Criterion, MediaKind, Rule, VolumeId, YearDay};
 use folium_engine::feeds::FeedStore;
@@ -303,6 +304,19 @@ fn tags(catalog: &mut SqliteCatalog, captures: u32) -> Result<(), Box<dyn Error>
             catalog.timeline(&filter, Unit::Day).map(|t| t.len())
         })?;
     }
+    measure("what the words of a search are", || {
+        catalog.sought("the puppy by the sea").map(|t| t.len())
+    })?;
+    measure("every word of the library", || catalog.words_of_library().map(|t| t.len()))?;
+    let near = |word: &str, near: &str| NearWords { word: word.into(), near: vec![near.into()] };
+    let wide = Filter {
+        near: vec![near("puppy", "dog"), near("vessel", "boat")],
+        ..filter("puppy vessel")
+    };
+    measure("search with near words", || catalog.page(&wide, None, 200).map(|p| p.len()))?;
+    measure("search with near words, by day", || {
+        catalog.timeline(&wide, Unit::Day).map(|t| t.len())
+    })?;
     measure("suggestions for a photo", || catalog.suggested_tags(&[42]).map(|t| t.len()))?;
     let many: Vec<i64> = (1..=5000).collect();
     measure("suggestions for 5,000 photos", || catalog.suggested_tags(&many).map(|t| t.len()))?;

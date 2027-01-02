@@ -34,6 +34,7 @@ fn all() -> LibraryFilter {
         import: None,
         departed: false,
         place_or_time: None,
+        near: vec![],
     }
 }
 

@@ -86,9 +86,54 @@ pub fn wanted_words(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// Words that say nothing about a photo (ADR 043). "May" is not among them, because it is a month.
+const LITTLE: [&str; 35] = [
+    "a", "an", "and", "are", "at", "behind", "between", "by", "from", "her", "his", "in", "is",
+    "it", "its", "my", "near", "of", "on", "or", "our", "over", "some", "that", "the", "their",
+    "there", "these", "this", "those", "to", "under", "was", "were", "with",
+];
+
+/// Whether a search asks for what is not there. Nothing about it may be guessed.
+#[must_use]
+pub fn is_denial(text: &str) -> bool {
+    text.split_whitespace()
+        .any(|word| ["no", "not", "without"].contains(&word.to_lowercase().as_str()))
+}
+
+/// The words of a search that a photo must have, as they were typed. Little ones count if there are no others.
+#[must_use]
+pub fn sought_words(text: &str) -> Vec<&str> {
+    let all: Vec<&str> = text
+        .split_whitespace()
+        .map(|word| match word.trim_end_matches([',', ';', '!', '?']) {
+            "" => word,
+            word => word,
+        })
+        .collect();
+    let counts = |word: &&str| !LITTLE.contains(&word.to_lowercase().as_str());
+    if is_denial(text) || !all.iter().any(counts) {
+        return all;
+    }
+    all.into_iter().filter(counts).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn little_words_count_only_alone() {
+        for (text, words) in [
+            ("The puppy, by the ocean", &["puppy", "ocean"] as &[_]),
+            ("dog in May", &["dog", "May"]),
+            ("the", &["the"]),
+            ("beach without the people", &["beach", "without", "the", "people"]),
+            (" , ", &[","]),
+            ("", &[]),
+        ] {
+            assert_eq!(sought_words(text), words, "{text}");
+        }
+    }
 
     #[test]
     fn capitals_accents_and_signs_do_not_matter() {

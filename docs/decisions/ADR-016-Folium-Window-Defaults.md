@@ -23,7 +23,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 ## Finding
 
-- **A search needs every word, in any order.** A word can be in a name, a folder, a keyword, the camera or the lens. It can also be a month, a date such as `2026-07`, or a kind such as `raw` or `video`. Names of places, regions and countries count since ADR 025, by the beginning of a word.
+- **A search needs every word, in any order.** A word can be in a name, a folder, a keyword, the camera or the lens. It can also be a month, a date such as `2026-07`, or a kind such as `raw` or `video`. Names of places, regions and countries count since ADR 025, by the beginning of a word. Since ADR 043 little words such as *the* or *by* are left out, and if nothing is found, words near in meaning can take the place of a word. The search says so.
 - **A search that is saved as a Smart Album keeps the names of today.** A camera that turns up later and has the word in its name does not join by itself.
 - **Review shoot shows one import**, together with the files that the drive already had.
 - **Headings of the list sort**, where the catalog has an order for them: Name, Captured, Rating and Archive. A second click on Captured turns the order round.
