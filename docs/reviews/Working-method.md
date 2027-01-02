@@ -272,6 +272,7 @@ question to the helper that did not say which photo it meant.
 | The design, before the code | 12: a right to all of Downloads that the question to Dave did not mention, an order that blocks all others, a name that could not be stored first with the code as it was, and finished exports that come again after a recovery point | All in ADR 039, and the question was taken back |
 | Two at the end, one on what is stored and the engine, one on the page | 9 to repair: closing the dialog while the file was written made it twice, the app did not compile, and a dialog that promised too much | Repaired, each of the first kind with a test that fails without the repair |
 | One look at the repairs | 2 small ones: success was not said beside a failure, and a menu that might not follow the page | Repaired |
+| The new checksum of the sealed file, by a Claude that did not write it | Nothing new is allowed: the six new lines give out the number of the folder, and the only write is still that of a new file | Merged |
 
 The question to Dave was sent before anybody else had read the design behind it. From now on such a question goes out after that look.
 
@@ -279,3 +280,49 @@ A window check of masks failed on the first Mac that ran it, and the check was w
 numbers are tried on Linux first now, in `aHardStrokeTakesAllOfASoftOneAway`.
 
 Crop, color, masks, presets, editing without the drive and these exports go in as one change. Each round on the Macs takes about 45 minutes, and one after another they would have needed it three times.
+
+## Trips, 2 January 2027
+
+| Look | What it found | What came of it |
+|---|---|---|
+| The design, before the code | 16, tried on made up lives | In ADR 041 |
+| One at the end | 6: an outing beside home, or outings in all directions, counted as a second home and their trips vanished. One photo that somebody sent was a trip | Repaired, one of them put into the table of choices |
+| One look at the repairs, and a second | 3, one of them new: three months in one foreign city became a home. Then 2 small ones | Repaired, each with a life that fails without it |
+
+The rule for a second home was written without trying the lives that it must not catch. The first look at the design had tried only the lives in its own list. What a rule must leave alone belongs into the tests as much as what it must find.
+
+## Colours, 2 January 2027
+
+The design was challenged together with trips. Two separate Claudes at the end, one for what is stored and one for the app.
+
+| Reviewer | Found | What became of it |
+| --- | --- | --- |
+| What is stored | 5, none of which loses data: a rare colour took 1.3 s in a library of 200,000 photos, the window was told too often, arithmetic while the engine was locked, a wrong sentence in the ADR, a picture that failed once was never measured again | Repaired |
+| The app | 6: a wrong type that no check on Linux can see and that would have cost a run on GitHub's Macs, missing allowance for the font in a check, a rule opened as filters did not know colours, and no test noticed if nothing was measured in the background | Repaired |
+
+Worth keeping: a reviewer who reads the app's code as strictly as the compiler saves an hour on the Macs.
+
+## Series of shots, 2 January 2027
+
+| Look | What it found | What came of it |
+|---|---|---|
+| The design, before the code | 10, tried on made up scenes and a library of 200,000 photos | Most of the first design was left out: ADR 042 |
+| What is stored, at the end | 8, none of which loses data: a cropped export cut the series of its original in two, a photo exported twice was a series, and a page sorted by stars could hold everything up for 0.3 to 0.7 s | 5 repaired, 3 put into the table of choices |
+| The app, at the end | 13: two positions in a check were calculated wrong, the made up seventh photo was nearly alike, the menu could act on another photo than the one clicked, *Compare* left six photos selected for the next X | 10 repaired, 3 put into the ADR |
+| One look at the repairs | 4: starred photos inside one long time lapse read it again and again, 1.7 s for a page. S could take the place of a later click | Repaired, one put into the table of choices |
+
+The made up bursts of the first tests had no export among them. What Folium itself adds to a library belongs among the made up photos of every feature that looks for likeness.
+
+## Opening a time on the timeline, 2 January 2027
+
+An ordinary feature, so one look at the end: 6 findings. Photos that came in closed an opened month by themselves, and a hand that moved a little on the second click sent the photos elsewhere. All repaired. The test had reloaded without new photos.
+
+## Searching by a description, 2 January 2027
+
+| Look | What it found | What came of it |
+| --- | --- | --- |
+| The design, before the code | 12, then 6. The first version wanted a sentence for every photo | The second version is much smaller |
+| One at the end | 9: the map and the file count stayed at the answer without near words, *dog cat* became *cat*, an empty page stayed empty while tags arrived, a line that was not true, *happy puppy* led nowhere, and every search counted twice | Repaired, seven with a test or a window check. One stays as a known risk: a rule can have only 100 parts |
+| One look at the repairs | 3, all in the repairs: a filter brought the stale map back, *hound snow* led nowhere, and *puppy and kitten* became *cat* | Repaired, each with a test |
+
+The examples of the design were each tried alone. Two of them together, *happy* and *puppy*, led nowhere. Examples belong into the tests in pairs.

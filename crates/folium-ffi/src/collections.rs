@@ -1,6 +1,7 @@
 //! Albums, Smart Albums and Explore. None of this needs a drive, and none of it
 //! changes a file or says anything about a copy.
 
+use crate::colours::PhotoColour;
 use crate::places::PlaceInfo;
 use crate::{ARCHIVE, Folium, FoliumError, count, refused};
 use folium_catalog::{Choice, Collection, Set, Theme};
@@ -77,6 +78,11 @@ pub enum RuleCriterion {
     Exposure {
         /// The values that match.
         range: ValueRange,
+    },
+    /// A lot of its picture has this colour.
+    Colour {
+        /// Which one.
+        colour: PhotoColour,
     },
     /// Whether the archive holds a verified copy of the file.
     Archived {
@@ -234,6 +240,7 @@ impl From<RuleCriterion> for Criterion {
             RuleCriterion::Aperture { range } => Self::Aperture(range.into()),
             RuleCriterion::FocalLength { range } => Self::FocalLength(range.into()),
             RuleCriterion::Exposure { range } => Self::Exposure(range.into()),
+            RuleCriterion::Colour { colour } => Self::Colour(colour.into()),
             RuleCriterion::Archived { wanted } => Self::Archived(wanted),
             RuleCriterion::Source { id } => Self::Source(id),
             RuleCriterion::Taken { from, before } => Self::Taken { from, before },
@@ -270,6 +277,7 @@ impl From<&Criterion> for RuleCriterion {
             Criterion::Aperture(bounds) => Self::Aperture { range: bounds.into() },
             Criterion::FocalLength(bounds) => Self::FocalLength { range: bounds.into() },
             Criterion::Exposure(bounds) => Self::Exposure { range: bounds.into() },
+            Criterion::Colour(colour) => Self::Colour { colour: (*colour).into() },
             Criterion::Archived(wanted) => Self::Archived { wanted: *wanted },
             Criterion::Source(id) => Self::Source { id: id.clone() },
             Criterion::Taken { from, before } => {

@@ -14,7 +14,7 @@ use folium_engine::inventory::{
 };
 use folium_engine::ports::{ArchiveError, Asset, CatalogError, Revision, SourceError};
 use folium_engine::{CardFile, EngineError};
-use folium_testkit::library::sample_library;
+use folium_testkit::library::{home_photos, sample_library, series_photos};
 use std::convert::Infallible;
 use std::ops::Range;
 use std::sync::PoisonError;
@@ -65,6 +65,42 @@ pub struct LibraryFilter {
     /// there. A rule asks for a place alone.
     #[uniffi(default = None)]
     pub place_or_time: Option<i64>,
+    /// What counts as well as words of `name`, in keywords and suggested tags.
+    #[uniffi(default = [])]
+    pub near: Vec<NearWords>,
+}
+
+/// Words that count as well as one of a search (ADR 043).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Record)]
+pub struct NearWords {
+    /// The word of the search, in small letters.
+    pub word: String,
+    /// Words of the library.
+    pub near: Vec<String>,
+}
+
+/// A word of a search.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SoughtWord {
+    /// In small letters.
+    pub word: String,
+    /// It is a date, a place, a camera, a lens or a kind of file. No other word can take its place.
+    pub is_certain: bool,
+}
+
+/// The words that count as well as each one of a `search`: of `others`, the nearest first. `distances` has a row for
+/// each word of the search, which is empty for a certain one.
+#[uniffi::export]
+pub fn near_words(
+    search: Vec<String>,
+    others: Vec<String>,
+    distances: Vec<Vec<Option<f64>>>,
+) -> Vec<Vec<String>> {
+    folium_catalog::near_words(&search, &others, &distances)
+}
+
+fn near(all: Vec<NearWords>) -> Vec<folium_catalog::NearWords> {
+    all.into_iter().map(|n| folium_catalog::NearWords { word: n.word, near: n.near }).collect()
 }
 
 /// What comes first. Photos without a date come last when ordered by time.
@@ -132,6 +168,7 @@ impl From<LibraryFilter> for folium_catalog::Filter {
         Self {
             within: set.into_iter().chain(also).collect(),
             place_or_time: filter.place_or_time,
+            near: near(filter.near),
             batch: filter.import,
             departed: filter.departed,
             gathered: filter.lightbox,
@@ -205,6 +242,18 @@ pub struct GridPhoto {
     /// picture.
     #[uniffi(default = None)]
     pub shows: Option<i64>,
+    /// Where it is among photos in a row that look alike.
+    #[uniffi(default = None)]
+    pub series: Option<SeriesPlace>,
+}
+
+/// Where a photo is in its series.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SeriesPlace {
+    /// 1 for the first.
+    pub place: u32,
+    /// How many photos the whole series has.
+    pub of: u32,
 }
 
 /// What became of a photo of which something was deleted at its source.
@@ -573,6 +622,7 @@ fn item(entry: GridEntry) -> GridPhoto {
         }),
         edited: entry.edited,
         shows: entry.shows,
+        series: None,
         source: entry.source.or(entry.archived_on.map(storage)).unwrap_or_default(),
     }
 }
@@ -787,7 +837,7 @@ impl Folium {
     ) -> Result<Vec<GridPhoto>, FoliumError> {
         let mut engine = self.engine();
         let page = engine.catalog_mut().page_from_day(&filter.into(), &day, skip, limit);
-        Ok(page.map_err(refused)?.into_iter().map(|entry| self.item(entry)).collect())
+        self.items(engine.catalog(), page.map_err(refused)?)
     }
 
     /// Photos from the `skip`-th on, in any order. For time, `library_page` gets to a
@@ -801,7 +851,20 @@ impl Folium {
     ) -> Result<Vec<GridPhoto>, FoliumError> {
         let mut engine = self.engine();
         let page = engine.catalog_mut().page_in_order(&filter.into(), order.into(), skip, limit);
-        Ok(page.map_err(refused)?.into_iter().map(|entry| self.item(entry)).collect())
+        self.items(engine.catalog(), page.map_err(refused)?)
+    }
+
+    /// The photos of the series that a photo is in, as far as this view has them and in its
+    /// order, or nothing.
+    pub fn library_series(
+        &self,
+        filter: LibraryFilter,
+        order: LibraryOrder,
+        capture: i64,
+    ) -> Result<Vec<i64>, FoliumError> {
+        let engine = self.engine();
+        let series = engine.catalog().series_of(capture).map_err(refused)?;
+        engine.catalog().arranged(&filter.into(), order.into(), &series).map_err(refused)
     }
 
     /// Only which photos there are, from the `skip`-th on, so that many can be selected.
@@ -840,9 +903,29 @@ impl Folium {
         Ok(index.map(|index| PhotoPlace { index: count(index as usize), shown }))
     }
 
+    /// The words of a search, without the little ones. None for a search that asks for what is not there.
+    pub fn library_sought_words(&self, text: String) -> Result<Vec<SoughtWord>, FoliumError> {
+        let words = self.engine().catalog().sought(&text).map_err(refused)?.into_iter();
+        Ok(words.map(|w| SoughtWord { word: w.word, is_certain: w.is_certain }).collect())
+    }
+
+    /// Whether anything in the library has a word of a search.
+    pub fn library_has_word(&self, word: String) -> Result<bool, FoliumError> {
+        self.engine().catalog().has_word(&word).map_err(refused)
+    }
+
+    /// The single words of the keywords and suggested tags that photos have.
+    pub fn library_words(&self) -> Result<Vec<String>, FoliumError> {
+        self.engine().catalog().words_of_library().map_err(refused)
+    }
+
     /// The rule that finds what a search finds, so that it can be kept as a Smart Album.
-    pub fn library_search_rule(&self, text: String) -> Result<Option<SmartRule>, FoliumError> {
-        let rule = self.engine().catalog().search_rule(&text).map_err(refused)?;
+    pub fn library_search_rule(
+        &self,
+        text: String,
+        also: Vec<NearWords>,
+    ) -> Result<Option<SmartRule>, FoliumError> {
+        let rule = self.engine().catalog().search_rule(&text, &near(also)).map_err(refused)?;
         Ok(rule.as_ref().map(SmartRule::from))
     }
 
@@ -1286,6 +1369,22 @@ impl Folium {
         self.drive_replaced();
     }
 
+    /// Synthetic: puts photos at home on the archive drive, and a day away from it.
+    pub fn simulate_home_photos(&self) {
+        for (path, bytes) in home_photos() {
+            self.mac.place_on_archive(ARCHIVE, &path, bytes);
+        }
+        self.drive_replaced();
+    }
+
+    /// Synthetic: puts a series of shots on the archive drive.
+    pub fn simulate_series(&self) {
+        for (path, bytes) in series_photos() {
+            self.mac.place_on_archive(ARCHIVE, &path, bytes);
+        }
+        self.drive_replaced();
+    }
+
     /// Synthetic: puts one file of each other type on the archive drive, and settings beside one.
     pub fn simulate_other_types(&self) {
         for (name, bytes) in folium_testkit::types::TYPES {
@@ -1359,7 +1458,23 @@ impl Folium {
         Ok(found.and_then(|(_, jpeg)| jpeg).filter(is_sharp))
     }
 
-    pub(crate) fn item(&self, entry: GridEntry) -> GridPhoto {
+    fn items(
+        &self,
+        catalog: &SqliteCatalog,
+        page: Vec<GridEntry>,
+    ) -> Result<Vec<GridPhoto>, FoliumError> {
+        let moments = page.iter().filter_map(|entry| entry.captured.as_deref());
+        let series = catalog.in_series(moments).map_err(refused)?;
+        let item = |entry| {
+            let photo = self.item(entry);
+            let series = series.get(&photo.capture);
+            let series = series.map(|found| SeriesPlace { place: found.place, of: found.of });
+            GridPhoto { series, ..photo }
+        };
+        Ok(page.into_iter().map(item).collect())
+    }
+
+    fn item(&self, entry: GridEntry) -> GridPhoto {
         let mut photo = item(entry);
         if self.is_only_reading() && photo.archived {
             (photo.archived, photo.source) = (false, self.drive_name().into());

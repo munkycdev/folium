@@ -112,7 +112,7 @@ public final class TaggingModel {
         guard done != nil else { return }
         isShown = on
         // The library is the same, but a search finds something else in it.
-        if !library.view.search.isEmpty { await library.reload() }
+        if !library.view.search.isEmpty { await library.searchAnew() }
         await readProgress()
     }
 

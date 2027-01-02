@@ -2,7 +2,7 @@
 
 use crate::library::LibraryFilter;
 use crate::{Folium, FoliumError, count, refused};
-use folium_catalog::{Place, Whereabouts};
+use folium_catalog::{Place, Trip, Whereabouts};
 
 /// A place that has photos.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -71,8 +71,35 @@ pub enum TakenAt {
     },
 }
 
+/// A stretch of days away from home.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct TripInfo {
+    /// What it is called.
+    pub name: String,
+    /// The first day, as `2025-10-08`.
+    pub first: String,
+    /// The last one.
+    pub last: String,
+    /// What the home is called that it was away from, if there is one.
+    pub home: Option<String>,
+    /// How many photos that match are from these days.
+    pub photos: u32,
+    /// The photo that stands for them.
+    pub capture: i64,
+}
+
 #[uniffi::export]
 impl Folium {
+    /// Every trip that the library shows, the latest first.
+    pub fn library_trips(&self, filter: LibraryFilter) -> Result<Vec<TripInfo>, FoliumError> {
+        let trips = self.engine().catalog().trips(&filter.into()).map_err(refused)?;
+        let told = trips.into_iter().map(|trip| {
+            let Trip { name, first, last, home, photos, capture } = trip;
+            TripInfo { name, first, last, home, photos: count(photos as usize), capture }
+        });
+        Ok(told.collect())
+    }
+
     /// Where the photos that match were taken.
     pub fn library_places(&self, filter: LibraryFilter) -> Result<LibraryPlaces, FoliumError> {
         let found = self.engine().catalog().places(&filter.into()).map_err(refused)?;

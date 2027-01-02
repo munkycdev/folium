@@ -1072,6 +1072,10 @@ private struct Keys: ViewModifier {
 
     /// The keys that go along the timeline.
     private func steer(_ key: String) -> Bool {
+        if key == "\r", let mark = models.library.currentMark {
+            Task { await models.library.open(mark) }
+            return true
+        }
         let steps = ["\u{F700}": -1, "\u{F702}": -1, "\u{F701}": 1, "\u{F703}": 1,
                      "\u{F72C}": -3, "\u{F72D}": 3, "\u{F729}": -1_000_000, "\u{F72B}": 1_000_000]
         guard let step = steps[key] else { return false }
@@ -1093,6 +1097,7 @@ private struct Keys: ViewModifier {
         case "g": navigator.toggleGrid()
         case "i": navigator.showsInspector.toggle()
         case "l": navigator.toggleDark()
+        case "s": Task { await library.selectSeries() }
         case "t": Task { await navigator.toggleTimeline() }
         case " ": navigator.toggleQuickLook()
         case "\u{F729}": library.go(to: 0)

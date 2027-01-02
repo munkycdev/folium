@@ -9,6 +9,7 @@ mod atlas;
 #[cfg(test)]
 mod background_tests;
 mod collections;
+mod colours;
 mod drive;
 mod edits;
 #[cfg(test)]

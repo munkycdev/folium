@@ -342,7 +342,8 @@ impl SqliteCatalog {
         let files = self.all(
             "SELECT a.id, a.name, a.kind, a.camera, a.lens, a.iso, a.aperture, a.focal_length,
                  a.exposure, EXISTS (SELECT 1 FROM archive_copies v WHERE v.asset_id = a.id
-                     AND v.volume = ?2 AND v.state IN ('verified', 'found-identical'))
+                     AND v.volume = ?2 AND v.state IN ('verified', 'found-identical')),
+                 a.amber, a.terracotta, a.moss, a.teal, a.blue, a.violet, a.slate
              FROM captures m JOIN assets a ON a.capture_id = m.id
              WHERE m.id = ?1 OR m.lead_id = ?1 ORDER BY a.id",
             params![capture, archive.as_str()],
@@ -363,6 +364,7 @@ impl SqliteCatalog {
                     focal_length: r.get(7)?,
                     exposure: r.get(8)?,
                     archived: r.get(9)?,
+                    colours: crate::colours::found(r, 10)?,
                     sources: Vec::new(),
                 };
                 Ok((r.get::<_, i64>(0)?, facts))

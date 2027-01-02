@@ -51,6 +51,9 @@ impl SqliteCatalog {
                  SELECT i, 'Place ' || i, 'Region ' || (i % 50), 'Country ' || (i % 9), i * 100000,
                      i * 200000, 0, 1, printf('place %d region %d country %d', i, i % 50, i % 9)
                  FROM n WHERE i <= 3000;
+             UPDATE assets SET coloured_by = 2, amber = id % 311, terracotta = id % 223,
+                 moss = id % 401, teal = id % 251, blue = id % 503, violet = id % 201,
+                 slate = id % 701, likeness = CAST(printf('%016d', id / 6) AS BLOB) WHERE id % 50 <> 3;
              UPDATE assets SET located_by = 1, located = 1 WHERE id % 10 BETWEEN 7 AND 8;
              UPDATE assets SET located_by = 1, located = 2, place_id = 1 + id % 2999,
                  latitude = id, longitude = id WHERE id % 10 < 7;

@@ -29,7 +29,8 @@ public enum ExplorePage: String, CaseIterable, Identifiable, Codable, Sendable {
         case .places: "Places"
         case .timeline: "Timeline"
         case .people: "People & pets"
-        case .trips: "Events & trips"
+        // Days at home are suggested in For you. What else happened on them nobody knows yet.
+        case .trips: "Trips"
         case .subjects: "Subjects"
         case .gear: "Cameras & lenses"
         case .seasons: "Seasons"

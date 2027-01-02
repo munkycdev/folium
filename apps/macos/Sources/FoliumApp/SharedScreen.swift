@@ -92,7 +92,7 @@ struct SharedScreen: View {
     @ViewBuilder private var wayBack: some View {
         switch shares.kept {
         case .lost(_?): Button("Restore the copy") { Task { await shares.restore() } }.buttonStyle(.foliumPrimary).part("shares-restore")
-        case .lost(nil): Button("Begin with what the site shows") { Task { await shares.beginAnew() } }.buttonStyle(.folium).part("shares-anew")
+        case .lost(nil): Button("Begin with what the site shows") { Task { await shares.beginAnew() } }.buttonStyle(.folium).fixedSize().part("shares-anew")
         case .closed: Button("Try again") { Task { await shares.open() } }.buttonStyle(.foliumPrimary).part("shares-again")
         case .open, nil: EmptyView()
         }

@@ -14,7 +14,7 @@ public enum CriterionKind: String, CaseIterable, Identifiable, Sendable {
     case taken, timeOfYear, timeOfDay
     case place, placeNamed, position
     case rating, flagged, rejected, keyword
-    case kind, name, source, archived
+    case colour, kind, name, source, archived
 
     public var id: Self { self }
 }
@@ -84,6 +84,7 @@ extension RuleCriterion {
         case .focalLength: .focalLength
         case .exposure: .exposure
         case .archived: .archived
+        case .colour: .colour
         case .source: .source
         case .taken: .taken
         case .timeOfYear: .timeOfYear
@@ -110,6 +111,7 @@ extension RuleCriterion {
         case .focalLength: .focalLength(range: ValueRange(low: 85, high: nil))
         case .exposure: .exposure(range: ValueRange(low: 1, high: nil))
         case .archived: .archived(wanted: false)
+        case .colour: .colour(colour: .amber)
         case .source: .source(id: choices.sources.first?.id ?? "")
         case .taken: .taken(from: "", before: "")
         case .timeOfYear: .timeOfYear(from: DayOfYear(month: 6, day: 1), to: DayOfYear(month: 8, day: 31))

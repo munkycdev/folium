@@ -37,7 +37,8 @@ struct FoliumApp: App {
 
     static func models(_ folium: Folium, own: OwnFolder? = nil, shares system: SharesSystem? = nil, desk: SaveDesk? = nil) -> Models {
         let importer = ImportModel(folium: folium, paceMilliseconds: own == nil ? 4 : 0, shrink: { shrink($0, to: 320) }, poster: poster)
-        let library = LibraryModel(folium: folium, shrink: { shrink($0) }, poster: poster, enlarge: { shrink($0, to: 2560) })
+        let library = LibraryModel(folium: folium, shrink: { shrink($0) }, poster: poster, enlarge: { shrink($0, to: 2560) }, open: pixels,
+                                   meanings: PretendMeanings.forThisStart)
         // What today suggests must not change what a check finds.
         let albums = AlbumsModel(folium: folium, today: Showcase.requested == nil ? AlbumsModel.thisDay
                                     : { DayOfYear(month: 7, day: 19) }, changes: library.changes)
@@ -201,6 +202,10 @@ enum Showcase: String {
     case library, files, list, adaptive, paired, search, gap, empty
     case asking, importing, picker, finished, resume, problem
     case sources, explore, gear, places, edit, shared, sharing
+    /// With photos at home, which say what a trip is away from.
+    case trips
+    /// Six photos in a row that look alike are the newest of the library.
+    case series
     /// A RAW file that can really be developed, opened in Edit.
     case editRaw = "edit-raw"
     /// Such a file with a JPEG of the same photo.
@@ -350,12 +355,20 @@ enum Showcase: String {
         if self == .rawPair { library.folium.simulateRawPair() }
         if self == .softRaw { library.folium.simulateSoftRaw() }
         if self == .moving { library.folium.simulateLivePhoto() }
+        if self == .trips { library.folium.simulateHomePhotos() }
+        if self == .series { library.folium.simulateSeries() }
         await readDrive(models)
         if self == .softRaw { try? library.folium.simulateOnlyInside() }
         repeat {
             await library.makeThumbnails()
             try? await Task.sleep(for: .milliseconds(20))
         } while library.isMakingThumbnails
+        repeat {
+            await library.measureColours()
+            try? await Task.sleep(for: .milliseconds(20))
+        } while library.isMeasuring
+        // So that nothing comes in the middle of a check.
+        library.tellOfColours()
         if self == .deleted {
             try? library.folium.simulateDeletedAtSource()
             return await library.reload()
@@ -394,6 +407,7 @@ enum Showcase: String {
         case .explore: models.navigator.open(.explore)
         case .gear: models.navigator.open(ExplorePage.gear)
         case .places: models.navigator.open(ExplorePage.places)
+        case .trips: models.navigator.open(ExplorePage.trips)
         case .shared: models.navigator.open(Module.shared)
         case .sharing: await shareAlbums(models)
         case .list: models.navigator.layout = .list
@@ -610,6 +624,17 @@ private func inPlainColours(_ picture: CGImage, to pixels: Int) -> CGImage? {
     context.interpolationQuality = .high
     context.draw(picture, in: all)
     return context.makeImage()
+}
+
+/// The pixels of a small picture, for measuring them. Fewer would say the same.
+@Sendable func pixels(_ image: Data) -> OpenedPixels? {
+    guard let plain = drawn(image, to: 96).flatMap({ inPlainColours($0, to: 96) }), let data = plain.dataProvider?.data as Data? else { return nil }
+    // A row can end with bytes that belong to no pixel.
+    let pixels = (0..<plain.height).reduce(into: Data()) { all, row in
+        let start = data.startIndex + row * plain.bytesPerRow
+        all.append(data[start..<start + plain.width * 4])
+    }
+    return OpenedPixels(pixels: pixels, width: plain.width)
 }
 
 extension CGImage {

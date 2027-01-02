@@ -5,9 +5,10 @@ import Testing
 /// What docs/PRODUCT.md asks of the Catalog, without a window.
 @MainActor
 struct CatalogTests {
-    func library() async throws -> LibraryModel {
+    func library(_ more: (Folium) -> Void = { _ in }) async throws -> LibraryModel {
         let folium = try Folium.synthetic(catalogPath: nil)
         folium.simulateSampleLibrary()
+        more(folium)
         folium.simulateArchive(volume: "field")
         let model = LibraryModel(folium: folium, shrink: { $0 })
         await model.scanAndRead()
@@ -767,20 +768,64 @@ struct CatalogTests {
         #expect(model.view == LibraryView())
     }
 
+    @Test func aTripIsTheDaysAwayFromHome() async throws {
+        let model = try await library { $0.simulateHomePhotos() }
+        let albums = AlbumsModel(folium: model.folium)
+        let trips = await albums.facets(of: .trips, in: model.view)
+        #expect(trips.map(\.title) == ["Hurricane Ridge", "Hurricane Ridge", "Rialto Beach & Sol Duc Falls"])
+        #expect(Set(trips.map(\.id)).count == 3, "two with one name are two cards")
+        #expect(trips.last?.name == trips.last.map { $0.title + ", " + $0.detail }, "and two filters")
+        #expect(trips.allSatisfy { $0.photos >= 10 && $0.cover != nil && $0.home == "Seattle" })
+        let years = YearOfFacets.years(of: trips, latestFirst: true)
+        #expect(years.map(\.id) == ["2026", "2025"] && years.flatMap(\.facets).map(\.id) == trips.map(\.id))
+        #expect(years.map(\.away) == ["Away from Seattle", "Away from Seattle"])
+
+        for trip in trips {
+            await model.narrow {
+                $0.filters.choose(Finding(page: .trips, title: trip.name, rule: trip.rule), on: .trips)
+            }
+            #expect(model.total == Int(trip.photos), "the card says how many photos it leaves")
+            let again = await albums.facets(of: .trips, in: model.view)
+            #expect(again.map(\.photos) == trips.map(\.photos), "a page does not narrow itself")
+        }
+        await model.find("DSCF5301")
+        let found = await albums.facets(of: .trips, in: model.view)
+        #expect(found.map(\.photos) == [0, 1, 0] && found.allSatisfy { $0.cover != nil })
+        await model.narrow { $0.filters.choose(nil, on: .trips) }
+
+        // Without a home only what lasts longer is a trip, and nobody says what it is away from.
+        let other = try await library()
+        let alone = await AlbumsModel(folium: other.folium).facets(of: .trips, in: LibraryView())
+        #expect(alone.map(\.photos) == [36])
+        #expect(YearOfFacets.years(of: alone).map(\.away) == [""])
+    }
+
+    @Test func theDaysOfATripAreWrittenAsShortAsTheyCanBe() {
+        let english = Locale(identifier: "en_US")
+        func plain(_ first: String, _ last: String) -> String {
+            let trip = TripInfo(name: "", first: first, last: last, home: nil, photos: 0, capture: 0)
+            return String(trip.days(locale: english).map { $0.isWhitespace ? " " : $0 })
+        }
+        #expect(plain("2025-10-08", "2025-10-08") == "Oct 8, 2025")
+        #expect(plain("2025-10-08", "2025-10-11") == "Oct 8 – 11, 2025")
+        #expect(plain("2025-10-30", "2025-11-02") == "Oct 30 – Nov 2, 2025")
+        #expect(plain("2025-12-30", "2026-01-02") == "Dec 30, 2025 – Jan 2, 2026")
+    }
+
     @Test func theTimelineOfExploreHasAHeadingForEachYear() async throws {
         let model = try await library()
         let facets = await AlbumsModel(folium: model.folium).facets(of: .timeline, in: LibraryView())
         let years = YearOfFacets.years(of: facets)
         #expect(years.map(\.id) == years.map(\.id).sorted(by: >) && Set(years.map(\.id)).count == years.count)
-        #expect(years.flatMap(\.months).count == facets.count, "no month is lost")
+        #expect(years.flatMap(\.facets).count == facets.count, "no month is lost")
         for year in years {
-            let periods = year.months.compactMap(\.period)
+            let periods = year.facets.compactMap(\.period)
             #expect(periods == periods.sorted() && periods.allSatisfy { $0.hasPrefix(year.id) })
         }
-        let one = try #require(years.first { $0.months.count > 1 })
+        let one = try #require(years.first { $0.facets.count > 1 })
         let english = Locale(identifier: "en_US")
         #expect(one.span(locale: english).contains(" – "))
-        #expect(!one.months[0].month(locale: english).contains(one.id), "the year stands above")
+        #expect(!one.facets[0].month(locale: english).contains(one.id), "the year stands above")
     }
 
     @Test func onThisDayLeadsFromDateToDate() async throws {

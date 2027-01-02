@@ -93,6 +93,7 @@ extension RuleCriterion {
         case .focalLength(let range): "Focal length \(range.phrase { "\(number($0)) mm" })"
         case .exposure(let range): "Exposure \(range.phrase(seconds))"
         case .archived(let wanted): wanted ? "Verified on the archive" : "Not on the archive"
+        case .colour(let colour): "Colour is \(colour.title)"
         case .source(let id): "Seen in \(choices.sources.first { $0.id == id }?.label ?? id)"
         case .taken(let from, let before):
             switch (from.isEmpty, before.isEmpty) {
@@ -167,6 +168,7 @@ extension CriterionKind {
         case .name: "Name or folder"
         case .source: "Card or source"
         case .archived: "Archive"
+        case .colour: "Colour"
         case .rating: "Rating"
         case .flagged: "Flag"
         case .rejected: "Rejection"

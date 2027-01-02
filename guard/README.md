@@ -44,6 +44,9 @@ A run passes only if all of these hold:
   2 January 2027, "from now on, one file at a time": where somebody has just picked a place in macOS's window for saving, and never
   over something that is there. The file is kept by its checksum and looked through like every other one, but for the three words
   it needs to show that window and make a file. Its program alone has the right to write where somebody picks.
+- **One file may ask macOS's list of word meanings** (`WordMeanings.swift`, ADR 043). Dave agreed on 2 January 2027, "from now on".
+  It gets single words and gives back how near they are. It is kept by its checksum and looked through like every other file. No
+  file may name what the same framework has for loading, fetching or writing models.
 - **One crate makes new files outside of Folium's own folder** (`folium-export`, ADR 026). Dave agreed on
   27 December 2026: new JPEGs only, in a folder that was just picked, never on the archive drive or at a source.
   Its source is kept by its checksum in `boundaries.json`. Everywhere else `boundaries.py` refuses the known ways

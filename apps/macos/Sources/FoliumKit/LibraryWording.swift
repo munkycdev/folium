@@ -28,6 +28,9 @@ extension GridPhoto {
         return [hasRaw ? "RAW" : nil, imageFormat].compactMap { $0 }.joined(separator: " + ")
     }
 
+    /// "3 of 6" among photos in a row that look alike.
+    public var seriesPlace: String? { series.map { "\($0.place) of \($0.of)" } }
+
     /// The name without its ending, as the tile shows it.
     public var stem: String { (name as NSString).deletingPathExtension }
 }

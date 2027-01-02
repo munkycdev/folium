@@ -80,6 +80,29 @@ struct PhotoDesk<Head: View>: View {
 
 // MARK: Filters
 
+private struct Swatch: View {
+    let colour: PhotoColour
+    let isChosen: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Circle().fill(Color(colour.paint))
+                .overlay { Circle().strokeBorder(.white.opacity(0.125)) }
+                .frame(width: 17, height: 17)
+                .overlay { if isChosen || isHovered { Circle().strokeBorder(.white).padding(-3) } }
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(colour.title)
+        .accessibilityLabel("Filter by \(colour.title)")
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+        .part("filter-\(colour.title.lowercased())")
+    }
+}
+
 struct FilterBar: View {
     let models: Models
 
@@ -107,6 +130,7 @@ struct FilterBar: View {
                     $0.archive = $1
                 }
             }
+            swatches
             Spacer(minLength: 0)
             IconButton(name: "Hide filters", sign: .close, width: 27, height: 27, size: 14) {
                 models.navigator.showsFilters = false
@@ -116,6 +140,20 @@ struct FilterBar: View {
         .frame(height: 29)
         .padding(.horizontal, 18)
         .padding(.top, 12)
+    }
+
+    /// Each leaves the photos that have a lot of its colour, as the page Colours of Explore does.
+    private var swatches: some View {
+        HStack(spacing: 6) {
+            ForEach(PhotoColour.all, id: \.self) { colour in
+                let isChosen = filters.finding(on: .colours)?.rule == colour.rule
+                Swatch(colour: colour, isChosen: isChosen) {
+                    let finding = isChosen ? nil : Finding(page: .colours, title: colour.title, rule: colour.rule)
+                    Task { await library.narrow { $0.filters.choose(finding, on: .colours) } }
+                }
+            }
+        }
+        .padding(.horizontal, 6)
     }
 
     /// What the filter Rating leaves, or nil if everything.
@@ -175,6 +213,7 @@ struct FilterChips: View {
             }
             if !library.search.isEmpty {
                 chip("“\(library.search)”", "search") { Task { await library.find("") } }
+                NearWordsChip(models: models, chip: chip)
             }
             ForEach(Array(library.view.filters.chips.enumerated()), id: \.offset) { index, chip in
                 self.chip(chip.name, "\(index)") { Task { await library.narrow { chip.off(&$0.filters) } } }
@@ -554,6 +593,13 @@ struct PhotoGrid<Head: View>: View {
                     .frame(maxWidth: 350)
                     .padding(.top, 9)
                 HStack(spacing: 6) {
+                    if let shorter = library.wider.shorter {
+                        Button("Search for “\(shorter.search)” only (\(shorter.photos.formatted()))") {
+                            Task { await library.find(shorter.search) }
+                        }
+                        .help("Leaves out what nothing here has")
+                        .part("empty-shorter")
+                    }
                     if isNarrowed {
                         Button("Clear filters") {
                             Task { await library.narrow { ($0.filters, $0.search) = (GridFilters(), "") } }
@@ -711,7 +757,15 @@ struct PhotoTile: View {
             }
         }
         .opacity(item?.rejected == true ? 0.35 : 1)
-        .overlay(alignment: .topLeading) { if showsMarks || item?.hasVideo == true { badge } }
+        .overlay(alignment: .topLeading) {
+            // A tile of the adaptive grid can be too narrow for both beside each other.
+            let layout = size == nil ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            layout {
+                if showsMarks || item?.hasVideo == true { badge }
+                if showsMarks { series }
+            }
+            .padding(8)
+        }
         .overlay(alignment: .topTrailing) {
             if item?.rejected == true {
                 RejectionMark(index: index).padding(8)
@@ -746,7 +800,17 @@ struct PhotoTile: View {
             .padding(.horizontal, 5)
             .frame(height: 18)
             .background(Color(0x121815).opacity(0.72), in: .rect(cornerRadius: 4))
-            .padding(8)
+        }
+    }
+
+    /// Where the photo is among those in a row that look alike.
+    @ViewBuilder private var series: some View {
+        if let place = item?.seriesPlace {
+            Text(place).font(.ui(10, .medium)).kerning(0.35).monospacedDigit().lineLimit(1).fixedSize()
+                .padding(.horizontal, 5)
+                .frame(height: 18)
+                .background(Color(0x121815).opacity(0.72), in: .rect(cornerRadius: 4))
+                .part("series-\(index)")
         }
     }
 
@@ -787,6 +851,7 @@ struct PhotoTile: View {
     private var spokenName: String {
         guard let item else { return "Loading" }
         var words = [item.name, item.badge]
+        if let place = item.seriesPlace { words.append("\(place) in a series") }
         if item.rating > 0 { words.append(counted(Int(item.rating), "star")) }
         if item.flagged { words.append("flagged") }
         if item.rejected { words.append("rejected") }
@@ -840,6 +905,7 @@ struct PhotoMenu: View {
         let isOneOfSeveral = library.selected.count > 1 && item.map { library.selected.contains($0.capture) } == true
         entry("Quick Look", "Space") { library.select(index); navigator.toggleQuickLook() }
         entry("Compare", "C") { Task { await navigator.toggleCompare() } }
+        entry("Select series", "S") { library.select(index); Task { await library.selectSeries() } }.disabled(item?.series == nil)
         entry("RAW and JPEG side by side", "⇧C") { library.select(index); models.toggleBeside() }
             .disabled(isOneOfSeveral || item?.hasRaw != true || item?.hasImage != true)
         entry("Edit photo", "E") { models.startEdit() }.disabled(isOneOfSeveral || item?.isVideo == true)
@@ -1103,6 +1169,8 @@ struct FileCount: View {
 
     private struct Question: Equatable {
         let view: LibraryView
+        /// Nil until the search has its near words.
+        let near: [NearWords]?
         let revision: UInt64?
     }
 
@@ -1110,7 +1178,11 @@ struct FileCount: View {
         Text(files.map { counted($0, "file") } ?? " ")
             .font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit()
             .part("file-count")
-            .task(id: Question(view: library.view, revision: library.revision)) { files = await library.countFiles() }
+            .task(id: Question(view: library.view, near: library.view.near, revision: library.revision)) {
+                guard library.view.near != nil else { return }
+                let count = await library.countFiles()
+                if !Task.isCancelled { files = count }
+            }
     }
 }
 

@@ -157,16 +157,20 @@ SPECIAL = {PAGE: ("WebKit", "ExtensionKit", "ExtensionFoundation"), "apps/macos/
            ONLINE: ("FoundationNetworking",), ONLINE_TEST: ("FoundationNetworking",),
            SITE: ("FoundationNetworking",), SITE_TEST: ("FoundationNetworking",), "apps/macos/Sources/FoliumSite/PublisherKey.swift": ("CryptoKit",)}
 # The one file that may show a picture to the AI built into macOS (Dave, 1 January 2027, "from now on", ADR 034), and the one
-# that asks macOS whether the Mac is plugged in. boundaries.json keeps the content of both, and they are looked through like
-# every other file as well.
+# that asks macOS whether the Mac is plugged in. The third asks the list of word meanings in macOS how near two words are (Dave,
+# 2 January 2027, "from now on", ADR 043). boundaries.json keeps the content of each, and they are looked through like every
+# other file as well.
 SUGGESTING, PLUG = "apps/macos/Sources/FoliumApp/Suggesting.swift", "apps/macos/Sources/FoliumApp/Plug.swift"
-CLOSED = (SUGGESTING, PLUG, SAVING)
-SPECIAL.update({SUGGESTING: ("FoundationModels",), PLUG: ("IOKit",), SAVING: ("CryptoKit",)})
+MEANINGS = "apps/macos/Sources/FoliumApp/WordMeanings.swift"
+CLOSED = (SUGGESTING, PLUG, MEANINGS, SAVING)
+SPECIAL.update({SUGGESTING: ("FoundationModels",), PLUG: ("IOKit",), MEANINGS: ("NaturalLanguage",), SAVING: ("CryptoKit",)})
 # The model of the same framework that runs on Apple's servers. No file may name it, and none is exempt.
 CLOUD = re.compile(r"PrivateCloud\w*|private-cloud-compute", re.I)
 # These words stand in one file each and nowhere else, not even in a comment or in a folder that is skipped otherwise. So
 # no way to write an import can hide one.
-NAMED = {"FoundationModels": SUGGESTING, "IOKit": PLUG}
+NAMED = {"FoundationModels": SUGGESTING, "IOKit": PLUG, "NaturalLanguage": MEANINGS}
+# What the framework with the word meanings has for loading, fetching and writing models. No file may name it, and none is exempt.
+MODELS = re.compile(r"\b(NLContextualEmbedding\w*|NLModel\w*|NLGazetteer\w*|NLTagger\w*|requestAssets|requestEmbeddingAssets)\b")
 # Every other file makes no address but that of a file, and reads from no address but in the places of READERS.
 NETWORK = re.compile(
     r"\b(URLSession|URLRequest|URLProtocol|URLComponents|URLConnection|NSURL|NSURL(?!s?ession)\w+|CFURL\w*|CFNetwork\w*|CFHTTP\w*|"
@@ -322,6 +326,7 @@ def check(tree, policy):
                 path = os.path.relpath(os.path.join(base, name), tree)
                 text = read(tree, path)
                 found += scan(path, text, CLOUD, "names a model on Apple's servers")
+                found += scan(path, text, MODELS, "loads or fetches a model")
                 found += ["%s: import not allowed: %s" % (path, word) for word, home in NAMED.items() if word in text and path != home]
     for name in sorted(os.listdir(os.path.join(tree, BUNDLE))) if os.path.isdir(os.path.join(tree, BUNDLE)) else ():
         if not name.endswith((".entitlements", ".plist")):
@@ -454,6 +459,21 @@ MUTATIONS = [
      edit(SUGGESTING, lambda s: s + "\nlet s = URLSession.shared\n")),
     ("the file with the model makes a file", "makes a file: fopen",
      edit(SUGGESTING, lambda s: s + "\nlet f = fopen(path, \"w\")\n")),
+    ("another file asks for word meanings", "import not allowed: NaturalLanguage",
+     edit("apps/macos/X.swift", lambda _: "import NaturalLanguage\n")),
+    ("the file with the word meanings does more", MEANINGS + ": uses what no other file may and is not the file that was checked",
+     edit(MEANINGS, lambda s: s.replace("for: .english", "for: .german"))),
+    ("the file with the word meanings writes its list", MEANINGS + ": uses what no other file may and is not the file that was checked",
+     edit(MEANINGS, lambda s: s + "\nlet w: () = try NLEmbedding.write([:], language: .english, revision: 1, to: place)\n")),
+    ("the file with the word meanings opens another list", "reads from an address: NLEmbedding(contentsOf:",
+     edit(MEANINGS, lambda s: s + "\nlet l = try NLEmbedding(contentsOf: place)\n")),
+] + [
+    ("the file with the word meanings names " + name, "loads or fetches a model: " + name,
+     edit(MEANINGS, lambda s, name=name: s + "\nlet m = %s.self\n" % name))
+    for name in ("NLContextualEmbedding", "NLModel", "NLGazetteer", "NLTagger", "requestAssets")
+] + [
+    ("another file fetches a model", "loads or fetches a model: requestAssets",
+     edit("apps/macos/Sources/FoliumApp/Generated/X.swift", lambda _: "m.requestAssets { _, _ in }\n")),
     ("another file talks to the hardware", "import not allowed: IOKit",
      edit("apps/macos/X.swift", lambda _: "import IOKit.ps\n")),
     ("the file that asks for the plug does more", PLUG + ": uses what no other file may and is not the file that was checked",

@@ -7,6 +7,9 @@ mod card_pictures;
 mod collections;
 #[cfg(test)]
 mod collections_tests;
+mod colours;
+#[cfg(test)]
+mod colours_tests;
 mod departed;
 mod editable;
 mod edits;
@@ -32,10 +35,16 @@ mod recovery;
 mod renditions;
 mod rules;
 mod scans;
+mod series;
+#[cfg(test)]
+mod series_tests;
 pub mod shared;
 mod small_originals;
 #[cfg(test)]
 mod small_originals_tests;
+mod sought;
+#[cfg(test)]
+mod sought_tests;
 mod strokes;
 #[cfg(feature = "synthetic")]
 mod synthetic;
@@ -44,6 +53,7 @@ mod tagging;
 mod tagging_tests;
 mod text;
 mod thumbnails;
+mod trips;
 mod unsaved;
 
 pub use browse::{
@@ -52,6 +62,7 @@ pub use browse::{
 };
 pub use card_pictures::OnCard;
 pub use collections::{Choice, Collection, Discovery, Found, Theme};
+pub use colours::{ColourShares, FoundColour, Measured, measure};
 pub use departed::Departed;
 pub use editable::EditableFile;
 pub use edits::{Draft, Edit, NewEdit};
@@ -70,10 +81,13 @@ pub use previews::NextPreview;
 pub use recovery::{Condition, PossiblePoint, RecoveryPoint, is_damage};
 pub use renditions::{Finished, Kept, Store};
 pub use scans::ScanReport;
+pub use series::{InSeries, Likeness};
 pub use small_originals::WithoutSmall;
+pub use sought::{NearWords, SoughtWord, near_words};
 pub use strokes::Stroke;
 pub use tagging::{OnlySuggested, PictureToSee, Seen, SuggestedTag, TagLook, TagProgress, TookOff};
 pub use thumbnails::ThumbnailJob;
+pub use trips::Trip;
 pub use unsaved::Unsaved;
 
 use folium_domain::{
@@ -110,6 +124,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/020_strokes.sql"),
     include_str!("../migrations/021_presets.sql"),
     include_str!("../migrations/022_export_orders.sql"),
+    include_str!("../migrations/023_colours.sql"),
+    include_str!("../migrations/024_likeness.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.

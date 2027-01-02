@@ -196,7 +196,9 @@ impl SqliteCatalog {
             .map_err(failed)?;
         }
         tx.execute(
-            "UPDATE assets SET thumbnail = ?2 WHERE id = ?1",
+            // A picture that could not be measured may have been the fault of the one before.
+            "UPDATE assets SET thumbnail = ?2,
+                 coloured_by = CASE WHEN slate IS NULL THEN 0 ELSE coloured_by END WHERE id = ?1",
             params![asset, jpeg.is_some()],
         )
         .map_err(failed)?;

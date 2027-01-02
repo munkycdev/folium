@@ -401,7 +401,7 @@ fn a_search_finds_cameras_lenses_dates_and_kinds() {
     let find = |text: &str| {
         let found_by = found(&catalog, &Filter { name: Some(text.into()), ..Filter::default() });
         // A search can be kept as a Smart Album, which has to find the same.
-        if let Some(rule) = catalog.search_rule(text).unwrap() {
+        if let Some(rule) = catalog.search_rule(text, &[]).unwrap() {
             let within = Within { set: Set::Rule(rule), undecided: false, archive: archive() };
             let kept = Filter { within: vec![within], ..Filter::default() };
             assert_eq!(found(&catalog, &kept), found_by, "{text}");
@@ -427,7 +427,9 @@ fn a_search_finds_cameras_lenses_dates_and_kinds() {
         ("2025-02-28", "2025-03-01"),
         ("2025-12-31", "2026-01-01"),
     ] {
-        let Some(Rule::Any(any)) = catalog.search_rule(text).unwrap() else { panic!("{text}") };
+        let Some(Rule::Any(any)) = catalog.search_rule(text, &[]).unwrap() else {
+            panic!("{text}")
+        };
         let taken = Criterion::Taken { from: text.into(), before: before.into() };
         assert!(any.contains(&Rule::Is(taken)), "{text}: {any:?}");
     }
