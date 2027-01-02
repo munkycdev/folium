@@ -804,6 +804,40 @@ struct EditModelTests {
     }
 
     /// Nothing here waits for the catalog before the next key.
+    /// What comes right after Escape finds the photo without the crop that was given up.
+    @Test func whatComesRightAfterEscapeFindsTheCropGone() async throws {
+        try await open()
+        func begin() async throws {
+            edit.startCropping()
+            try await settle()
+            edit.move(.angle, to: 40)
+            edit.letGo()
+            edit.cancelCropping()
+        }
+        edit.change { $0.exposure = 20 }
+        try await settle()
+        try await begin()
+        edit.save()
+        try await settle()
+        let saved = try #require(edit.versions.first)
+        #expect(try #require(Adjustments(format: saved.state.format, text: saved.state.adjustments)).angle == 0)
+        #expect(edit.values.angle == 0 && edit.values.exposure == 20 && !edit.isCropping)
+
+        // Another light does not bring it back.
+        try await begin()
+        edit.change { $0.contrast = 30 }
+        try await settle()
+        #expect(edit.values.angle == 0 && edit.values.contrast == 30 && edit.values.exposure == 20)
+        #expect(try folium.editDraft(asset: edit.file!.asset).edit.flatMap { Adjustments(format: $0.state.format, text: $0.state.adjustments) } == edit.values)
+
+        // Who turns the photo after the key has it turned.
+        try await begin()
+        edit.change { $0.turns = 1 }
+        try await settle()
+        #expect(edit.values.turns == 1 && !edit.isCropping)
+        #expect(try folium.editDraft(asset: edit.file!.asset).edit.flatMap { Adjustments(format: $0.state.format, text: $0.state.adjustments) } == edit.values)
+    }
+
     @Test func escapeWaitsForTheStepsBeforeIt() async throws {
         try await open()
         func lean(_ angle: Int) { edit.move(.angle, to: angle); edit.letGo() }
