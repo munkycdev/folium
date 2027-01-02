@@ -162,7 +162,7 @@ case "$1 $2" in
   "cp "*)
     case " $BAD " in *" copy "*) exit 1 ;; esac
     [ "$3" = holds:/ko-app/crane ] || exit 1
-    printf '#!/usr/bin/env bash\necho "crane $*" >> "$NOTES"\ncase "$1" in auth) [ "$(cat)" = "$ADDS_KEY" ] && [ "$3" = reg.example ] && [ "$5" = owner ] ;; push) [ -e "$2" ] && echo "reg.example/owner/folium-web@$PUSHED" ;; mutate) echo "reg.example/owner/folium-web@sha256:bad" ;; esac\n' > "$4"
+    printf '#!/usr/bin/env bash\necho "crane $*" >> "$NOTES"\ncase "$1" in auth) [ "$(cat)" = "$ADDS_KEY" ] && [ "$3" = reg.example ] && [ "$5" = owner ] ;; push) [ -e "$2" ] && echo "reg.example/owner/folium-web@$PUSHED" ;; esac\n' > "$4"
     chmod +x "$4"; exit ;;
   "rm --force") for one in "${@:3}"; do sed -i "/^$one$/d" "$FOLDER/left"; done; exit ;;
   "exec -i") [ "$3" = box ] || exit 1 ;;
@@ -176,7 +176,7 @@ esac
 
 
 class GoLive(unittest.TestCase):
-    def run_it(self, bad=(), pushed="sha256:new", adds="yes", runs="ghcr.io/old:1", key="made-up-key"):
+    def run_it(self, bad=(), pushed="sha256:new", runs="ghcr.io/old:1", key="made-up-key"):
         with tempfile.TemporaryDirectory() as folder:
             def put(name, text):
                 with open(os.path.join(folder, name), "w") as file:
@@ -194,11 +194,11 @@ class GoLive(unittest.TestCase):
             shutil.copy(os.path.join(HERE, "golive.sh"), folder)
             shutil.copy(os.path.join(HERE, "octopus.sh"), folder)
             # As Octopus does: it reads octopus.sh into a script that knows its variables.
-            put("tools/octopus", '#!/usr/bin/env bash\nget_octopusvariable() { case $1 in Project.Registry) echo reg.example/owner ;; Project.RegistryKey) echo "$ADDS_KEY" ;; Project.AddsImage) echo "$ADDS" ;; '
+            put("tools/octopus", '#!/usr/bin/env bash\nget_octopusvariable() { case $1 in Project.Registry) echo reg.example/owner ;; Project.RegistryKey) echo "$ADDS_KEY" ;; '
                                  'Project.ProbeAlbum) echo "a/b GOOD GONE" ;; Project.Site) echo https://site.example ;; *) echo "$1" ;; esac; }\nsource "$FOLDER/octopus.sh"\n')
             notes = os.path.join(folder, "notes")
             done = subprocess.run([os.path.join(folder, "tools/octopus")], capture_output=True, text=True, timeout=60, cwd="/", env={
-                **os.environ, "PATH": os.path.join(folder, "tools") + ":" + os.environ["PATH"], "FOLDER": folder, "TMPDIR": os.path.join(folder, "tmp"), "NOTES": notes, "BAD": " ".join(bad), "PUSHED": pushed, "ADDS": adds, "ADDS_KEY": key})
+                **os.environ, "PATH": os.path.join(folder, "tools") + ":" + os.environ["PATH"], "FOLDER": folder, "TMPDIR": os.path.join(folder, "tmp"), "NOTES": notes, "BAD": " ".join(bad), "PUSHED": pushed, "ADDS_KEY": key})
             with open(os.path.join(folder, "left")) as file:
                 self.assertEqual(file.read(), "", "a container stays behind")
             self.assertEqual(os.listdir(os.path.join(folder, "tmp")), [], "a sign-in stays behind")
@@ -224,27 +224,15 @@ class GoLive(unittest.TestCase):
             self.assertEqual(steps[-2:], ["rollout " + self.OLD, "probe https://site.example a/b GOOD GONE"])
             self.assertIn("is back", done.stdout)
 
-    def test_a_bad_version_can_be_asked_for(self):
-        bad = "reg.example/owner/folium-web@sha256:bad"
-        done, steps, all_steps, runs = self.run_it(adds="bad", bad=["open:" + bad])
-        self.assertEqual((done.returncode, runs), (1, self.OLD))
-        self.assertEqual([step for step in steps if step.startswith("rollout")], ["rollout " + bad, "rollout " + self.OLD])
-        self.assertIn("crane mutate %s --env AllowedHosts=nobody.invalid --tag reg.example/owner/folium-web:Octopus.Release.Number-bad" % self.NEW, all_steps)
-
     def test_a_way_back_that_fails_is_said(self):
         done, _, _, _ = self.run_it(bad=["open:" + self.NEW, "open:" + self.OLD])
         self.assertEqual(done.returncode, 1)
         self.assertIn("THE WAY BACK FAILED TOO", done.stdout)
 
     def test_nothing_is_touched_if_the_image_is_missing_or_another_one_or_there_is_no_way_back(self):
-        for given in ({"pushed": "sha256:other"}, {"runs": ""}, {"bad": ["copy"]}, {"adds": ""}, {"key": ""}):
+        for given in ({"pushed": "sha256:other"}, {"runs": ""}, {"bad": ["copy"]}, {"key": ""}):
             done, steps, _, _ = self.run_it(**given)
             self.assertEqual((done.returncode, steps), (1, []))
-
-    def test_only_the_first_place_brings_the_image(self):
-        done, _, steps, _ = self.run_it(adds="no", key="")
-        self.assertEqual(done.returncode, 0)
-        self.assertNotIn("push", "\n".join(steps))
 
 
 if __name__ == "__main__":

@@ -50,9 +50,9 @@ function Grant([string] $principal, [string] $role, [string] $scope) {
 }
 
 # A name has to be free in all of Azure, so it ends in something that only this subscription has.
-function Get-OwnName([string] $prefix, [string] $also = '') {
+function Get-OwnName([string] $prefix) {
     $subscription = az account show --query id -o tsv
-    $sum = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes("$subscription$also")))
+    $sum = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($subscription)))
     "$prefix$($sum.Substring(0, 12).ToLowerInvariant())"
 }
 
