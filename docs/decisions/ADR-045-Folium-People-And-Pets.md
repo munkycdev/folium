@@ -1,7 +1,7 @@
 # ADR 045 · People by name, and pets
 
 **2 January 2027** · Under ADR 005, 007, 009, 011, 022, 030, 034 and 044
-**Status** · A proposal. Nothing is built or tried. A separate Claude has to challenge it, and Dave has to agree, because it recognises people and stores their names
+**Status** · A proposal, second version. Nothing is built or tried. A separate Claude challenged the first one and found 12 weak points, which are taken over here. Dave has to agree, because it recognises people and stores their names
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. Nothing here opens an original or changes a file. Faces are looked for in the pictures that Folium has made already.
 
@@ -19,54 +19,55 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 ## What it does
 
-1. **Nothing happens until Dave turns it on**, on the page *People & pets*. It says what Folium will do: look for faces in all photos, on this Mac only, and keep what it needs to compare them.
+1. **Nothing happens until Dave turns it on**, on the page *People & pets*. It says what Folium will do: look for faces in all photos, on this Mac only, also of people who were never asked, and that Dave's own backups contain the names that Dave gives.
 2. **Then it works like suggested tags** (ADR 034): in the background, while the Mac is plugged in, the latest photos first, one picture at a time.
-3. **The page shows groups of at least three photos**, the largest first, each with its clearest face and *Who is this?* A name makes a person of it. Two groups with one name are one person. *Not a person* and *Leave out* put a group away.
-4. **A photo that the computer put into a named group is a suggestion**: *Anna?* A search for *Anna* finds it, and the line above says how many are not confirmed. The page of a person has *Anna in these 12 as well?*, with a click for all or for each.
-5. **In the inspector** a photo has its people: *Anna*, *Tom?*, and *Somebody*. The menu of each has *This is Anna*, *Not Anna*, *Somebody else…* and *Leave out*. Each can be undone.
-6. **What Dave said wins for good**, also if macOS groups anew. It is stored at the face: this file, this place in the picture, this person or not this person.
-7. **Pets**: the page shows *Dogs*, *Cats* and *Birds* from the tags (ADR 034). A pet gets its name as a keyword by hand. Folium doesn't claim to know which dog it is.
-8. **Names never leave the Mac by themselves.** Exports, shared albums and guests do not get them. A Smart Album can use a person and then counts only what is confirmed.
+3. **The page shows groups with photos of at least three moments**, the largest first. A burst is one moment, so that a stranger in ten frames is no group. *Who is this?* shows up to twelve faces. **Only those that are left ticked are confirmed**, each at its own face.
+4. **A group has no name. It suggests one, as long as it holds confirmed faces of one person**: its other photos say *Anna?*. If it holds faces of two people, it suggests nobody and says *Anna and Tom are mixed here*. So nothing goes wrong when macOS groups anew: what Dave said lies at the faces, and the rest follows from it each time.
+5. **The page of a person** has the confirmed photos and, apart from them, *Is this Anna too?* with the faces to see, twelve at a time. A search for *Anna* finds both, and says how many were found through a face that nobody confirmed.
+6. **In the inspector** a photo has its people: *Anna*, *Tom?*. The menu of each has *This is Anna*, *Not Anna*, *Somebody else…* and *Leave out*. Each can be undone. Other faces are not mentioned. If nothing was found it says *No faces found*, never *No people*.
+7. **A no stays at the face**, whatever macOS groups later. Several in one group stop its suggestions, and the page offers the refused faces as a question of their own. So a sister gets her name.
+8. **Two people can have one name.** Folium asks *The same Anna?* and takes a word to tell them apart. Two that are one can be joined, and that can be undone, because no answer is rewritten.
+9. **Nobody else gets names.** Exports, guests and shared albums don't have them, and a shared album whose rule or name contains a person starts without a title. A person never becomes a keyword by itself.
+10. **Turning it off stops the looking and hides suggestions.** Confirmed people stay and are found, also on a Mac without macOS 27. A button throws away what macOS keeps to compare faces.
+11. **A name can be taken off**, with undo, **or erased for good.** Older backups keep it, and Folium says so.
+
+**Left out of the first version:** pets, because tags find dogs and cats and no part of macOS tells which one, people in the rules of Smart Albums, and confirming many faces without seeing them.
 
 ## What is stored
 
 | What | Where | If it is lost |
 | --- | --- | --- |
-| People and their names, and what Dave said about each face | The catalog, and so in its recovery points (ADR 009), in plain text like everything in it | It is gone. That is why it is there |
-| Where faces are and which group macOS put them in | The file of small pictures, as with tags | Folium looks again |
-| What macOS needs to compare faces | A folder of its own beside it, which only macOS writes and reads. Never in recovery points, never copied | macOS looks again |
+| People, each with a number of its own and a name, which two can share | The catalog, and so in its recovery points, in plain text | It is gone. That is why it is there |
+| What Dave said about a face: the file, the upright rectangle in whole numbers, the shape and kind of the picture that was seen, which person, yes or no, and whether it was said alone or with others | The same | The same |
+| Where faces are and how they are grouped, with the size of the picture that was looked at | The file of small pictures | Folium looks again |
+| What macOS needs to compare faces | A folder that only macOS writes to, which nothing else uses, kept out of backups | macOS looks again |
 
-Turning it off hides people, and asks whether to throw away what macOS keeps to compare faces. Names and answers stay unless Dave removes a person. None of it is a photo.
+**How a face is found again.** Only in a picture of the same shape, one to one, and only if the rectangles cover each other for at least a half. Never the nearest one. If there is none, the answer stays as *Anna is in this photo*, without a place. A new version of a file (ADR 022) that doesn't match shows *Anna?* and that it was confirmed on the earlier one. If a RAW and its JPEG are separated, the other file gets the answer without a place. If they are joined and disagree, the later word counts.
 
-## Chosen without Dave
-
-| When | Folium | Why | To change |
-| --- | --- | --- | --- |
-| At first | Is off | It recognises people, which is more than a tag | Easy |
-| A child grows up | Is probably several groups. Giving them the same name joins them | Nobody knows how well macOS does this | |
-| Two people are in one group | You take the wrong photos out one by one, or select several | macOS cannot be told. Your answers stay | Later: better tools |
-| A stranger in the background | Is a group only with three photos | Otherwise there are hundreds | Easy |
-| You search for *Anna* | Finds confirmed and suggested ones, and says how many are not confirmed | The same rule as for tags | Easy |
-| You take a name off a person | The photos stay as they are, and the faces are nobody again. One undo brings all back | | Easy |
-| A photo is edited or cropped | Keeps the people of the original | | Easy |
-| A video | Only its still picture is looked at | | Later |
-| The Mac has macOS 26 | The page says that it needs macOS 27. Names can't be given | | |
+**Each picture has a number for macOS that is made from its checksum and kind**, not from its number in the catalog, which can mean another file after a restore. If a clearly larger picture comes, Folium looks again.
 
 ## How
 
-- One file, `Faces.swift`, may import MediaIntelligence, with its checksum in the guard and looked through like every other. It gets small pictures and gives back faces and groups. The guard forbids this framework today, so this needs Dave's yes. What the framework can do to its own folder (`deleteAssets`, `deleteAllAssets`, `purge`) takes away no photo. Only that file may name it, and only for that folder.
-- One at a time, and each picture alone, checked first that it can be read whole. That avoids the three known faults.
+- **It runs in a small closed program of its own**, as developing does (ADR 021), because the framework is new, two of it at once end the program, and that must not end Folium. After two failures in a row it stays off and says so. That makes it a second program that Folium starts, which Dave has limited to one. It is part of the question to Dave.
+- **macOS takes only files.** The small program writes one temporary picture at a time into a folder of its own and takes it away again. It gets each picture alone, checked first that it can be read whole, which avoids the other two faults.
+- **The guard** has to allow the framework MediaIntelligence, the temporary picture, leaving one folder out of backups, and `purge` for that folder, each in that one file and nowhere else. `deleteAssets` and `deleteAllAssets` stay refused. None of it touches a photo.
+- A person's name takes no near words (ADR 043), and if it is also a place or a keyword, as *Rose* or *Florence*, the search shows which is which.
 - A stand-in with made up faces serves the checks.
+
+## What Dave has to decide
+
+1. Whether Folium may look for faces in all photos, off until Dave turns it on, with the second small program and the names in Dave's own backups.
+2. Whether only faces that were seen and ticked count as confirmed. Recommended, and built so unless Dave says otherwise.
+3. Whether a name can be erased for good. Recommended, as Dave chose for titles of shared albums.
 
 ## To try before building
 
-1. Does it run in the closed sandbox without network, how long does it take for 1,000 pictures, and how large is its folder?
-2. Does it find a face in pictures of 1024 points, and a small one in a group of ten?
-3. Do groups keep their number when photos are added?
-4. How often does it put two people together, or one person apart? **Only real photos of people can answer this.** Drawn faces can't, and no session may look at Dave's. So Dave would run a small trial window on a folder of their choice, as for suggested tags, and say whether the groups are right.
+On Dave's Mac, without Dave and without a real person: does it run closed off and without network, how long and how large is it for 1,000 pictures, does it survive being stopped, do groups keep their number, how far does a rectangle move between 480, 1024 and 2560 points. Whether macOS finds drawn faces at all is not known.
+
+**How well it tells people apart, only real photos can show**: siblings, and children who grow up. Photos in the public domain could answer a part, if Dave allows a download. The rest is a trial window on a folder that Dave picks, which Dave can decline. No session looks at it, and its face data is thrown away afterwards.
 
 ## Known risks
 
 - It is biometric data about people who did not ask for it. It stays on this Mac, and off until turned on.
 - It can confuse siblings, and do worse for some people than for others. That is why a group is a question, not a fact.
-- The framework is new, and its faults may end Folium. If the trial shows that, it has to run apart from the window or wait.
+- The framework is new. If the trial shows that it can't be relied on, this waits.
