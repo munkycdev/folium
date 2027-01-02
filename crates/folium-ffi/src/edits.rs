@@ -227,7 +227,7 @@ impl Folium {
     }
 }
 
-fn edit(edit: Edit) -> PhotoEdit {
+pub(crate) fn photo_edit(edit: Edit) -> PhotoEdit {
     PhotoEdit {
         id: edit.id,
         asset: edit.asset,
@@ -246,7 +246,11 @@ fn edit(edit: Edit) -> PhotoEdit {
 }
 
 fn draft(draft: Draft) -> PhotoDraft {
-    PhotoDraft { edit: draft.edit.map(edit), can_undo: draft.can_undo, can_redo: draft.can_redo }
+    PhotoDraft {
+        edit: draft.edit.map(photo_edit),
+        can_undo: draft.can_undo,
+        can_redo: draft.can_redo,
+    }
 }
 
 impl Folium {
@@ -409,7 +413,7 @@ impl Folium {
     /// The versions of a file, the oldest first.
     pub fn edit_versions(&self, asset: i64) -> Result<Vec<PhotoEdit>, FoliumError> {
         let versions = self.engine().catalog().versions(asset).map_err(refused)?;
-        Ok(versions.into_iter().map(edit).collect())
+        Ok(versions.into_iter().map(photo_edit).collect())
     }
 
     /// Makes the state on the page a version, and returns it. If it is one already, there are two.
@@ -480,7 +484,7 @@ impl Folium {
 
     /// The state that the Catalog shows for a photo, or nothing for the original.
     pub fn preferred_edit(&self, capture: i64) -> Result<Option<PhotoEdit>, FoliumError> {
-        Ok(self.engine().catalog().preferred(capture).map_err(refused)?.map(edit))
+        Ok(self.engine().catalog().preferred(capture).map_err(refused)?.map(photo_edit))
     }
 
     /// The edit that the Catalog shows for a photo, with its picture. Nothing for the original,
@@ -495,7 +499,7 @@ impl Folium {
             (chosen, finished)
         };
         let jpeg = self.read_finished(&finished);
-        Ok(jpeg.map(|jpeg| ShownEdit { edit: edit(chosen), jpeg }))
+        Ok(jpeg.map(|jpeg| ShownEdit { edit: photo_edit(chosen), jpeg }))
     }
 
     /// The state that the Catalog would show for a photo if its picture were finished. Until then
@@ -505,13 +509,13 @@ impl Folium {
         let catalog = engine.catalog();
         let Some(chosen) = catalog.preferred(capture).map_err(refused)? else { return Ok(None) };
         let is_finished = catalog.is_finished(chosen.id).map_err(refused)?;
-        Ok((!is_finished).then(|| edit(chosen)))
+        Ok((!is_finished).then(|| photo_edit(chosen)))
     }
 
     /// The states that still need a finished picture, the latest first.
     pub fn unfinished_edits(&self) -> Result<Vec<PhotoEdit>, FoliumError> {
         let unfinished = self.engine().catalog().unfinished().map_err(refused)?;
-        Ok(unfinished.into_iter().map(edit).collect())
+        Ok(unfinished.into_iter().map(photo_edit).collect())
     }
 
     /// Keeps a finished picture for good. The catalog is free while the file is written.

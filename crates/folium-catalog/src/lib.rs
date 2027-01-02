@@ -22,6 +22,9 @@ mod marks;
 #[cfg(test)]
 mod marks_tests;
 mod moves;
+mod orders;
+#[cfg(test)]
+mod orders_tests;
 mod pairing;
 mod presets;
 mod previews;
@@ -60,6 +63,7 @@ pub use moves::{
     AsideReport, DateOrigin, DuplicateGroup, Duplicates, Listed, MadeMove, NotOffered, OnlyAside,
     Undated,
 };
+pub use orders::{ExportOrder, OrderStep};
 pub use pairing::{Pairing, Suggestion};
 pub use presets::{Preset, PresetValues};
 pub use previews::NextPreview;
@@ -105,6 +109,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/019_tag_answers.sql"),
     include_str!("../migrations/020_strokes.sql"),
     include_str!("../migrations/021_presets.sql"),
+    include_str!("../migrations/022_export_orders.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.

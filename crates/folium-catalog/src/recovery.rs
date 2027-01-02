@@ -101,6 +101,7 @@ impl SqliteCatalog {
             ))
             .map_err(failed)?;
         new.renditions = Store::beside(Some(to));
+        crate::orders::pause_all(&new.db)?;
         crate::thumbnails::attach(&new.db, Some(to))?;
         Ok(new)
     }

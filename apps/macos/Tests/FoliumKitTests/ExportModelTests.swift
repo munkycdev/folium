@@ -219,4 +219,106 @@ struct ExportModelTests {
         let made = try #require(FileManager.default.contents(atPath: place + "/" + (new.first ?? "")))
         #expect(made.starts(with: [0xFF, 0xD8, 0xFF, 0xE1]) && made.suffix(9) == Self.jpeg.suffix(9))
     }
+
+    // MARK: Exports that wait (ADR 039)
+
+    /// A version that was saved without a picture, while the drive is away.
+    private func versionAway() async throws -> PhotoEdit {
+        let version = try await version()
+        folium.simulateArchive(volume: nil)
+        edit.close()
+        export.open(version)
+        for _ in 0..<500 where export.state != .away { try await Task.sleep(for: .milliseconds(20)) }
+        try #require(export.state == .away)
+        return version
+    }
+
+    private func until(_ holds: () -> Bool) async throws {
+        for _ in 0..<1500 where !holds() { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(holds())
+    }
+
+    /// The drive is back, and the window goes on asking as it always does.
+    private func comeBack(_ isOver: () -> Bool) async throws {
+        folium.simulateArchive(volume: "field")
+        for _ in 0..<300 where !isOver() {
+            edit.finishVersions()
+            export.tend()
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(isOver())
+    }
+
+    @Test func anExportThatWaitsIsMadeByItselfAndOnce() async throws {
+        let version = try await versionAway()
+        export.exportLater(version, to: folder)
+        try await until { export.state == .closed }
+        #expect(export.waiting.map(\.fileName) == ["DSCF6070 Version 1.jpg"] && export.waits(version.id))
+        #expect(export.notice?.text == "DSCF6070 Version 1.jpg is exported when the original is back.")
+        await export.rest()
+        #expect(names.isEmpty && export.waiting.count == 1)
+        try await comeBack { export.waiting.isEmpty }
+        #expect(names == ["DSCF6070 Version 1.jpg"])
+        #expect(export.notice?.text == "DSCF6070 Version 1.jpg is in Prints.")
+        await export.rest()
+        #expect(names.count == 1)
+    }
+
+    @Test func whatIsTakenBackIsNotMadeLater() async throws {
+        let version = try await versionAway()
+        export.exportLater(version, to: folder)
+        try await until { export.state == .closed }
+        export.open(version)
+        try await until { export.order != nil && export.state == .away }
+        export.takeBack()
+        try await until { export.state == .closed }
+        #expect(export.waiting.isEmpty)
+        try await comeBack { !edit.isFinishing && (try? folium.unfinishedEdits().isEmpty) == true }
+        await export.rest()
+        #expect(names.isEmpty)
+    }
+
+    @Test func aFolderThatIsGoneIsSaidOnceAndTheExportGoesOnWhenSomebodyAsks() async throws {
+        let version = try await versionAway()
+        export.exportLater(version, to: folder)
+        try await until { export.state == .closed }
+        folium.simulateExportFolder(path: folder, fault: .gone)
+        let before = export.notice
+        try await comeBack { export.notice != before }
+        #expect(export.notice?.isTrouble == true && export.notice?.text.contains("still waits") == true)
+        #expect(export.waits(version.id) && names.isEmpty)
+        let said = export.notice
+        await export.rest()
+        #expect(export.notice == said, "it does not say so every second")
+        folium.simulateExportFolder(path: folder, fault: nil)
+        export.open(version)
+        try await until { export.state == .ready && export.order != nil }
+        export.exportNow()
+        try await until { export.state == .closed }
+        #expect(names == ["DSCF6070 Version 1.jpg"] && export.waiting.isEmpty)
+    }
+
+    @Test func theDialogOfAVersionThatWaitsDecidesItself() async throws {
+        let version = try await versionAway()
+        export.exportLater(version, to: folder)
+        try await until { export.state == .closed }
+        export.open(version)
+        try await until { export.state == .away }
+        folium.simulateArchive(volume: "field")
+        try await until { export.state == .ready }
+        await export.rest()
+        #expect(names.isEmpty && export.waits(version.id), "nothing goes out behind the dialog")
+        export.close()
+        await export.rest()
+        #expect(names == ["DSCF6070 Version 1.jpg"])
+    }
+
+    @Test func aFolderThatFoliumDoesNotWriteToIsRefusedAtOnce() async throws {
+        let version = try await versionAway()
+        folium.simulateExportFolder(path: folder, fault: .otherDisk)
+        export.exportLater(version, to: folder)
+        try await until { export.trouble != nil }
+        #expect(export.state == .away && export.waiting.isEmpty)
+        #expect(export.trouble?.contains("only to this Mac's own disk") == true)
+    }
 }

@@ -422,7 +422,11 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   2048 pixels long, beside the small pictures. Edit opens it when the file is away, and what is stored is the same as with the original. Finished pictures wait
   for the original, and the helper refuses to make one without it. Six window checks, written before the page. **UI NOT VERIFIED** yet.
   Two separate Claudes reviewed it, all repaired. ADR 038 lists six choices that Dave has not seen. **Skipped:** RAW files of a real camera, and how long thousands of photos take.
-- **Next.** Exports that wait for the original, and the export in the installed app, which needs an answer from Dave first.
+- **Exports that wait for the original** (2 January, ADR 039, `claude/export-waits`): while the drive is away the dialog takes an order for a version and a folder. The file is made by itself when the
+  picture is finished, once, also after a crash or a restart. Built with made up folders only, as all of export. A separate Claude challenged the design before any code, and 12 faults were corrected.
+  **UI NOT VERIFIED.** The checks `export-waits`, `export-taken-back` and `export-waits-trouble` have not run yet.
+- **Next.** Try macOS's own window for saving a file from a service that may write nothing else, on a Mac of GitHub with made up pictures. Then ask Dave about exports in the installed app. The first
+  question (2 January) was taken back unanswered: the right to Downloads covers everything that is there, and the question did not say so.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,

@@ -55,7 +55,7 @@ AREAS = [
     (r"Crop", "crop"),
     (r"FilesBeside", "beside"),
     (r"Sharpening|Overlays|previews", "soft"),
-    (r"[Ee]xport", "export"),
+    (r"[Ee]xport|orders", "export"),
     (r"atlas|[Pp]laces|located|position|/Map|OnlineMap|facts\.rs", "places"),
     (r"rules|Rule[A-Z]|collections|Albums", "rules albums"),
     (r"library|Library|browse|marks|pairing|previews|thumbnails|Catalog|Inspector|Overlays|Timeline|Navigator|Sidebar|"

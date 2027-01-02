@@ -25,18 +25,20 @@ pub enum ExportError {
 
 /// Writes `picture` into a folder that the photographer picked, reads it back and compares it. No
 /// file that is there is touched: the new one gets a number instead. `room` says how many bytes the
-/// disk has left.
+/// disk has left. `note` keeps the name before a file gets it, so that a crash leaves a trace.
 pub fn export<F: ExportFolder>(
     folder: &mut F,
     room: u64,
     (photo, version): (&str, &str),
     picture: &[u8],
+    mut note: impl FnMut(&ExportName) -> Result<(), String>,
 ) -> Result<ExportName, ExportError> {
     if room < RESERVE.saturating_add(picture.len() as u64) {
         return Err(ExportError::Full);
     }
     for attempt in 0..NAMES {
         let name = ExportName::new(photo, version, attempt);
+        note(&name).map_err(ExportError::Failed)?;
         let file = match folder.create_new(&name) {
             Ok(file) => file,
             Err(ArchiveError::Exists) => continue,
@@ -52,6 +54,21 @@ pub fn export<F: ExportFolder>(
         return if is_good { Ok(name) } else { Err(ExportError::Broken(name)) };
     }
     Err(ExportError::Failed("there are too many files of that name".into()))
+}
+
+/// Whether a file that was begun before a crash is there and holds all of `picture`. It is only read.
+pub fn is_made<F: ExportFolder>(
+    folder: &mut F,
+    name: &ExportName,
+    picture: ContentDigest,
+) -> Result<bool, ExportError> {
+    match folder.read_back(name) {
+        Ok(found) => Ok(found == picture),
+        Err(ArchiveError::NotFound | ArchiveError::Exists) => Ok(false),
+        Err(ArchiveError::Full) => Err(ExportError::Full),
+        Err(ArchiveError::Unavailable | ArchiveError::WrongVolume) => Err(ExportError::FolderGone),
+        Err(ArchiveError::Failed(why)) => Err(ExportError::Failed(why)),
+    }
 }
 
 fn write(mut file: impl NewFile, picture: &[u8]) -> Result<(), ArchiveError> {

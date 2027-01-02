@@ -132,3 +132,112 @@ fn what_goes_wrong_is_said() {
     assert_eq!(to(""), refused(RefusedFolder::NotThere));
     assert!(bench.folium.export_edit(999, FOLDER.into(), ROOM).is_err());
 }
+
+/// Where an export waits (ADR 039).
+impl Bench {
+    fn order(&self) {
+        assert_eq!(self.folium.order_export(self.edit, FOLDER.into()).unwrap(), None);
+    }
+
+    fn carry_out(&self, asked: bool) -> ExportOutcome {
+        self.folium.carry_out_export(self.edit, ROOM, asked).unwrap()
+    }
+
+    fn waiting(&self) -> Vec<(String, String, bool)> {
+        let all = self.folium.waiting_exports().unwrap();
+        all.into_iter().map(|one| (one.file_name, one.folder, one.is_paused)).collect()
+    }
+}
+
+fn waits(is_paused: bool) -> Vec<(String, String, bool)> {
+    vec![("DSCF6002 Warm.jpg".into(), "Prints".into(), is_paused)]
+}
+
+#[test]
+fn an_export_waits_for_its_picture_and_is_made_once() {
+    let bench = Bench::new("Warm");
+    bench.order();
+    assert!(bench.folium.order_export(bench.edit, FOLDER.into()).is_err(), "it waits already");
+    assert_eq!(bench.waiting(), waits(false));
+    assert_eq!(bench.carry_out(false), ExportOutcome::NotFinished);
+    assert!(bench.files().is_empty());
+    let bench = bench.finish();
+    assert_eq!(bench.carry_out(false), done("DSCF6002 Warm.jpg"));
+    assert!(bench.waiting().is_empty());
+    assert!(bench.folium.carry_out_export(bench.edit, ROOM, true).is_err(), "nothing waits");
+    assert_eq!(bench.files().len(), 1);
+}
+
+#[test]
+fn a_waiting_export_says_at_once_where_folium_does_not_write() {
+    let bench = Bench::new("Warm");
+    bench.folium.simulate_export_folder(FOLDER.into(), Some(SimulatedFault::OtherDisk));
+    let refusal = bench.folium.order_export(bench.edit, FOLDER.into()).unwrap();
+    assert_eq!(refusal, Some(RefusedFolder::OtherDisk));
+    assert!(bench.waiting().is_empty());
+}
+
+#[test]
+fn an_export_that_cannot_be_made_goes_on_waiting() {
+    let bench = Bench::new("Warm").finish();
+    bench.order();
+    let fault = |fault| bench.folium.simulate_export_folder(FOLDER.into(), fault);
+    fault(Some(SimulatedFault::Gone));
+    assert_eq!(bench.carry_out(false), ExportOutcome::FolderGone);
+    fault(None);
+    assert_eq!(bench.folium.carry_out_export(bench.edit, 1, false).unwrap(), ExportOutcome::Full);
+    assert_eq!(bench.waiting(), waits(false));
+    fault(Some(SimulatedFault::Changed));
+    let broken = ExportOutcome::Broken { name: "DSCF6002 Warm.jpg".into() };
+    assert_eq!(bench.carry_out(false), broken);
+    fault(None);
+    assert_eq!(bench.waiting(), waits(true));
+    assert!(bench.folium.carry_out_export(bench.edit, ROOM, false).is_err(), "only if asked");
+    assert_eq!(bench.files().len(), 1);
+}
+
+#[test]
+fn a_file_that_was_made_before_a_crash_is_not_made_again() {
+    let bench = Bench::new("Warm").finish();
+    bench.order();
+    // As if Folium had ended after the file and before the note that it is there.
+    let order = bench.folium.engine().catalog().export_order(bench.edit).unwrap().unwrap();
+    assert_eq!(bench.export(), done("DSCF6002 Warm.jpg"));
+    let (name, content) = bench.files().remove(0);
+    let name = folium_domain::ExportName::known(&name).unwrap();
+    let digest = folium_domain::ContentDigest::of(&content);
+    let writing = folium_catalog::OrderStep::Writing(&name, digest);
+    bench.folium.engine().catalog_mut().note_export(order.id, writing).unwrap();
+    assert_eq!(bench.carry_out(false), done("DSCF6002 Warm.jpg"));
+    assert_eq!(bench.files().len(), 1);
+    assert!(bench.waiting().is_empty());
+}
+
+#[test]
+fn a_part_of_a_file_stays_and_the_whole_one_gets_a_number() {
+    let bench = Bench::new("Warm").finish();
+    bench.order();
+    bench.folium.simulate_export_folder(FOLDER.into(), Some(SimulatedFault::Full));
+    assert!(matches!(bench.carry_out(false), ExportOutcome::Broken { .. }));
+    let part = bench.files();
+    bench.folium.simulate_export_folder(FOLDER.into(), None);
+    assert_eq!(bench.carry_out(true), done("DSCF6002 Warm 2.jpg"));
+    assert!(bench.files().contains(&part[0]), "it stays as it was");
+}
+
+#[test]
+fn another_folder_of_that_name_gets_nothing() {
+    let home = std::env::home_dir().unwrap();
+    let inside = tempfile::tempdir_in(home).unwrap();
+    let bench = Bench::new("Warm").finish();
+    let nowhere = inside.path().join("Prints").to_str().unwrap().to_owned();
+    let refusal = bench.folium.order_export(bench.edit, nowhere).unwrap();
+    assert_eq!(refusal, Some(RefusedFolder::NotThere));
+    // The folder that was picked had another number.
+    let number = u64::MAX;
+    let here = inside.path().to_str().unwrap().to_owned();
+    bench.folium.engine().catalog_mut().order_export(bench.edit, &here, number).unwrap();
+    assert_eq!(bench.carry_out(false), ExportOutcome::FolderGone);
+    bench.folium.withdraw_export(bench.edit).unwrap();
+    assert!(bench.waiting().is_empty());
+}

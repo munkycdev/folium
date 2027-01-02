@@ -122,7 +122,8 @@ mod tests {
     }
 
     fn out(folder: &SyntheticFolder) -> Result<String, ExportError> {
-        export(&mut folder.clone(), u64::MAX, NAMES, &picture()).map(|name| name.to_string())
+        export(&mut folder.clone(), u64::MAX, NAMES, &picture(), |_| Ok(()))
+            .map(|name| name.to_string())
     }
 
     #[test]
@@ -151,7 +152,7 @@ mod tests {
     fn nothing_is_begun_that_has_no_room() {
         let folder = SyntheticFolder::default();
         let least = RESERVE + picture().len() as u64;
-        let asked = |room| export(&mut folder.clone(), room, NAMES, &picture());
+        let asked = |room| export(&mut folder.clone(), room, NAMES, &picture(), |_| Ok(()));
         assert_eq!(asked(least - 1), Err(ExportError::Full));
         assert!(folder.asked().is_empty());
         assert!(asked(least).is_ok());

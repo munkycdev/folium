@@ -282,10 +282,15 @@ private struct Upkeep: ViewModifier {
                     models.sources.refresh()
                     await models.albums.refresh()
                     models.edit.finishVersions()
+                    models.export.tend()
                     try? await Task.sleep(for: .seconds(1))
                 }
             }
             .task { await models.shares.keepSending() }
+            .onChange(of: models.export.wanted) { _, wanted in
+                models.export.wanted = nil
+                if let wanted, !hasDialog { asking = .export(wanted) }
+            }
             .task {
                 // A check moves the folder itself.
                 guard let own = models.own, Acceptance.requested == nil else { return }

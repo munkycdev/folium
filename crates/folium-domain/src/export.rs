@@ -37,6 +37,16 @@ impl ExportName {
         })
     }
 
+    /// A name that was made here before and was stored meanwhile. Nothing if it is none.
+    #[must_use]
+    pub fn known(name: &str) -> Option<Self> {
+        let is_one = name.len() <= LONGEST
+            && name
+                .strip_suffix(".jpg")
+                .is_some_and(|stem| !stem.is_empty() && plain(stem) == stem);
+        is_one.then(|| Self(name.into()))
+    }
+
     /// The text.
     #[must_use]
     pub fn as_str(&self) -> &str {

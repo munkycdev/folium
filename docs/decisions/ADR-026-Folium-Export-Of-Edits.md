@@ -20,7 +20,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 4. **The folder is picked in the window of macOS**, each time. It starts at the last one, and at Pictures the first time. It hangs on the window of Folium, so a folder always belongs to the version it was picked for. Folium uses the window for opening a folder and never the one for saving a file, because that one offers to replace.
 5. **The name** is that of the photo with the version: `DSCF6069 Warm.jpg`. If a file of that name is there, the new one gets a number. Signs that would lead out of the folder become a hyphen.
 6. **The file says** what Folium knows of camera, lens, focal length, exposure, ISO and the time it was taken, and the colours. **It never says where**, and it has no stars, keywords, album names or names of people. Artist and Copyright, which a camera can write, are not carried over either. Everything else that the kept picture carried in its description is taken out.
-7. **Folium keeps no list of exports.** It remembers only the last folder.
+7. **Folium keeps no list of exports**, but of those that wait for their original (ADR 039). It remembers only the last folder.
 
 ## Which folders are refused
 

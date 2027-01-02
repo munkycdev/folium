@@ -85,6 +85,12 @@ impl PickedFolder {
         self.path.file_name().unwrap_or(self.path.as_os_str()).to_string_lossy().into_owned()
     }
 
+    /// The number of the folder on its disk. It stays the same after a restart.
+    #[must_use]
+    pub fn number(&self) -> u64 {
+        self.identity.1
+    }
+
     fn is_same(&self) -> bool {
         identity(&self.path) == Some(self.identity)
     }

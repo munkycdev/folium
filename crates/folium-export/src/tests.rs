@@ -26,7 +26,7 @@ fn it_makes_new_files_and_touches_no_other() {
     let mut folder = PickedFolder::pick(&prints, home.path()).unwrap();
     assert_eq!(folder.name(), "Prints");
     let picture = vec![7; 2_500_000];
-    let made = export(&mut folder, u64::MAX, NAMES, &picture).unwrap();
+    let made = export(&mut folder, u64::MAX, NAMES, &picture, |_| Ok(())).unwrap();
     assert_eq!(made.as_str(), "DSCF6069 Warm 2.jpg");
     assert_eq!(fs::read(prints.join(made.as_str())).unwrap(), picture);
     assert_eq!(fs::read(prints.join("DSCF6069 Warm.jpg")).unwrap(), b"mine");
@@ -43,7 +43,7 @@ fn it_does_not_write_through_a_link() {
     symlink(&original, prints.join("DSCF6069 Warm.jpg")).unwrap();
     symlink(home.path().join("nowhere"), prints.join("DSCF6069 Warm 2.jpg")).unwrap();
     let mut folder = PickedFolder::pick(&prints, home.path()).unwrap();
-    let made = export(&mut folder, u64::MAX, NAMES, b"new").unwrap();
+    let made = export(&mut folder, u64::MAX, NAMES, b"new", |_| Ok(())).unwrap();
     assert_eq!(made.as_str(), "DSCF6069 Warm 3.jpg");
     assert_eq!(fs::read(&original).unwrap(), b"original");
     assert_eq!(all_of(home.path()), ["Prints", "original.jpg"]);
@@ -96,7 +96,10 @@ fn it_does_not_follow_a_name_to_another_folder() {
     let folder = PickedFolder::pick(&a, home.path()).unwrap();
     for (path, identity) in [(&link, folder.identity), (&b, folder.identity)] {
         let mut moved = PickedFolder { path: path.clone(), identity };
-        assert_eq!(export(&mut moved, u64::MAX, NAMES, b"x"), Err(ExportError::FolderGone));
+        assert_eq!(
+            export(&mut moved, u64::MAX, NAMES, b"x", |_| Ok(())),
+            Err(ExportError::FolderGone)
+        );
     }
     assert!(all_of(&a).is_empty() && all_of(&b).is_empty());
 }

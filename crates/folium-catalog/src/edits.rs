@@ -290,6 +290,9 @@ impl SqliteCatalog {
 
     /// Takes a version off the list. The state stays, and can get a name again.
     pub fn put_version_away(&mut self, edit: i64) -> Result<()> {
+        if crate::orders::waits(&self.db, edit)?.is_some() {
+            return Err(CatalogError("this version waits for its export".into()));
+        }
         self.run(
             "INSERT INTO versions (edit_id)
              VALUES (coalesce((SELECT same_as FROM edits WHERE id = ?1), ?1))",

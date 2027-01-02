@@ -23,6 +23,10 @@ public final class ExportModel {
     /// Why the last try has made no good file.
     public private(set) var trouble: String?
     public private(set) var notice: Notice?
+    /// Exports that wait for their original (ADR 039), the oldest first.
+    public private(set) var waiting: [WaitingExport] = []
+    /// Somebody wants to see this version in the dialog.
+    public var wanted: PhotoEdit?
 
     private let folium: Folium
     private let edit: EditModel
@@ -32,6 +36,10 @@ public final class ExportModel {
     /// Files that are being written now, also after the dialog was closed.
     private var writing = 0
     private var generation = 0
+    private var tending: Task<Void, Never>?
+    private var hasLooked = false
+    /// Versions that have failed to go out. They are tried again when somebody asks, or after the next start.
+    private var failed: Set<Int64> = []
 
     /// `room` says how many bytes this Mac's disk has left.
     public init(folium: Folium, edit: EditModel, room: @escaping @Sendable () -> UInt64 = LibraryModel.freeSpace) {
@@ -42,8 +50,14 @@ public final class ExportModel {
         close()
         (self.version, state) = (version, .finishing)
         let mine = generation
-        work = Task { await prepare(version, mine) }
+        work = Task {
+            await look()
+            await prepare(version, mine)
+        }
     }
+
+    /// The export of the version in the dialog, if it waits already.
+    public var order: WaitingExport? { waiting.first { $0.edit.id == version?.id } }
 
     /// Nothing goes on after this, but a file that is being written is written to its end.
     public func close() {
@@ -99,9 +113,116 @@ public final class ExportModel {
         }
     }
 
+    // MARK: Exports that wait
+
+    /// Whether this version waits to go out.
+    public func waits(_ edit: Int64) -> Bool { waiting.contains { $0.edit.id == edit } }
+
+    /// The original is away. The file is made by itself when it is back.
+    public func exportLater(_ picked: PhotoEdit, to folder: String) {
+        guard state == .away, let version, version.id == picked.id else { return }
+        let (folium, mine, name) = (folium, generation, plan?.fileName ?? "The picture")
+        Task {
+            let made = await Task.detached { Result { try folium.orderExport(edit: version.id, folder: folder) } }.value
+            failed.remove(version.id)
+            await look()
+            switch made {
+            case .success(nil):
+                notice = Notice("\(name) is exported when the original is back.")
+                if mine == generation { close() }
+            case .success(let refused?): fail(Self.sentence(.refused(folder: refused)), mine)
+            case .failure(let error): fail(error.sentence, mine)
+            }
+        }
+    }
+
+    /// Nothing is written later. The version stays as it is.
+    public func takeBack() {
+        guard let order, state != .writing else { return }
+        let (folium, mine) = (folium, generation)
+        Task {
+            let done = await Task.detached { Result { try folium.withdrawExport(edit: order.edit.id) } }.value
+            await look()
+            guard case .failure(let error) = done else {
+                notice = Notice("\(order.fileName) is not exported.")
+                if mine == generation { close() }
+                return
+            }
+            fail(error.sentence, mine)
+        }
+    }
+
+    private func fail(_ why: String, _ mine: Int) {
+        if mine == generation { trouble = why } else { notice = Notice(why, isTrouble: true) }
+    }
+
+    /// Makes the file of the export in the dialog that has waited, in the folder that was picked for it.
+    public func exportNow() {
+        guard state == .ready, let order else { return }
+        (state, trouble) = (.writing, nil)
+        let mine = generation
+        work = Task {
+            let outcome = await carryOut(order, isAsked: true)
+            guard outcome == .notFinished, mine == generation, let version else { return finish(outcome, isOpen: mine == generation) }
+            state = .finishing
+            await prepare(version, mine)
+        }
+    }
+
+    /// Carries out what has waited, as soon as its picture is there. It is asked for again and again.
+    public func tend() {
+        guard tending == nil else { return }
+        tending = Task {
+            defer { tending = nil }
+            if !hasLooked { await look() }
+            // Whoever has the dialog open decides there.
+            for order in waiting where !order.isPaused && !failed.contains(order.edit.id) && order.edit.id != version?.id {
+                let (folium, id) = (folium, order.edit.id)
+                let isFinished = await Task.detached { (try? folium.planExport(edit: id).isFinished) ?? false }.value
+                guard isFinished, id != version?.id else { continue }
+                let outcome = await carryOut(order, isAsked: false)
+                switch outcome {
+                case .done(let name, let folder): notice = Notice("\(name) is in \(folder).")
+                // Its picture was damaged, and is made again.
+                case .notFinished: break
+                case .broken:
+                    notice = Notice(Self.sentence(outcome) + " To try again, export the version once more.", isTrouble: true)
+                default:
+                    failed.insert(id)
+                    notice = Notice("\(order.fileName) still waits. " + Self.sentence(outcome), isTrouble: true)
+                }
+            }
+        }
+    }
+
+    /// For checks: until nothing that can go out now still waits.
+    public func rest() async {
+        await tending?.value
+        tend()
+        await tending?.value
+    }
+
+    private func carryOut(_ order: WaitingExport, isAsked: Bool) async -> ExportOutcome {
+        writing += 1
+        defer { writing -= 1 }
+        let (folium, id, room) = (folium, order.edit.id, room())
+        let outcome = await Task.detached {
+            do { return try folium.carryOutExport(edit: id, room: room, asked: isAsked) } catch { return ExportOutcome.failed(why: error.sentence) }
+        }.value
+        if isAsked { failed.remove(id) }
+        await look()
+        return outcome
+    }
+
+    private func look() async {
+        let folium = folium
+        guard let found = await Task.detached(operation: { try? folium.waitingExports() }).value else { return }
+        (waiting, hasLooked) = (found, true)
+    }
+
     /// macOS has not opened its window for a folder.
     public func hasNoFolderWindow() {
-        if state == .ready { trouble = "macOS did not open its window for a folder. Please try again." }
+        if state == .ready || state == .away { trouble = "macOS did not open its window for a folder. Please try again." }
     }
 
     private func export(_ version: PhotoEdit, _ folder: String) async -> ExportOutcome {

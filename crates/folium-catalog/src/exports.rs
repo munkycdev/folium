@@ -1,5 +1,5 @@
 //! What the catalog knows about a finished edit that is to leave Folium (ADR 026). Nothing is stored
-//! about an export.
+//! about it, but for one that waits (`orders.rs`).
 
 use crate::{Finished, Result, SqliteCatalog, failed};
 use folium_domain::Described;

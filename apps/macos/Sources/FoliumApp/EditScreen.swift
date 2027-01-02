@@ -732,7 +732,8 @@ private struct EditSide: View {
                 choice(version)
                 Button("Export…") { asking = .export(version) }
                 Button("Rename…") { asking = .versionName(version) }
-                Button("Put away") { edit.putAway(version) }.disabled(edit.chosen == version.id)
+                Button("Put away") { edit.putAway(version) }
+                    .disabled(edit.chosen == version.id || models.export.waits(version.id))
             }
         }
         .disabled(!isWorking && edit.state != .opening)

@@ -22,6 +22,11 @@ struct ExportDialog: View {
         .background(Palette.well, in: .rect(cornerRadius: 7))
         .padding(.top, 15)
         Words("The file says what Folium knows of camera, lens, exposure and time. It does not say where the photo was taken.", size: 12).padding(.top, 13)
+        if let order = model.order {
+            Words(order.isPaused
+                ? "An export of this version to \(order.folder) has stopped. Look into that folder first, then export again or take it back."
+                : "This version goes to \(order.folder) by itself when the original is back.").padding(.top, 13)
+        }
         if let trouble {
             Text(trouble)
                 .foregroundStyle(Palette.copper)
@@ -33,9 +38,12 @@ struct ExportDialog: View {
         HStack(spacing: 8) {
             Spacer()
             Button("Cancel", action: close).buttonStyle(.folium).part("export-cancel")
-            Button(action: pick) { Signed(model.state == .writing ? "Exporting…" : "Choose folder…", .share) }
+            if model.order != nil {
+                Button("Don't export", action: model.takeBack).buttonStyle(.folium).disabled(model.state == .writing).part("export-take-back")
+            }
+            Button(action: go) { Signed(action, .share) }
                 .buttonStyle(.foliumPrimary)
-                .disabled(model.state != .ready || isPicking)
+                .disabled(!canGo || isPicking)
                 .part("dialog-done")
         }
         .padding(.top, 26)
@@ -57,10 +65,26 @@ struct ExportDialog: View {
 
     private var trouble: String? {
         switch model.state {
-        case .away: "The picture of this version is not finished, and that needs the original. Connect the archive drive, and Folium goes on by itself."
+        case .away: model.trouble ?? (model.order == nil
+            ? "The picture of this version is not finished, and that needs the original. Connect the archive drive, or choose a folder now and Folium exports it later."
+            : nil)
         case .impossible(let why): "This version cannot be exported. \(why)"
         default: model.trouble
         }
+    }
+
+    private var action: String {
+        switch model.state {
+        case .writing: "Exporting…"
+        case .away where model.order == nil: "Export when it is back…"
+        default: model.order == nil ? "Choose folder…" : "Export now"
+        }
+    }
+
+    private var canGo: Bool { model.state == .ready || model.state == .away && model.order == nil }
+
+    private func go() {
+        if model.order == nil { pick() } else { model.exportNow() }
     }
 
     private func pick() {
@@ -70,7 +94,7 @@ struct ExportDialog: View {
             switch await ExportFolder.pick(startingAt: last, for: model.plan?.fileName ?? "") {
             case .folder(let folder):
                 last = folder
-                model.export(version, to: folder)
+                if model.state == .away { model.exportLater(version, to: folder) } else { model.export(version, to: folder) }
             case .noWindow: model.hasNoFolderWindow()
             case .cancelled: break
             }

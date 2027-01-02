@@ -266,6 +266,7 @@ struct Acceptance {
                 for _ in 0..<100 where library.revision != library.folium.libraryRevision() { try? await Task.sleep(for: .milliseconds(100)) }
                 // The small picture is made with the others, once a second.
                 try? await Task.sleep(for: .seconds(2.5))
+                await models.export.rest()
                 await settle()
             case "helper":
                 guard let fault = EditModel.HelperFault(rawValue: words[0]) else { problem("no fault \(words[0])"); continue }
@@ -902,6 +903,7 @@ struct Acceptance {
         state["edit-seen"] = Self.brightness(edit.onStage?.picture)
         state["edit-colour"] = edit.after.map { Self.colour($0.picture) }
         let folium = models.library.folium
+        state["export-orders"] = models.export.waiting.map(\.fileName)
         state["exports"] = folium.simulatedExports(path: ExportFolder.simulated).map(\.name)
         if let photo = models.library.selection {
             let versions = ((try? folium.filesToEdit(capture: photo)) ?? []).flatMap { (try? folium.editVersions(asset: $0.asset)) ?? [] }

@@ -71,6 +71,7 @@ struct FoliumApp: App {
         .commands {
             CommandGroup(replacing: .saveItem) {
                 Button("Close") { NSApp.keyWindow?.performClose(nil) }.keyboardShortcut("w")
+                if let models, !models.home.isFolder { WaitingExports(model: models.export) }
             }
         }
     }
@@ -152,6 +153,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+/// Exports that wait for their original, so that nobody has to open each photo to find them.
+struct WaitingExports: View {
+    let model: ExportModel
+
+    var body: some View {
+        Divider()
+        Menu("Exports That Wait") {
+            ForEach(model.waiting, id: \.edit.id) { order in
+                Button("\(order.fileName), to \(order.folder)…") { model.wanted = order.edit }
+            }
+        }
+        .disabled(model.waiting.isEmpty)
+    }
 }
 
 /// The same commands as the buttons, for the menu bar and the keyboard.
