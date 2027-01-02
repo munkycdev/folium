@@ -62,6 +62,10 @@ private struct EditBar: View {
                 Text("Opening…").font(.ui(12)).foregroundStyle(Palette.quiet).padding(.leading, 10)
             }
             Spacer(minLength: 12)
+            IconButton(name: edit.zoom.isOn ? "Whole photo · Z" : "Actual size · Z", sign: .search, isOn: edit.zoom.isOn, width: 26, size: 17) { edit.toggleClose() }
+                .disabled(!edit.zoom.isOn && !edit.canLookClose)
+                .part("edit-zoom")
+                .padding(.trailing, 10)
             Segments(names: EditModel.Stage.allCases.map(\.title), chosen: EditModel.Stage.allCases.firstIndex(of: edit.stage) ?? 0,
                      parts: EditModel.Stage.allCases.map { "stage-\($0.rawValue)" }) { edit.stage = EditModel.Stage.allCases[$0] }
                 .padding(.trailing, 10)
@@ -297,6 +301,8 @@ private struct EditStage: View {
         // The page is drawn a moment before its photo is opened.
         if let trouble = edit.trouble, edit.state != .closed || models.library.selection == nil {
             Unopened(models: models, trouble: trouble)
+        } else if edit.zoom.isOn, edit.finishedSize != nil {
+            CloseStage(edit: edit).modifier(Sized(edit: edit))
         } else if let shown = edit.onStage ?? edit.after {
             GeometryReader { space in
                 let size = Self.fit(shown.picture, in: space.size)
@@ -764,6 +770,10 @@ private struct EditSettings: View {
                     group("Light", "group-light", $foldsLight) { sliders(Setting.light) }
                     group("Color", "group-color", $foldsColour) { sliders(Setting.colour) }
                     group("Crop", "group-crop", $foldsCrop) { crop.padding(.top, 12) }
+                    group("Curve", "group-curve", $foldsCurve) { CurvePanel(edit: edit) }
+                    group("Color ranges", "group-ranges", $foldsRanges) { RangesPanel(edit: edit) }
+                    group("Color grading", "group-grading", $foldsGrading) { GradingPanel(edit: edit) }
+                    group("Detail", "group-detail", $foldsDetail) { DetailPanel(edit: edit) }
                     Palette.line.frame(height: 1).padding(.bottom, 13)
                     Button { edit.save() } label: { Signed("Save version", .files) }
                         .buttonStyle(FoliumButtonStyle(isWide: true))

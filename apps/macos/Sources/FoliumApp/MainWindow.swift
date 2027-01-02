@@ -927,6 +927,11 @@ private struct Keys: ViewModifier {
         case ([], "\u{F701}") where edit.isCropping: edit.nudge(right: 0, down: 1, isRepeated: isRepeated)
         case ([], "\u{F702}") where edit.isCropping: edit.nudge(right: -1, down: 0, isRepeated: isRepeated)
         case ([], "\u{F703}") where edit.isCropping: edit.nudge(right: 1, down: 0, isRepeated: isRepeated)
+        case ([], "\u{1B}") where edit.zoom.isOn: edit.toggleClose()
+        case ([], "z"): if edit.zoom.isOn || edit.canLookClose { edit.toggleClose() }
+        case (.shift, _) where edit.zoom.isOn && Self.moves(key):
+            guard moveZoom(key, edit.zoom) else { return false }
+            edit.rest()
         case ([], "\u{1B}"): if edit.isDark { edit.isDark = false } else { models.leaveEdit() }
         case (.command, "z"): edit.undo()
         case ([.command, .shift], "z"): edit.redo()
