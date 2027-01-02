@@ -62,7 +62,7 @@ AREAS = [
      r"Comparison|Zoom|Arrangement|PhotoDrag|Poster|Videos|(catalog|ffi)/src/lib\.rs|media\.rs|text\.rs|words\.rs|/Wording|Notice|Toast|MainWindow|Dialogs\.swift|Folders|/[Ss]eries", "catalog"),
     (r"Poster|Overlays|previews|card_pictures|ffi/src/library\.rs", "movies"),
     (r"Shares|src/shared|guest_picture|domain/src/(entry|invite)|SiteLink|FoliumSite|FoliumSend", "shared"),
-    (r"[Tt]agging|Tagger|/tags\.rs|Suggesting|Plug\.swift|NearWords|/sought", "tags"),
+    (r"[Tt]agging|Tagger|/tags\.rs|Suggesting|Plug\.swift|NearWords|Meanings|/sought", "tags"),
     (r"Explore|Facet|/trips|[Cc]olours(_tests)?\.|/colour\.", "explore"),
     (r"first_look|FirstLook|folium-reader|/drive\.rs", "first-look"),
     (r"/own\.rs|catalog/src/folder\.rs|[Oo]wnFolder|OwnShowcase|FolderAccess|PretendFolders|folium-reader/src/folder|/Home\.swift|FoliumApp\.swift", "own own-start"),
@@ -73,8 +73,9 @@ AREAS = [
 # What belongs to no screen more than to another: opening each of them once shows it.
 EVERYWHERE = """Acceptance.swift FoliumApp.swift Icons.swift Look.swift PanelEdge.swift Glyph.swift
     folium-domain/src/lib.rs folium-catalog/src/synthetic.rs""".split()
-# On GitHub so many Macs share the checks. Its limit is five at once, and two do something else.
-MOST, EACH = 3, 60
+# On GitHub so many Macs share the checks. Its limit is five at once, and two do something else, of which one is soon done.
+# With three, a full run on slow Macs took longer than a job may (2 January 2027).
+MOST, EACH = 4, 60
 
 
 def reached(paths, found):

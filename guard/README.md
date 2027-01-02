@@ -40,6 +40,9 @@ A run passes only if all of these hold:
   file is kept by its checksum and is looked through like every other one. No file may name the class that asks Apple's
   servers, and the right that macOS wants for it is not among those of the bundle. `Plug.swift`, which asks whether the Mac is
   plugged in, is kept in the same way. Any part of the app may hand a picture to the first file, and nothing but the picture. That the model of macOS itself keeps the picture on the Mac is Apple's word.
+- **One file may ask macOS's list of word meanings** (`WordMeanings.swift`, ADR 043). Dave agreed on 2 January 2027, "from now on".
+  It gets single words and gives back how near they are. It is kept by its checksum and looked through like every other file. No
+  file may name what the same framework has for loading, fetching or writing models.
 - **One crate makes new files outside of Folium's own folder** (`folium-export`, ADR 026). Dave agreed on
   27 December 2026: new JPEGs only, in a folder that was just picked, never on the archive drive or at a source.
   Its source is kept by its checksum in `boundaries.json`. Everywhere else `boundaries.py` refuses the known ways
