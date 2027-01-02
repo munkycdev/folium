@@ -422,22 +422,22 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   found 24 points in the design and the code, all repaired. **Skipped:** nobody has used the frame with a real trackpad or with VoiceOver, and the speed on
   Dave's RAW files is not measured. **Not corrected:** the lens, which ADR 023 had said wrongly.
 - **Curve, colors and detail** (the second half of ADR 035), on `claude/edit-light-and-color`. Four more groups in the panel of Edit, and the actual size with Z.
-  The stored text gets format 3 only if one of them is used. 14 window checks, 13 of them written before the page. **UI NOT VERIFIED** yet.
+  The stored text gets format 3 only if one of them is used. 14 window checks, 13 of them written before the page. UI verified on GitHub's Macs (run 53306454213).
   **Skipped:** the noise of a real camera, and the speed of the actual size with Dave's RAW files.
 - **Masks** (ADR 036), on `claude/edit-masks`. Gradients, ovals and a brush, each with nine sliders of its own. What is painted is stored once, in a table
   of its own (migration 020), and format 4 is used only if there is a mask. Four looks by separate Claudes, all repaired. 17 window checks, written before the
-  page. **UI NOT VERIFIED** yet. **Skipped:** a real trackpad, VoiceOver, and the speed of painting on Dave's RAW files.
+  page. UI verified on GitHub's Macs (run 53306454213). **Skipped:** a real trackpad, VoiceOver, and the speed of painting on Dave's RAW files.
 - **Own presets** (ADR 037), on `claude/edit-own-presets`, together with the two before it. Light and color under a name, in two tables of their own (migration
-  021) whose rows are only added. Three looks by separate Claudes, all repaired. 10 window checks, written before the page. **UI NOT VERIFIED** yet.
+  021) whose rows are only added. Three looks by separate Claudes, all repaired. 10 window checks, written before the page. UI verified on GitHub's Macs (run 53306454213).
   ADR 037 lists eight choices that Dave has not seen. **Skipped:** VoiceOver.
 - **The round trip to another editor** is dropped (Dave, 2 January 2027, "No, leave it out"). Folium starts no program but its own.
 - **Editing while the drive is away** (ADR 038), on `claude/edit-without-the-drive`. Folium keeps a smaller copy of what the light and color of a photo start from,
   2048 pixels long, beside the small pictures. Edit opens it when the file is away, and what is stored is the same as with the original. Finished pictures wait
-  for the original, and the helper refuses to make one without it. Six window checks, written before the page. **UI NOT VERIFIED** yet.
+  for the original, and the helper refuses to make one without it. Six window checks, written before the page. UI verified on GitHub's Macs (run 53306454213).
   Two separate Claudes reviewed it, all repaired. ADR 038 lists six choices that Dave has not seen. **Skipped:** RAW files of a real camera, and how long thousands of photos take.
 - **Exports that wait for the original** (2 January, ADR 039, `claude/export-waits`): while the drive is away the dialog takes an order for a version and a folder. The file is made by itself when the
   picture is finished, once, also after a crash or a restart. Built with made up folders only, as all of export. A separate Claude challenged the design before any code, and 12 faults were corrected.
-  **UI NOT VERIFIED.** The checks `export-waits`, `export-taken-back` and `export-waits-trouble` have not run yet.
+  UI verified on GitHub's Macs (run 53306454213).
 - **Trips** (2 January, ADR 041, `claude/explore-trips-colours`): a page of Explore with a card for each stretch of days away from home, worked out from days and places, nothing stored. Every engine
   check passes. **UI NOT VERIFIED.** The checks `trips-look`, `trips-choose` and `trips-homeless` have not run yet and were not seen to fail.
 - **Colours** (2 January, ADR 041, same branch): how much of its small picture each of seven colours covers, measured on the Mac and stored in the catalog (migration 23), a page of Explore, a condition
@@ -448,9 +448,6 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   `series-compare` and `series-menu` were written before the window was seen. Next in ADR 042: piles, and Dave's own word about a photo.
 - **Opening a time on the timeline** (2 January, same branch): a double click on a year, a month or a day, or Return while the arrows go along the timeline, shows what is inside it. Escape or the head
   of the strip goes back. **UI NOT VERIFIED.** `timeline-open` was written before the window was seen.
-- **Next.** Try macOS's own window for saving a file from a service that may write nothing else, on a Mac of GitHub with made up pictures. Then ask Dave about exports in the installed app. The first
-  question (2 January) was taken back unanswered: the right to Downloads covers everything that is there, and the question did not say so.
-
-Open validation items from the handoff still stand: RAW fidelity on macOS, source
-permissions and fidelity, individual pet recognition, OneDrive app-folder backup,
-and measured performance. The library count remains unknown.
+- **Merged on 2 January:** crop, curves, colours, detail, masks, own presets, editing without the drive and waiting exports, as PR 72 (main c79d914).
+- **Next.** The window checks of trips, colours, series and the timeline, then merge. Exports in the installed app wait for Dave's answer about macOS's window for
+  saving (ADR 039, part two). Searching by a description is being designed (ADR 043, on `claude/describe-scene`).
