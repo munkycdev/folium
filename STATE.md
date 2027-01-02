@@ -374,7 +374,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   Remaining risk: Buildkite's price. Its free plan has 2,000 processor minutes a month, and the last four days used about 2,500, much of it for this move.
   Tried on 2 January (draft PR 69, not merged): the Linux checks and the site's pass on the free plan's smaller machine too, in 8 and a half minutes instead of 5 to 6, and use about a quarter fewer processor
   minutes. That alone does not fit into 2,000. At this pace the paid plan costs about $90 to $105 a month on the larger machine and $65 to $75 on the smaller one, which is an estimate.
-  Next action: measure ordinary weeks, and bring Dave the choice before the trial ends, around 28 January. After that nothing on Linux is checked any more unless Dave has chosen.
+  Dave wants to spend about $5 a month and chose the Mac for the Linux checks ("On your Mac, free", 2 January). The closed Linux machine for it is written (ADR 032, *The checks on Dave's Mac*).
+  The checks, the guard and the helper pass on an ARM processor. A separate Claude found four ways around the machine's locks before it ever ran, and all are closed. A trial in such a machine on GitHub
+  tries each of them, and whether it reaches the computer it runs on or its network. NOT VERIFIED: the machine on the Mac itself, and `setup.ps1`, which was only read and parsed.
+  Next action: Dave runs `setup.ps1` once with a token of Buildkite. Then the steps of the Linux checks move to the queue `mac`, before the trial ends around 28 January.
   Changes that can't reach the installed app don't wait for GitHub's scarce Macs any more (Dave, 1 January: "From now on"; ADR 011). `tools/reach.py` decides that, and the nights still try the app.
   Dave moved the switch forward ("switch now", 29 December, 10:36 PM Pacific): changes merge on Entire now, and `entire.yml` brings `main` back to GitHub,
   whose checks a change needs as before (ADR 032, *Where changes merge*). The change of the switch merged on GitHub, because it changes a workflow, and Entire
