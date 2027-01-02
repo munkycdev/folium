@@ -419,4 +419,35 @@ extension EditModelTests {
         let upper = veil.prefix(veil.count / 2).reduce(0) { $0 + Double($1) } / Double(veil.count / 2) / 25.5
         #expect(Int(upper.rounded()) == 8, "\(upper)")
     }
+
+    /// The numbers of the window check that paints and takes the same away again. A soft stroke leaves something at
+    /// its soft edge, as in other programs, and a hard one nothing.
+    @Test func aHardStrokeTakesAllOfASoftOneAway() async throws {
+        try await open()
+        func bright() throws -> Double {
+            let pixels = try #require(edit.after?.picture.pixels)
+            return Double(pixels.reduce(0) { $0 + Int($1) }) / Double(pixels.count)
+        }
+        let plain = try bright()
+        edit.startBrush()
+        let mask = try #require(edit.mask)
+        edit.masking.brush.size = 98
+        let (from, to) = (try at(0.15, 0.5), try at(0.85, 0.5))
+        try await paint(from, to)
+        edit.move(Setting.of(mask: mask.id)[0], to: 168)
+        try await settle()
+        #expect(try bright() > plain + 5)
+        edit.work(.takeAway)
+        try await paint(from, to)
+        try await settle()
+        let soft = try bright() - plain
+        #expect(soft > 0.1 && soft < 3, "\(soft)")
+        edit.undo()
+        try await settle()
+        edit.masking.brush.softness = 0
+        try await paint(from, to)
+        try await settle()
+        let hard = try bright() - plain
+        #expect(abs(hard) < 0.01, "\(hard)")
+    }
 }
