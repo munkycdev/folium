@@ -67,6 +67,20 @@ Never merge on both sides at the same time. If `main` has moved on both, nothing
 - **It still reads the code from GitHub**, whose pull requests start it. With its link to Entire, Entire could refuse a merge whose checks have not passed. Until then whoever merges looks, as before.
 - What it downloads is pinned: images by digest, the installer of Rust by checksum.
 
+## The checks on Dave's Mac
+
+Dave wants to spend about $5 a month, and Buildkite's own machines would cost $65 to $105 once its trial ends, around 28 January 2027. From three ways he chose this one on 2 January 2027: the Linux checks run on his Mac, for nothing. Merges wait while it sleeps.
+
+`.buildkite/mac/setup.ps1` makes a virtual machine with Lima (`linux.yaml`) and starts Buildkite's agent in it. The agent takes jobs of the queue `mac` only. The site's checks and the handover to Octopus stay on Buildkite's small machine, whose free 2,000 processor minutes a month they have to fit into.
+
+- **The machine sees nothing of the Mac.** No folder, no port and no key is shared with it. `setup.ps1` looks for the home folder from inside, and stops the machine if it finds it. So no check can reach a photo.
+- **It can't reach programs on the Mac or the home network.** Lima's network leads to both, so a firewall in the machine lets only questions for names through.
+- **The repository is public, so three locks keep others out.** Buildkite doesn't build copies of the repository. The machine's own hooks refuse a job from another repository, from a copy, or with a command other than the two checks. And the commit has to be on a branch of the repository, which only somebody who may push can make. The last two hold even if somebody changes Buildkite's settings.
+- **A change decides nothing outside its container.** What starts the container, `checks.sh` and `merge.sh`, comes from `main`. So a change to these two takes effect once it is merged, like one to the guard. What runs inside, `inside.sh` and the checks, comes from the change. Variables that the list of steps sets are refused, but for a few names.
+- **The machine is not new for each job,** as Buildkite's own are. In its place each job gets a new container and a new checkout, and a checkout is never used twice. A change that breaks out of the container could stay. Then `setup.ps1 -Renew` makes the machine anew.
+- **The container goes without AppArmor too,** because Docker's profile refuses `mount`, which the guard needs. Buildkite's machines have no AppArmor at all.
+- **The one secret is the agent's token.** Dave types it into the script, it is kept in the machine only, and it can do no more than sign in to the queue `mac`.
+
 ## Octopus Deploy, first on a staging site and then live
 
 `web/infra/octopus.ps1` makes everything once: a second small site in Azure, a registry for the images, and the project in Octopus. With `-Live` it adds the live site as a second stop.
