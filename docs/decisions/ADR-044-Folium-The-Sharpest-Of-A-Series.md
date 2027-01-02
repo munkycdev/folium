@@ -1,9 +1,18 @@
 # ADR 044 · The sharpest of a series
 
 **2 January 2027** · Under ADR 005, 007, 011, 017, 034 and 042
-**Status** · A proposal. Nothing is built. A separate Claude has to challenge it first
+**Status** · Put off on 2 January 2027, before any code. A separate Claude tried it with made up series and found that it helps only where the scene stands still. What follows *Why it was put off* is the design as it was proposed
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. A suggestion marks, rates, rejects, hides and moves nothing. Nothing new is stored, and no file is written.
+
+## Why it was put off
+
+- **A small thing that is sharp loses against a sharp background.** A bird, a face or a surfer of 5 to 12 percent of the height of the picture: the frame to keep was called softer in 12 of 12 tries. Somebody could reject it for that.
+- **Where things move it is a coin toss.** With a surfer before waves, 62 of 108 times *softer* hit a frame whose surfer was as sharp or sharper. The example below, six frames of one wave, is the worst one for it.
+- With stricter rules nothing false was said in 54 series. But then it said nothing in all 36 series with movement and in 8 of 9 portraits. What is left are shaken frames of things that stand still, and one sees those.
+- It would also have to tell apart the camera's JPEG, Folium's own development of a RAW (ADR 031) and exports, which are sharpened differently.
+
+**What would do it better.** macOS can compare how well the same face was caught in several pictures, and it finds people and animals, which says where sharpness matters. That is the framework Vision, which the guard forbids today. People and pets need it as well, so both belong into one design and one question for Dave. The comparison of fields can come back there, for the place that matters. Its rules are then: one origin and one size of picture, only fields that show the same thing, no field with clipped light, and silence when anything is unclear.
 
 ## What it is for
 

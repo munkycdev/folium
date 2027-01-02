@@ -326,3 +326,7 @@ An ordinary feature, so one look at the end: 6 findings. Photos that came in clo
 | One look at the repairs | 3, all in the repairs: a filter brought the stale map back, *hound snow* led nowhere, and *puppy and kitten* became *cat* | Repaired, each with a test |
 
 The examples of the design were each tried alone. Two of them together, *happy* and *puppy*, led nowhere. Examples belong into the tests in pairs.
+
+## The sharpest of a series, 2 January 2027
+
+The design was tried by its author with frames of one scene that stood still, where it was right every time. A separate Claude tried what photographers take in series: birds, surfers, portraits, waves. There it was wrong so often that the design was put off before any code. One look of half an hour saved a feature that would have told Dave to reject the good frame. A measure has to be tried on what it is for first.
