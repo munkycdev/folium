@@ -241,3 +241,12 @@ No stored edit of today is lost or looks different: six of them, made with the c
 
 Nothing that is stored could be lost in any of them. Both half repairs had a test that passed, because each test did only what the reviewer had described.
 A test of a repair has to try its cause in the other places where it can be, and not only the steps of the report.
+
+## Own presets, 2 January 2027
+
+| Look | What it found | What came of it |
+|---|---|---|
+| The design, before the code | 8: one click could have emptied a preset, and one that cannot be drawn would have closed Edit for every photo | All in ADR 037 |
+| Two at the end, one on how it is built, one on what Dave agreed to | 8 to repair: taking back two updates led to the wrong settings, *Undo* jumped to another photo, a preset could still be saved empty, and small pictures misled | Repaired, each with a test where one is possible on Linux |
+
+The design had already named the preset that is emptied and "takes back only that". The code kept to the words for the case that the first look had described, and not for the next one: the same preset without exposure, and two updates instead of one.

@@ -770,6 +770,25 @@ struct EditModelTests {
         edit.reset()
         try await settle()
 
+        // Taking back more than there is does not count.
+        edit.move(.angle, to: 40)
+        edit.letGo()
+        edit.startCropping()
+        try await settle()
+        for _ in 0..<8 { edit.undo() }
+        try await settle()
+        edit.redo()
+        for _ in 0..<8 where !edit.values.isPlain || edit.canRedo { edit.redo() }
+        try await settle()
+        let redone = edit.values
+        edit.redo()
+        try await settle()
+        edit.cancelCropping()
+        try await settle()
+        #expect(edit.values == redone && redone.angle == 40)
+        edit.reset()
+        try await settle()
+
         edit.startCropping()
         try await settle()
         edit.open(try #require(edit.versions.first))
@@ -782,6 +801,36 @@ struct EditModelTests {
         edit.cancelCropping()
         try await settle()
         #expect(edit.values.isPlain)
+    }
+
+    @Test func aFrameIsKnownBeforeItsPictureAndDrawnOnlyOverIt() async throws {
+        try await open()
+        for angle in [0, 70, -120] {
+            edit.reset()
+            edit.move(.angle, to: angle)
+            edit.letGo()
+            edit.startCropping()
+            try await settle()
+            for shape in [Adjustments.Ratio.square, .wide, .fourFive] {
+                edit.choose(.asShot)
+                edit.choose(shape)
+                try await settle()
+                let frame = try #require(edit.cropFrame)
+                edit.choose(.asShot)
+                try await settle()
+                edit.choose(shape)
+                edit.setFree(true)
+                let crop = try #require(edit.values.crop.map(CropFrame.init), "the shape is kept")
+                #expect(zip([crop.x, crop.y, crop.w, crop.h], [frame.x, frame.y, frame.w, frame.h]).allSatisfy { abs($0 - $1) < 0.01 }, "\(angle) \(shape)")
+                try await settle()
+            }
+            edit.move(.angle, to: angle + 30)
+            edit.letGo()
+            #expect(edit.grip() == nil, "the page still shows the photo another way")
+            try await settle()
+            #expect(edit.grip() != nil)
+            edit.endCropping()
+        }
     }
 
     @Test func anotherPhotoOpensWithoutTheFrame() async throws {

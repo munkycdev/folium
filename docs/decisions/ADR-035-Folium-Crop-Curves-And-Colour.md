@@ -49,7 +49,7 @@ It comes in two changes: first the crop, then the rest.
 11. **Adjust crop** shows the whole photo with the frame over it and what falls away darkened. Its corners and edges can be drawn, and inside it moves. It keeps its shape, and *Free shape* lets it go. Return or *Done* ends it, Escape takes back what was done since it began. Each drag that is let go is one step of *Undo*, as with a slider.
 12. **The frame never leaves the photo.** A drag goes as far as it can and then along the edge. If the photo is straightened under a frame, the frame moves inwards by as little as it must and keeps its size. Only if it is too large for every place does it get smaller. While the same drag goes back, so does the frame.
 13. A quarter turn takes the crop along. With 4:5 and 16:9, which have one direction, it starts again around the middle.
-14. Choosing another shape keeps the middle of the frame that is there and its area, moved or smaller if that does not fit. *As shot* takes the crop away and brings the whole photo back. Switching *Free shape* off gives the frame the shape of the photo again, in the same place.
+14. Choosing another shape keeps the middle of the frame that is there and its area, moved or smaller if that does not fit. While nobody has moved the frame, each shape is the largest around the middle. *As shot* takes the crop away and brings the whole photo back. Switching *Free shape* off gives the frame the shape of the photo again, in the same place.
 15. *Before* has the same crop, angle and turns as *After*.
 16. A preset changes light and color, also the new ones, and leaves the crop, the turns, the angle and what is under *Detail*.
 17. *Reset* takes back everything.

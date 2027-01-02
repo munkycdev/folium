@@ -130,6 +130,12 @@ public struct Leaning: Equatable, Sendable {
         return CropFrame(x: 0.5 + (u * c - v * s) / width - w / 2, y: 0.5 + (u * s + v * c) / height - h / 2, w: w, h: h)
     }
 
+    /// The largest frame of a shape around the middle.
+    func largest(_ shape: Double) -> CropFrame {
+        let (w, h) = (2 * max(1, shape * height / width), 2 * max(1, width / height / shape))
+        return placed(CropFrame(x: (1 - w) / 2, y: (1 - h) / 2, w: w, h: h))
+    }
+
     /// A frame of another shape in the same place, as large as the one before if that fits.
     func reshaped(_ frame: CropFrame, to shape: Double) -> CropFrame {
         let area = frame.w * width * frame.h * height

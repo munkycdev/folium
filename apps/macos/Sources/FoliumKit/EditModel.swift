@@ -446,8 +446,7 @@ public final class EditModel {
         guard state == .ready, !isMoving, let asset = file?.asset else { return }
         commit()
         steps += 1
-        if isUndo { croppingSteps -= 1 } else if !isRedo || canRedo { croppingSteps += 1 }
-        let place = croppingSteps
+        croppingSteps += isUndo ? -1 : 1
         let mine = steps
         (masking.fresh, masking.waitsForStep) = ([], masking.waitsForStep + 1)
         stand { [self] in
@@ -455,7 +454,10 @@ public final class EditModel {
             let isOpen = version != nil && version == draft?.edit?.version && unsaved[asset] == nil
             // What could not be stored is no step of the catalog. Undo leads to what is stored.
             let isStep = !isOpen && !(isUndo && unsaved[asset] != nil)
+            let old = draft?.edit?.id
             guard let new = !isStep ? draft : await attempt({ try step($0, asset) }) else { return }
+            // There was nothing left to take back or to do again.
+            if isStep, isUndo || isRedo, new.edit?.id == old { croppingSteps += isUndo ? 1 : -1 }
             // What could not be stored is left behind like every other step.
             (draft, unsaved[asset]) = (new, nil)
             // Something newer waits behind this one.
@@ -473,7 +475,7 @@ public final class EditModel {
             if hand == .crop, newer.turns == set.turns {
                 (values.crop, values.ratio) = (fitted(newer.crop, values), newer.ratio)
             } else if hand == .crop { hand = nil }
-            if version != nil || croppingStarts.keys.allSatisfy({ $0 > place }) { croppingStarts[place] = set }
+            if version != nil || croppingStarts.keys.allSatisfy({ $0 > croppingSteps }) { croppingStarts[croppingSteps] = set }
             seeChanges()
             sketch()
         }

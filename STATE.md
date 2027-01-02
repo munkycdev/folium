@@ -414,7 +414,10 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
 - **Masks** (ADR 036), on `claude/edit-masks`. Gradients, ovals and a brush, each with nine sliders of its own. What is painted is stored once, in a table
   of its own (migration 020), and format 4 is used only if there is a mask. Four looks by separate Claudes, all repaired. 17 window checks, written before the
   page. **UI NOT VERIFIED** yet. **Skipped:** a real trackpad, VoiceOver, and the speed of painting on Dave's RAW files.
-- **Next.** Own presets (ADR 037), then the round trip to another editor.
+- **Own presets** (ADR 037), on `claude/edit-own-presets`, together with the two before it. Light and color under a name, in two tables of their own (migration
+  021) whose rows are only added. Three looks by separate Claudes, all repaired. 10 window checks, written before the page. **UI NOT VERIFIED** yet.
+  ADR 037 lists eight choices that Dave has not seen. **Skipped:** VoiceOver, and a preset that stops the helper, which only reading has covered.
+- **Next.** The round trip to another editor.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source
 permissions and fidelity, individual pet recognition, OneDrive app-folder backup,
