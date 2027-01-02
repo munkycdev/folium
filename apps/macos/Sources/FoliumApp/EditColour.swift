@@ -255,6 +255,10 @@ struct CloseStage: View {
                         Image(decorative: image, scale: scale).interpolation(.none)
                             .offset(x: left + close.place.minX / scale, y: top + close.place.minY / scale)
                     }
+                    if edit.showsMask {
+                        MaskLayer(edit: edit, frame: CGRect(origin: CGPoint(x: left, y: top), size: size))
+                            .frame(width: space.size.width, height: space.size.height, alignment: .topLeading)
+                    }
                 }
                 .frame(width: space.size.width, height: space.size.height, alignment: .topLeading)
                 .clipped()

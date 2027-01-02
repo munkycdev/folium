@@ -214,9 +214,9 @@ extension EditModelTests {
         try await drawGradient()
         let id = try #require(edit.mask).id
         edit.change { $0[mask: id].values.exposure = -50 }
-        edit.rename(id, to: "  Sky ")
+        edit.changeName(ofMask: id, to: "  Sky ")
         edit.duplicate(id)
-        #expect(edit.values.masks.map(\.name) == ["Sky", "Sky copy 1"] && edit.mask?.name == "Sky copy 1" && edit.mask?.values.exposure == -50)
+        #expect(edit.values.masks.map(\.name) == ["Sky", "Sky copy"] && edit.mask?.name == "Sky copy" && edit.mask?.values.exposure == -50)
         edit.apply(Preset.all[2])
         #expect(edit.values.masks.count == 2)
         edit.remove(edit.mask!.id)

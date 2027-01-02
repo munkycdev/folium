@@ -27,8 +27,9 @@ APP, KIT = SOURCES + "/FoliumApp/", SOURCES + "/FoliumKit/"
 # Each file with its screens, every other file that uses it, and the scenes and buttons that lead to it.
 # A new user can carry a fault to another screen, so the self-test fails until somebody has looked.
 TABLE = {
-    APP + "EditScreen.swift": ("edit crop color", "EditColour Inspector MainWindow", "edit edit-raw rail-edit"),
+    APP + "EditScreen.swift": ("edit crop color masks", "EditColour EditMasking Inspector MainWindow", "edit edit-raw rail-edit"),
     APP + "EditColour.swift": ("color", "EditScreen", ""),
+    APP + "EditMasking.swift": ("masks", "EditColour EditScreen", ""),
     APP + "ExploreScreen.swift": ("explore", "MainWindow", "explore gear rail-explore"),
     APP + "PlacesScreen.swift": ("places", "ExploreScreen Inspector", "places explore-places"),
     APP + "ExportDialog.swift": ("export", "Acceptance Dialogs FoliumApp", "edit-export"),
@@ -50,7 +51,7 @@ AREAS = [
     (r"[Aa]rchive|transfer|inventory|recovery|scans|(engine|ffi|catalog)/src/lib\.rs|content\.rs|ports\.rs|/drive\.rs|path\.rs", "archive import"),
     (r"[Mm]oves|LastChange|/drive\.rs", "moves"),
     (r"departed|feeds|[Ss]ources", "departed archive"),
-    (r"^develop/|/edit|Edit[A-Z]|Darkroom|renditions|unsaved", "edit crop color"),
+    (r"^develop/|/edit|Edit[A-Z]|Darkroom|renditions|unsaved|strokes", "edit crop color masks"),
     (r"Crop", "crop"),
     (r"FilesBeside", "beside"),
     (r"Sharpening|Overlays|previews", "soft"),
@@ -240,11 +241,11 @@ def self_test():
         expect("Explore reaches " + name, name in few, True)
     expect("Explore reaches import", any(name.startswith("import") for name in few), False)
     expect("two screens", reached([explore, SPECS + "/rules.json"], found), few | rules - {"rules/"})
-    for path, screens in (("crates/folium-catalog/src/edits.rs", "edit crop color"), (KIT + "ImportModel.swift", "import importing choosing trip"),
-                          (KIT + "LibraryModel.swift", "catalog"), (KIT + "EditModel.swift", "edit crop color"), (KIT + "Darkroom.swift", "edit crop color"),
+    for path, screens in (("crates/folium-catalog/src/edits.rs", "edit crop color masks"), (KIT + "ImportModel.swift", "import importing choosing trip"),
+                          (KIT + "LibraryModel.swift", "catalog"), (KIT + "EditModel.swift", "edit crop color masks"), (KIT + "Darkroom.swift", "edit crop color masks"),
                           (KIT + "AlbumsModel.swift", "albums rules"), (APP + "ArchiveDialog.swift", "archive import"),
                           ("crates/folium-engine/src/transfer.rs", "archive import"), ("crates/folium-engine/src/moves.rs", "moves"),
-                          ("crates/folium-reader/src/lib.rs", "first-look"), ("develop/src/helper.sb", "edit crop color"),
+                          ("crates/folium-reader/src/lib.rs", "first-look"), ("develop/src/helper.sb", "edit crop color masks"),
                           (APP + "NobodyKnows.swift", ""), ("guard/boundaries.py", ""), ("guard/README.md", ""),
                           ("checks/import_contract.py", ""), ("tools/reach.py", ""), (".github/workflows/checks.yml", ""),
                           ("Cargo.lock", ""), (SPECS + "/gone.json", ""), ("apps/macos/Package.swift", "")):

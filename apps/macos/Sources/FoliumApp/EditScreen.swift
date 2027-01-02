@@ -311,6 +311,13 @@ private struct EditStage: View {
                     .shadow(color: .black.opacity(0.13), radius: 6, y: 4)
                     .part("edit-picture")
                     .frame(width: space.size.width, height: space.size.height)
+                    .overlay {
+                        // It may begin beside the photo.
+                        if edit.showsMask, edit.onStage != nil {
+                            MaskLayer(edit: edit, frame: CGRect(x: (space.size.width - size.width) / 2, y: (space.size.height - size.height) / 2,
+                                                                width: size.width, height: size.height))
+                        }
+                    }
             }
             .modifier(Sized(edit: edit))
         } else {
@@ -679,7 +686,10 @@ struct VersionRow<Entries: View>: View {
     let isOn: Bool
     /// Whether the Catalog shows it. The inspector says so with the colour of the row alone.
     var isChosen = false
+    var sign: Glyph?
     let part: String
+    /// What its parts are called: versions or masks.
+    var kind = "version"
     let action: () -> Void
     @ViewBuilder let menu: Entries
     @State private var isHovered = false
@@ -687,7 +697,7 @@ struct VersionRow<Entries: View>: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 7) {
-                Icon(part == "original" ? .camera : .files)
+                Icon(sign ?? (part == "original" ? .camera : .files))
                 Text(title).font(.ui(12, .medium)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
                 if isChosen {
@@ -702,7 +712,7 @@ struct VersionRow<Entries: View>: View {
             .contentShape(.rect)
         }
         .buttonStyle(Undimmed())
-        .part("version-\(part)")
+        .part("\(kind)-\(part)")
         .contextMenu { menu }
         .overlay(alignment: .trailing) {
             if isHovered && Entries.self != EmptyView.self {
@@ -713,6 +723,7 @@ struct VersionRow<Entries: View>: View {
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .padding(.trailing, 2)
+                .part("\(kind)-\(part)-more")
                 .accessibilityLabel("What to do with \(title)")
             }
         }
@@ -740,6 +751,7 @@ private struct EditSettings: View {
     @AppStorage("edit folds ranges") private var foldsRanges = true
     @AppStorage("edit folds grading") private var foldsGrading = true
     @AppStorage("edit folds detail") private var foldsDetail = true
+    @AppStorage("edit folds masks") private var foldsMasks = true
 
     private var edit: EditModel { models.edit }
 
@@ -778,6 +790,7 @@ private struct EditSettings: View {
                         group("Color ranges", "group-ranges", $foldsRanges) { RangesPanel(edit: edit) }
                         group("Color grading", "group-grading", $foldsGrading) { GradingPanel(edit: edit) }
                         group("Detail", "group-detail", $foldsDetail) { DetailPanel(edit: edit) }
+                        group("Masks", "group-masks", $foldsMasks) { MaskPanel(edit: edit, asking: $asking) }.id("masks")
                         Palette.line.frame(height: 1).padding(.bottom, 13)
                         Button { edit.save() } label: { Signed("Save version", .files) }
                             .buttonStyle(FoliumButtonStyle(isWide: true))
@@ -799,6 +812,10 @@ private struct EditSettings: View {
             // What only the crop needs may lie below the edge of the window.
             .onChange(of: edit.isCropping) { _, isCropping in
                 if isCropping { DispatchQueue.main.async { reader.scrollTo("free shape") } }
+            }
+            // An open mask needs more room than any other group.
+            .onChange(of: edit.mask?.id) { _, id in
+                if id != nil, !foldsMasks { DispatchQueue.main.async { reader.scrollTo("masks", anchor: .top) } }
             }
         }
     }
@@ -876,24 +893,36 @@ private struct EditSettings: View {
         .part(part)
     }
 
-    /// The whole row works, not only its switch.
     private var freeShape: some View {
         let isFree = edit.values.ratio == .free
-        return Button { edit.setFree(!isFree) } label: {
+        return SwitchRow(title: "Free shape", isOn: isFree, help: "Each side moves alone", part: "crop-free") { edit.setFree(!isFree) }
+    }
+}
+
+/// Something that is on or off. The whole row works, not only its switch.
+struct SwitchRow: View {
+    let title: String
+    let isOn: Bool
+    let help: String
+    let part: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             HStack {
-                Text("Free shape").font(.ui(12)).foregroundStyle(Color(0xDFE4DE))
+                Text(title).font(.ui(12)).foregroundStyle(Color(0xDFE4DE))
                 Spacer()
-                Capsule().fill(isFree ? Palette.sage : Color(0x3A413C)).frame(width: 28, height: 16)
-                    .overlay(alignment: isFree ? .trailing : .leading) { Circle().fill(Palette.ivory).padding(2) }
+                Capsule().fill(isOn ? Palette.sage : Color(0x3A413C)).frame(width: 28, height: 16)
+                    .overlay(alignment: isOn ? .trailing : .leading) { Circle().fill(Palette.ivory).padding(2) }
             }
             .frame(height: 22)
             .contentShape(.rect)
         }
         .buttonStyle(Undimmed())
-        .help("Each side moves alone")
+        .help(help)
         .accessibilityAddTraits(.isToggle)
-        .accessibilityValue(isFree ? "on" : "off")
-        .part("crop-free")
+        .accessibilityValue(isOn ? "on" : "off")
+        .part(part)
     }
 }
 
@@ -929,40 +958,75 @@ private struct Bars: View {
     }
 }
 
-/// One value. A drag sets it, and a double click takes it back.
+/// One value of the photo or of a mask.
 struct SliderRow: View {
     let edit: EditModel
     let slider: Setting
     /// What lies under the knob, if the slider does not say it by itself.
     var colours: [Color]?
+
+    private var value: Int { edit.values[slider] }
+
+    var body: some View {
+        // A drag does nothing to a photo that was opened meanwhile.
+        ValueRow(title: slider.title, text: slider.text(value), part: slider.part, limits: slider.limits, value: value, colours: colours ?? own,
+                 begin: { edit.generation }, move: { edit.move(slider, to: $0, on: $1) }, end: { page, isTwice in
+                     if isTwice { edit.move(slider, to: slider.nothing, on: page) }
+                     edit.letGo(on: page)
+                 }, step: { up in edit.change { $0[slider] += up ? 5 : -5 } })
+    }
+
+    private var own: [Color] {
+        switch slider.part.replacingOccurrences(of: "mask-", with: "") {
+        case "temperature": [Color(0x709ABF), Color(0xE1AC65)]
+        case "tint": [Color(0x84AD76), Color(0xBA7BA6)]
+        case "saturation": [Color(0x515B56), Color(0xA06D6A), Color(0xD49D54), Color(0x81AA83), Color(0x7383B4)]
+        default: ValueRow.plain
+        }
+    }
+}
+
+/// A slider with its name and its value. A drag sets it, and a double click takes it back.
+struct ValueRow: View {
+    let title, text, part: String
+    let limits: ClosedRange<Int>
+    let value: Int
+    var colours = ValueRow.plain
+    /// Says on which page a drag begins. The others get that number back.
+    var begin: () -> Int = { 0 }
+    let move: (Int, Int?) -> Void
+    /// The hand lets go, for the second time if it was a double click.
+    let end: (Int?, Bool) -> Void
+    /// For VoiceOver: a step up or down.
+    let step: (Bool) -> Void
     /// The drag at work: where it began, how far beside the knob, so that it does not jump under the
-    /// pointer, and on which page. It does nothing to a photo that was opened meanwhile.
+    /// pointer, and on which page.
     private struct Hold { let start: CGPoint, grip: CGFloat, page: Int }
     @State private var hold: Hold?
 
+    static let plain = [Color(0x3F4842), Color(0xA3AFA6)]
     private static let knob: CGFloat = 11
-    private var value: Int { edit.values[slider] }
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(slider.title).font(.ui(12)).foregroundStyle(Color(0xDFE4DE))
+                Text(title).font(.ui(12)).foregroundStyle(Color(0xDFE4DE))
                 Spacer()
-                Text(slider.text(value)).font(.ui(11.5)).foregroundStyle(Color(0xF3EFE4)).monospacedDigit()
+                Text(text).font(.ui(11.5)).foregroundStyle(Color(0xF3EFE4)).monospacedDigit()
                     .padding(.horizontal, 7)
                     .frame(minWidth: 36)
                     .frame(height: 22.1)
                     .background(Color(0x2D342F), in: .rect(cornerRadius: 4))
                     .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Palette.line) }
-                    .part("value-\(slider.part)")
+                    .part("value-\(part)")
             }
             .frame(height: 22.1)
             GeometryReader { space in
                 let way = space.size.width - Self.knob
-                let place = way * CGFloat(value - slider.limits.lowerBound) / CGFloat(slider.limits.count - 1)
-                Capsule().fill(LinearGradient(colors: colours ?? own, startPoint: .leading, endPoint: .trailing))
+                let place = way * CGFloat(value - limits.lowerBound) / CGFloat(limits.count - 1)
+                Capsule().fill(LinearGradient(colors: colours, startPoint: .leading, endPoint: .trailing))
                     .frame(height: 3)
-                    .part("slider-\(slider.part)")
+                    .part("slider-\(part)")
                     .frame(maxHeight: .infinity)
                     .overlay(alignment: .leading) {
                         Circle().fill(Palette.ivory).frame(width: Self.knob, height: Self.knob)
@@ -974,14 +1038,13 @@ struct SliderRow: View {
                         // A drag that SwiftUI has ended by itself leaves its hold behind.
                         if hold?.start != drag.startLocation {
                             let beside = drag.startLocation.x - Self.knob / 2 - place
-                            hold = Hold(start: drag.startLocation, grip: abs(beside) <= Self.knob ? beside : 0, page: edit.generation)
+                            hold = Hold(start: drag.startLocation, grip: abs(beside) <= Self.knob ? beside : 0, page: begin())
                         }
                         guard let hold else { return }
                         let share = (drag.location.x - Self.knob / 2 - hold.grip) / way
-                        edit.move(slider, to: Int((share * CGFloat(slider.limits.count - 1)).rounded()) + slider.limits.lowerBound, on: hold.page)
+                        move(Int((share * CGFloat(limits.count - 1)).rounded()) + limits.lowerBound, hold.page)
                     }.onEnded { _ in
-                        if NSApp.currentEvent?.clickCount == 2 { edit.move(slider, to: 0, on: hold?.page) }
-                        edit.letGo(on: hold?.page)
+                        end(hold?.page, NSApp.currentEvent?.clickCount == 2)
                         hold = nil
                     })
             }
@@ -992,18 +1055,9 @@ struct SliderRow: View {
         }
         .help("Double-click the slider to take it back")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(slider.title)
-        .accessibilityValue(slider.text(value))
-        .accessibilityAdjustableAction { direction in edit.change { $0[slider] += direction == .increment ? 5 : -5 } }
-    }
-
-    private var own: [Color] {
-        switch slider {
-        case .temperature: [Color(0x709ABF), Color(0xE1AC65)]
-        case .tint: [Color(0x84AD76), Color(0xBA7BA6)]
-        case .saturation: [Color(0x515B56), Color(0xA06D6A), Color(0xD49D54), Color(0x81AA83), Color(0x7383B4)]
-        default: [Color(0x3F4842), Color(0xA3AFA6)]
-        }
+        .accessibilityLabel(title)
+        .accessibilityValue(text)
+        .accessibilityAdjustableAction { step($0 == .increment) }
     }
 }
 

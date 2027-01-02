@@ -794,7 +794,7 @@ private struct Keys: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onAppear {
-                monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .scrollWheel]) { event in
+                monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .leftMouseDown, .scrollWheel]) { event in
                     MainActor.assumeIsolated { take(event) } ? nil : event
                 }
             }
@@ -806,6 +806,10 @@ private struct Keys: ViewModifier {
 
     /// Whether the event ends here.
     private func take(_ event: NSEvent) -> Bool {
+        if event.type == .keyUp {
+            if event.charactersIgnoringModifiers == " " { models.edit.masking.movesPhoto = false }
+            return false
+        }
         // A window that hangs on this one, such as the one for a folder, has its own keys.
         // The click that brings the window to the front is not meant for a field.
         if event.type != .scrollWheel, event.window?.isKeyWindow == true { WindowSetup.Probe.isInUse = true }
@@ -927,6 +931,15 @@ private struct Keys: ViewModifier {
         case ([], "\u{F701}") where edit.isCropping: edit.nudge(right: 0, down: 1, isRepeated: isRepeated)
         case ([], "\u{F702}") where edit.isCropping: edit.nudge(right: -1, down: 0, isRepeated: isRepeated)
         case ([], "\u{F703}") where edit.isCropping: edit.nudge(right: 1, down: 0, isRepeated: isRepeated)
+        case ([], "\u{1B}") where !edit.isDark && edit.leaveMask(): break
+        case ([], "\u{F700}") where edit.showsMask && edit.mask != nil: moveMask(0, -1, isRepeated)
+        case ([], "\u{F701}") where edit.showsMask && edit.mask != nil: moveMask(0, 1, isRepeated)
+        case ([], "\u{F702}") where edit.showsMask && edit.mask != nil: moveMask(-1, 0, isRepeated)
+        case ([], "\u{F703}") where edit.showsMask && edit.mask != nil: moveMask(1, 0, isRepeated)
+        case ([], "o") where edit.mask != nil: edit.showVeil(!edit.masking.showsVeil)
+        case ([], "[") where edit.mask != nil: edit.masking.brush.size -= 10
+        case ([], "]") where edit.mask != nil: edit.masking.brush.size += 10
+        case ([], " ") where edit.mask != nil: edit.masking.movesPhoto = edit.zoom.isOn
         case ([], "\u{1B}") where edit.zoom.isOn: edit.toggleClose()
         case ([], "z"): if edit.zoom.isOn || edit.canLookClose { edit.toggleClose() }
         case (.shift, _) where edit.zoom.isOn && Self.moves(key):
@@ -942,6 +955,15 @@ private struct Keys: ViewModifier {
         default: return false
         }
         return true
+    }
+
+    /// What is only painted stays where it is. The next photo does not come by mistake either.
+    private func moveMask(_ right: Int, _ down: Int, _ isRepeated: Bool) {
+        if models.edit.mask?.shape != nil {
+            models.edit.nudgeMask(right: right, down: down, isRepeated: isRepeated)
+        } else if !isRepeated {
+            models.edit.say("A painted mask cannot be moved. Close it with Escape to go to another photo.")
+        }
     }
 
     /// The arrow keys, and those that go by pages.

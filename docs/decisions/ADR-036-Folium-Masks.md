@@ -1,7 +1,7 @@
 # ADR 036 · Masks in Edit
 
 **2 January 2027** · Under ADR 003, 021, 023 and 035. Everything in those stands unless this says otherwise.
-**Status** · Challenged by a separate Claude before its code, and corrected (*Challenged*, below). No code yet.
+**Status** · Challenged by a separate Claude before its code, and corrected (*Challenged*, below). Built. The window checks are in `docs/acceptance/masks.json`.
 
 The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here. NEVER delete photos. Preserve every copy. No edit writes into a photo, beside it or onto the archive drive.
 
@@ -16,7 +16,7 @@ Change a part of a photo by itself: darken a sky with a **gradient**, lift a fac
 | In a mask | Values | Left out when |
 | --- | --- | --- |
 | `id` | a random number from 1 to 2^53, so that none comes back after *Undo* and no other program is likely to have it | never |
-| `name` | as the photographer calls it | it has the name that Folium gives (*Gradient 1*) |
+| `name` | as the photographer calls it, or what Folium gives it (*Gradient 1*), so that it keeps its name when another one goes | never |
 | `line` or `oval` | a line has from and to. An oval has its middle, half its width, half its height, an angle in tenths of a degree, and how much of it is soft, 0 to 100 | it is only painted |
 | `strokes` | the numbers of its strokes, in order | there are none |
 | `off`, `inverted` | | false |
@@ -47,11 +47,11 @@ Change a part of a photo by itself: darken a sky with a **gradient**, lift a fac
 14. *Gradient* and *Oval* wait for a drag on the photo, which draws the mask, and open it. A click without a drag makes none, and Escape ends the waiting. *Brush* makes an empty mask that is ready to be painted. **A mask that does nothing does not make the photo an edited one.**
 15. **On the photo**, a gradient shows its two lines and the one in the middle: the middle moves it, a line makes it softer or harder, and a handle turns it. An oval shows its edge: its inside moves it, its four handles change its size, and one turns it. Shift keeps the angle in steps of 15 degrees, and an oval round. **What was painted on a gradient or an oval stays where it is**, because it follows the photo: a roof is where it was.
 16. **The brush** has a size, a softness and a strength, and *Paint* or *Take away*. Option switches between these two while it is held, and the brackets change the size. It works on each kind of mask, so a gradient over a sky can be taken off a roof. *Paint* always means more of the mask, also in an inverted one. The engine inverts after the strokes, so there the page stores the opposite. An inverted mask that has neither a shape nor a stroke covers nothing, and not everything.
-17. **A red veil** shows what the mask covers while it is drawn or painted, and with the key O at any time. It is never in the picture itself.
+17. **A red veil** shows what the mask covers while it is drawn or painted, as long as the mask changes nothing yet, and with the key O or a switch at any time. While a slider is held it is gone. It is never in the picture itself.
 18. Each drag that is let go is one step of *Undo*, as everywhere. A slider of a mask works like the others.
 19. A row has a menu: *Rename*, *Invert*, *Switch off*, *Duplicate*, *Remove*. Removing takes the mask out of the edit only, and *Undo* brings it back.
 20. *Before* shows the photo without masks. A preset leaves the masks as they are, because they belong to this photo. *Reset* takes them away with everything else.
-21. **Keys while a mask is open:** Escape closes the mask before it leaves the actual size or Edit, and the arrow keys move a gradient or an oval and do not go to another photo. At the actual size a drag belongs to the mask, and the photo moves with the space bar held or with Shift and the arrow keys. Until the exact part is there, a stroke shows on the enlarged sketch. While the crop is set no mask is open.
+21. **Keys while a mask is open:** Escape closes the mask before it leaves the actual size or Edit, and the arrow keys move a gradient or an oval and do not go to another photo. A mask that is only painted cannot be moved, and the page says so then. At the actual size a drag belongs to the mask, and the photo moves with the space bar held or with Shift and the arrow keys. Until the exact part is there, a stroke shows on the enlarged sketch. While the crop is set no mask is open.
 22. VoiceOver can choose, switch off, invert, rename and remove a mask, set its sliders, and move a gradient or an oval with the arrow keys. To paint is not possible without a pointer, and the page says so.
 
 ## Not in this step

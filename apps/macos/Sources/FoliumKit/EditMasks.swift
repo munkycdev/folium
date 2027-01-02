@@ -32,6 +32,8 @@ extension EditModel {
         public var brush = Brush()
         /// Whether somebody wants to see at all times what the mask covers.
         public var showsVeil = false
+        /// The space bar is down: at the actual size a drag moves the photo, and no mask.
+        public var movesPhoto = false
         /// The strokes of the open file, and of states that could not be stored.
         var strokes: [Int64: PaintedStroke] = [:]
         /// Those that the catalog has.
@@ -41,7 +43,7 @@ extension EditModel {
         var count: Int { live.flatMap { strokes[$0]?.points.count } ?? 0 }
 
         /// Closes everything for another photo. The brush and the strokes stay.
-        mutating func close() { (open, waiting, live, work) = (nil, nil, nil, .shape) }
+        mutating func close() { (open, waiting, live, work, movesPhoto) = (nil, nil, nil, .shape, false) }
     }
 
     /// The open mask. None while the crop is set.
@@ -68,6 +70,9 @@ extension EditModel {
         if case .slider = hand { return nil }
         return masking.showsVeil || isHoldingMask || mask.isIdle ? mask.id : nil
     }
+
+    /// Whether the photo shows the open mask, or waits for a new one.
+    public var showsMask: Bool { isReady && stage == .after && !isCropping && (mask != nil || masking.waiting != nil) }
 
     private var isHoldingMask: Bool { if case .mask = hand { true } else { false } }
 
@@ -127,9 +132,14 @@ extension EditModel {
         return "\(kind) \(number)"
     }
 
+    public func showVeil(_ shows: Bool) {
+        masking.showsVeil = shows
+        sketch()
+    }
+
     // MARK: Changes of a whole mask
 
-    public func rename(_ id: Int64, to name: String) {
+    public func changeName(ofMask id: Int64, to name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty { change { $0[mask: id].name = String(name.prefix(80)) } }
     }
@@ -141,7 +151,8 @@ extension EditModel {
     public func duplicate(_ id: Int64) {
         guard roomForMasks > 0, let index = values.masks.firstIndex(where: { $0.id == id }) else { return }
         let old = values.masks[index]
-        var new = Adjustments.Mask(name: freeName(old.name + " copy"), shape: old.shape)
+        let name = old.name + " copy"
+        var new = Adjustments.Mask(name: values.masks.contains { $0.name == name } ? freeName(name) : name, shape: old.shape)
         (new.strokes, new.isOff, new.isInverted) = (old.strokes, old.isOff, old.isInverted)
         (new.amount, new.values) = (old.amount, old.values)
         change { $0.masks.insert(new, at: index + 1) }
@@ -164,6 +175,8 @@ extension EditModel {
             case stroke(Int64, of: Int64)
         }
         let kind: Kind
+        /// Whether it draws a mask that there was not before.
+        public var isNew: Bool { if case .new = kind { true } else { false } }
     }
 
     /// The hand begins to draw the mask that is waited for.

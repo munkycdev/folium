@@ -17,6 +17,7 @@ enum Asking: Equatable {
     case archive(coverage: Bool)
     case albumDetails(Int64)
     case versionName(PhotoEdit)
+    case maskName(Int64)
     case export(PhotoEdit)
     /// Something that Folium does not have where it only reads.
     case onlyReading
@@ -121,7 +122,10 @@ struct Dialog: View {
         switch asking {
         case .album(let tab): AlbumDialog(models: models, tab: tab, close: close)
         case .albumName(let id): RenameDialog(models: models, album: id, close: close)
-        case .versionName(let version): VersionNameDialog(edit: models.edit, version: version, close: close)
+        case .versionName(let version):
+            NameDialog(kind: "version", old: version.name ?? "", close: close) { models.edit.changeName(of: version, to: $0) }
+        case .maskName(let id):
+            NameDialog(kind: "mask", old: models.edit.values[mask: id].name, close: close) { models.edit.changeName(ofMask: id, to: $0) }
         case .export(let version): ExportDialog(model: models.export, version: version, close: close)
         case .albumDetails(let id): AlbumDetailsDialog(models: models, album: id, close: close)
         case .keywords: KeywordsDialog(models: models, close: close)
@@ -488,23 +492,25 @@ private struct RenameDialog: View {
     }
 }
 
-private struct VersionNameDialog: View {
-    let edit: EditModel
-    let version: PhotoEdit
+/// Another name for a version or a mask.
+private struct NameDialog: View {
+    let kind: String
+    let old: String
     let close: () -> Void
+    let change: (String) -> Void
     @State private var name = ""
 
     var body: some View {
-        DialogHead(eyebrow: "Versions", title: "Rename version", close: close)
-        Field(name: "Name", prompt: "Version name", text: $name, done: save).padding(.top, 15)
-            .onAppear { name = version.name ?? "" }
+        DialogHead(eyebrow: "\(kind.capitalized)s", title: "Rename \(kind)", close: close)
+        Field(name: "Name", prompt: "\(kind.capitalized) name", text: $name, done: save).padding(.top, 15)
+            .onAppear { name = old }
         Finish(title: "Save name", sign: .check, action: save).padding(.top, 36)
     }
 
     private func save() {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
-        edit.changeName(of: version, to: name)
+        change(name)
         close()
     }
 }

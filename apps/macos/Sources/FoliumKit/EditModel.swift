@@ -48,12 +48,31 @@ public final class EditModel {
         public let isWhole: Bool
         /// The mask whose veil came with it, and how much there was of a stroke under the hand.
         public private(set) var veiled: Int64?
+        /// The veil in red, with four bytes for each pixel. Its colour is multiplied with how much it covers.
+        public private(set) var veil = Data()
         private(set) var painted = 0
+
+        private static func red(_ veil: Data) -> Data {
+            guard !veil.isEmpty else { return Data() }
+            let shades = (0...255).map { (covered: UInt32) -> UInt32 in
+                let all = covered * 140 / 255
+                let part = { (colour: UInt32) in colour * all / 255 }
+                return UInt32(littleEndian: part(226) | part(54) << 8 | part(44) << 16 | all << 24)
+            }
+            var made = Data(count: veil.count * 4)
+            made.withUnsafeMutableBytes { to in
+                veil.withUnsafeBytes { from in
+                    let to = to.bindMemory(to: UInt32.self)
+                    for (index, covered) in from.enumerated() { to[index] = shades[Int(covered)] }
+                }
+            }
+            return made
+        }
 
         @concurrent
         static func of(_ picture: Developed, _ set: Adjustments, isExact: Bool, _ side: Int, isWhole: Bool = false, veiled: Int64? = nil, painted: Int = 0) async -> Shown {
             Shown(picture: picture, histogram: Histogram(picture, isWhole: isWhole), set: set, isExact: isExact, side: side, isWhole: isWhole,
-                  veiled: veiled, painted: painted)
+                  veiled: veiled, veil: red(picture.veil), painted: painted)
         }
     }
 
@@ -912,7 +931,7 @@ public final class EditModel {
 
     // MARK: What goes wrong
 
-    func say(_ text: String, isTrouble: Bool = false) { notice = Notice(text, isTrouble: isTrouble) }
+    public func say(_ text: String, isTrouble: Bool = false) { notice = Notice(text, isTrouble: isTrouble) }
 
     private func say(_ text: String, _ change: Change) {
         changes?.add(change)

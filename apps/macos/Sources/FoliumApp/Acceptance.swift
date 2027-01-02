@@ -191,6 +191,10 @@ struct Acceptance {
                 typesIntoMenu = nil
                 await press(words[0], words.dropFirst().first)
                 if choosesInMenu, ["return", "escape"].contains(words[0]) { await menuEnds() }
+            // For what lasts as long as a key is down.
+            case "key-down", "key-up":
+                post(words[0], nil, name == "key-down" ? .keyDown : .keyUp)
+                try? await Task.sleep(for: .milliseconds(80))
             // As if the finger stayed on it.
             case "hold": await press(words[0], nil, times: 6)
             // Faster than any window can answer: Command and a key, or a slash, and then text.
@@ -223,6 +227,7 @@ struct Acceptance {
                 for character in words[0] { await press(String(character), nil) }
             case "leave-and-return": await leaveAndReturn()
             case "drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]))
+            case "draw": await drag(words[0], (numbers[0], numbers[1]), (numbers[2], numbers[3]))
             // With the real pointer, where one is lent. Only that can move a window.
             case "hand-drag": await drag(words[0], (0.5, numbers[0]), (0.5, numbers[1]), byHand: true)
             case "wheel": await wheel(words[0], Int(numbers[0]), numbers[1], numbers[2])
@@ -864,6 +869,7 @@ struct Acceptance {
         let fits = edit.finishedSize.map { $0.width <= edit.frame.width && $0.height <= edit.frame.height } == true
         state["edit-close-moved"] = fits || edit.zoom.middle != Zoom.centre
         state["edit-close-detail"] = Self.detail(edit.closeInSight?.shown.picture)
+        report(masksOf: edit, into: &state)
         state["edit-undo"] = edit.canUndo
         state["edit-redo"] = edit.canRedo
         state["edit-stage"] = edit.stage.rawValue
@@ -886,6 +892,37 @@ struct Acceptance {
         // Everything that was ever asked of the drive but reading.
         let effects = try? JSONSerialization.jsonObject(with: Data(folium.simulatedTrace().utf8)) as? [Any]
         state["drive-changes"] = effects?.count
+    }
+
+    private func report(masksOf edit: EditModel, into state: inout [String: Any]) {
+        let (mask, masking) = (edit.mask, edit.masking)
+        state["edit-masks"] = edit.values.masks.map(\.name)
+        state["edit-mask"] = mask?.name ?? ""
+        state["edit-mask-waiting"] = masking.waiting?.rawValue ?? ""
+        state["edit-mask-work"] = masking.work.rawValue
+        state["edit-mask-strokes"] = mask?.strokes.count ?? 0
+        state["edit-brush-size"] = masking.brush.size
+        if case .oval(_, let half, _, _) = mask?.shape { state["edit-mask-width"] = half.x }
+        if let shape = mask?.shape {
+            // It was drawn with its middle in that of the photo.
+            let middle = shape.place(of: .middle, away: 0)
+            state["edit-mask-place-moved"] = edit.photoPlace.map { abs($0.onPicture(middle).x - 0.5) + abs($0.onPicture(middle).y - 0.5) > 0.015 }
+        }
+        state["edit-zoom-middle"] = Int((edit.zoom.middle.x * 100).rounded())
+        guard let picture = edit.after?.picture, !picture.pixels.isEmpty else { return }
+        // How many tenths of the picture the veil covers.
+        let veil = picture.veil
+        if !veil.isEmpty { state["edit-mask-covers"] = Int((Double(veil.withUnsafeBytes { $0.reduce(0) { $0 + Int($1) } }) / Double(veil.count) / 25.5).rounded()) }
+        let half = picture.height / 2 * picture.width * 3
+        let (upper, lower) = picture.pixels.withUnsafeBytes { pixels in
+            (pixels[..<half].reduce(0) { $0 + Int($1) } / max(1, half), pixels[half...].reduce(0) { $0 + Int($1) } / max(1, pixels.count - half))
+        }
+        (state["edit-upper"], state["edit-lower"]) = (upper, lower)
+        // A gradient that ends just below the middle reaches a little of the lower half.
+        if let plain = edit.before?.picture, plain.pixels.count == picture.pixels.count {
+            let was = plain.pixels.withUnsafeBytes { $0[half...].reduce(0) { $0 + Int($1) } / max(1, $0.count - half) }
+            state["edit-lower-moved"] = abs(was - lower) > 6
+        }
     }
 
     private static func brightness(_ picture: Developed?) -> Int? {
