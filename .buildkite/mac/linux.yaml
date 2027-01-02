@@ -1,7 +1,7 @@
 # The closed Linux machine on Dave's Mac that runs the Linux checks (ADR 032, "The checks on Dave's Mac"). setup.ps1 makes it.
 # It is a virtual machine of Lima. Nothing of the Mac is shared with it: no folder, no port, no key. So what runs in it can
 # reach no photo, no file of Dave's and no program on the Mac or in the home network.
-minimumLimaVersion: "2.2.0"
+minimumLimaVersion: "2.3.0"
 base: template:_images/ubuntu-24.04
 plain: true # leaves out everything that connects a machine with the Mac, except the way in for setup.ps1
 mounts: []
@@ -10,6 +10,7 @@ memory: 8GiB
 disk: 60GiB # grows as it is used
 ssh: { forwardAgent: false, loadDotSSHPubKeys: false }
 propagateProxyEnv: false
+networkOpts: { hostLoopback: false } # the programs that listen on the Mac; the firewall below is the second wall
 provision:
   # At every start, so it has to lead to the same result each time. The agent starts last, when everything else holds.
   - mode: system
@@ -17,14 +18,14 @@ provision:
       #!/bin/bash
       set -euo pipefail
       export DEBIAN_FRONTEND=noninteractive
-      # Lima's own network leads to the programs that listen on the Mac, and on to the home network. Only names are asked there.
+      # Lima's own network leads to the programs that listen on the Mac, and on to the home network. Only Lima itself is asked there, for names.
       cat > /etc/folium.nft <<'RULES'
       table inet folium
       delete table inet folium
       table inet folium {
         chain closed {
           ct state established,related accept
-          meta l4proto { tcp, udp } th dport 53 accept
+          ip daddr { 192.168.5.2, 192.168.5.3 } meta l4proto { tcp, udp } th dport 53 accept
           udp dport 67 accept
           ip daddr { 10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } reject
           ip6 daddr fc00::/7 reject
@@ -77,19 +78,15 @@ provision:
       ours=https://github.com/munkycdev/folium.git
       [ "${BUILDKITE_REPO:-}" = "$ours" ] || refuse "it is not from Folium's repository"
       [ "${BUILDKITE_PULL_REQUEST:-}" = false ] || [ "${BUILDKITE_PULL_REQUEST_REPO:-}" = "$ours" ] || refuse "the change comes from a copy of the repository"
+      # Each of these would lead a job past a lock: to a checkout that is never thrown away, past the command hook, or to a file of this machine.
+      [ "${BUILDKITE_BUILD_CHECKOUT_PATH:-}" = /var/lib/buildkite-agent/builds/daves-mac/munkyc/folium ] || refuse "it wants a checkout of its own"
+      [ -z "${BUILDKITE_BOOTSTRAP_PHASES:-}" ] || refuse "it leaves out a part"
+      [ -z "${BUILDKITE_ARTIFACT_PATHS:-}" ] || refuse "it wants to take files along"
       case "${BUILDKITE_COMMAND:-}" in
         "bash .buildkite/checks.sh" | "bash .buildkite/checks.sh helper") ;;
         *) refuse "it is not one of the Linux checks" ;;
       esac
       sudo /usr/local/sbin/folium-ready
-      HOOK
-      cat > /etc/buildkite-agent/hooks/post-checkout <<'HOOK'
-      #!/bin/bash
-      # Only who may push to the repository can make a branch there. A change from a copy is never on one, whatever it is called.
-      set -euo pipefail
-      git fetch --quiet --prune origin '+refs/heads/*:refs/remotes/origin/*'
-      [ "$(git rev-parse HEAD)" = "$BUILDKITE_COMMIT" ] || { echo "This is not the commit that was asked for." >&2; exit 1; }
-      [ -n "$(git for-each-ref --contains HEAD refs/remotes/origin)" ] || { echo "This commit is on no branch of the repository." >&2; exit 1; }
       HOOK
       cat > /etc/buildkite-agent/hooks/pre-exit <<'HOOK'
       #!/bin/bash
@@ -100,6 +97,10 @@ provision:
       cat > /etc/buildkite-agent/hooks/command <<'HOOK'
       #!/bin/bash
       set -euo pipefail
+      # Only who may push to the repository can make a branch there. A change from a copy is never on one, whatever it is called.
+      git fetch --quiet --prune origin '+refs/heads/*:refs/remotes/origin/*'
+      [ "$(git rev-parse HEAD)" = "$BUILDKITE_COMMIT" ] || { echo "This is not the commit that was asked for." >&2; exit 1; }
+      [ -n "$(git for-each-ref --contains HEAD refs/remotes/origin)" ] || { echo "This commit is on no branch of the repository." >&2; exit 1; }
       main=$(git rev-parse --verify "refs/remotes/origin/main^{commit}")
       if [ "$BUILDKITE_BRANCH" = main ]; then
         git merge-base --is-ancestor HEAD "$main" || { echo "This commit is not on main." >&2; exit 1; }
@@ -113,15 +114,18 @@ provision:
       unset BASE # only merge.sh sets it
       bash "$from/checks.sh" ${what# }
       HOOK
-      # A checkout that a change had in its hands is never used again. And a Mac that slept leaves the clock behind.
+      # A checkout that a change had in its hands is never used again. Its container may still run if the job was stopped, and
+      # could write into the next one. And a Mac that slept leaves the clock behind.
       cat > /usr/local/sbin/folium-ready <<'READY'
       #!/bin/bash
+      set -euo pipefail
+      docker ps --all --quiet | xargs --no-run-if-empty docker rm --force > /dev/null
       rm -rf /var/lib/buildkite-agent/builds
       install -d -o buildkite-agent -g buildkite-agent /var/lib/buildkite-agent/builds
       systemctl restart systemd-timesyncd || true
       READY
       chown root: /etc/buildkite-agent/hooks/* /usr/local/sbin/folium-ready
-      chmod 755 /etc/buildkite-agent/hooks/{environment,post-checkout,command,pre-exit} /usr/local/sbin/folium-ready
+      chmod 755 /etc/buildkite-agent/hooks/{environment,command,pre-exit} /usr/local/sbin/folium-ready
       echo "buildkite-agent ALL=(root) NOPASSWD: /usr/local/sbin/folium-ready" > /etc/sudoers.d/folium
       chmod 440 /etc/sudoers.d/folium
       if [ -s /etc/buildkite-agent/token ]; then systemctl restart buildkite-agent; fi
