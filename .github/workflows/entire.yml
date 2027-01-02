@@ -72,7 +72,7 @@ jobs:
           python3 -B tools/copy_out.py --to "$TO" --meet "${branches[@]}"
       # GitHub starts nothing for a push of this job, so what belongs to a merge is started here. It goes by what has run, not by
       # what this run has moved, so that the next one catches up on what failed.
-      - name: Start the checks of the newest merge, and the site if it changed since its last run
+      - name: Start the checks of the newest merge
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -83,6 +83,4 @@ jobs:
           start() { gh api "repos/$GITHUB_REPOSITORY/dispatches" -f "event_type=$1"; echo "Started: $1"; }
           checked=$(gh api "$runs/checks.yml/runs?branch=main&head_sha=$tip&per_page=100" --jq '[.workflow_runs[] | select(.event == "push" or .event == "repository_dispatch")] | length')
           if [ "$checked" = 0 ]; then start merged; fi
-          site=$(gh api "$runs/web.yml/runs?branch=main&per_page=1" --jq '.workflow_runs[0].head_sha')
-          if ! git diff --quiet "$site" "$tip" -- web crates/folium-domain/src/fixtures/guests .github/workflows/web.yml; then start merged-site; fi
           echo "main is at $tip."

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The job `site` of .github/workflows/web.yml, on Buildkite. On main it also packs what Octopus Deploy gets: the image
-# that was tried here, and the scripts that put it live. GitHub still does that for the live site (ADR 032).
-# Everything runs in containers that share one network, so that the addresses are local ones, as on GitHub.
+# The checks of folium.munkyc.dev. It shares nothing with the app: another language, another host. Its pictures are drawn, or
+# in the public domain. On main it also packs what Octopus Deploy gets: the image that was tried here, and the scripts that
+# put it live (ADR 032). Everything runs in containers that share one network, so that the addresses are local ones.
 source "$(dirname "$0")/merge.sh"
 sdk=mcr.microsoft.com/dotnet/sdk:11.0.100@sha256:df45bb838cf806ad4436aac1bf2246187824dd6b87c7c6d08b35238a33a57112
 azurite=mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec

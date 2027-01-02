@@ -3,7 +3,7 @@
     Makes the staging site, and what Octopus Deploy needs to put each version there.
 
 .DESCRIPTION
-    Sign in first with az login and gh auth login. Every step looks at what is there already, so running it again only adds
+    Sign in first with az login. Every step looks at what is there already, so running it again only adds
     what is missing. It removes nothing, and leaves the live site alone unless you say -Live.
 
     It asks for a key of your Octopus account, made under your name > Profile > My API Keys. It is used while this runs and
@@ -12,8 +12,8 @@
     Afterwards nothing needs a stored secret: Buildkite signs in to Octopus with a token of the running job, and only a build of
     main can. Octopus signs in to Azure the same way, and may change the staging site and add images, nothing else.
 
-    With -Live it does the same for the live site, with a sign-in of its own that may change only that site. At the end it
-    takes away the variable that GitHub's rollout needs. The live site keeps its version until the next release.
+    With -Live it does the same for the live site, with a sign-in of its own that may change only that site. The live
+    site keeps its version until the next release.
 
     In Azure this makes a second small site that sleeps while nobody asks for it, its own storage with one drawn album, and a
     registry for the images, which costs about 5 dollars a month.
@@ -34,14 +34,13 @@ param(
     # Holds the images of all versions.
     [string] $RegistryGroup = 'rg-folium',
 
-    # Octopus puts each version on the live site too, as soon as the staging site has passed. GitHub stops doing that first.
+    # Octopus puts each version on the live site too, as soon as the staging site has passed.
     [switch] $Live,
     [string] $LiveGroup = 'rg-folium',
     [string] $LiveApp = 'ca-folium-web',
     [string] $LiveAddress = 'https://folium.munkyc.dev',
     # A photo of its test album, a code that opens it, and one that was taken back. Not secret: the photos are in the public domain.
     [string] $LiveAlbum = 'ijtvmcqmsfrbsj36m92sv87peaf5882x/rezbp3wcq8my5we69gj56nmkgafvkx35 OLYMPIC-W3QB-WPW3-QRJN OLYMPIC-BDDY-SKDV-77VM',
-    [string] $GitHubRepository = 'munkycdev/folium',
 
     # Whose jobs on main may make a release.
     [string] $Pipeline = 'organization:munkyc:pipeline:folium',
@@ -239,40 +238,22 @@ foreach ($one in $roles) {
 }
 
 if ($Live) {
-    Step 'The live site, from GitHub to Octopus'
-    # Last, when Octopus has all it needs for it. If anything fails on the way, GitHub goes on putting versions live.
-    $taken, $done = $null, $false
-    try {
-        # Without this variable the job `live` of web.yml does nothing. So never two put a version there.
-        $taken = (gh variable list -R $GitHubRepository --json name,value | ConvertFrom-Json) | Where-Object name -eq 'AZURE_CONTAINER_APP'
-        if ($taken) { gh variable delete AZURE_CONTAINER_APP -R $GitHubRepository }
-        for ($attempt = 1; gh run list -R $GitHubRepository --workflow web.yml --branch main --limit 20 --json status --jq '.[] | select(.status != "completed") | .status'; $attempt++) {
-            if ($attempt -ge 80) { throw 'A rollout by GitHub has been going on for 20 minutes. Look at it there, then run this again.' }
-            if ($attempt % 4 -eq 1) { Write-Host '  waiting until GitHub has finished the rollout that it began...' }
-            Start-Sleep -Seconds 15
-        }
-        # A release keeps the values of the moment it was made. One from before this run has none for the live site, so it must not go on to it.
-        for ($attempt = 1; @((Octopus GET "$in/tasks?project=$($project.Id)&active=true&take=1").Items).Count; $attempt++) {
-            if ($attempt -ge 80) { throw 'Octopus has been busy with a release for 20 minutes. Look at it there, then run this again.' }
-            if ($attempt % 4 -eq 1) { Write-Host '  waiting until Octopus has finished the release that it began...' }
-            Start-Sleep -Seconds 15
-        }
-        Connect-Registry $liveSite $LiveApp $LiveGroup
-        Need -Renew "$in/lifecycles" 'Folium site' @{
-            Description = 'Staging at once, and the live site as soon as staging has passed.'
-            Phases      = @(foreach ($one in $staging, $second) {
-                    @{ Name = $one.Name; AutomaticDeploymentTargets = @($one.Id); OptionalDeploymentTargets = @(); MinimumEnvironmentsBeforePromotion = 0; IsOptionalPhase = $false }
-                })
-        } | Out-Null
-        $done = $true
-        Write-Host "  The next release goes to $LiveAddress too, and GitHub puts no version there any more"
+    Step 'The live site'
+    # Last, when Octopus has all it needs for it. A release keeps the values of the moment it was made. One from before this run
+    # may have none for the live site, so it must not go on to it.
+    for ($attempt = 1; @((Octopus GET "$in/tasks?project=$($project.Id)&active=true&take=1").Items).Count; $attempt++) {
+        if ($attempt -ge 80) { throw 'Octopus has been busy with a release for 20 minutes. Look at it there, then run this again.' }
+        if ($attempt % 4 -eq 1) { Write-Host '  waiting until Octopus has finished the release that it began...' }
+        Start-Sleep -Seconds 15
     }
-    finally {
-        if ($taken -and -not $done) {
-            gh variable set AZURE_CONTAINER_APP -R $GitHubRepository --body $taken.value
-            Write-Host '  That did not work, so GitHub goes on putting versions live'
-        }
-    }
+    Connect-Registry $liveSite $LiveApp $LiveGroup
+    Need -Renew "$in/lifecycles" 'Folium site' @{
+        Description = 'Staging at once, and the live site as soon as staging has passed.'
+        Phases      = @(foreach ($one in $staging, $second) {
+                @{ Name = $one.Name; AutomaticDeploymentTargets = @($one.Id); OptionalDeploymentTargets = @(); MinimumEnvironmentsBeforePromotion = 0; IsOptionalPhase = $false }
+            })
+    } | Out-Null
+    Write-Host "  each new version goes to $LiveAddress too, once staging has passed"
 }
 
 Write-Host "`nDone. Tell Claude these two lines, which are not secret:" -ForegroundColor Green
