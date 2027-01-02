@@ -203,7 +203,7 @@ if ($Albums) {
 
     # What the site may really do, also by a group or a right from further up. It has to be exactly the two rights.
     $rights = @(Find role assignment list --assignee $visitor --all) + @(Find role assignment list --assignee $visitor --scope $place --include-inherited --include-groups)
-    # It may also fetch its own image, once octopus.ps1 has made the registry.
+    # It may also fetch from the registry in Azure that held its images before GitHub's, until that is gone.
     $images = "$((Find group show -n 'rg-folium').id)/providers/Microsoft.ContainerRegistry/registries/$(Get-OwnName 'crfolium')"
     $other = @($rights | Where-Object { -not (($_.roleDefinitionName -eq $role -and $_.scope -eq $place) -or ($_.roleDefinitionName -eq 'AcrPull' -and $_.scope -eq $images)) })
     if ($other) { throw "The site has more rights than it needs, so the albums are not connected: $($other.ForEach({ "$($_.roleDefinitionName) on $($_.scope)" }) -join '; ')" }

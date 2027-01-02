@@ -374,7 +374,15 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   Remaining risk: Buildkite's price. Its free plan has 2,000 processor minutes a month, and the last four days used about 2,500, much of it for this move.
   Tried on 2 January (draft PR 69, not merged): the Linux checks and the site's pass on the free plan's smaller machine too, in 8 and a half minutes instead of 5 to 6, and use about a quarter fewer processor
   minutes. That alone does not fit into 2,000. At this pace the paid plan costs about $90 to $105 a month on the larger machine and $65 to $75 on the smaller one, which is an estimate.
-  Next action: measure ordinary weeks, and bring Dave the choice before the trial ends, around 28 January. After that nothing on Linux is checked any more unless Dave has chosen.
+  Dave wants to spend about $5 a month and chose the Mac for the Linux checks ("On your Mac, free", 2 January). The closed Linux machine for it is written (ADR 032, *The checks on Dave's Mac*).
+  The checks, the guard and the helper pass on an ARM processor. A separate Claude found four ways around the machine's locks before it ever ran, and all are closed. A trial in such a machine on GitHub
+  tries each of them, and whether it reaches the computer it runs on or its network. NOT VERIFIED: the machine on the Mac itself.
+  The trial passed: every way around the locks was refused, neither the computer nor its network could be reached, and the checks, the guard and the helper passed in the machine. `setup.ps1` made the machine there
+  and refused a made up token. A real sign-in is NOT VERIFIED.
+  The site's images move to GitHub's registry, which costs nothing (ADR 032). Octopus has the token for it from Dave. The next release tries it on staging first. The registry in Azure and the staging site stay until Dave says yes.
+  2 January, 2:15 AM Pacific: the Mac runs the machine and its agent takes jobs. Its line is slow, 50 KB a second from Ubuntu's server, so the tools are in an image now that stays there. Tried with Docker's old builder,
+  which the Mac has: 55 seconds here, and nothing to do the second time.
+  Next action: the steps of the Linux checks move to the queue `mac`.
   Changes that can't reach the installed app don't wait for GitHub's scarce Macs any more (Dave, 1 January: "From now on"; ADR 011). `tools/reach.py` decides that, and the nights still try the app.
   Dave moved the switch forward ("switch now", 29 December, 10:36 PM Pacific): changes merge on Entire now, and `entire.yml` brings `main` back to GitHub,
   whose checks a change needs as before (ADR 032, *Where changes merge*). The change of the switch merged on GitHub, because it changes a workflow, and Entire
