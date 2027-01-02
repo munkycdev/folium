@@ -92,8 +92,8 @@ public final class EditModel {
     public private(set) var before: Shown?
     /// What each preset does to this photo.
     public private(set) var looks: [Preset.ID: Shown] = [:]
-    /// The preset that was saved last, which the page brings into sight.
-    public internal(set) var savedPreset: Int64?
+    /// The preset that came onto the list last, which the page brings into sight.
+    public internal(set) var newestPreset: NewestPreset?
     /// Those that could not be made.
     private var failedLooks: Set<Preset.ID> = []
     private var failedLooksOf: Int64?
@@ -148,7 +148,7 @@ public final class EditModel {
     private static let lookSide = 204
 
     let folium: Folium
-    private let darkroom: Darkroom?
+    let darkroom: Darkroom?
     /// Finishes versions while the page is closed.
     private let finisher: Darkroom?
     let helper: Darkroom.Helper?
@@ -824,8 +824,8 @@ public final class EditModel {
                 guard mine == generation else { return }
                 // One preset that cannot be drawn takes no photo away, and is not tried again for this one.
                 failedLooks.insert(preset.id)
-                // The helper starts again by itself only once for a photo.
-                if (error as? DarkroomError) == .stopped { Task { if mine == generation { await again() } } }
+                // It was the preset that stopped the helper, and not the photo.
+                await darkroom.startsAgain()
             }
         }
     }

@@ -315,6 +315,9 @@ public actor Darkroom {
         return picture
     }
 
+    /// Gives the photo another try, because something else has stopped the helper.
+    func startsAgain() { mayStartAgain = true }
+
     /// Ends the helper and gives its memory back.
     public func close() {
         (open, mayStartAgain, strokes) = (nil, false, [:])

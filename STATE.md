@@ -416,7 +416,7 @@ Keep the full preservation rule in AGENTS.md loaded throughout every session.
   page. **UI NOT VERIFIED** yet. **Skipped:** a real trackpad, VoiceOver, and the speed of painting on Dave's RAW files.
 - **Own presets** (ADR 037), on `claude/edit-own-presets`, together with the two before it. Light and color under a name, in two tables of their own (migration
   021) whose rows are only added. Three looks by separate Claudes, all repaired. 10 window checks, written before the page. **UI NOT VERIFIED** yet.
-  ADR 037 lists eight choices that Dave has not seen. **Skipped:** VoiceOver, and a preset that stops the helper, which only reading has covered.
+  ADR 037 lists eight choices that Dave has not seen. **Skipped:** VoiceOver.
 - **Next.** The round trip to another editor.
 
 Open validation items from the handoff still stand: RAW fidelity on macOS, source

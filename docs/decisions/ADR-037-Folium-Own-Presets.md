@@ -52,4 +52,4 @@ A separate Claude read the first draft against the code and found eight points, 
 
 ## At the end
 
-Two separate Claudes read the finished code. What they found is repaired, each with a test: two updates that were taken back one after the other led to the wrong settings, *Undo* of a preset jumped to another photo, a small picture that was interrupted stayed empty until the next start, a preset could still be saved with nothing in it, and a small picture showed another brightness than the click made.
+Two separate Claudes read the finished code. A third one looked at the repairs. What they found is repaired: two updates that were taken back one after the other led to the wrong settings, *Undo* of a preset jumped to another photo, a small picture that was interrupted stayed empty until the next start, a preset could still be saved with nothing in it, and a small picture showed another brightness than the click made.

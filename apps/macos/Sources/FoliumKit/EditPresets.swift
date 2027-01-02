@@ -1,6 +1,13 @@
 import FoliumBindings
 import Foundation
 
+/// A preset that has just come onto the list. The same one can come again.
+public struct NewestPreset: Equatable, Sendable {
+    public let id: Int64
+    private let time = UUID()
+    init(id: Int64) { self.id = id }
+}
+
 /// Presets of one's own (ADR 037).
 extension EditModel {
     /// Those on the list, the oldest first.
@@ -40,7 +47,7 @@ extension EditModel {
         let new = presetValues(withExposure, withBalance)
         let words = "\(name.trimmingCharacters(in: .whitespacesAndNewlines)) is saved. You find it on the left with every photo."
         changePresets { try $0.saveOwnPreset(name: name, values: new) } then: { [self] id in
-            savedPreset = id
+            newestPreset = NewestPreset(id: id)
             say(words)
         }
         return true
@@ -78,6 +85,7 @@ extension EditModel {
 
     public func bringBack(_ own: OwnPreset) {
         changePresets { try $0.bringOwnPresetBack(id: own.id) } then: { [self] name in
+            newestPreset = NewestPreset(id: own.id)
             say(name == own.name ? "\(name) is back." : "\(own.name) is back as \(name), because another preset has its name now.")
         }
     }

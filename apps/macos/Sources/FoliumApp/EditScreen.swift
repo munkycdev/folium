@@ -649,9 +649,9 @@ private struct EditSide: View {
         if all.count > 5 {
             ScrollViewReader { place in
                 ScrollView { rows }.frame(height: 52 * 5.5).part("own-presets")
-                    .onChange(of: edit.savedPreset) { _, saved in if let saved { place.scrollTo(saved) } }
+                    .onChange(of: edit.newestPreset) { _, new in if let new { place.scrollTo(new.id) } }
                     // The sixth one brings this area into being.
-                    .onAppear { if let saved = edit.savedPreset { place.scrollTo(saved) } }
+                    .onAppear { if let new = edit.newestPreset { place.scrollTo(new.id) } }
             }
         } else if !all.isEmpty {
             rows

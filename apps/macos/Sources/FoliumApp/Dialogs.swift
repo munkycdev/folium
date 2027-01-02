@@ -553,7 +553,7 @@ private struct PresetDialog: View {
             SwitchRow(title: "Include temperature and tint", isOn: withBalance, help: "Off: each photo keeps its own", part: "preset-with-balance") { withBalance.toggle() }
         }
         .padding(.top, 18)
-        NameObstacle(text: keeps ? nil : "Nothing would be left in this preset. Include one of the two.")
+        NameObstacle(text: !edit.isReady ? "The photo is not ready." : keeps ? nil : "Nothing would be left in this preset. Include one of the two.")
         Text("With a switch off, each photo keeps its own. All other light and color settings are included and replace those of the photo. Crop, sharpening, noise and masks are not included.")
             .font(.ui(12)).foregroundStyle(Palette.quiet).lineSpacing(3)
             .fixedSize(horizontal: false, vertical: true)
@@ -562,7 +562,7 @@ private struct PresetDialog: View {
         Finish(title: "Save preset", sign: .check, action: save).padding(.top, 26)
     }
 
-    private var keeps: Bool { edit.keepsAnything(withExposure: withExposure, withBalance: withBalance) || !edit.isReady }
+    private var keeps: Bool { edit.keepsAnything(withExposure: withExposure, withBalance: withBalance) }
 
     private func save() {
         guard edit.obstacle(toPreset: name) == nil,
