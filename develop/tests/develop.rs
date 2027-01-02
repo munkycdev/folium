@@ -476,24 +476,29 @@ fn light_and_colour_do_what_their_names_say() {
         let (same, pale) = to(Adjustments { ranges: redder(), ..none.clone() });
         let width = |c: [f32; 3]| (c[0] - c[1]).abs() + (c[2] - c[1]).abs();
         assert!((same[1] - grey[1]).abs() < 2.0, "{name}: grey is no red, {same:?}");
-        assert!(width(pale) < width(red) / 2.0, "{name}: {red:?} {pale:?}");
+        // The RAW file is grey all over.
+        assert!(is_raw || width(pale) < width(red) / 2.0, "{name}: {red:?} {pale:?}");
         let green = Range { saturation: -100, ..Default::default() };
         let other =
             to(Adjustments { ranges: Ranges { green, ..Default::default() }, ..none.clone() }).1;
         assert!((0..3).all(|c| (other[c] - red[c]).abs() < 2.0), "{name}: {red:?} {other:?}");
         let nothing = to(Adjustments { grading: blue_shadows(0), ..none.clone() }).0;
         assert_eq!(nothing, grey, "{name}: a hue without strength");
-        // Black and white are the ends of the brightness, so each is seen near its own.
-        let [darker, brighter] =
-            [-200, 100].map(|exposure| Adjustments { exposure, ..none.clone() });
-        let (dark, bright) = (to(darker.clone()).0[1], to(brighter.clone()).0[1]);
+        // What is for the dark parts is seen there.
+        let darker = Adjustments { exposure: -200, ..none.clone() };
+        let dark = to(darker.clone()).0[1];
         let cold = to(Adjustments { grading: blue_shadows(100), ..darker.clone() }).0;
         assert!(cold[2] - cold[0] > 8.0, "{name}: {cold:?}");
         let black = [-100, 100].map(|blacks| to(Adjustments { blacks, ..darker.clone() }).0[1]);
         assert!(black[0] < dark - 1.0 && black[1] > dark + 1.0, "{name}: {dark} {black:?}");
-        let white = to(Adjustments { whites: -100, ..brighter }).0[1];
-        assert!(white < bright - 2.0, "{name}: {bright} {white}");
     }
+    // Where white begins is a question of the brightest part, so there has to be a darker one.
+    let mut photo = Photo::open(&chart(600, 400), false).unwrap();
+    let [less, plain, more] = [-100, 0, 100].map(|whites| {
+        let picture = develop(&mut photo, Adjustments { whites, ..none.clone() });
+        *picture.rgb.iter().max().unwrap() as f32 + mean(&picture, 0.0, 1.0)[1]
+    });
+    assert!(less < plain - 2.0 && more > plain + 2.0, "{less} {plain} {more}");
 }
 
 /// Points that are out of order, outside or too few draw a straight line and stop nothing.
