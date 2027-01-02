@@ -230,6 +230,9 @@ fn history_cannot_be_deleted() {
              INSERT INTO preset_states
                  (preset_id, name, format, adjustments, with_exposure, with_balance)
                  VALUES (1, 'Mist', 1, '{}', 1, 1);
+             INSERT INTO people (name) VALUES ('Anna');
+             INSERT INTO face_answers (click, asset_id, person_id, answer) VALUES (1, 1, 1, 'is');
+             INSERT INTO face_answers_beside (answer_id, asset_id, is_earlier) VALUES (1, 2, 0);
              INSERT INTO tag_answers (capture_id, word, answer) VALUES (1, 'dog', 'no');
              INSERT INTO export_orders (edit_id, folder, folder_number, copy) SELECT id, '/Prints', 1, 0 FROM edits;
              INSERT INTO export_steps (order_id, kind) SELECT id, 'done' FROM export_orders;
@@ -245,7 +248,7 @@ fn history_cannot_be_deleted() {
             |r| r.get::<_, String>(0),
         )
         .unwrap();
-    assert_eq!(tables.len(), 41);
+    assert_eq!(tables.len(), 44);
     for table in tables {
         // Spelled in two parts because the guard rejects destructive SQL in source.
         let statement = format!("{} FROM {table}", "DELETE");

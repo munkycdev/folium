@@ -243,8 +243,6 @@ impl SharedAlbums {
         let mut db =
             file.map_or_else(Connection::open_in_memory, Connection::open).map_err(failed)?;
         set_up(&db)?;
-        // What is erased is overwritten in the file as well.
-        db.execute_batch("PRAGMA secure_delete = ON").map_err(failed)?;
         let version = version_of(&db, MIGRATIONS.len())?;
         if let Some(folder) = folder
             && (1..MIGRATIONS.len()).contains(&version)

@@ -9,7 +9,7 @@ use std::time::Duration;
 const NONE: [i64; 0] = [];
 
 /// Adds a photo with one file and a small picture.
-fn add(catalog: &mut SqliteCatalog, name: &str, captured: &str) -> i64 {
+pub(crate) fn add(catalog: &mut SqliteCatalog, name: &str, captured: &str) -> i64 {
     let kind = kind_bit(MediaKind::of(name));
     let db = &catalog.db;
     db.execute("INSERT INTO captures (captured, kinds) VALUES (?1, ?2)", params![captured, kind])
@@ -56,7 +56,7 @@ pub(crate) fn found(catalog: &SqliteCatalog, text: &str) -> Vec<i64> {
     catalog.page(&words(text), None, 100).unwrap().into_iter().map(|e| e.capture).collect()
 }
 
-fn join(catalog: &SqliteCatalog, lead: i64, other: i64) {
+pub(crate) fn join(catalog: &SqliteCatalog, lead: i64, other: i64) {
     catalog.db.execute("UPDATE captures SET lead_id = ?1 WHERE id = ?2", [lead, other]).unwrap();
 }
 

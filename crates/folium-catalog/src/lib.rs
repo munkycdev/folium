@@ -16,6 +16,7 @@ mod edits;
 #[cfg(test)]
 mod edits_tests;
 mod exports;
+mod faces;
 mod feeds;
 mod folder;
 mod located;
@@ -29,6 +30,9 @@ mod orders;
 #[cfg(test)]
 mod orders_tests;
 mod pairing;
+mod people;
+#[cfg(test)]
+mod people_tests;
 mod presets;
 mod previews;
 mod recovery;
@@ -54,6 +58,7 @@ mod tagging_tests;
 mod text;
 mod thumbnails;
 mod trips;
+mod turns;
 mod unsaved;
 
 pub use browse::{
@@ -67,6 +72,7 @@ pub use departed::Departed;
 pub use editable::EditableFile;
 pub use edits::{Draft, Edit, NewEdit};
 pub use exports::Exportable;
+pub use faces::{FaceLook, FaceProgress, FoundFace, PictureForFaces};
 pub use feeds::{FeedReport, MissingParts, Provider};
 pub use located::{Place, PlaceCount, Places, Whereabouts};
 pub use marks::{Mark, Pin, Tally, Together, Verdict};
@@ -76,6 +82,7 @@ pub use moves::{
 };
 pub use orders::{ExportOrder, OrderStep};
 pub use pairing::{Pairing, Suggestion};
+pub use people::{FaceInPhoto, FaceQuestion, NewName, PeopleInPhoto, Person, SeenFace};
 pub use presets::{Preset, PresetValues};
 pub use previews::NextPreview;
 pub use recovery::{Condition, PossiblePoint, RecoveryPoint, is_damage};
@@ -126,6 +133,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/022_export_orders.sql"),
     include_str!("../migrations/023_colours.sql"),
     include_str!("../migrations/024_likeness.sql"),
+    include_str!("../migrations/025_people.sql"),
 ];
 
 /// For migrations: the same classification the engine uses.
@@ -191,6 +199,7 @@ pub struct SqliteCatalog {
     held_changes: u64,
     previews: previews::Progress,
     tagging: tagging::State,
+    people: RefCell<people::State>,
     renditions: renditions::Store,
     /// Edits whose finished picture was found to be damaged.
     damaged: RefCell<BTreeSet<i64>>,
@@ -223,7 +232,9 @@ fn set_up(db: &Connection) -> Result<()> {
          PRAGMA fullfsync = ON;
          PRAGMA foreign_keys = ON;
          PRAGMA trusted_schema = OFF;
-         PRAGMA temp_store = MEMORY;",
+         PRAGMA temp_store = MEMORY;
+         -- So that a name that was erased is not left in the file (ADR 045).
+         PRAGMA secure_delete = ON;",
     )
     .map_err(failed)?;
     // Reading one photo takes more statements than the 16 that are kept otherwise, and making
@@ -301,6 +312,7 @@ impl SqliteCatalog {
             held_changes: 0,
             previews: previews::Progress::default(),
             tagging: tagging::State::default(),
+            people: RefCell::default(),
             renditions: renditions::Store::beside(None),
             damaged: RefCell::default(),
         })
@@ -314,7 +326,10 @@ impl SqliteCatalog {
     /// Changes whenever anything in this catalog does, except thumbnails. For
     /// noticing, and only within one session.
     pub fn revision(&self) -> u64 {
-        self.db.total_changes() - self.thumbnail_changes - self.held_changes
+        self.db.total_changes()
+            - self.thumbnail_changes
+            - self.held_changes
+            - self.people.borrow().own_changes
     }
 
     /// Does something that `revision` leaves out until `release` is called.

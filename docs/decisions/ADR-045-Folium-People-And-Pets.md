@@ -103,7 +103,9 @@ Worked out on 2 January 2027 after the trial. A separate Claude challenged the f
 
 **The small program** has four orders: say the mark of its place, look at one picture, group, and forget everything. It checks that the picture is a whole JPEG, writes it as a new file in its own temporary folder, waits for macOS, and takes that one file away again. The `purge` of the framework stands only under *forget everything*, and only for the folder that the program made for it. It never learns a name, a path or a date.
 
-**In steps, each merged by itself:** the two tables, the rules and the engine's side. Then the small program, the guard and the looking in the background. Then the page with the switch, the page of a person, and the rule for titles of shared albums. Then the inspector and the search. Until the third step nothing looks for faces in the installed app, because nobody could turn it off.
+**In steps. The first three merge together**, so that the tables are in nobody's catalog before the page has shown that they suffice: the two tables, the rules and the engine's side. Then the small program, the guard and the looking in the background. Then the page with the switch, the page of a person, and the rule for titles of shared albums. Then the inspector and the search. Until the third step nothing looks for faces in the installed app, because nobody could turn it off.
+
+**Measured** with 100,000 made up photos, a face in each and 400 groups, in a build for tests: working everything out takes 1.2 s once after a start, a click less than 4 ms with all that follows from it, and the questions of the page 0.2 s. A video is looked at by its still picture, as for tags.
 
 ## What Dave decided, and what is a default
 

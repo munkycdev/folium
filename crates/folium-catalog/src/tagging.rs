@@ -3,11 +3,12 @@
 
 use crate::browse::PHOTO;
 use crate::sought::near;
+use crate::turns::{SHOWN, Turns, list};
 use crate::{Filter, Order, Result, SqliteCatalog, failed};
 use folium_domain::{MOST_TAGS, same_tag, sought_tag, sought_words, tidy_tags, without_persons};
 use rusqlite::{Connection, OptionalExtension, params};
-use std::collections::{HashMap, VecDeque};
-use std::time::{Duration, Instant};
+use std::collections::HashMap;
+use std::time::Duration;
 
 /// What is known in this session.
 #[derive(Default)]
@@ -18,10 +19,7 @@ pub(crate) struct State {
     is_read: bool,
     /// The number of each tag, by what it has in common with its other spellings.
     numbers: HashMap<String, i64>,
-    /// The next photos to look at.
-    queue: VecDeque<i64>,
-    /// Photos that the model failed at, and when they have another turn.
-    put_off: HashMap<i64, Instant>,
+    turns: Turns,
 }
 
 /// A picture that the model has not seen.
@@ -76,9 +74,6 @@ pub struct TagProgress {
 /// A look that still fits its file.
 const LOOKED: &str = "EXISTS (SELECT 1 FROM assets a JOIN thumbnails.looks l
      ON l.asset_id = a.id AND l.sha256 = a.sha256 WHERE a.photo_id = c.id)";
-/// It is in the library and has a picture.
-const SHOWN: &str = "c.lead_id IS NULL AND c.departed IS NULL
-     AND EXISTS (SELECT 1 FROM assets a WHERE a.photo_id = c.id AND a.thumbnail = 1)";
 /// Nobody said no to the tag `w` for the photo `s.photo_id`.
 const NOT_REFUSED: &str = "NOT EXISTS (SELECT 1 FROM captures m
      JOIN tag_answers n ON n.capture_id = m.id
@@ -95,13 +90,6 @@ const KEPT: &str = "EXISTS (SELECT 1 FROM captures m
      JOIN capture_keywords h ON h.capture_id = m.id AND h.present
      JOIN keywords k ON k.id = h.keyword_id
      WHERE (m.id = a.photo_id OR m.lead_id = a.photo_id) AND folium_tag(k.name) = w.same)";
-/// How many photos are picked at once as the next.
-const AHEAD: i64 = 50;
-
-fn list(photos: &[i64]) -> String {
-    format!("[{}]", photos.iter().map(i64::to_string).collect::<Vec<_>>().join(","))
-}
-
 /// Gives an answer to all files of photos that have none yet, and returns these.
 fn answer(db: &Connection, photos: &[i64], tag: &str, answer: &str) -> Result<Vec<i64>> {
     let word = tag.trim().to_lowercase();
@@ -251,43 +239,14 @@ impl SqliteCatalog {
     /// The next picture for the model: of the `visible` photos first, then the latest. `None` if it has
     /// seen all there are.
     pub fn next_to_see(&mut self, visible: &[i64]) -> Result<Option<PictureToSee>> {
-        for photo in visible {
-            if let Some(picture) = self.unseen(*photo)? {
-                return Ok(Some(picture));
-            }
-        }
-        let now = Instant::now();
-        self.tagging.put_off.retain(|_, until| *until > now);
-        let put_off: Vec<i64> = self.tagging.put_off.keys().copied().collect();
-        loop {
-            while let Some(&photo) = self.tagging.queue.front() {
-                // It stays at the front until a look is stored, because a look can fail.
-                if let Some(picture) = self.unseen(photo)? {
-                    return Ok(Some(picture));
-                }
-                self.tagging.queue.pop_front();
-            }
-            let next = self.all(
-                &format!(
-                    "SELECT c.id FROM captures c WHERE {SHOWN} AND {PHOTO} AND NOT {LOOKED}
-                         AND c.id NOT IN (SELECT value FROM json_each(?1))
-                     ORDER BY c.captured DESC, c.id DESC LIMIT {AHEAD}"
-                ),
-                [&list(&put_off)],
-                |r| r.get(0),
-            )?;
-            if next.is_empty() {
-                return Ok(None);
-            }
-            self.tagging.queue = next.into();
-        }
+        let mut turns = std::mem::take(&mut self.tagging.turns);
+        let next = turns.next(self, visible, LOOKED, |photo| self.unseen(photo));
+        self.tagging.turns = turns;
+        next
     }
 
     /// The picture that the grid shows of a photo, as it came from its file, if the model has not seen it.
     fn unseen(&self, photo: i64) -> Result<Option<PictureToSee>> {
-        if self.tagging.put_off.contains_key(&photo) {
-            return Ok(None);
-        }
         self.db
             .prepare_cached(&format!(
                 "SELECT a.id, coalesce(v.jpeg, p.jpeg)
@@ -309,8 +268,7 @@ impl SqliteCatalog {
     pub fn put_off_look(&mut self, asset: i64, pause: Duration) -> Result<()> {
         let photos: Vec<i64> =
             self.all("SELECT photo_id FROM assets WHERE id = ?1", [asset], |r| r.get(0))?;
-        let until = Instant::now() + pause;
-        self.tagging.put_off.extend(photos.into_iter().map(|photo| (photo, until)));
+        self.tagging.turns.put_off(photos, pause);
         Ok(())
     }
 

@@ -32,6 +32,8 @@ pub(crate) fn attach(db: &Connection, catalog: Option<&Path>) -> Result<()> {
         db.execute("ATTACH ?1 AS thumbnails", [place])?;
         db.execute_batch(
             "PRAGMA thumbnails.synchronous = NORMAL;
+             -- Nothing here is a secret, and there is a lot of it.
+             PRAGMA thumbnails.secure_delete = OFF;
              CREATE TABLE IF NOT EXISTS thumbnails.pictures (
                  asset_id INTEGER PRIMARY KEY,
                  sha256   TEXT NOT NULL,
@@ -65,6 +67,21 @@ pub(crate) fn attach(db: &Connection, catalog: Option<&Path>) -> Result<()> {
                  looked_at INTEGER NOT NULL DEFAULT (unixepoch()),
                  refused   INTEGER NOT NULL,
                  words     TEXT NOT NULL
+             ) STRICT;
+             -- Where macOS saw faces in the picture of a file, and which it holds for one person (ADR 045). One face on a
+             -- line: its number there, its group or -, and its place. No line says that there is none.
+             CREATE TABLE IF NOT EXISTS thumbnails.face_looks (
+                 asset_id  INTEGER PRIMARY KEY,
+                 sha256    TEXT NOT NULL,
+                 -- Which collection of macOS the numbers and groups belong to.
+                 mark      TEXT NOT NULL,
+                 is_large  INTEGER NOT NULL,
+                 wide      INTEGER NOT NULL,
+                 high      INTEGER NOT NULL,
+                 looked_at INTEGER NOT NULL DEFAULT (unixepoch()),
+                 -- Whether the groups were made with these faces.
+                 grouped   INTEGER NOT NULL,
+                 faces     TEXT NOT NULL
              ) STRICT;",
         )
     };

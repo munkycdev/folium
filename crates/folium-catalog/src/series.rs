@@ -195,7 +195,7 @@ fn in_grid(row: &[Shot]) -> Vec<i64> {
 }
 
 /// The seconds of `YYYY-MM-DDTHH:MM:SS`.
-fn second(taken: &str) -> Option<i64> {
+pub(crate) fn second(taken: &str) -> Option<i64> {
     let part = |from: usize| taken.get(from..from + 2)?.parse::<i64>().ok();
     Some(((number(taken.get(..10)?)? * 24 + part(11)?) * 60 + part(14)?) * 60 + part(17)?)
 }

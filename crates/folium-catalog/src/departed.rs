@@ -1,7 +1,7 @@
 //! Files that were deleted at their source and that no other place has (ADR 022).
 
 use crate::browse::PHOTO;
-use crate::{Result, SqliteCatalog, collections, failed, marks, scans, tagging};
+use crate::{Result, SqliteCatalog, collections, failed, marks, people, scans, tagging};
 use rusqlite::{Connection, OptionalExtension, Params, params};
 
 /// Somewhere lies a file of this size that nobody has read, so it may be any file of this size.
@@ -100,6 +100,7 @@ fn hand_on(db: &Connection, asset: i64) -> Result<()> {
         marks::hand_on(db, from, to, until)?;
         collections::hand_on(db, from, to, until)?;
         tagging::hand_on(db, from, to, until)?;
+        people::hand_on(db, from, to, until)?;
     }
     Ok(())
 }

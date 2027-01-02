@@ -13,6 +13,7 @@ mod consent;
 mod content;
 mod entry;
 mod export;
+mod faces;
 mod facts;
 mod guest_picture;
 mod invite;
@@ -33,6 +34,9 @@ pub use entry::{
     check_words, tidy_introduction, tidy_title, unsealed,
 };
 pub use export::{Described, ExportName, NotAJpeg, describe};
+pub use faces::{
+    FaceAnswer, FacePlace, FaceWord, KnownFace, KnownPeople, PictureShape, WHOLE, known_people,
+};
 pub use facts::{MediaFacts, Ratio, Rendering, read_facts, rendering_inside, say_orientation};
 pub use guest_picture::{GuestPicture, LARGE_SIDE, MOST_BYTES, NotForGuests, SMALL_SIDE};
 pub use invite::InviteCode;
