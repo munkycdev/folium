@@ -330,3 +330,16 @@ The examples of the design were each tried alone. Two of them together, *happy* 
 ## The sharpest of a series, 2 January 2027
 
 The design was tried by its author with frames of one scene that stood still, where it was right every time. A separate Claude tried what photographers take in series: birds, surfers, portraits, waves. There it was wrong so often that the design was put off before any code. One look of half an hour saved a feature that would have told Dave to reject the good frame. A measure has to be tried on what it is for first.
+
+## Export in the installed app, 2 January 2027
+
+It writes a file where somebody picks, so it had a challenge before the code and two separate looks at the end.
+
+| Look | What it found | What came of it |
+| --- | --- | --- |
+| The design, before the code | The right to the folder Downloads also covers reading, changing and deleting all that lies there. Then 11 more in the list of how it works | The program gets only what somebody picks in the window of macOS |
+| Two at the end, one of them for safety alone | The window of macOS did not get the keys, a quick Cancel was lost, and an export after one that nobody is sure of could have met that file | Repaired |
+| One look at the repairs | The guard had no rule against a second file in a folder of that program, and a name typed by hand was not looked for again | Repaired, and looked at once more. The checksum and 125 broken versions agree |
+| The pictures, on Dave's Mac | The chip of the search cut off the second word that had stood in, though every check had passed, because the text was there for VoiceOver | Repaired, and the check now measures the chip |
+
+Worth keeping: `text:` in a check says that the words are in the window, not that somebody can read them. Where space is short the check has to measure.
