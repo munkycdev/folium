@@ -188,6 +188,8 @@ struct ConditionEditor: View {
             choice("Archive", wanted, [(true, "Verified on the archive"), (false, "Not on the archive")]) {
                 .archived(wanted: $0)
             }
+        case .colour(let colour):
+            choice("Colour", colour, PhotoColour.all.map { ($0, $0.title) }) { .colour(colour: $0) }.part(part + "-value")
         case .flagged(let wanted):
             choice("Flag", wanted, [(true, "Flagged"), (false, "Not flagged")]) { .flagged(wanted: $0) }
         case .rejected(let wanted):

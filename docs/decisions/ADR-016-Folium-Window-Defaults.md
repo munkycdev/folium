@@ -23,7 +23,7 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 ## Finding
 
-- **A search needs every word, in any order.** A word can be in a name, a folder, a keyword, the camera or the lens. It can also be a month, a date such as `2026-07`, or a kind such as `raw` or `video`. Names of places, regions and countries count since ADR 025, by the beginning of a word.
+- **A search needs every word, in any order.** A word can be in a name, a folder, a keyword, the camera or the lens. It can also be a month, a date such as `2026-07`, or a kind such as `raw` or `video`. Names of places, regions and countries count since ADR 025, by the beginning of a word. Since ADR 043 little words such as *the* or *by* are left out, and if nothing is found, words near in meaning can take the place of a word. The search says so.
 - **A search that is saved as a Smart Album keeps the names of today.** A camera that turns up later and has the word in its name does not join by itself.
 - **Review shoot shows one import**, together with the files that the drive already had.
 - **Headings of the list sort**, where the catalog has an order for them: Name, Captured, Rating and Archive. A second click on Captured turns the order round.
@@ -54,9 +54,10 @@ The preservation rule in [`AGENTS.md`](../../AGENTS.md) governs everything here.
 
 | Mockup | Folium |
 | --- | --- |
-| Colour swatches among the filters | Left out. There are no colour labels, and a control that does nothing would mislead |
+| Colour swatches among the filters | There since 2 January 2027, with one more for *Violet*. They were first taken for colour labels and left out, but the mockup means the colours of photos (ADR 041) |
 | Edit and Shared work | Each page says that it is not built |
 | The browser's own font | San Francisco, as PRODUCT.md asks for system typography. Widths of text differ by a few points |
+| The strip beside the photos has no way into a year or a month | A double click, or Return while the arrows go along it, shows the months, days or hours inside a mark, and the photos go to its first one. The head then says *‹ 2025*, and a click there or Escape goes back one step and leaves the photos where they are. Scrolling out of the opened time shows the whole strip again. The selection never changes |
 | The timeline of Explore has a tile for each day | A tile for each month, with a heading for each year. Once a month is chosen, only its year stays above the photos |
 | Night starts at 8 pm and ends at midnight | It ends at 5 am, so that no photo from two o'clock counts as morning |
 | On this day opens at the day of the selected photo | It opens at today, and the arrows lead to dates with photos |

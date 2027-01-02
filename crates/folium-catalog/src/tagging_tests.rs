@@ -32,7 +32,7 @@ fn see(catalog: &mut SqliteCatalog, asset: i64, words: &[&str]) {
 }
 
 /// A catalog that shows suggestions, with these photos, the latest last.
-fn with(photos: &[(&str, &[&str])]) -> (SqliteCatalog, Vec<i64>) {
+pub(crate) fn with(photos: &[(&str, &[&str])]) -> (SqliteCatalog, Vec<i64>) {
     let mut catalog = SqliteCatalog::in_memory().unwrap();
     catalog.show_suggested_tags(true).unwrap();
     let mut all = Vec::new();
@@ -48,11 +48,11 @@ fn tags(catalog: &SqliteCatalog, photos: &[i64]) -> Vec<String> {
     catalog.suggested_tags(photos).unwrap().into_iter().map(|s| s.tag).collect()
 }
 
-fn words(text: &str) -> Filter {
+pub(crate) fn words(text: &str) -> Filter {
     Filter { name: Some(text.into()), ..Filter::default() }
 }
 
-fn found(catalog: &SqliteCatalog, text: &str) -> Vec<i64> {
+pub(crate) fn found(catalog: &SqliteCatalog, text: &str) -> Vec<i64> {
     catalog.page(&words(text), None, 100).unwrap().into_iter().map(|e| e.capture).collect()
 }
 
@@ -321,7 +321,7 @@ fn a_search_in_the_plural_leads_to_an_album_that_has_the_photos() {
             catalog.keep_found(&words("dogs")).unwrap();
             assert_eq!(catalog.only_suggested(&words("dogs")).unwrap().photos, NONE);
         }
-        let rule = catalog.search_rule("dogs").unwrap().unwrap();
+        let rule = catalog.search_rule("dogs", &[]).unwrap().unwrap();
         // The album waits for a keyword that comes later.
         catalog.keep_suggested_tag(&[all[0]], "Dog").unwrap();
         let filter = Filter {
@@ -345,7 +345,7 @@ fn an_album_has_what_is_kept_later_whatever_the_search_and_the_number() {
         ("palm", "palm trees", "palm tree", "Palm trees"),
     ] {
         let (mut catalog, all) = with(&[("1.JPG", &[before]), ("2.JPG", &[])]);
-        let rule = catalog.search_rule(text).unwrap().unwrap();
+        let rule = catalog.search_rule(text, &[]).unwrap().unwrap();
         let album = catalog.create_smart_album("Later", &rule, None).unwrap();
         see(&mut catalog, all[1], &[later]);
         assert_eq!(tags(&catalog, &[all[0]]), [chip]);

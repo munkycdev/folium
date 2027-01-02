@@ -31,8 +31,8 @@ screen on GitHub's Mac showed that it is.
 
 | Screen | Checks |
 | --- | --- |
-| Catalog | `catalog.json`: 65 positions, 18 colours, 126 checks of what clicks and keys do |
-| Explore | `explore.json`: 60 positions, 11 colours, 30 checks of what clicks and keys do |
+| Catalog | `catalog.json`: 72 positions, 18 colours, 132 checks of what clicks and keys do |
+| Explore | `explore.json`: 61 positions, 11 colours, 35 checks of what clicks and keys do |
 | Places | `places.json`: 10 positions, 5 colours, 58 checks of what clicks, keys and drags do. For the map of MapTiler they use painted squares. The land is drawn by Folium, so it has the colours of the mockup and not its lines |
 | Import | `import.json`: 5 positions, 2 colours, 13 checks that a card is never read without an answer. `importing.json`: 3 positions, 3 colours, 23 checks of every state of the page and of choosing files. The mockup has no such page, so the numbers come from its dialogs |
 | A card without the drive | `trip.json`: 11 checks that its photos can be seen and rated, and that Folium says which card to keep. They use the page Import and the Catalog, so their places are checked there |
@@ -41,7 +41,7 @@ screen on GitHub's Mac showed that it is.
 | Identical pictures, Undated, Add date | `moves.json`: 36 checks. The mockup has no such dialogs, so they follow its others |
 | Photos deleted at their source | `departed.json`: 17 checks of the line in Archive status, the view behind it, and what the Catalog leaves out. The mockup has none of this |
 | Album details | `albums.json`: 18 checks, two of them with positions, one with colours |
-| Rule editor | `rules.json`: 8 positions, 3 colours, 13 checks of what clicks and keys do. The mockup has no such dialog, so the numbers come from its others |
+| Rule editor | `rules.json`: 8 positions, 3 colours, 14 checks of what clicks and keys do. The mockup has no such dialog, so the numbers come from its others |
 | RAW and JPEG side by side | `beside.json`: 3 positions, 3 colours, 9 checks. The mockup does not show it, so it has the frame of its Compare |
 | Sharp pictures of RAW files | `soft.json`: 2 positions, 1 colour, 7 checks with a made up RAW file that has a small picture of its camera inside. A RAW file of a real camera is NOT VERIFIED |
 | Edit | `edit.json`: 44 positions, 16 colours, 38 checks of what clicks and keys do, from opening a photo to the version that the Catalog shows |
@@ -54,7 +54,7 @@ screen on GitHub's Mac showed that it is.
 | The app to double-click | `own-start.json`: 7 checks of the first page and of what it says when something is wrong. `own.json`: 14 checks with a made up folder that leaves, moves and changes. The mockup has no such pages. `tools/bundle.py --try` starts the real bundle in its sandbox on a made up folder, twice, and with `--with-map` a third time for the online map with a made up MapTiler |
 | First look | `first-look.json`: 4 positions, 11 checks, all on a real read-only disk image with made up files. No page may say that something is archived. `tools/first_look.py --synthetic` tries 14 ways to change the image and prints the table. The mockup has no such page |
 | Playing | `movies.json`: 17 checks of videos and a Live Photo in Quick Look. The mockup shows only stills. NOT VERIFIED by them: that sound is heard, because they are silent, that the picture moves, because their pictures show only the still below it (a photo of the window on Dave's Mac did, on 28 December), and that a video goes on from the drive when its card is given back |
-| Suggested tags | `tags.json`: 15 checks of what stands below the keywords, of the search, the dialog and a Smart Album, with a made up model that sees the sea in every photo and a dog in every third. `tagger` turns it `on`, `off` or `slow`, lets the Mac be `unplugged` or its AI be `switched-off`, and `wait-for-tags` waits until it has seen all photos. The mockup does not show suggestions, so they follow its keywords. What the AI of macOS says is NOT VERIFIED here, because GitHub's Macs have none |
+| Suggested tags | `tags.json`: 20 checks of what stands below the keywords, of the search and its near words (ADR 043), the dialog and a Smart Album, with a made up model that sees the sea in every photo and a dog in every third. `tagger` turns it `on`, `off` or `slow`, lets the Mac be `unplugged` or its AI be `switched-off`, and `wait-for-tags` waits until it has seen all photos. The mockup does not show suggestions, so they follow its keywords. What the AI of macOS says is NOT VERIFIED here, because GitHub's Macs have none. Near words come from a made up list of three pairs. `tools/meanings.py` tries the real one |
 | Shared | `shared.json`: 10 positions, 6 colours, 31 checks of the page, its dialogs and the guest preview, with a site that exists in memory only. `site` lets it answer, be `offline`, `refuses` everything or takes no entry (`refuses-entries`), `guest-sees` is what that site shows for the code on the page, and `copied` what could be pasted. Six of them play the installed app: `shares` says what it finds of the list of shared albums, which can be damaged with a `copy`, `lost`, or `taken` by another Folium, and of the site, which may not know this Mac (`stranger`) or have something of `others` |
 
 ## PRODUCT.md, line by line
@@ -95,7 +95,9 @@ that it does not exist.
 | Search for names, keywords, cameras, lenses, dates and kinds | Checked: `search`, `search-words`, `search-after-leaving`, `tag`, engine tests |
 | Search for places | Checked: `places/search`, engine tests |
 | Filters for format, camera, rating and archive | Built |
-| Filters by colour label | Missing. The mockup's swatches are left out |
+| Filters by colour label | Missing. The dots among the filters are the colours of photos, as in the mockup |
+| Colours of photos in Explore and among the filters | Checked: `colours-look`, `colours-choose`, `filter-colour`, `colour`. NOT VERIFIED by them: real photos, and the line that says how many are not measured yet |
+| Series of similar shots | Checked: `series-look`, `series-compare`, `series-menu`, engine tests with made up scenes. Missing: piles, and taking a photo out of a series (ADR 042). NOT VERIFIED by them: real photos |
 | Keyboard for everything in the grid | Checked: `arrows`, and the keys above |
 | Names for VoiceOver | Checked: `names`. Nobody has listened to VoiceOver |
 | Reduced motion | Built. The window does not animate |
@@ -113,7 +115,7 @@ that it does not exist.
 | Escape cancels a drag | Checked: `timeline-escape` |
 | Marks the destination for a moment | Checked: `timeline-steps` |
 | Going to an exact date | Checked: `go-to-date`, and Swift tests for the nearest day. The mockup has no such dialog |
-| Expanding a period | Missing |
+| Expanding a period | Checked: `timeline-open`, and Swift tests for years, months, days and hours, and for scrolling away |
 | Fast at a million photos | Checked for the engine's queries only |
 
 ### Explore
@@ -127,7 +129,8 @@ that it does not exist.
 | Dave's MapTiler map | Checked with painted squares: `places/online-*`, and Swift tests. Dave used it with the real key on 30 December 2026 |
 | A map in the whole window | Checked: `places/large*`, and with the real page by `tools/bundle.py --try --with-map` |
 | A way to items without a position | Checked: `places/no-gps`, `inspector-none` |
-| People and pets, trips, colours | Missing. Each page says why: `honest` |
+| Trips | Checked: `trips-look`, `trips-choose`, `trips-homeless`, engine tests with made up lives |
+| People and pets, colours | Missing. Each page says why: `honest` |
 | Combining filters, and saving them as a rule | Checked: `combine`, `smart-album` |
 | Keeping what was chosen on the way to the Catalog | Checked: `to-catalog` |
 

@@ -217,7 +217,7 @@ struct CompareView: View {
         .onChange(of: [pair[.kept], pair[.challenger], Int64(pair.side.rawValue)]) {
             // The copper frame says it to the eye only.
             let side = pair.side == .kept ? "Left" : "Right"
-            AccessibilityNotification.Announcement("\(side) photo, \(pair.place(pair.side) ?? ""). Keys mark this one.").post()
+            AccessibilityNotification.Announcement("\(side) photo, \(pair.place(pair.side).map { "\($0) to compare" } ?? ""). Keys mark this one.").post()
         }
     }
 
@@ -241,7 +241,7 @@ struct CompareView: View {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(name).font(.ui(14)).lineLimit(1).truncationMode(.middle)
-                    Text([details?.captured.map(PhotoTime.text) ?? "No date", pair.place(side)]
+                    Text([details?.captured.map(PhotoTime.text) ?? "No date", pair.place(side).map { "\($0) to compare" }]
                         .compactMap { $0 }.joined(separator: " · "))
                         .font(.ui(12)).foregroundStyle(Palette.quiet).monospacedDigit().lineLimit(1)
                 }

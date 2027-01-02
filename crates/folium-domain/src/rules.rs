@@ -4,8 +4,8 @@
 //! file does not name is not a different camera, so "not taken with an X-T5"
 //! leaves that photo undecided instead of claiming it.
 
-use crate::MediaKind;
 use crate::words::wanted_words;
+use crate::{Colour, MediaKind};
 use alloc::{string::String, vec::Vec};
 
 /// The result of asking something about a photo.
@@ -98,6 +98,8 @@ pub enum Criterion {
     FocalLength(Bounds),
     /// Seconds.
     Exposure(Bounds),
+    /// A lot of its picture has this colour. Not known until it was measured.
+    Colour(Colour),
     /// Whether the archive holds a verified copy of the file.
     Archived(bool),
     /// The file is at the source with this identity.
@@ -190,7 +192,11 @@ impl Criterion {
                 let most = bounds.high.or(bounds.low);
                 bounds.makes_sense() && most.is_some_and(|stars| stars <= 5.0)
             }
-            Self::Archived(_) | Self::Flagged(_) | Self::Rejected(_) | Self::Position(_) => true,
+            Self::Colour(_)
+            | Self::Archived(_)
+            | Self::Flagged(_)
+            | Self::Rejected(_)
+            | Self::Position(_) => true,
             Self::Place(id) => *id > 0,
             Self::Taken { from, before } => {
                 !(from.is_empty() && before.is_empty())
@@ -222,6 +228,7 @@ impl Criterion {
             Self::Aperture(bounds) => within(file.aperture, bounds),
             Self::FocalLength(bounds) => within(file.focal_length, bounds),
             Self::Exposure(bounds) => within(file.exposure, bounds),
+            Self::Colour(colour) => stated(file.colours.as_ref().map(|all| all.contains(colour))),
             Self::Archived(wanted) => Answer::known(file.archived == *wanted),
             Self::Source(identity) => Answer::known(file.sources.contains(identity)),
             Self::Taken { .. }
@@ -493,6 +500,8 @@ pub struct FileFacts {
     pub focal_length: Option<f64>,
     /// Seconds.
     pub exposure: Option<f64>,
+    /// The colours that its picture has a lot of, once that was measured.
+    pub colours: Option<Vec<Colour>>,
     /// Whether the archive holds a verified copy.
     pub archived: bool,
     /// The identities of the sources that have it.

@@ -8,9 +8,10 @@
 //! involved. Results depend on the machine.
 
 use folium_catalog::{
-    Cursor, Filter, NewEdit, NextPreview, Order, Seen, Set, SqliteCatalog, TagLook, Unit, Within,
+    Cursor, Filter, NearWords, NewEdit, NextPreview, Order, Seen, Set, SqliteCatalog, TagLook,
+    Unit, Within,
 };
-use folium_domain::{Bounds, Criterion, MediaKind, Rule, VolumeId, YearDay};
+use folium_domain::{Bounds, Colour, Criterion, MediaKind, Rule, VolumeId, YearDay};
 use folium_engine::feeds::FeedStore;
 use folium_engine::inventory::{DriveEntry, DriveStore, PositionStore, Wanted};
 use folium_engine::ports::Revision;
@@ -101,6 +102,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         catalog.page(&filter, None, 200).map(|p| p.len())
     })?;
     measure("every place on the map", || catalog.places(&all).map(|p| p.places.len()))?;
+    measure("photos without colours", || catalog.without_colours().map(|n| n as usize))?;
+    measure("every colour", || catalog.colours(&all).map(|colours| colours.len()))?;
+    measure("every trip", || catalog.trips(&all).map(|trips| trips.len()))?;
+    for (what, order) in [("first", Order::Newest), ("best", Order::Rating)] {
+        let page = catalog.page_in_order(&all, order, 0, 200)?;
+        let taken: Vec<&str> = page.iter().filter_map(|photo| photo.captured.as_deref()).collect();
+        measure(&format!("the series of the {what} page"), || {
+            catalog.in_series(taken.iter().copied()).map(|s| s.len())
+        })?;
+    }
     let summer =
         Filter { from: Some("2016-06".into()), before: Some("2016-09".into()), ..all.clone() };
     measure("the places of one summer", || catalog.places(&summer).map(|p| p.places.len()))?;
@@ -113,6 +124,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         ..all.clone()
     };
     for (what, filter) in [
+        ("with a colour", asked(Criterion::Colour(Colour::Blue))),
+        ("with a rare colour", asked(Criterion::Colour(Colour::Violet))),
         ("at a place", asked(Criterion::Place(42))),
         ("at a place or near in time", Filter { place_or_time: Some(42), ..all.clone() }),
         ("in a country", asked(Criterion::PlaceNamed("country 4".into()))),
@@ -291,6 +304,20 @@ fn tags(catalog: &mut SqliteCatalog, captures: u32) -> Result<(), Box<dyn Error>
             catalog.timeline(&filter, Unit::Day).map(|t| t.len())
         })?;
     }
+    measure("what the words of a search are", || {
+        catalog.sought("the puppy by the sea").map(|t| t.len())
+    })?;
+    measure("whether anything has a word", || catalog.has_word("puppy"))?;
+    measure("every word of the library", || catalog.words_of_library().map(|t| t.len()))?;
+    let near = |word: &str, near: &str| NearWords { word: word.into(), near: vec![near.into()] };
+    let wide = Filter {
+        near: vec![near("puppy", "dog"), near("vessel", "boat")],
+        ..filter("puppy vessel")
+    };
+    measure("search with near words", || catalog.page(&wide, None, 200).map(|p| p.len()))?;
+    measure("search with near words, by day", || {
+        catalog.timeline(&wide, Unit::Day).map(|t| t.len())
+    })?;
     measure("suggestions for a photo", || catalog.suggested_tags(&[42]).map(|t| t.len()))?;
     let many: Vec<i64> = (1..=5000).collect();
     measure("suggestions for 5,000 photos", || catalog.suggested_tags(&many).map(|t| t.len()))?;

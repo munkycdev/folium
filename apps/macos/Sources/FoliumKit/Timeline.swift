@@ -35,18 +35,21 @@ public struct Timeline: Equatable, Sendable {
         (self.marks, self.total, self.height) = (marks, total, height)
     }
 
-    /// Hours for one day, days when they fit, otherwise months, otherwise years.
-    public static func marks(_ days: [LibraryDay], hours: [LibraryDay] = [], fitting limit: Int) -> [DateMark] {
-        if !hours.isEmpty { return group(hours, by: 13) }
-        for length in [10, 7] {
-            let marks = group(days, by: length)
-            if marks.count <= limit { return marks }
-        }
-        return group(days, by: 4)
+    /// Hours for one day, days when they fit, otherwise months, otherwise years. With a period only what is in
+    /// it, and always finer than the period itself.
+    public static func marks(_ days: [LibraryDay], hours: [LibraryDay] = [], in period: String = "", fitting limit: Int) -> [DateMark] {
+        let parts = hours.isEmpty ? days : hours
+        guard let first = parts.firstIndex(where: { $0.day.hasPrefix(period) }) else { return [] }
+        let start = parts[..<first].reduce(0) { $0 + Int($1.captures) }
+        let inside = parts[first...].filter { $0.day.hasPrefix(period) }
+        if !hours.isEmpty { return group(inside, by: 13, from: start) }
+        let lengths = [10, 7, 4].filter { $0 > period.count }
+        let fitting = lengths.lazy.map { group(inside, by: $0, from: start) }.first { $0.count <= limit }
+        return fitting ?? group(inside, by: lengths.last ?? 10, from: start)
     }
 
-    private static func group(_ days: [LibraryDay], by length: Int) -> [DateMark] {
-        var (marks, start): ([DateMark], Int) = ([], 0)
+    private static func group(_ days: [LibraryDay], by length: Int, from start: Int) -> [DateMark] {
+        var (marks, start): ([DateMark], Int) = ([], start)
         for day in days {
             let period = String(day.day.prefix(length))
             if marks.last?.period == period {

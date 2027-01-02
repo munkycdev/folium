@@ -15,6 +15,12 @@ public final class LibraryModel {
     public private(set) var total = 0
     /// How many photos in *Deleted at source* the search finds when it finds nothing here.
     public private(set) var matchesGone = 0
+    /// What the search could find besides.
+    public private(set) var wider = Wider()
+    /// The near words of what is on the screen, also while another view is read.
+    public private(set) var nearShown: [NearWords] = []
+    /// What reads the library now.
+    private var reading: Task<Result<Snapshot, any Error>, Never>?
     public private(set) var isLoading = false
     public private(set) var waitingPairs = 0
     public private(set) var archive: ArchiveReport?
@@ -80,7 +86,14 @@ public final class LibraryModel {
 
     public let folium: Folium
     private let shrink: @Sendable (Data) -> Data?
+    let open: (@Sendable (Data) -> OpenedPixels?)?
+    public internal(set) var isMeasuring = false
+    /// Whether colours were measured of which the window has not heard, and when it last heard of some.
+    var hasUntoldColours = false
+    var coloursTold: ContinuousClock.Instant?
+    var coloursPause = Duration.seconds(10)
     private let poster: Poster
+    private let meanings: (any WordMeanings)?
     private let enlarge: @Sendable (Data) -> Data?
     private var days: [LibraryDay] = []
     private var starts: [Int] = []
@@ -94,6 +107,12 @@ public final class LibraryModel {
     public var markLasts = Duration.milliseconds(870)
     /// The date that the last jump asked for.
     private var aimed: DateMark?
+    /// The periods that were opened on the timeline, each inside the one before.
+    public private(set) var opened: [String] = []
+    /// Whether photos of the opened period were on the screen since.
+    private var isInPeriod = false
+    private var hours: [LibraryDay] = []
+    private var showsHours = false
     /// Where a drag along the timeline began, and whether Escape has ended it.
     private var drag: (start: Int, isCancelled: Bool)?
     /// The state of the catalog that is shown.
@@ -112,14 +131,18 @@ public final class LibraryModel {
     /// `shrink` turns an encoded image into a small JPEG, away from the main thread.
     /// `poster` does the same with a video, whose content it asks for in parts.
     /// `enlarge` makes a JPEG that fills a screen.
+    /// `open` turns a small JPEG into pixels of sRGB, four bytes each, of which the last says nothing.
     public init(folium: Folium, shrink: @escaping @Sendable (Data) -> Data?,
                 poster: @escaping Poster = { _, _ in nil },
-                enlarge: @escaping @Sendable (Data) -> Data? = { $0 }, changes: ChangeLog? = nil) {
+                enlarge: @escaping @Sendable (Data) -> Data? = { $0 },
+                open: (@Sendable (Data) -> OpenedPixels?)? = nil, meanings: (any WordMeanings)? = nil, changes: ChangeLog? = nil) {
         self.changes = changes ?? ChangeLog()
         self.folium = folium
         self.shrink = shrink
         self.poster = poster
         self.enlarge = enlarge
+        self.open = open
+        self.meanings = meanings
     }
 
     // MARK: What to show
@@ -139,6 +162,12 @@ public final class LibraryModel {
     public func find(_ text: String) async {
         searchText = text
         await narrow { $0.search = text }
+    }
+
+    /// Reads the same view again, and looks for near words anew.
+    func searchAnew() async {
+        view.near = nil
+        await reload()
     }
 
     public func sort(_ order: LibraryOrder) async { await narrow { $0.order = order } }
@@ -164,7 +193,9 @@ public final class LibraryModel {
                 wanted = (selected, selection)
             }
             choices += 1
+            let near = next.asksTheSame(as: view) ? view.near : nil
             (view, pageShapes) = (next, [:])
+            view.near = near
             searchText = next.search
             visible = position..<position + Self.pageSize
             (selected, selection, selectedIndex, anchor) = (photos, lead, nil, nil)
@@ -185,7 +216,7 @@ public final class LibraryModel {
 
     /// The rule that finds what is shown, if there is one, for a Smart Album.
     public func rule() -> SmartRule? {
-        view.rule(searching: try? folium.librarySearchRule(text: view.search))
+        view.rule(searching: try? folium.librarySearchRule(text: view.search, also: view.near ?? []))
     }
 
     /// The first photo on the screen.
@@ -261,6 +292,8 @@ public final class LibraryModel {
         var tally: LibraryTally
         var years: [LibraryDay]
         var matchesGone: Int
+        var near: [NearWords]
+        var wider: Wider?
         var pins: [PinnedView]
         var places: Places?
     }
@@ -305,16 +338,22 @@ public final class LibraryModel {
     /// never mixes two answers.
     public func reload() async {
         generation += 1
-        let (mine, folium, view, visible) = (generation, folium, view, visible)
+        let (mine, folium, asked, visible, opened, meanings) = (generation, folium, view, visible, opened, meanings)
         // Nothing is selected while another view is read, but it may be again afterwards.
         let waits = selected.isEmpty ? wanted : nil
         let (photos, lead, last) = waits.map { ($0.photos, $0.lead, nil) } ?? (selected, selection, selectedIndex ?? leftAt)
         isLoading = true
-        let result = await Task.detached {
+        reading?.cancel()
+        // Whatever comes to an empty page takes nothing away from it, so the words are looked for again.
+        let looks = view.near == nil || total == 0
+        let reading = Task.detached {
             Result {
                 let revision = folium.libraryRevision()
+                var view = asked
+                // If only the photos have changed, what was found for the words before still holds.
+                let found = looks ? try Wider.look(&view, in: folium, by: meanings) : nil
                 let filter = view.filter
-                let days = view.arranged(try folium.libraryDays(filter: filter))
+                let days = view.arranged(try found?.1 ?? folium.libraryDays(filter: filter))
                 var starts: [Int] = []
                 var total = 0
                 for day in days {
@@ -330,19 +369,23 @@ public final class LibraryModel {
                     try Self.places(of: photos, $0, last: last, total: total, folium, view, days, starts)
                 }
                 // A single day is told apart by its hours.
-                let hours = days.count == 1 && !days[0].day.isEmpty
+                let hours = days.count == 1 && !days[0].day.isEmpty || opened.last?.count == 10
                     ? view.arranged(try folium.libraryHours(filter: filter)) : []
                 // Whoever looks for a photo that is gone should learn where it is listed.
-                let asksGone = total == 0 && !view.search.isEmpty && view.scope != .section(.departed)
+                let isFoundAsItStands = total > 0 && (view.near ?? []).isEmpty
+                let asksGone = !isFoundAsItStands && !view.search.isEmpty && view.scope != .section(.departed)
                 let gone = asksGone ? try folium.libraryDays(filter: view.amongGone.filter) : []
                 return Snapshot(revision: revision, days: days, starts: starts, pages: pages,
                                 waitingPairs: Int(try folium.waitingPairs()),
                                 archive: try folium.archiveReport(), hours: hours,
                                 tally: try folium.libraryTally(), years: try Self.years(folium),
                                 matchesGone: gone.reduce(0) { $0 + Int($1.captures) },
+                                near: view.near ?? [], wider: found?.0,
                                 pins: try folium.pinnedViews(), places: places)
             }
-        }.value
+        }
+        self.reading = reading
+        let result = await reading.value
         guard mine == generation else { return }
         // Rows still on their way belong to the answer that this one replaces.
         generation += 1
@@ -350,11 +393,21 @@ public final class LibraryModel {
         case .success(let new):
             (revision, days, starts, pages) = (new.revision, new.days, new.starts, new.pages)
             (tally, years, pins) = (new.tally, new.years, new.pins)
+            (view.near, nearShown) = (new.near, new.near)
+            if let found = new.wider { wider = found }
             let before = total
             total = days.reduce(0) { $0 + Int($1.captures) }
             matchesGone = new.matchesGone
             if total != before { pageShapes = [:] }
-            marks = view.followsTime ? Timeline.marks(days, hours: new.hours, fitting: marksShown) : []
+            // Another view has another timeline.
+            if answered != view { self.opened = [] }
+            // The screen still has the positions from before, so it says nothing about the opened period.
+            isInPeriod = false
+            let needsHours = new.hours.isEmpty && self.opened.last?.count == 10
+            if !needsHours { hours = new.hours }
+            markTimeline()
+            // A day was opened while this was read.
+            if needsHours { Task { if await readHours() { markTimeline() } } }
             waitingPairs = new.waitingPairs
             archive = new.archive
             message = nil
@@ -367,6 +420,7 @@ public final class LibraryModel {
         case .failure(let error):
             // What was here belongs to another question.
             (days, starts, pages, marks, total, matchesGone) = ([], [], [:], [], 0, 0)
+            (view.near, nearShown, wider) = ([], [], Wider())
             answerCame()
             message = error.sentence
         }
@@ -383,8 +437,9 @@ public final class LibraryModel {
             await $0.makeThumbnails()
             if makesPreviews { await $0.makePreviews() }
         }
+        async let colours: Void = repeating(pause) { await $0.measureColours() }
         await repeating(pause) { await $0.refresh() }
-        await pictures
+        _ = await (pictures, colours)
     }
 
     private func repeating(_ pause: Duration, _ step: @MainActor (LibraryModel) async -> Void) async {
@@ -408,6 +463,7 @@ public final class LibraryModel {
     public func look(at range: Range<Int>) async {
         visible = range.clamped(to: 0..<max(total, 0))
         guard !visible.isEmpty else { return }
+        leavePeriod()
         let mine = generation
         for page in Self.pages(covering: visible) where pages[page] == nil {
             let (folium, view, days, starts) = (folium, view, days, starts)
@@ -458,6 +514,62 @@ public final class LibraryModel {
 
     // MARK: Timeline
 
+    /// Makes the marks again. An opened period without photos closes.
+    private func markTimeline() {
+        guard view.followsTime else { return (marks, opened) = ([], []) }
+        while let period = opened.last, !days.contains(where: { $0.day.hasPrefix(period) }) { opened.removeLast() }
+        // Hours only tell apart what is in one day.
+        showsHours = days.count == 1 || opened.last?.count == 10
+        marks = Timeline.marks(days, hours: showsHours ? hours : [], in: opened.last ?? "", fitting: marksShown)
+    }
+
+    /// Whether the timeline can show what is inside a mark.
+    public func canOpen(_ mark: DateMark) -> Bool {
+        // Among the hours, a day has photos without a time.
+        mark.captures > 1 && (mark.period.count == 10 ? !showsHours : 4...7 ~= mark.period.count)
+    }
+
+    private func readHours() async -> Bool {
+        let (folium, view) = (folium, view)
+        let found = await Task.detached { (try? folium.libraryHours(filter: view.filter)) ?? [] }.value
+        guard view == self.view, !found.isEmpty else { return false }
+        hours = view.arranged(found)
+        return true
+    }
+
+    /// Shows the months, days or hours of a mark in place of the others. The photos go to its first one.
+    public func open(_ mark: DateMark) async {
+        guard canOpen(mark), marks.contains(mark) else { return }
+        // Photos can come in meanwhile, and its position changes with them.
+        if mark.period.count == 10 {
+            guard await readHours(), !showsHours, marks.contains(where: { $0.period == mark.period }) else { return }
+        }
+        opened.append(mark.period)
+        isInPeriod = false
+        markTimeline()
+        if let first = marks.first { go(to: first) }
+    }
+
+    /// Goes from an opened period to the one around it. Returns whether there was one. The photos stay where they are.
+    @discardableResult
+    public func closePeriod() -> Bool {
+        guard let period = opened.popLast() else { return false }
+        markTimeline()
+        aimed = marks.last { period.hasPrefix($0.period) && !$0.period.isEmpty }
+        return true
+    }
+
+    /// Whoever scrolls out of an opened period sees the whole timeline again.
+    private func leavePeriod() {
+        guard !opened.isEmpty, let first = marks.first, let last = marks.last else { return }
+        if visible.overlaps(first.index..<last.index + last.captures) {
+            isInPeriod = true
+        } else if isInPeriod {
+            opened = []
+            markTimeline()
+        }
+    }
+
     private nonisolated static func years(_ folium: Folium) throws -> [LibraryDay] {
         var years: [LibraryDay] = []
         for day in try folium.libraryDays(filter: LibraryFilter()) where !day.day.isEmpty {
@@ -499,7 +611,7 @@ public final class LibraryModel {
             return marks.last
         }
         if let aimed, (visible.lowerBound..<visible.lowerBound + firstRow).contains(aimed.index) { return aimed }
-        return marks.last { $0.index <= visible.lowerBound }
+        return marks.last { $0.index <= visible.lowerBound } ?? marks.first
     }
 
     /// Goes to a date and marks its photos for a moment. The selection stays.
@@ -562,6 +674,10 @@ public final class LibraryModel {
         guard let nearest = dated.min(by: { abs($0.1.timeIntervalSince(wanted)) < abs($1.1.timeIntervalSince(wanted)) })
         else { return nil }
         let found = days[nearest.0]
+        if !opened.isEmpty {
+            opened = []
+            markTimeline()
+        }
         go(to: DateMark(period: found.day, index: starts[nearest.0], captures: Int(found.captures),
                         videos: Int(found.videos), flagged: Int(found.flagged)))
         aimed = marks.last { $0.index <= starts[nearest.0] }
@@ -700,6 +816,33 @@ public final class LibraryModel {
             if self.selection.map(self.selected.contains) != true { (self.selection, self.selectedIndex) = (first, 0) }
             self.readDetails()
             if !isLatest { await self.findSelectionFarAway() }
+        }
+    }
+
+    /// The series of the selected photo as far as the view has it, and that photo. Says why there is none.
+    func series() async -> (photos: [Int64], chosen: Int64)? {
+        guard let photo = selection else {
+            say("Select a photo first.")
+            return nil
+        }
+        let (folium, view, mine) = (folium, view, choices)
+        let found = await Task.detached {
+            (try? folium.librarySeries(filter: view.filter, order: view.order, capture: photo)) ?? []
+        }.value
+        guard view == self.view, mine == choices else { return nil }
+        if found.count > 1, found.contains(photo) { return (found, photo) }
+        say(found.isEmpty ? "This photo is in no series." : "Widen your filters to see more of this series.")
+        return nil
+    }
+
+    /// Selects the series of the selected photo, as far as the view has it.
+    public func selectSeries() async {
+        choices += 1
+        let mine = choices
+        await inTurn {
+            guard mine == self.choices, let found = await self.series() else { return }
+            self.selected = Set(found.photos)
+            self.readDetails()
         }
     }
 

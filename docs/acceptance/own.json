@@ -3,7 +3,7 @@
   "window": [1400, 860],
   "parts": {"header": [0, 0, 1400, 60], "rail": [0, 60, 55, 800], "sidebar": [55, 60, 216, 800], "folder-card": [55, 754, 216, 106]},
   "text": [],
-  "colours": {"the card": [65, 790, "#18211C"], "canvas": [600, 85, "#181A19"]},
+  "colours": {"the card": [65, 790, "#18211C"], "canvas": [850, 85, "#181A19"]},
   "checks": [
     {"id": "photos", "says": "The photos of the folder are there with their pictures. The card says that Folium only reads it, and nothing says that a photo is archived or safe", "do": [["click", "cell-0"], ["wait"]], "expect": {"total": {"at-least": 20}, "text:Read only. It is no backup.": true, "text:Verified": false, "text:Archive": false, "text:Test image": false, "text:First look": false, "text:Synthetic Mac": false, "part:first-look": false, "part:drive": false, "part:sidebar-archive": false, "part:sidebar-import": false, "part:add-source": false, "part:filter-archive": false}},
     {"id": "files", "says": "A file says where it was read, and not that it is safe", "do": [["click", "cell-0"], ["wait"], ["click", "tab-files"], ["wait"]], "expect": {"part:file-0": true, "text:Read from here": true, "text:Checksum matched": false, "text:Verified": false, "text:Only copy": false, "part:files-archive": false}},
